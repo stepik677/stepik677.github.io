@@ -4671,7 +4671,7 @@
 
 
   // ================== Пешеходы ==================
-  const PCAP = 300;                                        // 220 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
+  const PCAP = 360;                                        // 220 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
   const pGeo = {
     leg: new THREE.BoxGeometry(3.2, 10, 3.4).translate(0, -5, 0),
     body: new THREE.BoxGeometry(4.6, 9, 7.4).translate(0, 14.5, 0),
@@ -4838,7 +4838,7 @@
       }
       pp.ph += dt * (walking ? spd * .32 : 0);
       const sw = walking ? Math.sin(pp.ph) * .6 : 0;
-      pQ.setFromAxisAngle(tY, -yaw); pBase.compose(pV.set(x, hop, y), pQ, T_ONE);
+      pQ.setFromAxisAngle(tY, -yaw); pBase.compose(pV.set(x, hop + (pp.b.z || 0), y), pQ, T_ONE);   // b.z — высота земли маршрута (люди в Горнограде, посёлке, деревне)
       if (pp.fallA > 0) pBase.multiply(pRot.makeRotationZ(pp.fallA));       // падает на спину
       pInst.body.m.setMatrixAt(i, pBase); pInst.head.m.setMatrixAt(i, pBase); pInst.hair.m.setMatrixAt(i, pBase);
       const punch = pp.punchT > 0 ? Math.sin((.3 - pp.punchT) / .3 * Math.PI) * 1.6 : 0;
@@ -4872,11 +4872,15 @@
       { route: makeRoute([[A + 150, GC + 440], [A + 150, GC + 940], [A + 166, GC + 940], [A + 166, GC + 440]]), n: 4 },
       { route: makeRoute([[A + 180, GC + 320], [A + 180, GC + 446], [A + 282, GC + 446], [A + 282, GC + 320]]), n: 6 },
       { route: makeRoute([[A + 150, GC + 990], [A + 150, GC + 1372], [A + 190, GC + 1372], [A + 190, GC + 990]]), n: 8 },
+      // западные земли: Горноград (тротуары вокруг кварталов), посёлок в пустыне, деревня
+      ...[[0, 1], [1, 1], [2, 2], [1, 2], [2, 1], [3, 0]].map(([i, j]) => { const S = (WC.x1 - WC.x0) / 4, x0 = WC.x0 + i * S + 60, y0 = WC.y0 + j * S + 60, x1 = x0 + S - 120, y1 = y0 + S - 120; return { route: makeRoute([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]), n: 5, z: WC.h }; }),
+      { route: makeRoute([[DESERT_C[0] - 450, DESERT_C[1] - 150], [DESERT_C[0] + 420, DESERT_C[1] - 150], [DESERT_C[0] + 420, DESERT_C[1] + 450], [DESERT_C[0] - 450, DESERT_C[1] + 450]]), n: 6, z: terrainH(DESERT_C[0], DESERT_C[1]) },
+      { route: makeRoute([[VILLAGE_C[0] - 520, VILLAGE_C[1] - 220], [VILLAGE_C[0] + 400, VILLAGE_C[1] - 220], [VILLAGE_C[0] + 400, VILLAGE_C[1] + 470], [VILLAGE_C[0] - 520, VILLAGE_C[1] + 470]]), n: 6, z: terrainH(VILLAGE_C[0], VILLAGE_C[1]) },
     ];
     const col = new THREE.Color();
     for (const G of groups) for (let k = 0; k < G.n; k++) {
       const i = people.length; if (i >= PCAP) break;
-      people.push({ b: { route: G.route }, s: Math.random() * G.route.len, dir: Math.random() < .5 ? 1 : -1, v: 14 + Math.random() * 14, ph: Math.random() * 6,
+      people.push({ b: { route: G.route, z: G.z || 0 }, s: Math.random() * G.route.len, dir: Math.random() < .5 ? 1 : -1, v: 14 + Math.random() * 14, ph: Math.random() * 6,
         dodge: 0, side: 0, stop: 0, mode: 'walk', x: 0, y: 0, yaw: 0, downT: 0, fallA: 0, angryT: 0, hitCd: 0, punchT: 0 });
       const shirt = G.crew ? pickR(['#ff6d00', '#ffab00', '#ff6d00']) : pickR(SHIRTS);
       pInst.body.m.setColorAt(i, col.set(shirt));
@@ -6867,7 +6871,7 @@
     placeParked('kukuruznik', AP.x0 + 2350, 8050, Math.PI, 'airport'); placeParked('strekoza', AP.x0 + 2550, 8210, 0, 'airport');
   }
   // ---------- западные земли: лес на горах, кактусы, посёлок в пустыне, деревня, вершина «Великана» ----------
-  const WEST_SPIN = [];
+  const WEST_SPIN = [], westSc0 = scene.children.length;
   {
     const onRoad = (x, y, m) => mrNear(x, y)[0] < m;
     const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Yax = new THREE.Vector3(0, 1, 0);
@@ -6882,8 +6886,11 @@
       pines.push([x, y, h, Math.random() * 6, .8 + Math.random() * .6]);
     }
     const pineTop = new THREE.ConeGeometry(14, 46, 7).translate(0, 38, 0), trunk = new THREE.CylinderGeometry(2.5, 3, 16, 6).translate(0, 8, 0);
-    inst(pineTop, new THREE.MeshStandardMaterial({ color: '#2e5a2a', roughness: 1, flatShading: true }), pines, 1);
-    inst(trunk, new THREE.MeshStandardMaterial({ color: '#5d4037', roughness: 1 }), pines, 1);
+    {   // лес кусками 3000×3000 — камера рисует только те куски, что видно
+      const pm = new THREE.MeshStandardMaterial({ color: '#2e5a2a', roughness: 1, flatShading: true }), tm = new THREE.MeshStandardMaterial({ color: '#5d4037', roughness: 1 }), chunks = new Map();
+      for (const pt of pines) { const k = Math.floor(pt[0] / 3000) + ',' + Math.floor(pt[1] / 3000); if (!chunks.has(k)) chunks.set(k, []); chunks.get(k).push(pt); }
+      for (const list of chunks.values()) { for (const m of [inst(pineTop, pm, list, 1), inst(trunk, tm, list, 1)]) { m.computeBoundingSphere?.(); } }
+    }
     // кактусы в пустыне
     const cacti = [];
     for (let tries = 0; cacti.length < 420 && tries < 20000; tries++) {
@@ -7112,6 +7119,81 @@
     }
     SKI.start = S0; SKI.finish = S1;
   }
+  // ---------- жизнь за городом: машины на новых дорогах, олени в лесу, коровы на полях ----------
+  const WEST_CARS = [], ANIMALS = [], ZONES = [];
+  {   // всё построенное на западе и в порту раскладываем по районам: далёкий район не рисуется
+    const defs = [[(WC.x0 + WC.x1) / 2, (WC.y0 + WC.y1) / 2, 2400], [(PORT.x0 + PORT.x1) / 2, 12000, 2200], [(AF.x0 + AF.x1) / 2, -6500, 2600], [GIANT.x, GIANT.y, 3600], [DESERT_C[0], DESERT_C[1], 1600], [VILLAGE_C[0], VILLAGE_C[1], 1700], [TUN.x, (TUN.y0 + TUN.y1) / 2, 2600]];
+    for (const [x, y, r] of defs) { const g = new THREE.Group(); scene.add(g); ZONES.push({ g, x, y, r }); }
+    const objs = scene.children.slice(westSc0).filter(o => !ZONES.some(Z => Z.g === o));
+    for (const o of objs) {
+      if (o.isInstancedMesh || o.isLight || parkedVeh.some(v => v.model.root === o)) continue;   // самолёты, которые можно угнать, не трогаем
+      const p = o.position, Z = ZONES.find(Z => Math.hypot(p.x - Z.x, p.z - Z.y) < Z.r);
+      if (Z) Z.g.add(o);                                     // мировые координаты те же: у группы нет сдвига
+    }
+  }
+  {
+    const civ = CARS.filter(c => !c.kind && !c.hidden);
+    const routes = [DESERT_PTS, VILLAGE_PTS, WCITY_PTS, LOOP_A, LOOP_B, GIANT_PTS].map(P => { const acc = [0]; for (let i = 1; i < P.length; i++) acc.push(acc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); return { P, acc, len: acc[acc.length - 1] }; });
+    let sd = 31; const rnd2 = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+    for (const R of routes) for (let k = 0; k < (IS_TOUCH ? 1 : 2); k++) {
+      const sp = civ[Math.floor(rnd2() * civ.length)], m = buildVehicle({ ...sp, color: ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fafafa', '#212121', '#8e24aa', '#fb8c00'][Math.floor(rnd2() * 8)] });
+      if (m.driver) m.driver.visible = true; scene.add(m.root);
+      WEST_CARS.push({ m, R, s: rnd2() * R.len, dir: k ? -1 : 1, v: 140 + rnd2() * 80 });
+    }
+    // олени в лесу и коровы на полях
+    const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: .9 });
+    const beast = (body, legs, head, cow) => {
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.BoxGeometry(cow ? 30 : 24, cow ? 15 : 11, cow ? 14 : 9), M(body)); b.position.y = cow ? 20 : 22; b.castShadow = true; g.add(b);
+      if (cow) for (const [px, pz] of [[-6, 5], [7, -4]]) { const sp = new THREE.Mesh(new THREE.BoxGeometry(8, 15.2, 6), M('#212121')); sp.position.set(px, 20, pz); g.add(sp); }
+      const h = new THREE.Mesh(new THREE.BoxGeometry(cow ? 9 : 7, cow ? 9 : 7, cow ? 9 : 6), M(head)); h.position.set(cow ? 18 : 15, cow ? 24 : 32, 0); g.add(h);
+      if (!cow) { const nk = new THREE.Mesh(new THREE.BoxGeometry(4, 12, 4), M(body)); nk.position.set(12, 27, 0); nk.rotation.z = -.4; g.add(nk); for (const z of [-3, 3]) { const an = new THREE.Mesh(new THREE.BoxGeometry(1.2, 9, 1.2), M('#d7ccc8')); an.position.set(15, 39, z); an.rotation.x = z * .12; g.add(an); } }
+      const legsArr = []; for (const [lx, lz] of [[-9, -4], [-9, 4], [9, -4], [9, 4]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(2.5, cow ? 13 : 17, 2.5), M(legs)); l.position.set(lx, cow ? 6.5 : 8.5, lz); g.add(l); legsArr.push(l); }
+      scene.add(g); return { g, legs: legsArr };
+    };
+    for (let tries = 0; ANIMALS.filter(a => !a.cow).length < (IS_TOUCH ? 8 : 16) && tries < 4000; tries++) {
+      const x = WX0 + 600 + rnd2() * (-4500 - WX0), y = WY0 + 600 + rnd2() * (WY1 - WY0 - 1200), h = terrainH(x, y);
+      if (h < 40 || h > 700 || desertK(x, y) > .3 || farmK(x, y) > .4 || landE(x, y) < 400 || mrNear(x, y)[0] < 150) continue;
+      ANIMALS.push({ ...beast('#8d6e63', '#5d4037', '#795548', false), hx: x, hy: y, x, y, tx: x, ty: y, v: 30, flee: 0, ph: 0, cow: false, R: 400 });
+    }
+    for (let tries = 0; ANIMALS.filter(a => a.cow).length < (IS_TOUCH ? 6 : 12) && tries < 4000; tries++) {
+      const x = VILLAGE_C[0] - 2500 + rnd2() * 5000, y = 8700 + rnd2() * 3000, h = terrainH(x, y);
+      if (farmK(x, y) < .6 || h < 4 || h > 60 || mrNear(x, y)[0] < 150 || Math.hypot(x - LAKE.x, y - LAKE.y) < LAKE.r + 200) continue;
+      ANIMALS.push({ ...beast('#fafafa', '#eceff1', '#f5f5f5', true), hx: x, hy: y, x, y, tx: x, ty: y, v: 12, flee: 0, ph: 0, cow: true, R: 160 });
+    }
+  }
+  function updateWestLife(dt) {
+    for (const C of WEST_CARS) {                              // машины ездят туда-обратно по своим дорогам
+      const { P, acc, len } = C.R;
+      let i = 1; while (i < acc.length - 1 && acc[i] < C.s) i++;
+      const a = P[i - 1], b = P[i], f = (C.s - acc[i - 1]) / Math.max(1, acc[i] - acc[i - 1]);
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+      const x = a[0] + dx * f + nx * 45 * C.dir, y = a[1] + dy * f + ny * 45 * C.dir, z = (a[2] || 0) + ((b[2] || 0) - (a[2] || 0)) * f;
+      const near = Math.hypot(car.x - x, car.y - y) < 70;
+      if (!near) C.s += C.v * C.dir * dt;
+      if (C.s > len - 1) { C.s = len - 1; C.dir = -1; } else if (C.s < 1) { C.s = 1; C.dir = 1; }
+      C.m.root.position.set(x, z + 1, y); C.m.root.rotation.y = -Math.atan2(dy * C.dir, dx * C.dir);
+    }
+    for (const A of ANIMALS) {                                // олени и коровы бродят; если наехать — убегают
+      const d = Math.hypot(car.x - A.x, car.y - A.y), sp = Math.hypot(car.vx, car.vy);
+      if (d < 120 && sp > 40 && A.flee <= 0) { A.flee = 3; const a = Math.atan2(A.y - car.y, A.x - car.x); A.tx = A.x + Math.cos(a) * 400; A.ty = A.y + Math.sin(a) * 400; }
+      A.flee -= dt;
+      const dx = A.tx - A.x, dy = A.ty - A.y, dd = Math.hypot(dx, dy);
+      if (dd < 10) { if (Math.random() < dt * .3) { const a = Math.random() * 6.28, r = Math.random() * A.R; A.tx = A.hx + Math.cos(a) * r; A.ty = A.hy + Math.sin(a) * r; } }
+      else { const v = A.flee > 0 ? (A.cow ? 60 : 160) : A.v; A.x += dx / dd * v * dt; A.y += dy / dd * v * dt; A.ph += dt * v * .25; A.g.rotation.y = -Math.atan2(dy, dx); }
+      A.g.position.set(A.x, terrainH(A.x, A.y), A.y);
+      const sw = dd < 10 ? 0 : Math.sin(A.ph) * .5; A.legs.forEach((l, k) => l.rotation.z = (k % 2 ? sw : -sw));
+    }
+    // дальние районы на западе не рисуются, пока ты далеко (легче для телефонов)
+    const jump = updateWestLife.cx === undefined || Math.hypot(camera.position.x - updateWestLife.cx, camera.position.z - updateWestLife.cz) > 800;   // камера прыгнула (перенос по ссылке) — обновляем сразу
+    if ((updateWestLife.t = (updateWestLife.t || 0) + dt) > .5 || jump) {
+      updateWestLife.t = 0; updateWestLife.cx = camera.position.x; updateWestLife.cz = camera.position.z;
+      const far = scene.fog.far + 800;
+      for (const Z of ZONES) Z.g.visible = Math.hypot(camera.position.x - Z.x, camera.position.z - Z.y) < far + Z.r;
+      for (const C of WEST_CARS) C.m.root.visible = Math.hypot(camera.position.x - C.m.root.position.x, camera.position.z - C.m.root.position.z) < far;
+      for (const A of ANIMALS) A.g.visible = Math.hypot(camera.position.x - A.x, camera.position.z - A.y) < Math.min(far, 3500);
+    }
+  }
   // ---------- остров Фиджи: бомбардировщик «Фиджи» (300 км/ч, бомбы) на своей взлётке у края острова ----------
   {
     const I = ISLES.find(q => q.kind === 'fiji');
@@ -7243,6 +7325,7 @@
   function updateAirTraffic(dt) {
     airClock += dt;
     updateAim();
+    updateWestLife(dt);
     if (SKI.path.length) {                                   // кабинки канатной дороги едут вверх-вниз
       const P = SKI.path, n = P.length - 1;
       for (const c of SKI.cabins) { c.s = (c.s + dt * .012) % 1; const u = c.s < .5 ? c.s * 2 : 2 - c.s * 2, f = u * n, k = Math.min(n - 1, Math.floor(f)), r = f - k; c.g.position.set(P[k][0] + (P[k + 1][0] - P[k][0]) * r + (c.s < .5 ? 10 : -10), P[k][2] + (P[k + 1][2] - P[k][2]) * r, P[k][1] + (P[k + 1][1] - P[k][1]) * r); }
