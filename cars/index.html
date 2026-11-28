@@ -1160,7 +1160,9 @@
   const LAKE = { x: -9500, y: 11500, r: 1000 };                // озеро
   const DESERT_C = [-11500, -6500], VILLAGE_C = [-12200, 9700];  // посёлок в пустыне и деревня
   const WC = { x0: -8800, x1: -5800, y0: -1200, y1: 1800, h: 24 };   // второй город «Горноград» — ровная площадка
-  const TUN = { x: -12800, y0: 3400, y1: 7000 };               // тоннель шоссе сквозь хребет
+  const TUN = { x: -12800, y0: 3400, y1: 7000 };
+  const AF = { x0: -9900, x1: -6700, y0: -6760, y1: -6540, h: 14 };   // старый аэродром в пустыне — ровная полоса
+  const PORT = { x0: WORLD + 1600, x1: WORLD + 3800, y0: 11000, y1: WORLD + 1550 + 780 };   // порт на юго-востоке: двор на суше, причал над водой               // тоннель шоссе сквозь хребет
   const coastWob = t => 520 * Math.sin(t * .00083 + .7) + 260 * Math.sin(t * .0021 + 2.1);   // неровный берег
   const desertK = (x, y) => sstep(-1500, -3500, y) * sstep(-4500, -6200, x);          // насколько это пустыня (0…1)
   const farmK = (x, y) => sstep(7600, 9200, y) * sstep(-4500, -6200, x);              // насколько это деревенские поля
@@ -1280,6 +1282,7 @@
       h += 40 * Math.sin(x * .0057 + y * .0031) * Math.cos(y * .0047);           // скалы и складки
       const D = desertK(x, y); if (D > 0) h = h * (1 - D) + D * (16 + 11 * Math.sin(x * .0041) * Math.cos(y * .0031) + 6 * Math.sin(x * .011 + y * .007));   // пустыня с барханами
       const C = farmK(x, y); if (C > 0) h = h * (1 - C) + C * (24 + 9 * Math.sin(x * .0019) * Math.cos(y * .0024));   // ровные поля
+      { const dd = Math.max(AF.x0 - x, x - AF.x1, AF.y0 - y, y - AF.y1); if (dd < 250) { const k = 1 - sstep(0, 250, dd); h = h * (1 - k) + AF.h * k; } }   // полоса аэродрома
       { const dd = Math.max(WC.x0 - x, x - WC.x1, WC.y0 - y, y - WC.y1); if (dd < 500) { const k = 1 - sstep(0, 500, dd); h = h * (1 - k) + WC.h * k; } }   // площадка второго города
       const dl = Math.hypot(x - LAKE.x, y - LAKE.y);           // озеро — чаша ниже уровня моря, вода в ней своя
       if (dl < LAKE.r + 400) { const bowl = dl < LAKE.r ? -36 * (1 - (dl / LAKE.r) ** 2) - 5 : -5 + (h + 5) * sstep(LAKE.r, LAKE.r + 400, dl); h = dl < LAKE.r ? bowl : Math.min(h, bowl); }
@@ -6938,7 +6941,7 @@
     // вершина «Великана»: смотровая площадка, флаг, табличка
     {
       const { x, y } = GIANT, top = terrainH(x, y);
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(150, 160, 8, 24), M('#9e9e9e', { roughness: 1 })); pad.position.set(x, top + 2, y); scene.add(pad);
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(60, 66, 8, 24), M('#9e9e9e', { roughness: 1 })); pad.position.set(x + 90, terrainH(x + 90, y) + 1, y); scene.add(pad);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 70, 8), M('#eceff1')); pole.position.set(x + 60, top + 41, y); scene.add(pole);
       const flag = new THREE.Mesh(new THREE.PlaneGeometry(36, 22), new THREE.MeshStandardMaterial({ color: '#ffd54f', side: THREE.DoubleSide })); flag.position.set(x + 78, top + 64, y); scene.add(flag); WEST_SPIN.push({ flag });
       sign('🏔 ГОРА ВЕЛИКАН · ' + Math.round(top) + ' м', x - 40, y + 90, top + 26, 160, 24, 0, '#37474f', '#ffffff');
@@ -7002,6 +7005,112 @@
     }
     PLATS.push({ cx: TUN.x, cy: (TUN.y0 + TUN.y1) / 2, ux: 0, uy: 1, L, Wd: W, h0: Math.max(f0, f1) + HH + 6, h1: Math.max(f0, f1) + HH + 6, bot: Math.min(f0, f1) + HH - 2, tunnel: 1 });   // камера внутри не вылезает наверх
     TUNNELS.push({ ex: TUN.x, ey: TUN.y0, alongX: false, dir: 1, f0, f1, Lr: L, Lc: 0, CW: W, W, U: L, ceil: Math.max(f0, f1) + HH, surf: 1e9, roof: HH - 10, x0: TUN.x - W / 2, x1: TUN.x + W / 2, y0: TUN.y0, y1: TUN.y1 });
+  }
+  // ---------- порт: двор с контейнерами, причал над водой, краны, сухогруз, склады ----------
+  const SKI = { cabins: [], path: [], start: null, finish: null, t0: 0 };
+  {
+    let sd = 4242; const rnd2 = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .7, ...o });
+    const { x0, x1, y0 } = PORT, QY = SHORE + 20, QH = 6, QD = 760;            // причал: от берега на QD в море
+    const yard = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, QY - y0).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: concreteTex(false), roughness: .95, polygonOffset: true, polygonOffsetFactor: -2 }));
+    yard.material.map.repeat.set((x1 - x0) / 200, (QY - y0) / 200); yard.position.set((x0 + x1) / 2, .3, (y0 + QY) / 2); yard.receiveShadow = true; scene.add(yard);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 6, QD), M('#8d8a84', { roughness: .95 })); deck.position.set((x0 + x1) / 2, QH - 3, QY + QD / 2); deck.receiveShadow = true; deck.castShadow = true; scene.add(deck);
+    PLATS.push({ cx: (x0 + x1) / 2, cy: QY + QD / 2, ux: 1, uy: 0, L: x1 - x0, Wd: QD, h0: QH, h1: QH, bot: QH - 6, sea: 1 });
+    for (let x = x0 + 40; x < x1; x += 160) for (let y = QY + 60; y < QY + QD; y += 220) { const pile = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 80, 8), M('#5d6d7e')); pile.position.set(x, QH - 46, y); scene.add(pile); outerObs.push({ x: x - 7, y: y - 7, w: 14, h: 14, top: QH - 6, bot: -200 }); }
+    for (let x = x0 + 30; x < x1; x += 120) { const b = new THREE.Mesh(new THREE.CylinderGeometry(5, 6, 8, 8), M('#ffd54f')); b.position.set(x, QH + 4, QY + QD - 12); scene.add(b); }   // кнехты
+    // контейнеры — штабелями (одна мешка на все, у каждого свой цвет)
+    const cols = ['#c62828', '#1565c0', '#2e7d32', '#ef6c00', '#6a1b9a', '#00838f', '#f9a825', '#4e342e', '#455a64'];
+    const conts = [];
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 9; c++) {
+      if (rnd2() < .2) continue;
+      const cx = x0 + 160 + c * 210, cy = y0 + 160 + r * 110, n = 1 + Math.floor(rnd2() * 3);
+      for (let k = 0; k < n; k++) conts.push([cx, cy, 12 + k * 24, cols[Math.floor(rnd2() * cols.length)]]);
+      outerObs.push({ x: cx - 62, y: cy - 25, w: 124, h: 50, top: n * 24, bot: 0 });
+    }
+    {
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(120, 24, 48), new THREE.MeshStandardMaterial({ map: metalTex('#ffffff'), roughness: .6 }), conts.length), mm = new THREE.Matrix4(), cc = new THREE.Color();
+      conts.forEach(([x, y, z, c], i) => { mm.makeTranslation(x, z, y); im.setMatrixAt(i, mm); im.setColorAt(i, cc.set(c)); });
+      im.castShadow = im.receiveShadow = true; scene.add(im);
+    }
+    // портальные краны вдоль причала
+    for (const [k, col] of [[0, '#ef6c00'], [1, '#1565c0'], [2, '#ef6c00']]) {
+      const cx = x0 + 400 + k * 650, cy = QY + QD - 140, mat = M(col, { metalness: .4 });
+      for (const [ox, oy] of [[-50, -50], [50, -50], [-50, 50], [50, 50]]) { part0(8, 150, 8, mat, cx + ox, QH + 75, cy + oy); }
+      part0(120, 10, 120, mat, cx, QH + 150, cy);
+      part0(16, 12, 420, mat, cx, QH + 168, cy + 90);                                  // стрела над водой
+      part0(30, 22, 26, M('#eceff1'), cx, QH + 150, cy + 200);                         // кабина
+      outerObs.push({ x: cx - 54, y: cy - 54, w: 8, h: 8, top: QH + 150, bot: 0 }, { x: cx + 46, y: cy - 54, w: 8, h: 8, top: QH + 150, bot: 0 }, { x: cx - 54, y: cy + 46, w: 8, h: 8, top: QH + 150, bot: 0 }, { x: cx + 46, y: cy + 46, w: 8, h: 8, top: QH + 150, bot: 0 });
+    }
+    // сухогруз у причала
+    {
+      const sx0 = x0 + 150, sx1 = x1 - 300, sy = QY + QD + 150, hull = M('#263238'), red = M('#b71c1c');
+      const hm = new THREE.Mesh(new THREE.BoxGeometry(sx1 - sx0, 46, 220), hull); hm.position.set((sx0 + sx1) / 2, 4, sy); hm.castShadow = true; scene.add(hm);
+      const bot = new THREE.Mesh(new THREE.BoxGeometry(sx1 - sx0, 12, 222), red); bot.position.set((sx0 + sx1) / 2, -14, sy); scene.add(bot);
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(110, 160, 4, 1), hull); bow.rotation.z = -Math.PI / 2; bow.rotation.x = Math.PI / 4; bow.scale.set(1, 1, .45); bow.position.set(sx1 + 78, 4, sy); scene.add(bow);
+      part0(160, 80, 180, M('#eceff1'), sx0 + 90, 67, sy); part0(40, 50, 40, M('#ffb300'), sx0 + 60, 132, sy);   // надстройка и труба
+      const sc = []; for (let x = sx0 + 220; x < sx1 - 60; x += 130) for (const y of [-60, 0, 60]) for (let k = 0; k < 2; k++) sc.push([x, sy + y, 39 + k * 24, cols[Math.floor(rnd2() * cols.length)]]);
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(120, 24, 48), new THREE.MeshStandardMaterial({ map: metalTex('#ffffff'), roughness: .6 }), sc.length), mm = new THREE.Matrix4(), cc = new THREE.Color();
+      sc.forEach(([x, y, z, c], i) => { mm.makeTranslation(x, z, y); im.setMatrixAt(i, mm); im.setColorAt(i, cc.set(c)); }); scene.add(im);
+      outerObs.push({ x: sx0, y: sy - 110, w: sx1 - sx0 + 150, h: 220, top: 30, bot: -40 });
+    }
+    // склады и въезд
+    box(x0 + 60, y0 - 100, 700, 180, 70, new THREE.MeshStandardMaterial({ map: metalTex('#90a4ae'), roughness: .6 }));   // склады (южнее забора аэропорта)
+    box(x0 + 900, y0 - 100, 600, 180, 70, new THREE.MeshStandardMaterial({ map: metalTex('#b0bec5'), roughness: .6 }));
+    const pr = []; for (let x = WORLD + HW_D + 120; x <= x1; x += 60) pr.push([x, y0 - 240, .4]);
+    ribbon(pr, 200, roadMat, 160, 0);
+    function part0(w, h, d, mat, x, z, y) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, z, y); m.castShadow = true; scene.add(m); return m; }
+    window.__part0 = part0;
+  }
+  // ---------- старый аэродром в пустыне: полоса, свалка самолётов, разрушенный ангар, заброшенный посёлок ----------
+  {
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .9, ...o });
+    const p0 = window.__part0;
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(AF.x1 - AF.x0, AF.y1 - AF.y0).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, map: outerTex(256, 64, (g, w, h) => { noiseFill(g, w, h, '#5f5b55', ['#57534d', '#6a665f', '#4d4a45'], 900); g.fillStyle = 'rgba(240,240,240,.6)'; for (let x = 8; x < w; x += 32) g.fillRect(x, h / 2 - 2, 14, 4); }, (AF.x1 - AF.x0) / 300, 1) }));
+    strip.position.set((AF.x0 + AF.x1) / 2, AF.h + .5, (AF.y0 + AF.y1) / 2); strip.receiveShadow = true; scene.add(strip);
+    const rust = [['#8d8d8d', '#6d4c41'], ['#9e9e9e', '#795548'], ['#757575', '#5d4037'], ['#a1887f', '#616161'], ['#8d6e63', '#9e9e9e']];
+    [[-9300, -6250], [-8800, -6200], [-8300, -6260], [-7800, -6210]].forEach(([x, y], i) => placeParked('lainer', x, y, Math.PI / 2 + (i % 2 ? .15 : -.1), null, { color: rust[i][0], color2: rust[i][1] }));
+    placeParked('transport', -7300, -6250, Math.PI / 2, null, { color: '#7b7b6b' });
+    placeParked('kukuruznik', -9700, -6900, 0, null, { color: '#8d6e63' }); placeParked('kukuruznik', -7000, -6950, Math.PI, null, { color: '#a1887f' });
+    // разрушенный ангар и вышка
+    const hx = -10200, hy = -6950, hh = terrainH(hx, hy);
+    box(hx, hy, 12, 240, 60, M('#8d8a84'), hh - 2); box(hx + 300, hy, 12, 240, 40, M('#8d8a84'), hh - 2); box(hx, hy, 310, 12, 50, M('#8d8a84'), hh - 2);
+    p0(320, 4, 120, M('#6d6a64'), hx + 155, hh + 58, hy + 60).rotation.z = .2;          // провалившаяся крыша
+    const tx = -6500, ty = -6900, th = terrainH(tx, ty);
+    box(tx, ty, 50, 50, 80, M('#bcaaa4'), th - 2); box(tx - 10, ty - 10, 70, 70, 30, M('#4e6b7a', { roughness: .3 }), th + 78);
+    // заброшенный посёлок: дома без крыш, выбитые окна
+    for (const [dx, dy] of [[0, 0], [160, 40], [320, -20], [60, 200], [260, 220]]) {
+      const x = -6300 + dx, y = -6300 + dy, b = terrainH(x + 40, y + 35) - 2;
+      box(x, y, 80, 8, 26, M('#a1887f'), b); box(x, y + 62, 80, 8, 18, M('#a1887f'), b); box(x, y, 8, 70, 22, M('#8d6e63'), b); box(x + 72, y, 8, 70, 14, M('#8d6e63'), b);
+    }
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96; const g = c.getContext('2d'); g.fillStyle = '#5d4037'; g.fillRect(0, 0, 512, 96); g.fillStyle = '#ffe0b2'; g.font = 'bold 44px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('✈ СТАРЫЙ АЭРОДРОМ', 256, 50);
+    const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
+    for (const r of [0, Math.PI]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(200, 38), new THREE.MeshBasicMaterial({ map: st })); sg.position.set(-8200, terrainH(-8200, -5900) + 40, -5900); sg.rotation.y = r; scene.add(sg); }
+  }
+  // ---------- «Великан»: канатная дорога к вершине, горнолыжная трасса со стартом и финишем ----------
+  {
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .7, ...o });
+    const p0 = window.__part0;
+    const A = [GIANT.x + 2600, GIANT.y + 700], B = [GIANT.x + 140, GIANT.y + 120];   // нижняя и верхняя станции
+    const L = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.ceil(L / 300);
+    const tops = [];
+    for (let k = 0; k <= n; k++) { const f = k / n, x = A[0] + (B[0] - A[0]) * f, y = A[1] + (B[1] - A[1]) * f, h = terrainH(x, y); tops.push([x, y, h + 70]); if (k && k < n) { p0(8, 70, 8, M('#90a4ae', { metalness: .6 }), x, h + 35, y); p0(40, 4, 8, M('#90a4ae', { metalness: .6 }), x, h + 70, y); outerObs.push({ x: x - 5, y: y - 5, w: 10, h: 10, top: h + 70, bot: h - 5 }); } }
+    for (let k = 0; k < n; k++) { const [ax, ay, az] = tops[k], [bx, by, bz] = tops[k + 1], len = Math.hypot(bx - ax, by - ay, bz - az);
+      const cab = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, len, 4), M('#212121')); cab.position.set((ax + bx) / 2, (az + bz) / 2, (ay + by) / 2); cab.lookAt(bx, bz, by); cab.rotateX(Math.PI / 2); scene.add(cab); }
+    SKI.path = tops;
+    for (const [x, y] of [A, B]) { const h = terrainH(x, y); box(x - 50, y - 40, 100, 80, 40, M('#eceff1'), h - 2); box(x - 56, y - 46, 112, 92, 4, M('#c62828'), h + 38, false); }
+    const cabM = M('#e53935', { metalness: .3 }), winM = M('#90caf9', { roughness: .1 });
+    for (let k = 0; k < 6; k++) { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(18, 16, 14), cabM); b.position.y = -14; g.add(b); const w = new THREE.Mesh(new THREE.BoxGeometry(18.4, 6, 14.4), winM); w.position.y = -11; g.add(w); scene.add(g); SKI.cabins.push({ g, s: k / 6 }); }
+    // лыжная база у нижней станции
+    { const x = A[0] + 160, y = A[1] + 120, h = terrainH(x, y); box(x, y, 160, 100, 36, M('#8d6e63'), h - 2); const r = new THREE.Mesh(new THREE.ConeGeometry(110, 40, 4), M('#3e2723')); r.rotation.y = Math.PI / 4; r.position.set(x + 80, h + 54, y + 50); scene.add(r); }
+    // трасса спуска: от вершины на север, флажки слалома, старт и финиш
+    const S0 = [GIANT.x - 300, GIANT.y - 300], S1 = [GIANT.x - 1700, GIANT.y - 1700];
+    for (let k = 1; k < 14; k++) { const f = k / 14, x = S0[0] + (S1[0] - S0[0]) * f + (k % 2 ? 45 : -45), y = S0[1] + (S1[1] - S0[1]) * f + (k % 2 ? -45 : 45), h = terrainH(x, y); p0(2, 22, 2, M(k % 2 ? '#e53935' : '#1e88e5'), x, h + 11, y); p0(10, 8, 1, M(k % 2 ? '#e53935' : '#1e88e5'), x + 5, h + 18, y); }
+    for (const [[x, y], txt] of [[S0, 'СТАРТ'], [S1, 'ФИНИШ']]) {
+      const h = terrainH(x, y); p0(4, 50, 4, M('#eceff1'), x - 50, h + 25, y + 50); p0(4, 50, 4, M('#eceff1'), x + 50, h + 25, y - 50);
+      const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.fillStyle = txt === 'СТАРТ' ? '#2e7d32' : '#c62828'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#fff'; g.font = 'bold 38px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 34);
+      const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const sg = new THREE.Mesh(new THREE.PlaneGeometry(140, 30), new THREE.MeshBasicMaterial({ map: tx, side: THREE.DoubleSide })); sg.position.set(x, h + 52, y); sg.rotation.y = Math.PI / 4; scene.add(sg);
+    }
+    SKI.start = S0; SKI.finish = S1;
   }
   // ---------- остров Фиджи: бомбардировщик «Фиджи» (300 км/ч, бомбы) на своей взлётке у края острова ----------
   {
@@ -7102,7 +7211,7 @@
       airport: [A - 330, GC + 40, 0], terminal: [A + 75, GC + 350, Math.PI / 2], apron: [A + 720, GC + 300, Math.PI * .75], stands: [A + 700, 6950, Math.PI / 2],
       ...(window.__fijiPlane ? { fiji: [window.__fijiPlane[0] - Math.cos(window.__fijiPlane[2]) * 110, window.__fijiPlane[1] - Math.sin(window.__fijiPlane[2]) * 110, window.__fijiPlane[2]] } : {}),
       stadium: [STAD.kx, STAD.ky + 90, -Math.PI / 2],
-      giant: [GIANT_PTS[0][0] - 200, GIANT_PTS[0][1], Math.PI], gorograd: [WC.x1 + 300, 300, Math.PI], tunnel: [TUN.x, TUN.y0 - 400, Math.PI / 2], summit: [GIANT.x + 120, GIANT.y + 160, Math.PI], desert: [DESERT_C[0] + 900, DESERT_C[1] + 300, Math.PI], village: [VILLAGE_C[0] + 600, VILLAGE_C[1] + 300, Math.PI], lake: [LAKE.x, LAKE.y - LAKE.r - 300, Math.PI / 2],
+      giant: [GIANT_PTS[0][0] - 200, GIANT_PTS[0][1], Math.PI], gorograd: [WC.x1 + 300, 300, Math.PI], tunnel: [TUN.x, TUN.y0 - 400, Math.PI / 2], port: [PORT.x0 + 300, PORT.y0 - 240, 0], airfield: [AF.x1 + 300, (AF.y0 + AF.y1) / 2, Math.PI], ski: [GIANT.x + 2900, GIANT.y + 1000, Math.PI], skirun: [GIANT.x - 260, GIANT.y - 260, -Math.PI * .75], summit: [GIANT.x + 120, GIANT.y + 160, Math.PI], desert: [DESERT_C[0] + 900, DESERT_C[1] + 300, Math.PI], village: [VILLAGE_C[0] + 600, VILLAGE_C[1] + 300, Math.PI], lake: [LAKE.x, LAKE.y - LAKE.r - 300, Math.PI / 2],
       cargo: [A + 950, 1900, Math.PI], fuel: [A + 2140, 1690, 0], fire: [A + 1130, 3100, 0], hangar: [A + 1780, 3420, 0], vip: [A + 2150, 7900, -.3],
     };
     SECRET_TN.forEach((T, i) => {                           // секретные проходы: ставим перед входом, лицом внутрь (кроме тайного лаза с золотом)
@@ -7134,6 +7243,14 @@
   function updateAirTraffic(dt) {
     airClock += dt;
     updateAim();
+    if (SKI.path.length) {                                   // кабинки канатной дороги едут вверх-вниз
+      const P = SKI.path, n = P.length - 1;
+      for (const c of SKI.cabins) { c.s = (c.s + dt * .012) % 1; const u = c.s < .5 ? c.s * 2 : 2 - c.s * 2, f = u * n, k = Math.min(n - 1, Math.floor(f)), r = f - k; c.g.position.set(P[k][0] + (P[k + 1][0] - P[k][0]) * r + (c.s < .5 ? 10 : -10), P[k][2] + (P[k + 1][2] - P[k][2]) * r, P[k][1] + (P[k + 1][1] - P[k][1]) * r); }
+      const dS = Math.hypot(car.x - SKI.start[0], car.y - SKI.start[1]), dF = Math.hypot(car.x - SKI.finish[0], car.y - SKI.finish[1]);
+      if (dS < 90 && !SKI.t0) { SKI.t0 = performance.now(); showMsg(t('skiStart'), 2000); }
+      if (SKI.t0 && dF < 120) { showMsg(t('skiFinish', { s: ((performance.now() - SKI.t0) / 1000).toFixed(1) }), 5000); SKI.t0 = 0; }
+      if (SKI.t0 && performance.now() - SKI.t0 > 180000) SKI.t0 = 0;
+    }
     for (const w of WEST_SPIN) { if (w.flag) w.flag.rotation.y = Math.sin(airClock * 2) * .3; else w.rotation.z += dt * .8; }   // мельница и флаг на вершине
     for (const P of overFly) {
       P.a += P.w * dt;
@@ -7369,7 +7486,7 @@
     // вода: машина вязнет и дальше глубины не едет (можно сдать назад); человек плавает и ныряет — воздуха хватает ненадолго
     {
       const wt = inCity(car.x, car.y) ? 0 : terrainH(car.x, car.y);
-      const driving = !car.onFoot && !isBoatSpec(spec) && !spec.amphib && !isFly();
+      const driving = !car.onFoot && !isBoatSpec(spec) && !spec.amphib && !isFly() && (car.z || 0) < SEA + 2;   // на причале или мосту — не в воде
       if (driving && !car.air) {
         if (wt >= SEA - 16) waterOk = [car.x, car.y];
         if (wt < SEA - 1) {
@@ -7432,7 +7549,9 @@
   }
   Object.entries({ ru: ['🏔 Гора Великан', '🏜 Пустыня', '🌾 Деревня', '🏞 Озеро', '🏙 Горноград', '🚇 Тоннель'], en: ['🏔 Giant Mountain', '🏜 Desert', '🌾 Village', '🏞 Lake', '🏙 Gorograd', '🚇 Tunnel'] })
     .forEach(([k, v]) => { if (I18N[k]) [I18N[k].lgGiant, I18N[k].lgDesert, I18N[k].lgVillage, I18N[k].lgLake, I18N[k].lgWCity, I18N[k].lgTun] = v; });
-  const OUTER_LABELS = [['lgWCity', (WC.x0 + WC.x1) / 2, WC.y0 - 200], ['lgTun', TUN.x + 400, (TUN.y0 + TUN.y1) / 2], ['lgGiant', GIANT.x, GIANT.y - 2700], ['lgDesert', DESERT_C[0], DESERT_C[1] - 900], ['lgVillage', VILLAGE_C[0], VILLAGE_C[1] - 600], ['lgLake', LAKE.x, LAKE.y],
+  Object.entries({ ru: ['🚢 Порт', '✈ Старый аэродром', '🎿 Канатная дорога', '🏁 Старт! Спускайся к финишу — время пошло!', '🏁 Финиш! Время спуска: {s} с'], en: ['🚢 Port', '✈ Old airfield', '🎿 Cable car', '🏁 Go! Race down to the finish — the clock is running!', '🏁 Finish! Your time: {s} s'] })
+    .forEach(([k, v]) => { if (I18N[k]) [I18N[k].lgPort, I18N[k].lgAirfield, I18N[k].lgSki, I18N[k].skiStart, I18N[k].skiFinish] = v; });
+  const OUTER_LABELS = [['lgPort', (PORT.x0 + PORT.x1) / 2, PORT.y0 - 600], ['lgAirfield', (AF.x0 + AF.x1) / 2, AF.y0 - 300], ['lgSki', GIANT.x + 1800, GIANT.y + 1100], ['lgWCity', (WC.x0 + WC.x1) / 2, WC.y0 - 200], ['lgTun', TUN.x + 400, (TUN.y0 + TUN.y1) / 2], ['lgGiant', GIANT.x, GIANT.y - 2700], ['lgDesert', DESERT_C[0], DESERT_C[1] - 900], ['lgVillage', VILLAGE_C[0], VILLAGE_C[1] - 600], ['lgLake', LAKE.x, LAKE.y],
     ['lgAirport', (AP.x0 + AP.x1) / 2, GC - 200], ['lgBase', (MB.x0 + MB.x1) / 2, MB.y0 + 300], ['lgBeach', WORLD / 2 + 1400, SHORE - 150],
     ['lgMount', MX, MY - 1150], ['lgMansion', MZ.x0 + 220, MZ.y0 - 110], ['lgBridgeBig', IX + 230, (BR.y1 + BR.y2) / 2], ['lgIsland', IX, IY + 430], ['lgFreeway', FWX + 300, WORLD * .3], ['lgCoast', -3450, 2600], ['lgOcean', WORLD * .75 + 2000, MI1 + 3300], ['lgSeaStrip', WORLD * .25, SHORE + 1450], ['lgSecret', SEC_CX, SEC_Y0 - 700], ...ISLES.map(I => [I.key, I.x, I.y - I.r * .15]), ['lgHighway', WORLD / 2 + 2000, -HW_D - 240]];
 
