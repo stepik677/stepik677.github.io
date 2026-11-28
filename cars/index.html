@@ -4753,9 +4753,9 @@
   }
   const pBase = new THREE.Matrix4(), pTmp = new THREE.Matrix4(), pRot = new THREE.Matrix4(), pOff = new THREE.Matrix4(), pQ = new THREE.Quaternion(), pV = new THREE.Vector3();
   let rageHintShown = false, rageCd = 0, runCd = 0;
-  function knockPerson(pp, sp) {                           // машина сбила человечка — он отлетает, падает и потом встаёт
+  function knockPerson(pp, sp) {                           // машина сбила человечка — он отлетает, падает и больше не встаёт
     const ca = Math.cos(car.angle), sa = Math.sin(car.angle), side = Math.random() < .5 ? -1 : 1;
-    pp.mode = 'fly'; pp.fz = 0; pp.fvz = 110 + Math.min(sp, 420) * .35;
+    pp.dead = true; pp.mode = 'fly'; pp.fz = 0; pp.fvz = 110 + Math.min(sp, 420) * .35;
     pp.fvx = car.vx * .7 - sa * side * 60; pp.fvy = car.vy * .7 + ca * side * 60;
     pp.spin = 8 + Math.random() * 4; pp.fallA = 0; pp.dodge = 0; pp.side = 0;
     pp.yaw = Math.atan2(pp.fvy, pp.fvx);
@@ -4767,7 +4767,7 @@
     const slot = people.find(pp => pp.inactive); if (!slot) return;
     rageCd = 2.5; tc.halt = true; tc.v = 0;
     const lx = Math.sin(tc.h), ly = -Math.cos(tc.h), x = tc.x + lx * 24, y = tc.y + ly * 24;
-    Object.assign(slot, { inactive: false, mode: 'fight', x, y, yaw: Math.atan2(car.y - y, car.x - x), angryT: 25, hitCd: 1, punchT: 0, kos: 0, fallA: 0, downT: 0, driverOf: tc });
+    Object.assign(slot, { inactive: false, dead: false, mode: 'fight', x, y, yaw: Math.atan2(car.y - y, car.x - x), angryT: 25, hitCd: 1, punchT: 0, kos: 0, fallA: 0, downT: 0, driverOf: tc });
     rageHintShown = false; fightT = 10;
     showMsg(t('roadRage'), 2400);
   }
@@ -4789,7 +4789,7 @@
         if (solidAtZ(nx, ny, Math.max(0, pp.fz))) { pp.fvx *= -.3; pp.fvy *= -.3; } else { pp.x = nx; pp.y = ny; }
         pp.fz += pp.fvz * dt; pp.fvz -= 420 * dt; pp.fallA += pp.spin * dt;
         pp.fvx *= 1 - .6 * dt; pp.fvy *= 1 - .6 * dt;
-        if (pp.fz <= 0 && pp.fvz < 0) { pp.fz = 0; pp.mode = 'down'; pp.downT = 3.5; pp.fallA = Math.PI / 2; pp.carHit = true; }
+        if (pp.fz <= 0 && pp.fvz < 0) { pp.fz = 0; pp.mode = 'down'; pp.downT = pp.dead ? 25 : 3.5; pp.fallA = Math.PI / 2; pp.carHit = true; }
         x = pp.x; y = pp.y; yaw = pp.yaw; hop = Math.max(0, pp.fz);
       } else if (pp.mode === 'walk') {
         let h;
@@ -4810,6 +4810,7 @@
       } else if (pp.mode === 'down') {                        // лежит после удара
         pp.downT -= dt; pp.fallA = Math.min(Math.PI / 2, pp.fallA + dt * 9);
         x = pp.x; y = pp.y; yaw = pp.yaw;
+        if (pp.downT <= 0 && pp.dead) { pp.inactive = true; pp.dead = false; pp.mode = 'walk'; continue; }   // полежал — и исчез, не воскресает
         if (pp.downT <= 0) {
           pp.fallA = 0;
           if (pp.carHit) { pp.carHit = false; pp.mode = 'return'; }          // встал, отряхнулся и пошёл дальше
@@ -5060,6 +5061,10 @@
     const vmax = Math.max(270, spec.max * .93);   // чуть медленнее тебя на полной скорости — можно оторваться
     const pSpeed = Math.hypot(car.vx, car.vy);
     let minD = Infinity, seen = false;
+    for (const p of [...chase.cops]) if (p.dead && (p.deadT = (p.deadT || 0) + dt) > 20) {   // убитый полицейский: полежал и исчез, машина осталась брошенной
+      scene.remove(p.officer.root); chase.cops.splice(chase.cops.indexOf(p), 1);
+      wrecks.push({ root: p.m.root, x: p.x, y: p.y, z: p.z || 0, t: 0 });
+    }
     for (const p of chase.cops) {
       const d = Math.hypot(car.x - p.x, car.y - p.y);
       minD = Math.min(minD, d);
@@ -7558,7 +7563,7 @@
       const slot = Math.random() < .55 && people.find(pp => pp.inactive);
       if (slot) {                                              // водитель выскочил и лезет драться
         const lx = Math.sin(a), ly = -Math.cos(a), px = x + lx * 26, py = y + ly * 26;
-        Object.assign(slot, { inactive: false, mode: 'fight', x: px, y: py, yaw: Math.atan2(car.y - py, car.x - px), angryT: 14, hitCd: 1, punchT: 0, kos: 0, fallA: 0, downT: 0, driverOf: { x: px + lx * 300, y: py + ly * 300, halt: true } });
+        Object.assign(slot, { inactive: false, dead: false, mode: 'fight', x: px, y: py, yaw: Math.atan2(car.y - py, car.x - px), angryT: 14, hitCd: 1, punchT: 0, kos: 0, fallA: 0, downT: 0, driverOf: { x: px + lx * 300, y: py + ly * 300, halt: true } });
         fightT = 8; showMsg(t('jackAngry'), 2200);
       } else showMsg(t('jackRun'), 2000);
       relocateTraffic(tc);
@@ -7752,7 +7757,7 @@
     }
     for (const so of soldiers) {
       const alarm2 = so.gang ? !!so.active : alarm;
-      if (so.down > 0) { so.down -= dt; so.p.root.rotation.z = Math.min(Math.PI / 2, so.p.root.rotation.z + dt * 8); if (so.down <= 0) so.p.root.rotation.z = 0; continue; }
+      if (so.down > 0) { so.down -= dt; so.p.root.rotation.z = Math.min(Math.PI / 2, so.p.root.rotation.z + dt * 8); if (so.down > 1e8 && so.down < 1e9 - 25 && !so.gang) so.p.root.visible = false; if (so.down <= 0) so.p.root.rotation.z = 0; continue; }   // убитый солдат не встаёт и потом исчезает
       if (so.ground) {                                        // ходит по базе; при тревоге бежит к тебе
         const dd = Math.hypot(car.x - so.x, car.y - so.y);
         if (alarm2 && dd < 900) { if (dd > 200) { so.tx = car.x; so.ty = car.y; } else { so.tx = so.x; so.ty = so.y; } }
@@ -9570,8 +9575,8 @@
   updateWpnPill();
   function gunWanted(n) { if (gun.wantedCd <= 0) { gun.wantedCd = 1.5; addWanted(n); } }
   // человечек получил пулю — отлетает и падает (потом встанет, как после машины)
-  function shootPerson(pp, dx, dy, push) {
-    pp.mode = 'fly'; pp.fz = 0; pp.fvz = 70 + push * .35;
+  function shootPerson(pp, dx, dy, push) {                  // подстрелил или взорвал — больше не встаёт
+    pp.dead = true; pp.mode = 'fly'; pp.fz = 0; pp.fvz = 70 + push * .35;
     pp.fvx = dx * push; pp.fvy = dy * push;
     pp.spin = 6 + Math.random() * 4; pp.fallA = 0; pp.dodge = 0; pp.side = 0; pp.yaw = Math.atan2(dy, dx);
   }
@@ -9601,8 +9606,8 @@
     emit(tg.x, 14, tg.y, '#ffffff', 1.6, .25, (Math.random() - .5) * 90, Math.random() * 60, (Math.random() - .5) * 90, 0, .9);
     if (tg.kind === 'peer') { window.__pvpHit?.(tg.o.id, W.dmg * mult); return; }   // попал в другого игрока
     if (tg.kind === 'person') { shootPerson(tg.o, ux, uy, W.push * mult); gunWanted(1); }
-    else if (tg.kind === 'cop') { tg.o.odown = 5; tg.o.ofall = 0; gunWanted(1); }
-    else if (tg.kind === 'soldier') { if (tg.o.gang) window.__hitGang?.(tg.o, Math.max(1, Math.round(W.dmg / 9 * mult))); else { tg.o.down = 7; tg.o.p.root.rotation.z = 0; gunWanted(1); } }
+    else if (tg.kind === 'cop') { tg.o.odown = 1e9; tg.o.dead = true; tg.o.ofall = 0; gunWanted(1); }   // застрелен — не встаёт
+    else if (tg.kind === 'soldier') { if (tg.o.gang) window.__hitGang?.(tg.o, Math.max(1, Math.round(W.dmg / 9 * mult))); else { tg.o.down = 1e9; tg.o.p.root.rotation.z = 0; gunWanted(1); } }
     else if (tg.kind === 'car') {
       for (let k = 0; k < 4; k++) emit(tg.x, 10, tg.y, '#ffd54f', 1.2, .2, (Math.random() - .5) * 140, Math.random() * 90, (Math.random() - .5) * 140, 0, 1);
       const was = tg.o.dmg || 0;
@@ -9682,13 +9687,13 @@
       if (d < R) { const J = 520 * (1 - d / R) + 160; crashCar(tc, dx / (d || 1) * J, dy / (d || 1) * J, J * 1.4); tc.kvz = Math.max(tc.kvz || 0, 300 * (1 - d / R) + 140); damageCar(tc, 260 * (1 - d / R) + 40); hit = true; }
     }
     for (const c of [...chase.cops]) {
-      if (c.mode !== 'drive' && Math.hypot(c.ox - x, c.oy - y) < R) { c.odown = 6; c.ofall = 0; hit = true; }
+      if (c.mode !== 'drive' && Math.hypot(c.ox - x, c.oy - y) < R) { c.odown = 1e9; c.dead = true; c.ofall = 0; hit = true; }
       const d = Math.hypot(c.x - x, c.y - y);
       if (d < R) { c.v = -200; c.rev = 1.2; damageCop(c, 260 * (1 - d / R) + 40); hit = true; }   // полицейскую машину отбрасывает
     }
     const pd = Math.hypot(car.x - x, car.y - y);
     if (pd < 90) { if (car.onFoot) hurtPlayer(35 * (1 - pd / 90) + 10, x, y); else { car.vx += (car.x - x) / (pd || 1) * 250; car.vy += (car.y - y) / (pd || 1) * 250; } }
-    for (const so of soldiers) if (Math.hypot(so.x - x, so.y - y) < R && !(so.down > 0)) { so.down = 7; so.p.root.rotation.z = 0; hit = true; }
+    for (const so of soldiers) if (Math.hypot(so.x - x, so.y - y) < R && !(so.down > 0)) { so.down = 1e9; so.p.root.rotation.z = 0; hit = true; }
     if (src !== 'enemy') gunWanted(hit ? 2 : 1);
   }
   // ---------- взрывы машин ----------
