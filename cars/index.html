@@ -7489,13 +7489,89 @@
   }
   const base = { alerted: false, spawnT: 0 };
   const bombs = [], bombGeo = new THREE.CapsuleGeometry(2.4, 8, 4, 8).rotateZ(Math.PI / 2), bombMat = new THREE.MeshStandardMaterial({ color: '#3b4a2f', roughness: .6, metalness: .3 });
-  let bombCd = 0;
+  let bombCd = 0, bombsLeft = 10, bombReloadT = 0;
+  const BOMB_MAX = 10;                                         // в самолёте только 10 бомб — потом перезарядка на аэродроме
+  const onAirfield = (x, y) => (x > AP.x0 - 200 && x < AP.x1 + 200 && y > AP.y0 - 200 && y < AP.y1 + 200) || (x > AF.x0 - 300 && x < AF.x1 + 300 && y > AF.y0 - 400 && y < AF.y1 + 400) || (x > MB.x0 && x < MB.x1 && y > MB.y0 && y < MB.y1);
   function dropBomb() {
     if (bombCd > 0) return; bombCd = .35;
+    if (bombsLeft <= 0) { showMsg(t('bombEmpty'), 2500); bombCd = 1.5; return; }
+    bombsLeft--; showMsg(bombsLeft ? t('bombLeft', { n: bombsLeft, m: BOMB_MAX }) : t('bombLast'), bombsLeft ? 1100 : 3500);
     const m = new THREE.Mesh(bombGeo, bombMat); m.rotation.y = -car.angle; m.position.set(car.x, car.z + 4, car.y); scene.add(m);
     const A = window.__aim;
     bombs.push({ m, x: car.x, y: car.y, z: car.z + 4, vx: car.vx * .9, vy: car.vy * .9, vz: (car.fly ? car.fly.vz : 0) - 10, tx: A && A.on ? A.x : null, ty: A && A.on ? A.y : 0, tz: A && A.on ? A.z : 0 });   // с прицелом — бомба наводится на красный круг
   }
+  // ---- после бомбы: воронка, пожар, потом приезжает ремонтная бригада и чинит дорогу ----
+  const sites = [], craterMat = new THREE.MeshBasicMaterial({ color: '#1b1612', transparent: true, opacity: .9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const craterGeo = new THREE.CircleGeometry(34, 20).rotateX(-Math.PI / 2), coneGeo = new THREE.ConeGeometry(3, 9, 8), coneMat = new THREE.MeshStandardMaterial({ color: '#ff6d00', roughness: .6 });
+  const crewSpec = () => ({ ...CARS.find(c => c.id === 'bronevik'), color: '#f57c00', name: '' });
+  function bombSite(x, y, z) {
+    for (const S of sites) if (Math.hypot(S.x - x, S.y - y) < 60) { S.fire = Math.max(S.fire, 14); return; }   // рядом уже горит — просто горит дольше
+    if (sites.length >= 6) removeSite(sites[0]);                                            // много воронок сразу не копим
+    const g = new THREE.Group(); scene.add(g);
+    const cr = new THREE.Mesh(craterGeo, craterMat.clone()); cr.position.set(x, z + .4, y); cr.scale.setScalar(.8 + Math.random() * .4); g.add(cr);
+    // откуда приедет грузовик: ищем свободный прямой путь
+    let from = null;
+    for (let k = 0; k < 8 && !from; k++) {
+      const a = (k * Math.PI / 4) + (x + y) % 1, ca = Math.cos(a), sa = Math.sin(a); let ok = true;
+      for (let r = 70; r <= 480 && ok; r += 30) { const qx = x + ca * r, qy = y + sa * r; if (solidAtZ(qx, qy, groundHeight(qx, qy, z + 30) + 2) || (!inCity(qx, qy) && terrainH(qx, qy) < SEA + 2)) ok = false; }
+      if (ok) from = [x + ca * 480, y + sa * 480];
+    }
+    sites.push({ x, y, z, g, cr, t: 0, fire: 14, from, truck: null, crew: [], cones: [], stage: 0 });
+  }
+  function removeSite(S) {
+    scene.remove(S.g); if (S.truck) scene.remove(S.truck.root); for (const w of S.crew) scene.remove(w.root);
+    sites.splice(sites.indexOf(S), 1);
+  }
+  function updateBombSites(dt) {
+    const now = performance.now() / 1000;
+    for (const S of [...sites]) {
+      S.t += dt; S.fire -= dt;
+      const near = Math.hypot(car.x - S.x, car.y - S.y) < 2500;
+      if (S.fire > 0 && near && Math.random() < dt * 30) {                  // огонь и чёрный дым
+        const r = 22 * S.cr.scale.x;
+        emit(S.x + (Math.random() - .5) * r, S.z + 3, S.y + (Math.random() - .5) * r, Math.random() < .5 ? '#ff6d00' : '#ffca28', 4 + Math.random() * 4, .6 + Math.random() * .4, (Math.random() - .5) * 20, 40 + Math.random() * 40, (Math.random() - .5) * 20, 8, .9);
+        if (Math.random() < .4) emit(S.x + (Math.random() - .5) * r, S.z + 18, S.y + (Math.random() - .5) * r, '#2b2b2b', 9, 2.2, (Math.random() - .5) * 15, 45 + Math.random() * 25, (Math.random() - .5) * 15, 22, .55);
+      }
+      if (S.stage === 0 && S.t > 5) {                                       // выехала ремонтная бригада
+        S.stage = 1; const sp = crewSpec(), m = buildVehicle(sp); if (m.driver) m.driver.visible = true; scene.add(m.root);
+        const st = S.from || [S.x + 70, S.y]; S.truck = { root: m.root, x: st[0], y: st[1], dx: S.x, dy: S.y };
+        if (Math.hypot(car.x - S.x, car.y - S.y) < 1500) showMsg(t('bombCrew'), 2600);
+      }
+      if (S.truck && S.stage === 1) {                                       // едет к воронке, встаёт рядом
+        const T = S.truck, ex = S.x + (T.x - S.x) * 0, ax = (S.from ? S.from[0] : S.x + 70) - S.x, ay = (S.from ? S.from[1] : S.y) - S.y, al = Math.hypot(ax, ay) || 1;
+        const px = S.x + ax / al * 70, py = S.y + ay / al * 70, mx = px - T.x, my = py - T.y, md = Math.hypot(mx, my);
+        if (md > 4) { const v = Math.min(md, 170 * dt); T.x += mx / md * v; T.y += my / md * v; T.root.rotation.y = -Math.atan2(my, mx); }
+        else {                                                              // приехали: выходят рабочие, ставят конусы
+          S.stage = 2; S.fire = Math.min(S.fire, 0); S.work = 0;
+          for (let k = 0; k < 3; k++) {
+            const w = buildPerson('#ff6d00', '#ffd600', '#37474f', pickR(['#f1c27d', '#e0ac69', '#c68642'])); w.root.visible = true; scene.add(w.root);
+            const a = k / 3 * Math.PI * 2 + .5; w.wx = S.x + Math.cos(a) * 30; w.wy = S.y + Math.sin(a) * 30; w.root.position.set(w.wx, groundHeight(w.wx, w.wy, S.z + 10), w.wy); w.root.rotation.y = -Math.atan2(S.y - w.wy, S.x - w.wx); S.crew.push(w);
+          }
+          for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2, c = new THREE.Mesh(coneGeo, coneMat); c.position.set(S.x + Math.cos(a) * 48, groundHeight(S.x + Math.cos(a) * 48, S.y + Math.sin(a) * 48, S.z + 10) + 4.5, S.y + Math.sin(a) * 48); S.g.add(c); }
+          if (Math.hypot(car.x - S.x, car.y - S.y) < 1500) showMsg(t('bombFix'), 2600);
+        }
+        T.root.position.set(T.x, groundHeight(T.x, T.y, S.z + 30), T.y);
+      }
+      if (S.stage === 2) {                                                  // чинят: машут руками, воронка тает
+        S.work += dt;
+        S.crew.forEach((w, k) => { const sw = Math.sin(now * 9 + k * 2); w.limbs[3].rotation.z = 1.2 + sw * .7; w.limbs[2].rotation.z = .6 - sw * .4; });
+        S.cr.material.opacity = Math.max(0, .9 * (1 - S.work / 22));
+        if (S.work > 22) {                                                  // дорога как новая — уезжают
+          S.stage = 3; for (const w of S.crew) scene.remove(w.root); S.crew = [];
+          for (const c of [...S.g.children]) if (c !== S.cr) S.g.remove(c);
+          if (Math.hypot(car.x - S.x, car.y - S.y) < 1500) showMsg(t('bombFixed'), 2200);
+        }
+      }
+      if (S.stage === 3) {
+        const T = S.truck, gx = S.from ? S.from[0] : S.x + 600, gy = S.from ? S.from[1] : S.y, mx = gx - T.x, my = gy - T.y, md = Math.hypot(mx, my);
+        if (md < 10) { removeSite(S); continue; }
+        const v = Math.min(md, 190 * dt); T.x += mx / md * v; T.y += my / md * v; T.root.rotation.y = -Math.atan2(my, mx);
+        T.root.position.set(T.x, groundHeight(T.x, T.y, S.z + 30), T.y);
+      }
+      if (S.t > 120) removeSite(S);                                         // на всякий случай не висит вечно
+    }
+  }
+  window.__bombSite = bombSite;
   const shells = [];                                          // снаряды танков
   const shellGeo = new THREE.SphereGeometry(2.6, 8, 6), shellMat = new THREE.MeshBasicMaterial({ color: '#ffcc80' });
   function milZone() { return base.alerted && car.x > MB.x0 - 2500 && car.x < MB.x1 + 2500 && car.y > MB.y0 - 2000 && car.y < MB.y1 + 2500; }
@@ -7509,6 +7585,10 @@
     if (!inBase && wanted === 0) base.alerted = false;
     const spd = Math.hypot(car.vx, car.vy);
     bombCd -= dt;
+    if (bombsLeft < BOMB_MAX && spec.bombs && !car.onFoot && Math.hypot(car.vx, car.vy) < 40 && (car.z || 0) - groundHeight(car.x, car.y, car.z) < 5 && onAirfield(car.x, car.y)) {
+      bombReloadT += dt; if (bombReloadT > 2) { bombsLeft = BOMB_MAX; bombReloadT = 0; showMsg(t('bombReload', { n: BOMB_MAX }), 2500); }   // сел на аэродроме — подвезли бомбы
+    } else bombReloadT = 0;
+    updateBombSites(dt);
     for (let i = bombs.length - 1; i >= 0; i--) {                    // падающие бомбы
       const b = bombs[i]; b.vz -= 330 * dt; b.vx *= 1 - .15 * dt; b.vy *= 1 - .15 * dt;
       if (b.tx !== null && b.tx !== undefined) {                                      // управляемая бомба: подруливаем так, чтобы упасть в прицел
@@ -7517,7 +7597,12 @@
       }
       const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt, nz = b.z + b.vz * dt;
       b.m.rotation.z = Math.atan2(b.vz, Math.hypot(b.vx, b.vy) + 1);
-      if (nz <= groundHeight(nx, ny, nz) + 2 || solidAtZ(nx, ny, nz) || nz < SEA) { explode(nx, ny, Math.max(SEA, nz - 6)); window.__pvpBlast?.(nx, ny); scene.remove(b.m); bombs.splice(i, 1); continue; }
+      if (nz <= groundHeight(nx, ny, nz) + 2 || solidAtZ(nx, ny, nz) || nz < SEA) {
+        const bz = Math.max(SEA, nz - 6); explode(nx, ny, bz); window.__pvpBlast?.(nx, ny); scene.remove(b.m); bombs.splice(i, 1);
+        if (nz >= SEA) bombSite(nx, ny, groundHeight(nx, ny, nz + 4));     // воронка, пожар и ремонтники
+        window.__bombSend?.(nx, ny, bz);                                       // другие игроки увидят взрыв и кто сбросил
+        continue;
+      }
       b.x = nx; b.y = ny; b.z = nz; b.m.position.set(nx, nz, ny);
     }
     if (mbRadar) mbRadar.rotation.y += dt * 1.6;
@@ -8083,6 +8168,13 @@
     for (const c of net.mq) if (c.ok && c.ws.readyState === 1) { try { c.ws.send(mqPacket(0x30, body)); } catch (e) {} }
   }
   setInterval(() => { for (const c of net.mq) if (c.ok && c.ws.readyState === 1) c.ws.send(new Uint8Array([0xc0, 0])); }, 20000);   // «я жив»
+  window.__bombSend = (x, y, z) => mqPublish(JSON.stringify({ bomb: { x: Math.round(x), y: Math.round(y), z: Math.round(z) } }));   // моя бомба — всем
+  window.__onBomb = (id, b, nm) => {                                    // чужая бомба: взрыв, воронка, кто сбросил
+    if (![b.x, b.y, b.z].every(Number.isFinite)) return;
+    window.__explodeAt?.(b.x, b.y, b.z);
+    if (b.z >= SEA) window.__bombSite?.(b.x, b.y, groundHeight(b.x, b.y, b.z + 10));
+    if (Math.hypot(car.x - b.x, car.y - b.y) < 5000) showMsg(t('bombBy', { n: nm || '?' }), 3000);
+  };
   function onMqMessage(topic, text) {
     if (topic.startsWith('mashinki-xfer/')) { window.__xfMsg?.(topic, text); return; }   // перенос данных между устройствами
     const id = topic.split('/').pop();
@@ -8093,6 +8185,7 @@
     if (m.chat && typeof m.chat === 'object') { window.__onChat?.(id, m.chat); return; }
     if (m.abuse && typeof m.abuse === 'object') { window.__onAbuse?.(id, m.abuse); return; }
     if (m.pvp && typeof m.pvp === 'object') { window.__onPvp?.(id, m.pvp); return; }
+    if (m.bomb && typeof m.bomb === 'object') { window.__onBomb?.(id, m.bomb, cleanName(net.mqPeers.get(id)?.presence?.nm || '')); return; }
     if (m.bye) { const old = net.mqPeers.get(id); if (old) { net.mqPeers.delete(id); showMsg(t('netLeft', { n: cleanName(old.presence.nm) }), 1800); dropRemote(id); renderNet(); } return; }
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
     const isNew = !net.mqPeers.has(id);
@@ -8595,6 +8688,12 @@
   Object.entries({
     ru: { carWater: '🌊 Машина вязнет в воде — дальше глубоко! Сдай назад, чтобы выехать.', swimHint: '🏊 Плывёшь! Пробел / ▼ — нырнуть, отпусти — всплыть.', airLow: '🫧 Кончается воздух — всплывай!', drownKO: '🌊 Захлебнулся… очнулся дома.' },
     en: { carWater: '🌊 The car is stuck in the water — it gets deep ahead! Reverse to drive out.', swimHint: '🏊 You are swimming! Space / ▼ — dive, release — swim up.', airLow: '🫧 Running out of air — swim up!', drownKO: '🌊 You ran out of air… woke up at home.' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  Object.entries({
+    ru: { bombLeft: '💣 Бомб осталось: {n} / {m}', bombLast: '💣 Это была последняя бомба! Сядь на аэродроме — подвезут новые.', bombEmpty: '💣 Бомбы кончились! Приземлись на аэродроме и остановись.',
+      bombReload: '💣 Самолёт перезаряжен: {n} бомб', bombCrew: '🚧 К месту взрыва едет ремонтная бригада', bombFix: '👷 Ремонтники чинят дорогу', bombFixed: '✅ Дорогу починили', bombBy: '💥 {n} сбросил бомбу!' },
+    en: { bombLeft: '💣 Bombs left: {n} / {m}', bombLast: '💣 That was the last bomb! Land at an airfield to reload.', bombEmpty: '💣 Out of bombs! Land at an airfield and stop.',
+      bombReload: '💣 Plane reloaded: {n} bombs', bombCrew: '🚧 A repair crew is on the way to the blast', bombFix: '👷 The workers are fixing the road', bombFixed: '✅ The road is fixed', bombBy: '💥 {n} dropped a bomb!' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   const PV_PRIZE = 500000, PV_TEAM_PRIZE = 1000000, PV_PERIOD = AB_DUR / 3, TEAMS = ['🔴', '🔵', '🟢'];
   const pv = { bid: null, phase: 0, hp: 100, alive: new Map(), names: new Map(), team: new Map(), cd: new Map(), seen: new Set(), killed: false, done: false, paid: false };
@@ -9445,6 +9544,7 @@
     shake = Math.max(shake, 1.2);
   }
   window.__jetFire = jetFire;
+  window.__explodeAt = (x, y, z) => explode(x, y, z, 'enemy');
   function explode(x, y, z, src) {
     shake = Math.max(shake, 6);
     boomLight.position.set(x, z + 20, y); boomLight.intensity = 9;
