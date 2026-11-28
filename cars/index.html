@@ -1151,7 +1151,15 @@
   const WORLD = NB * STEP * T + ROAD_W;      // 7232
   // ================== Мир за городом: шоссе, горы, аэропорт, военная база, пляж ==================
   const MI0 = -4400, MI1 = WORLD + 4800;                      // главный остров (город — в его середине)
-  const F0 = -10500, F1 = WORLD + 25500, FS = F1 - F0;        // весь мир: океан с островами (на юго-востоке — Таинственный остров)
+  const F0 = -18000, F1 = WORLD + 25500, FS = F1 - F0;        // весь мир: океан с островами (на юго-востоке — Таинственный остров)
+  // большой остров: к старой земле добавлены западные земли — горы с горой «Великан», пустыня на северо-западе, деревня с полями и озеро на юго-западе
+  const WX0 = -14500, WY0 = -9000, WY1 = WORLD + 3000;         // западные земли: x от WX0 до -3000, y от WY0 до WY1
+  const GIANT = { x: -10000, y: 2500, h: 1500 };               // гора «Великан» — самая высокая на острове
+  const LAKE = { x: -9500, y: 11500, r: 1000 };                // озеро
+  const DESERT_C = [-11500, -6500], VILLAGE_C = [-12200, 9700];  // посёлок в пустыне и деревня
+  const coastWob = t => 520 * Math.sin(t * .00083 + .7) + 260 * Math.sin(t * .0021 + 2.1);   // неровный берег
+  const desertK = (x, y) => sstep(-1500, -3500, y) * sstep(-4500, -6200, x);          // насколько это пустыня (0…1)
+  const farmK = (x, y) => sstep(7600, 9200, y) * sstep(-4500, -6200, x);              // насколько это деревенские поля
   // ---------- Таинственный остров: далеко в океане, вдвое меньше главного, с городом — копией центра нашего города ----------
   const SEC_A = 3, SEC_NB = 5;                                 // копируем кварталы 3…7 по обеим осям (центр города, без домов игроков и магазинов)
   const SEC_S = SEC_NB * STEP * T + ROAD_W;                     // сторона города: 5 кварталов
@@ -1178,7 +1186,7 @@
     { key: 'isMalta', x: -7400, y: WORLD + 6300, r: 1500, kind: 'malta', park: 'skMalta' },
     { key: 'isCyprus', x: WORLD + 7900, y: 6200, r: 1700, kind: 'cyprus', park: 'skCyprus' },
     { key: 'isFiji', x: 3000, y: WORLD + 7400, r: 1300, kind: 'fiji', park: 'skFiji' },
-    { key: 'isCosta', x: -7800, y: 3000, r: 1900, kind: 'costa', park: 'skCosta' },
+    { key: 'isCosta', x: 600, y: -10800, r: 1900, kind: 'costa', park: 'skCosta' },          // отодвинут на север: на старом месте теперь горы
     { key: 'isIceland', x: 5600, y: -8000, r: 2000, kind: 'iceland', park: 'skIceland' },
   ];
   function isleH(I, x, y) {                                   // остров + огромная ровная площадка скейт-парка почти на весь остров
@@ -1259,7 +1267,24 @@
   function rawH(x, y) {
     const wk = sstep(-1300, -2300, x); if (wk <= 0) return 0;
     const d2 = (x - MX) ** 2 + (y - MY) ** 2;
-    return wk * (780 * Math.exp(-d2 / (2 * 820 * 820)) + 70 + 60 * Math.sin(x * .0023 + 1.3) * Math.cos(y * .0019) + 45 * Math.sin(y * .0041 + x * .001));
+    let h = wk * (780 * Math.exp(-d2 / (2 * 820 * 820)) + 70 + 60 * Math.sin(x * .0023 + 1.3) * Math.cos(y * .0019) + 45 * Math.sin(y * .0041 + x * .001));
+    if (x < -4000) {                                          // западные горы: хребет и гора «Великан»
+      const g2 = (x - GIANT.x) ** 2 + (y - GIANT.y) ** 2;
+      h += GIANT.h * Math.exp(-g2 / (2 * 1250 * 1250)) * sstep(-4000, -6000, x);
+      for (const [rx, ry, rh] of [[-12600, -1200, 620], [-11800, 400, 760], [-8300, 5000, 700], [-7200, 6600, 520], [-12800, 5200, 560], [-6600, -300, 430]])
+        h += rh * Math.exp(-((x - rx) ** 2 + (y - ry) ** 2) / (2 * 900 * 900)) * sstep(-4000, -6000, x);
+      h += 40 * Math.sin(x * .0057 + y * .0031) * Math.cos(y * .0047);           // скалы и складки
+      const D = desertK(x, y); if (D > 0) h = h * (1 - D) + D * (16 + 11 * Math.sin(x * .0041) * Math.cos(y * .0031) + 6 * Math.sin(x * .011 + y * .007));   // пустыня с барханами
+      const C = farmK(x, y); if (C > 0) h = h * (1 - C) + C * (24 + 9 * Math.sin(x * .0019) * Math.cos(y * .0024));   // ровные поля
+      const dl = Math.hypot(x - LAKE.x, y - LAKE.y);           // озеро — чаша ниже уровня моря, вода в ней своя
+      if (dl < LAKE.r + 400) { const bowl = dl < LAKE.r ? -36 * (1 - (dl / LAKE.r) ** 2) - 5 : -5 + (h + 5) * sstep(LAKE.r, LAKE.r + 400, dl); h = dl < LAKE.r ? bowl : Math.min(h, bowl); }
+    }
+    return h;
+  }
+  function landE(x, y) {                                      // насколько глубоко точка внутри большого острова (меньше нуля — море)
+    const eCore = Math.min(x - MI0, MI1 - x, y - MI0);
+    const eWest = Math.min(x - WX0 - coastWob(y), -3000 - x, y - WY0 - coastWob(x * 1.3), WY1 + coastWob(x) * .6 - y);
+    return Math.max(eCore, eWest);
   }
   const SEA = -3, SHORE = WORLD + 1550;                       // уровень моря и где начинается вода
   const IX = Math.round(WORLD * .72), IY = SHORE + 2300;      // Остров Чаек — к нему ведёт длинный мост
@@ -1274,9 +1299,9 @@
     if (x > -300 && y > -300 && x < WORLD + 300 && y < WORLD + 300) return 0;
     let h = rawH(x, y);
     if (h > 0) { const dh = Math.abs(hwDist(x, y)); if (dh < 480) h *= sstep(190, 480, dh); }
-    if (y > SHORE) h = Math.min(h, -(y - SHORE) * .07);
+    if (y > SHORE && x > -3200) h = Math.min(h, -(y - SHORE) * .07);
     { const d = Math.hypot(x - IX, y - IY); if (d < 1100) h = Math.max(h, d < 480 ? 42 : 42 - (d - 480) * .24); }
-    const e = Math.min(x - MI0, MI1 - x, y - MI0);
+    const e = landE(x, y);
     if (e < 800) { const k = sstep(0, 800, e); h = h * k - 60 * (1 - k); }
     if (x > -900 && x < 11100 && y > -4540 && y < -1200) h = Math.max(h, 0);   // военная база стала больше — насыпная земля у моря
     if (h < 0) { const I = isleAt(x, y); if (I) h = Math.max(h, isleH(I, x, y)); }
@@ -1314,7 +1339,19 @@
   const COAST_PTS = catmull([[-HW_D, WORLD - 500], [-1800, WORLD + 150], [-3000, WORLD + 380], [-3850, WORLD - 300], [-3960, WORLD - 1800], [-3820, 7300],
     [-3960, 5100], [-3830, 3200], [-3960, 1500], [-3700, -300], [-3000, -1500], [-2000, -1750], [-1300, -850], [-HW_D, -100]], 50);   // прибрежное шоссе
   smoothRoad(COAST_PTS, 6, false);
-  const RD_PTS = [...MR_PTS, ...COAST_PTS];
+  // новые дороги западных земель: серпантин на «Великан», шоссе в пустыню, дорога в деревню у озера
+  const GIANT_PTS = [];
+  {
+    for (let x = -3960; x > GIANT.x + 2300; x -= 60) GIANT_PTS.push([x, GIANT.y]);          // от прибрежного шоссе на запад, между хребтами
+    const turns = 3, th1 = Math.PI * 2 * turns;
+    for (let th = 0; th < th1;) { const r = 2300 - 2050 * th / th1; GIANT_PTS.push([GIANT.x + r * Math.cos(th), GIANT.y + r * Math.sin(th)]); th += 60 / r; }   // спираль до вершины
+    smoothRoad(GIANT_PTS, 0, true);
+  }
+  const DESERT_PTS = catmull([[-3700, -300], [-4800, -1900], [-6200, -3600], [-8200, -5200], [-10200, -6200], [DESERT_C[0], DESERT_C[1] + 220], [-13000, -5600], [-13400, -3400]], 60);
+  smoothRoad(DESERT_PTS, 6, false);
+  const VILLAGE_PTS = catmull([[-3960, 7300], [-5200, 8300], [-7000, 9300], [-8800, 9900], [-10800, 9950], [VILLAGE_C[0], VILLAGE_C[1] + 260], [-13400, 11200], [-12600, 12900], [-10600, 13100]], 60);
+  smoothRoad(VILLAGE_PTS, 6, false);
+  const RD_PTS = [...MR_PTS, ...COAST_PTS, ...GIANT_PTS, ...DESERT_PTS, ...VILLAGE_PTS];
   const MR_GRID = new Map(), MRC = 200;
   RD_PTS.forEach((p, i) => { const k = Math.floor(p[0] / MRC) * 100003 + Math.floor(p[1] / MRC); if (!MR_GRID.has(k)) MR_GRID.set(k, []); MR_GRID.get(k).push(i); });
   function mrNear(x, y) {                                     // ближайшая точка горной дороги: [расстояние, высота дороги]
@@ -5351,7 +5388,7 @@
   const noiseFill = (g, w, h, base, cols, n) => { g.fillStyle = base; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { g.fillStyle = cols[i % cols.length]; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } };
   // --- земля острова: холмы, гора, пляж, дно моря ---
   {
-    const SEG = 600, geo = new THREE.PlaneGeometry(FS, FS, SEG, SEG); geo.rotateX(-Math.PI / 2);
+    const SEG = IS_TOUCH ? 600 : 700, geo = new THREE.PlaneGeometry(FS, FS, SEG, SEG); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, cols = new Float32Array(pos.count * 3), col = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i) + F0 + FS / 2, y = pos.getZ(i) + F0 + FS / 2;
@@ -5363,6 +5400,8 @@
       if (h < SEA - 2) col.set('#c9b27a').lerp(new THREE.Color('#8f7f58'), Math.min(1, -h / 60));
       else if (inSecIsle(x, y)) { if (h < 12) col.set('#eadbb0'); else col.set('#5f9a40').lerp(new THREE.Color('#4c8a35'), n); }
       else if (y > WORLD + 1100 && h < 25) col.set('#e3cf98');
+      else if (desertK(x, y) > .5 && h < 140) col.set('#dcc38a').lerp(new THREE.Color('#caa86c'), n);                  // пустыня
+      else if (farmK(x, y) > .5 && h < 70 && h > 2) col.set(['#8bc34a', '#cddc39', '#a5d66a', '#c9b45a', '#7cb342'][((Math.floor(x / 420) * 7 + Math.floor(y / 380) * 13) % 5 + 5) % 5]);   // поля
       else if (h > 690) col.set('#f2f4f6');
       else if (h > 470) col.set('#8d877c').lerp(new THREE.Color('#6f6a60'), n);
       else if (h > 170) col.set('#4f7a36').lerp(new THREE.Color('#3f6a2c'), n);
@@ -6579,6 +6618,7 @@
   }
   // --- прибрежное шоссе (запад) и набережная вдоль пляжа ---
   ribbon(COAST_PTS, 120, roadMat, 160, 1.2);
+  ribbon(GIANT_PTS, 110, roadMat, 160, 1.2); ribbon(DESERT_PTS, 140, roadMat, 160, 1.2); ribbon(VILLAGE_PTS, 120, roadMat, 160, 1.2);   // дороги западных земель
   const PROM_PTS = []; for (let x = -600; x <= WORLD + 600; x += 60) PROM_PTS.push([x, SHORE - 350 + (Math.abs(x - IX) < 400 ? 0 : Math.sin(x / 700) * 28), 0]);
   ribbon(PROM_PTS, 120, roadMat, 160, .4);
   // карта: эстакада и мост поверх города
@@ -6769,7 +6809,7 @@
     seaPad(GC - 1700, SHORE + 950, 240, 240, true, false);           // у пляжа
     seaPad(GC + 2150, SHORE + 1050, 240, 240, true, false);
     seaPad(WORLD * .25, SHORE + 1700, 200, 1500, true, true);        // плавучая взлётная полоса — для самолётов
-    seaPad(MI0 - 650, 6800, 240, 240, true, false);                  // у западного берега
+    seaPad(WX0 - 1200, 6800, 240, 240, true, false);                 // у нового западного берега
     seaPad(MI1 + 700, GC + 3000, 240, 240, true, false);             // у берега за аэропортом
   }
 
@@ -6795,6 +6835,87 @@
     placeParked('lainer', AP.x0 + 2460, 3420, Math.PI, 'airport', { color: '#eceff1', color2: '#455a64' });                      // в ремонтном ангаре
     placeParked('strela', AP.x0 + 2350, 7400, Math.PI, 'airport'); placeParked('strela', AP.x0 + 2350, 7750, Math.PI, 'airport');   // бизнес-джеты у VIP-терминала
     placeParked('kukuruznik', AP.x0 + 2350, 8050, Math.PI, 'airport'); placeParked('strekoza', AP.x0 + 2550, 8210, 0, 'airport');
+  }
+  // ---------- западные земли: лес на горах, кактусы, посёлок в пустыне, деревня, вершина «Великана» ----------
+  const WEST_SPIN = [];
+  {
+    const onRoad = (x, y, m) => mrNear(x, y)[0] < m;
+    const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Yax = new THREE.Vector3(0, 1, 0);
+    const inst = (geo, mat, list, scale) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((p, i) => { M4.compose(P.set(p[0], p[2], p[1]), Q.setFromAxisAngle(Yax, p[3] || 0), S.setScalar(scale * (p[4] || 1))); m.setMatrixAt(i, M4); }); m.castShadow = true; scene.add(m); return m; };
+    // лес на склонах западных гор
+    const pines = [];
+    for (let tries = 0; pines.length < (IS_TOUCH ? 1800 : 3600) && tries < 60000; tries++) {
+      const x = WX0 + 300 + Math.random() * (-4200 - WX0 - 300), y = WY0 + 300 + Math.random() * (WY1 - WY0 - 600);
+      if (desertK(x, y) > .3 || farmK(x, y) > .4 || landE(x, y) < 300) continue;
+      const h = terrainH(x, y); if (h < 30 || h > 1050) continue;
+      if (onRoad(x, y, 140)) continue;
+      pines.push([x, y, h, Math.random() * 6, .8 + Math.random() * .6]);
+    }
+    const pineTop = new THREE.ConeGeometry(14, 46, 7).translate(0, 38, 0), trunk = new THREE.CylinderGeometry(2.5, 3, 16, 6).translate(0, 8, 0);
+    inst(pineTop, new THREE.MeshStandardMaterial({ color: '#2e5a2a', roughness: 1, flatShading: true }), pines, 1);
+    inst(trunk, new THREE.MeshStandardMaterial({ color: '#5d4037', roughness: 1 }), pines, 1);
+    // кактусы в пустыне
+    const cacti = [];
+    for (let tries = 0; cacti.length < 420 && tries < 20000; tries++) {
+      const x = WX0 + 400 + Math.random() * (-5000 - WX0), y = WY0 + 400 + Math.random() * (-2500 - WY0);
+      if (desertK(x, y) < .8 || landE(x, y) < 300 || onRoad(x, y, 120) || Math.hypot(x - DESERT_C[0], y - DESERT_C[1]) < 700) continue;
+      cacti.push([x, y, terrainH(x, y), Math.random() * 6, .7 + Math.random() * .7]);
+    }
+    const cactM = new THREE.MeshStandardMaterial({ color: '#3f8f3a', roughness: .8 });
+    inst(new THREE.CylinderGeometry(4, 4.5, 34, 8).translate(0, 17, 0), cactM, cacti, 1);
+    inst(new THREE.CylinderGeometry(2.6, 2.6, 14, 6).translate(9, 20, 0), cactM, cacti, 1);
+    inst(new THREE.CylinderGeometry(2.6, 2.6, 10, 6).translate(-8, 15, 0), cactM, cacti, 1);
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .8, ...o });
+    const at = (x, y) => terrainH(x, y);
+    const sign = (text, x, y, z, w, h, rot, bg, fg) => {
+      const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w); const g = c.getContext('2d');
+      g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); g.fillStyle = fg; g.font = `bold ${Math.round(c.height * .55)}px "Segoe UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, c.width / 2, c.height / 2 + 2);
+      const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+      for (const r of [rot, rot + Math.PI]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tx })); m.position.set(x, z, y); m.rotation.y = r; scene.add(m); }
+      for (const dx of [-w / 2 + 3, w / 2 - 3]) { const post = new THREE.Mesh(new THREE.BoxGeometry(2, z, 2), M('#6d4c41')); post.position.set(x + Math.cos(rot) * dx, z / 2, y - Math.sin(rot) * dx); scene.add(post); }
+    };
+    // посёлок в пустыне: глиняные дома, заправка с навесом, водонапорная башня
+    {
+      const [cx, cy] = DESERT_C, adobe = [M('#d7b98c'), M('#c9a57a'), M('#e0c9a3')];
+      for (const [dx, dy, w, h, H] of [[-420, -260, 90, 70, 34], [-260, -300, 70, 80, 28], [-80, -280, 100, 70, 40], [120, -290, 80, 80, 30], [300, -270, 90, 70, 36], [-350, 520, 80, 70, 30], [-150, 540, 110, 80, 38], [200, 520, 90, 80, 32]])
+        { const x = cx + dx, y = cy + dy; box(x, y, w, h, H, adobe[(dx + dy) & 1 ? 1 : 0], at(x + w / 2, y + h / 2) - 2); box(x - 4, y - 4, w + 8, h + 8, 3, M('#8d6e63'), at(x + w / 2, y + h / 2) + H - 2, false); }
+      const gx = cx + 520, gy = cy + 40, gh = at(gx, gy);
+      box(gx - 70, gy - 50, 140, 100, 3, M('#eceff1'), gh + 34, false);                                  // навес заправки
+      for (const [ox, oy] of [[-60, -40], [56, -40], [-60, 36], [56, 36]]) box(gx + ox, gy + oy, 5, 5, 34, M('#b0bec5'), gh);
+      for (const ox of [-25, 25]) box(gx + ox - 5, gy - 6, 10, 12, 16, M('#e53935'), gh);              // колонки
+      box(gx + 90, gy - 40, 80, 70, 26, M('#fafafa'), gh);                                              // магазинчик
+      sign('⛽ ЗАПРАВКА', gx, gy - 60, gh + 52, 90, 18, 0, '#e53935', '#ffffff');
+      const wt = cx - 600, wty = cy + 150, wh = at(wt, wty);
+      for (const [ox, oy] of [[-14, -14], [14, -14], [-14, 14], [14, 14]]) box(wt + ox - 2, wty + oy - 2, 4, 4, 70, M('#6d4c41'), wh);
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 30, 16), M('#90a4ae', { metalness: .5 })); tank.position.set(wt, wh + 85, wty); scene.add(tank);
+      sign('🏜 ПОСЁЛОК ПЕСЧАНЫЙ', cx, cy + 140, at(cx, cy + 140) + 30, 160, 24, 0, '#795548', '#fff3e0');
+    }
+    // деревня: дома с красными крышами, амбар, мельница
+    {
+      const [cx, cy] = VILLAGE_C, wall = M('#fafafa'), roof = M('#c62828');
+      for (const [dx, dy] of [[-500, -330], [-300, -360], [-80, -330], [160, -350], [-420, 520], [-180, 540], [120, 520]]) {
+        const x = cx + dx, y = cy + dy, b = at(x + 40, y + 35) - 2;
+        box(x, y, 80, 70, 30, wall, b);
+        const r = new THREE.Mesh(new THREE.ConeGeometry(62, 30, 4), roof); r.rotation.y = Math.PI / 4; r.position.set(x + 40, b + 45, y + 35); r.castShadow = true; scene.add(r);
+      }
+      const bx = cx + 420, by = cy - 340, bb = at(bx + 70, by + 50) - 2;
+      box(bx, by, 140, 100, 44, M('#b71c1c'), bb); box(bx + 50, by + 99, 40, 3, 30, M('#fafafa'), bb, false);   // амбар
+      const mx = cx - 750, my = cy + 100, mh = at(mx, my);
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(14, 22, 80, 10), M('#eceff1')); tower.position.set(mx, mh + 40, my); tower.castShadow = true; scene.add(tower);
+      outerObs.push({ x: mx - 20, y: my - 20, w: 40, h: 40, top: mh + 80, bot: mh - 5 });
+      const blades = new THREE.Group(); blades.position.set(mx, mh + 74, my + 24); scene.add(blades);
+      for (let k = 0; k < 4; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(6, 60, 1.5), M('#8d6e63')); bl.position.y = 30; const arm = new THREE.Group(); arm.rotation.z = k * Math.PI / 2; arm.add(bl); blades.add(arm); }
+      WEST_SPIN.push(blades);
+      sign('🌾 ДЕРЕВНЯ ОЗЁРНАЯ', cx, cy + 140, at(cx, cy + 140) + 30, 160, 24, 0, '#2e7d32', '#ffffff');
+    }
+    // вершина «Великана»: смотровая площадка, флаг, табличка
+    {
+      const { x, y } = GIANT, top = terrainH(x, y);
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(150, 160, 8, 24), M('#9e9e9e', { roughness: 1 })); pad.position.set(x, top + 2, y); scene.add(pad);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 70, 8), M('#eceff1')); pole.position.set(x + 60, top + 41, y); scene.add(pole);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(36, 22), new THREE.MeshStandardMaterial({ color: '#ffd54f', side: THREE.DoubleSide })); flag.position.set(x + 78, top + 64, y); scene.add(flag); WEST_SPIN.push({ flag });
+      sign('🏔 ГОРА ВЕЛИКАН · ' + Math.round(top) + ' м', x - 40, y + 90, top + 26, 160, 24, 0, '#37474f', '#ffffff');
+    }
   }
   // ---------- остров Фиджи: бомбардировщик «Фиджи» (300 км/ч, бомбы) на своей взлётке у края острова ----------
   {
@@ -6895,6 +7016,7 @@
       airport: [A - 330, GC + 40, 0], terminal: [A + 75, GC + 350, Math.PI / 2], apron: [A + 720, GC + 300, Math.PI * .75], stands: [A + 700, 6950, Math.PI / 2],
       ...(window.__fijiPlane ? { fiji: [window.__fijiPlane[0] - Math.cos(window.__fijiPlane[2]) * 110, window.__fijiPlane[1] - Math.sin(window.__fijiPlane[2]) * 110, window.__fijiPlane[2]] } : {}),
       stadium: [STAD.kx, STAD.ky + 90, -Math.PI / 2],
+      giant: [GIANT_PTS[0][0] - 200, GIANT_PTS[0][1], Math.PI], summit: [GIANT.x + 120, GIANT.y + 160, Math.PI], desert: [DESERT_C[0] + 900, DESERT_C[1] + 300, Math.PI], village: [VILLAGE_C[0] + 600, VILLAGE_C[1] + 300, Math.PI], lake: [LAKE.x, LAKE.y - LAKE.r - 300, Math.PI / 2],
       cargo: [A + 950, 1900, Math.PI], fuel: [A + 2140, 1690, 0], fire: [A + 1130, 3100, 0], hangar: [A + 1780, 3420, 0], vip: [A + 2150, 7900, -.3],
     };
     SECRET_TN.forEach((T, i) => {                           // секретные проходы: ставим перед входом, лицом внутрь (кроме тайного лаза с золотом)
@@ -6926,6 +7048,7 @@
   function updateAirTraffic(dt) {
     airClock += dt;
     updateAim();
+    for (const w of WEST_SPIN) { if (w.flag) w.flag.rotation.y = Math.sin(airClock * 2) * .3; else w.rotation.z += dt * .8; }   // мельница и флаг на вершине
     for (const P of overFly) {
       P.a += P.w * dt;
       const x = WORLD / 2 + Math.cos(P.a) * P.R, y = WORLD / 2 + Math.sin(P.a) * P.R, hd = Math.atan2(Math.cos(P.a) * P.w, -Math.sin(P.a) * P.w);
@@ -7186,6 +7309,8 @@
       const isl = isleAt(x, y);
       if (isl) { g.fillStyle = sat ? isleColorHex(isl, h, .7) : (h < 9 ? '#4d4838' : '#3a4a3c'); g.fillRect(x - cs / 2, y - cs / 2, cs + 1, cs + 1); continue; }
       const beach = inSecIsle(x, y) ? h < 12 : y > WORLD + 1100 && h < 25;
+      const dsr = desertK(x, y) > .5 && h < 140, frm = farmK(x, y) > .5 && h < 70 && h > 2;
+      if (dsr || frm) { g.fillStyle = sat ? (dsr ? '#d9c08a' : ['#8bc34a', '#cddc39', '#a5d66a', '#c9b45a', '#7cb342'][((Math.floor(x / 420) * 7 + Math.floor(y / 380) * 13) % 5 + 5) % 5]) : (dsr ? '#5a523d' : '#3d5235'); g.fillRect(x - cs / 2, y - cs / 2, cs + 1, cs + 1); continue; }
       g.fillStyle = sat ? (beach ? '#dcc78f' : h > 690 ? '#eef0f2' : h > 470 ? '#8a8378' : h > 170 ? '#4a7434' : '#5f8f42')
         : (beach ? '#4d4838' : h > 690 ? '#6a6f75' : h > 470 ? '#454a47' : h > 170 ? '#2f4733' : '#344a39');
       g.fillRect(x - cs / 2, y - cs / 2, cs + 1, cs + 1);
@@ -7196,14 +7321,17 @@
     g.fillStyle = sat ? '#7d817a' : '#454a42'; g.fillRect(MB.x0, MB.y0, MB.x1 - MB.x0, MB.y1 - MB.y0);
     path(HW_PTS, HW_W, road, true); path(HW_PTS, 10, sat ? '#ffd54f' : 'rgba(255,255,255,.35)', true);
     for (const r of OUT_ROADS) path(r, 240, road, false);
-    path(MR_PTS, 110, road, false); path(COAST_PTS, 120, road, false); path(PROM_PTS, 120, road, false);
+    path(MR_PTS, 110, road, false); path(COAST_PTS, 120, road, false); path(GIANT_PTS, 110, road, false); path(DESERT_PTS, 140, road, false); path(VILLAGE_PTS, 120, road, false); path(PROM_PTS, 120, road, false);
     g.fillStyle = sat ? '#36383b' : '#8a9099';
     g.fillRect(WORLD + 3380, AP.y0 + 200, 240, AP.y1 - AP.y0 - 400); g.fillRect(MB.x0 + 350, MB_RUN_Y - 115, MB.x1 - MB.x0 - 700, 230);
     g.fillStyle = sat ? '#3e4043' : '#6d737b'; g.fillRect(WORLD + 2645, AP.y0 + 200, 110, AP.y1 - AP.y0 - 400);
     for (const o of outerObs) { g.fillStyle = o.fence ? (sat ? '#c9ccd0' : '#9aa1a8') : (sat ? '#cfd3d6' : '#5a626c'); g.fillRect(o.x, o.y, o.w, o.h); }
     g.fillStyle = sat ? '#8d6e4a' : '#7a6a52'; g.fillRect(GC - 45, SHORE - 200, 90, 820);
   }
-  const OUTER_LABELS = [['lgAirport', (AP.x0 + AP.x1) / 2, GC - 200], ['lgBase', (MB.x0 + MB.x1) / 2, MB.y0 + 300], ['lgBeach', WORLD / 2 + 1400, SHORE - 150],
+  Object.entries({ ru: ['🏔 Гора Великан', '🏜 Пустыня', '🌾 Деревня', '🏞 Озеро'], en: ['🏔 Giant Mountain', '🏜 Desert', '🌾 Village', '🏞 Lake'] })
+    .forEach(([k, v]) => { if (I18N[k]) [I18N[k].lgGiant, I18N[k].lgDesert, I18N[k].lgVillage, I18N[k].lgLake] = v; });
+  const OUTER_LABELS = [['lgGiant', GIANT.x, GIANT.y - 2700], ['lgDesert', DESERT_C[0], DESERT_C[1] - 900], ['lgVillage', VILLAGE_C[0], VILLAGE_C[1] - 600], ['lgLake', LAKE.x, LAKE.y],
+    ['lgAirport', (AP.x0 + AP.x1) / 2, GC - 200], ['lgBase', (MB.x0 + MB.x1) / 2, MB.y0 + 300], ['lgBeach', WORLD / 2 + 1400, SHORE - 150],
     ['lgMount', MX, MY - 1150], ['lgMansion', MZ.x0 + 220, MZ.y0 - 110], ['lgBridgeBig', IX + 230, (BR.y1 + BR.y2) / 2], ['lgIsland', IX, IY + 430], ['lgFreeway', FWX + 300, WORLD * .3], ['lgCoast', -3450, 2600], ['lgOcean', WORLD * .75 + 2000, MI1 + 3300], ['lgSeaStrip', WORLD * .25, SHORE + 1450], ['lgSecret', SEC_CX, SEC_Y0 - 700], ...ISLES.map(I => [I.key, I.x, I.y - I.r * .15]), ['lgHighway', WORLD / 2 + 2000, -HW_D - 240]];
 
   // ================== Друзья ==================
