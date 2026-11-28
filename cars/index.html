@@ -7024,8 +7024,120 @@
       box(TUN.x - W / 2 - 30, y - 15, W + 60, 30, 30, stone, f + HH - 6, false);
       for (const sx of [-1, 1]) box(TUN.x + sx * (W / 2 + 15) - 15, y - 15, 30, 30, HH + 24, stone, f - 2, false);
     }
-    PLATS.push({ cx: TUN.x, cy: (TUN.y0 + TUN.y1) / 2, ux: 0, uy: 1, L, Wd: W, h0: Math.max(f0, f1) + HH + 6, h1: Math.max(f0, f1) + HH + 6, bot: Math.min(f0, f1) + HH - 2, tunnel: 1 });   // камера внутри не вылезает наверх
+    for (let k = 0; k < SEGS; k++) {                                       // свод кусками по уклону: камера внутри не вылезает наверх, а машина не бьётся о потолок
+      const fa = f0 + (f1 - f0) * k / SEGS, fb = f0 + (f1 - f0) * (k + 1) / SEGS;
+      PLATS.push({ cx: TUN.x, cy: TUN.y0 + (k + .5) * L / SEGS, ux: 0, uy: 1, L: L / SEGS, Wd: W, h0: Math.max(fa, fb) + HH + 6, h1: Math.max(fa, fb) + HH + 6, bot: Math.max(fa, fb) + HH - 2, tunnel: 1 });
+    }
     TUNNELS.push({ ex: TUN.x, ey: TUN.y0, alongX: false, dir: 1, f0, f1, Lr: L, Lc: 0, CW: W, W, U: L, ceil: Math.max(f0, f1) + HH, surf: 1e9, roof: HH - 10, x0: TUN.x - W / 2, x1: TUN.x + W / 2, y0: TUN.y0, y1: TUN.y1 });
+  }
+  // ---------- тоннель-портал: въехал в тоннель — оказался в греческой шаурмичной «ΓΥΡΟΣ & ΝΤΟΝΕΡ» ----------
+  const SHOP = { x: -17500, y: 17500, z: 700, W: 560, D: 420, in: false, cd: 0, t: 0, people: [], fight: null };
+  {
+    const { x, y, z, W, D } = SHOP, g = new THREE.Group(); g.position.set(x, z, y); scene.add(g); SHOP.g = g;
+    const M = (c, e = 0, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .8, emissive: c, emissiveIntensity: e, ...o });
+    const add = (geo, m, px, py, pz) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+    const tile = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { q.fillStyle = (i + j) % 2 ? '#e8e2d4' : '#1f4e8c'; q.fillRect(i * 32, j * 32, 32, 32); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(W / 64, D / 64); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+    add(new THREE.BoxGeometry(W, 4, D), new THREE.MeshStandardMaterial({ map: tile, roughness: .7, emissive: '#ffffff', emissiveMap: tile, emissiveIntensity: .08 }), 0, -2, 0);
+    const wallM = M('#cfc5b2', .06), H = 150;
+    for (const [px, pz, w, d] of [[0, -D / 2, W, 8], [0, D / 2, W, 8], [-W / 2, 0, 8, D], [W / 2, 0, 8, D]]) {
+      add(new THREE.BoxGeometry(w, H, d), wallM, px, H / 2, pz);
+      outerObs.push({ x: x + px - w / 2, y: y + pz - d / 2, w, h: d, top: z + H, bot: z - 30 });
+    }
+    // синяя полоса по стенам — греческие цвета
+    for (const [px, pz, w, d] of [[0, -D / 2 + 5, W, 2], [0, D / 2 - 5, W, 2], [-W / 2 + 5, 0, 2, D], [W / 2 - 5, 0, 2, D]]) add(new THREE.BoxGeometry(w, 14, d), M('#1565c0', .5), px, 40, pz);
+    PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: W, Wd: D, h0: z, h1: z, bot: z - 20 });
+    // прилавок, гриль с вертелами, вывеска-меню
+    add(new THREE.BoxGeometry(260, 34, 30), M('#8d6e63', .3), -40, 17, -D / 2 + 70);
+    add(new THREE.BoxGeometry(264, 4, 34), M('#cfd8dc', .3, { metalness: .6 }), -40, 36, -D / 2 + 70);
+    outerObs.push({ x: x - 170, y: y - D / 2 + 55, w: 260, h: 30, top: z + 36, bot: z - 5 });
+    SHOP.spits = [];
+    for (const sx of [-110, -50]) {
+      add(new THREE.BoxGeometry(40, 70, 14), M('#424242', .2, { metalness: .5 }), sx, 35, -D / 2 + 20);
+      add(new THREE.BoxGeometry(34, 60, 3), M('#ff6d00', 1.2), sx, 38, -D / 2 + 28);       // раскалённый гриль
+      const sp = add(new THREE.CylinderGeometry(7, 12, 48, 10), M('#a1662f', .35), sx, 40, -D / 2 + 40); SHOP.spits.push(sp);   // вертел с мясом
+      add(new THREE.CylinderGeometry(.8, .8, 64, 6), M('#bdbdbd', .2), sx, 40, -D / 2 + 40);
+    }
+    const sign = (txt, w, h, bg, fg, size) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const q = c.getContext('2d'); q.fillStyle = bg; q.fillRect(0, 0, w, h); q.fillStyle = fg; q.textAlign = 'center'; q.textBaseline = 'middle';
+      const lines = txt.split('\n'); lines.forEach((l, i) => { q.font = (i ? 'bold ' + Math.round(size * .55) : 'bold ' + size) + 'px "Segoe UI", sans-serif'; q.fillText(l, w / 2, h * (i + .5) / lines.length); }); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const menu = new THREE.Mesh(new THREE.PlaneGeometry(300, 90), new THREE.MeshBasicMaterial({ map: sign('ΓΥΡΟΣ & ΝΤΟΝΕΡ\nΓύρος πίτα 4€ · Σουβλάκι 3€ · Ντονέρ 5€ · Σαουρμά 5€', 1024, 300, '#0d47a1', '#ffffff', 110) }));
+    menu.position.set(-40, 110, -D / 2 + 6); g.add(menu);
+    const exitS = new THREE.Mesh(new THREE.PlaneGeometry(120, 34), new THREE.MeshBasicMaterial({ map: sign('🚪 ΕΞΟΔΟΣ', 512, 140, '#2e7d32', '#ffffff', 90) }));
+    exitS.position.set(W / 2 - 6, 100, 0); exitS.rotation.y = -Math.PI / 2; g.add(exitS);
+    add(new THREE.BoxGeometry(4, 90, 90), M('#2e7d32', .3), W / 2 - 6, 45, 0);                 // дверь-выход
+    // столики
+    for (const [tx, tz] of [[-120, 60], [40, 60], [180, -40], [180, 120]]) {
+      add(new THREE.CylinderGeometry(22, 22, 3, 16), M('#ffffff', .05), tx, 26, tz); add(new THREE.CylinderGeometry(3, 3, 26, 8), M('#607d8b'), tx, 13, tz);
+      add(new THREE.BoxGeometry(14, 3, 14), M('#1565c0', .4), tx - 30, 14, tz); add(new THREE.BoxGeometry(14, 3, 14), M('#1565c0', .4), tx + 30, 14, tz);
+    }
+    SHOP.light = new THREE.PointLight('#fff3e0', 0, 700, 2); SHOP.light.position.set(0, 130, 0); g.add(SHOP.light);
+    // люди: повар, посетители и двое, которые подерутся
+    const bubble = () => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.scale.set(70, 17.5, 1); sp.renderOrder = 10; sp.visible = false; g.add(sp); return { sp, c, t }; };
+    const say = (P, txt) => { const b = P.bub, q = b.c.getContext('2d'); q.clearRect(0, 0, 512, 128); if (!txt) { b.sp.visible = false; return; }
+      q.fillStyle = 'rgba(255,255,255,.95)'; q.beginPath(); q.roundRect(4, 4, 504, 100, 30); q.fill(); q.beginPath(); q.moveTo(236, 100); q.lineTo(256, 126); q.lineTo(276, 100); q.fill();
+      q.fillStyle = '#0d1b2a'; q.font = 'bold 46px "Segoe UI", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, 256, 54); b.t.needsUpdate = true; b.sp.visible = true; };
+    SHOP.say = say;
+    const person = (shirt, cap, pants, px, pz, face, lines) => {
+      const p = buildPerson(shirt, cap, pants, pickR(['#f1c27d', '#e0ac69', '#c68642'])); p.root.visible = true; p.root.position.set(px, 0, pz); p.root.rotation.y = face; g.add(p.root);
+      const P = { p, x: px, z: pz, face, lines, bub: bubble(), next: Math.random() * 4, i: 0 }; SHOP.people.push(P); return P;
+    };
+    person('#ffffff', '#ffffff', '#212121', -80, -D / 2 + 45, Math.PI / 2, ['Γεια σας! Τι θα πάρετε;', 'Γύρο ή σουβλάκι;', 'Με τζατζίκι;', 'Ορίστε! Καλή όρεξη!', 'Πέντε ευρώ, παρακαλώ.']);   // повар
+    person('#1565c0', '#ffffff', '#37474f', -60, -D / 2 + 110, -Math.PI / 2, ['Ένα γύρο πίτα, παρακαλώ!', 'Ναι, με όλα!', 'Πόσο κάνει;', 'Ευχαριστώ πολύ!']);
+    person('#43a047', '#ffca28', '#3e2723', 40, 85, Math.PI, ['Πολύ νόστιμο!', 'Ωραίος ο ντονέρ σήμερα.', 'Ρε φίλε, τι ωραία!']);
+    person('#8e24aa', '#212121', '#263238', 180, 140, Math.PI, ['Τι γίνεται;', 'Όλα καλά, εσύ;', 'Μια σαουρμά ακόμα!']);
+    const A = person('#c62828', '#212121', '#1a237e', 60, -40, 0, []), B = person('#ef6c00', '#212121', '#263238', 120, -40, Math.PI, []);
+    SHOP.fight = { A, B, t: 0, ph: 0 };
+  }
+  const shopEntries = () => [[TUN.x, TUN.y0, 1], [TUN.x, TUN.y1, -1]];       // оба въезда в тоннель ведут в шаурмичную
+  function shopTeleport(x, y, a, z) {
+    Object.assign(car, { x, y, angle: a, vx: 0, vy: 0, vz: 0, air: false, ramp: null, stun: 0, loop: null, z });
+    camAng = a; updateCamera(0, true);
+  }
+  function updateShop(dt) {
+    SHOP.cd -= dt;
+    if (!SHOP.in && SHOP.cd <= 0 && !isFly()) {                              // въехал в тоннель — телепорт
+      for (const [ex, ey, dir] of shopEntries()) {
+        const u = (car.y - ey) * dir;
+        if (Math.abs(car.x - ex) < 55 && u > 10 && u < 140 && tunnelAt(car.x, car.y, car.z || 0) !== null) {   // именно в тоннеле, а не на горе над ним
+          SHOP.in = window.__shopIn = true; SHOP.back = [ex, ey - dir * 260, dir > 0 ? -Math.PI / 2 : Math.PI / 2]; SHOP.t = 0;
+          shopTeleport(SHOP.x - SHOP.W / 2 + 150, SHOP.y + 170, -.35, SHOP.z); SHOP.light.intensity = 1;
+          showMsg(t('shopWelcome'), 4000); break;
+        }
+      }
+    }
+    if (!SHOP.in) return;
+    SHOP.t += dt;
+    const lx = car.x - SHOP.x, ly = car.y - SHOP.y;
+    if ((lx > SHOP.W / 2 - 40 && Math.abs(ly) < 55) || Math.abs(lx) > SHOP.W / 2 + 40 || Math.abs(ly) > SHOP.D / 2 + 40 || (car.z || 0) < SHOP.z - 60) {   // в дверь «ΕΞΟΔΟΣ» (или как-то выпал) — обратно к тоннелю
+      SHOP.in = window.__shopIn = false; SHOP.cd = 4; SHOP.light.intensity = 0;
+      const [bx, by, ba] = SHOP.back; shopTeleport(bx, by, ba, terrainH(bx, by)); showMsg(t('shopBye'), 2500); return;
+    }
+    for (const sp of SHOP.spits) sp.rotation.y += dt * 1.5;                // вертелы крутятся
+    for (const P of SHOP.people) {                                         // болтают по-гречески
+      if (P.bub) P.bub.sp.position.set(P.p.root.position.x, 48, P.p.root.position.z);
+      if (!P.lines.length) continue;
+      P.next -= dt; if (P.next <= 0) { P.next = 3 + Math.random() * 3; P.on = !P.on; SHOP.say(P, P.on ? P.lines[P.i++ % P.lines.length] : ''); }
+    }
+    // драка: сначала ругаются, потом машут кулаками, один падает, встаёт — и по новой
+    const F = SHOP.fight, { A, B } = F; F.t += dt;
+    const lines = [[A, 'Τι κοιτάς, ρε;'], [B, 'Εσένα κοιτάω!'], [A, 'Αυτός είναι ο γύρος μου!'], [B, 'Όχι, είναι δικός μου!'], [A, 'Έλα εδώ!']];
+    const cyc = F.t % 20;
+    if (cyc < 7.5) {                                                       // ругаются
+      const k = Math.floor(cyc / 1.5); if (F.ph !== 'a' + k) { F.ph = 'a' + k; SHOP.say(A, ''); SHOP.say(B, ''); const [P, txt] = lines[k]; SHOP.say(P, txt); if (k === 0 && SHOP.t > 1) showMsg(t('shopArgue'), 2500); }
+      A.p.root.position.set(60, 0, -40); B.p.root.position.set(120, 0, -40); A.p.root.rotation.z = B.p.root.rotation.z = 0;
+      for (const P of [A, B]) { P.p.limbs[2].rotation.z = Math.sin(SHOP.t * 6) * .6; P.p.limbs[3].rotation.z = -Math.sin(SHOP.t * 6) * .6; }
+    } else if (cyc < 14) {                                                 // дерутся
+      if (F.ph !== 'f') { F.ph = 'f'; SHOP.say(A, 'Πάρ’ τα!'); SHOP.say(B, 'Άουτς!'); showMsg(t('shopFight'), 2500); }
+      const w = Math.sin(SHOP.t * 14), sh = Math.sin(SHOP.t * 3) * 12;
+      A.p.root.position.set(70 + sh + Math.max(0, w) * 6, 0, -40); B.p.root.position.set(110 + sh - Math.max(0, -w) * 6, 0, -40);
+      A.p.limbs[3].rotation.z = 1.5 + w * .6; A.p.limbs[2].rotation.z = 1.5 - w * .6; B.p.limbs[3].rotation.z = 1.5 - w * .6; B.p.limbs[2].rotation.z = 1.5 + w * .6;
+      A.p.root.rotation.z = Math.max(0, -w) * .15; B.p.root.rotation.z = -Math.max(0, w) * .15;
+      if (Math.random() < dt * 3) shake = Math.max(shake, .4);
+    } else if (cyc < 18) {                                                 // один в нокауте
+      const loser = Math.floor(F.t / 20) % 2 ? A : B, win = loser === A ? B : A;
+      if (F.ph !== 'k') { F.ph = 'k'; SHOP.say(loser, '😵'); SHOP.say(win, 'Ποιος είναι ο αρχηγός;'); showMsg(t('shopKO'), 2500); }
+      loser.p.root.rotation.z = Math.min(Math.PI / 2, loser.p.root.rotation.z + dt * 6);
+      win.p.root.rotation.z = 0; win.p.limbs[2].rotation.z = win.p.limbs[3].rotation.z = 2.6;   // руки вверх — победил
+    } else if (F.ph !== 'u') { F.ph = 'u'; SHOP.say(A, 'Εντάξει, φίλοι;'); SHOP.say(B, 'Φίλοι. Πάμε για γύρο.'); A.p.root.rotation.z = B.p.root.rotation.z = 0; }
   }
   // ---------- порт: двор с контейнерами, причал над водой, краны, сухогруз, склады ----------
   const SKI = { cabins: [], path: [], start: null, finish: null, t0: 0 };
@@ -7584,6 +7696,7 @@
     if (inBase && !base.alerted) { base.alerted = true; if (wanted < 3) addWanted(Math.max(1, STAR_HEAT[3] - heat)); showMsg(t('baseAlert'), 3000); }
     if (!inBase && wanted === 0) base.alerted = false;
     const spd = Math.hypot(car.vx, car.vy);
+    updateShop(dt);
     bombCd -= dt;
     if (bombsLeft < BOMB_MAX && spec.bombs && !car.onFoot && Math.hypot(car.vx, car.vy) < 40 && (car.z || 0) - groundHeight(car.x, car.y, car.z) < 5 && onAirfield(car.x, car.y)) {
       bombReloadT += dt; if (bombReloadT > 2) { bombsLeft = BOMB_MAX; bombReloadT = 0; showMsg(t('bombReload', { n: BOMB_MAX }), 2500); }   // сел на аэродроме — подвезли бомбы
@@ -8688,6 +8801,10 @@
   Object.entries({
     ru: { carWater: '🌊 Машина вязнет в воде — дальше глубоко! Сдай назад, чтобы выехать.', swimHint: '🏊 Плывёшь! Пробел / ▼ — нырнуть, отпусти — всплыть.', airLow: '🫧 Кончается воздух — всплывай!', drownKO: '🌊 Захлебнулся… очнулся дома.' },
     en: { carWater: '🌊 The car is stuck in the water — it gets deep ahead! Reverse to drive out.', swimHint: '🏊 You are swimming! Space / ▼ — dive, release — swim up.', airLow: '🫧 Running out of air — swim up!', drownKO: '🌊 You ran out of air… woke up at home.' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  Object.entries({
+    ru: { shopWelcome: '🥙 Ты в греческой шаурмичной «ΓΥΡΟΣ & ΝΤΟΝΕΡ»! Выход — зелёная дверь «ΕΞΟΔΟΣ».', shopBye: '🥙 Καλή όρεξη! Ты снова у тоннеля.', shopArgue: '😠 Двое ругаются из-за гироса…', shopFight: '👊 Драка!', shopKO: '😵 Нокаут! Сейчас помирятся…' },
+    en: { shopWelcome: '🥙 You are in the Greek doner shop “ΓΥΡΟΣ & ΝΤΟΝΕΡ”! Exit — the green “ΕΞΟΔΟΣ” door.', shopBye: '🥙 Καλή όρεξη! You are back at the tunnel.', shopArgue: '😠 Two guys are arguing over a gyros…', shopFight: '👊 Fight!', shopKO: '😵 Knockout! They will make up soon…' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   Object.entries({
     ru: { bombLeft: '💣 Бомб осталось: {n} / {m}', bombLast: '💣 Это была последняя бомба! Сядь на аэродроме — подвезут новые.', bombEmpty: '💣 Бомбы кончились! Приземлись на аэродроме и остановись.',
@@ -10282,9 +10399,9 @@
     const tx = car.x - cx * dist, tz = car.y - cy * dist;
     const k = snap ? 1 : Math.min(1, 9 * dt);
     camPos.x += (tx - camPos.x) * k; camPos.z += (tz - camPos.z) * k;
-    const gBase = isBoatSpec(spec) && !car.onFoot ? car.z : inCity(car.x, car.y) ? 0 : terrainH(car.x, car.y);                  // за городом камера идёт вместе с холмами
+    const gBase = (isBoatSpec(spec) && !car.onFoot) || window.__shopIn ? car.z : inCity(car.x, car.y) ? 0 : terrainH(car.x, car.y);                  // за городом камера идёт вместе с холмами
     let camY = height + gBase + (car.z - gBase) * (isFly() && !car.onFoot ? 1 : .7);
-    if (!inCity(camPos.x, camPos.z) && !inTunnel(car.x, car.y, car.z)) camY = Math.max(camY, terrainH(camPos.x, camPos.z) + 14);   // не залезаем в склон (кроме секретного прохода)
+    if (!inCity(camPos.x, camPos.z) && !inTunnel(car.x, car.y, car.z) && !window.__shopIn) camY = Math.max(camY, terrainH(camPos.x, camPos.z) + 14);   // не залезаем в склон (кроме секретного прохода)
     const ceil = Math.min(ceilingAt(car.x, car.y, car.z), ceilingAt(camPos.x, camPos.z, car.z));
     if (ceil < 1e8) camY = Math.min(camY, ceil - 5);
     camPos.y += (camY - camPos.y) * (ceil < 1e8 ? Math.min(1, 14 * dt) : k);
