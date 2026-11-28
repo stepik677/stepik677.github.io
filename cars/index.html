@@ -1159,6 +1159,8 @@
   const GIANT = { x: -10000, y: 2500, h: 1500 };               // гора «Великан» — самая высокая на острове
   const LAKE = { x: -9500, y: 11500, r: 1000 };                // озеро
   const DESERT_C = [-11500, -6500], VILLAGE_C = [-12200, 9700];  // посёлок в пустыне и деревня
+  const WC = { x0: -8800, x1: -5800, y0: -1200, y1: 1800, h: 24 };   // второй город «Горноград» — ровная площадка
+  const TUN = { x: -12800, y0: 3400, y1: 7000 };               // тоннель шоссе сквозь хребет
   const coastWob = t => 520 * Math.sin(t * .00083 + .7) + 260 * Math.sin(t * .0021 + 2.1);   // неровный берег
   const desertK = (x, y) => sstep(-1500, -3500, y) * sstep(-4500, -6200, x);          // насколько это пустыня (0…1)
   const farmK = (x, y) => sstep(7600, 9200, y) * sstep(-4500, -6200, x);              // насколько это деревенские поля
@@ -1278,6 +1280,7 @@
       h += 40 * Math.sin(x * .0057 + y * .0031) * Math.cos(y * .0047);           // скалы и складки
       const D = desertK(x, y); if (D > 0) h = h * (1 - D) + D * (16 + 11 * Math.sin(x * .0041) * Math.cos(y * .0031) + 6 * Math.sin(x * .011 + y * .007));   // пустыня с барханами
       const C = farmK(x, y); if (C > 0) h = h * (1 - C) + C * (24 + 9 * Math.sin(x * .0019) * Math.cos(y * .0024));   // ровные поля
+      { const dd = Math.max(WC.x0 - x, x - WC.x1, WC.y0 - y, y - WC.y1); if (dd < 500) { const k = 1 - sstep(0, 500, dd); h = h * (1 - k) + WC.h * k; } }   // площадка второго города
       const dl = Math.hypot(x - LAKE.x, y - LAKE.y);           // озеро — чаша ниже уровня моря, вода в ней своя
       if (dl < LAKE.r + 400) { const bowl = dl < LAKE.r ? -36 * (1 - (dl / LAKE.r) ** 2) - 5 : -5 + (h + 5) * sstep(LAKE.r, LAKE.r + 400, dl); h = dl < LAKE.r ? bowl : Math.min(h, bowl); }
     }
@@ -1353,7 +1356,14 @@
   smoothRoad(DESERT_PTS, 6, false);
   const VILLAGE_PTS = catmull([[-3960, 7300], [-5200, 8300], [-7000, 9300], [-8800, 9900], [-10800, 9950], [VILLAGE_C[0], VILLAGE_C[1] + 260], [-13400, 11200], [-12600, 12900], [-10600, 13100]], 60);
   smoothRoad(VILLAGE_PTS, 6, false);
-  const RD_PTS = [...MR_PTS, ...COAST_PTS, ...GIANT_PTS, ...DESERT_PTS, ...VILLAGE_PTS];
+  // магистраль во второй город и шоссе вокруг западных земель (с тоннелем сквозь хребет — тоннельная часть в RD_PTS не входит, чтобы гору не срезало)
+  const WCITY_PTS = []; for (let x = -3830; x > WC.x1; x -= 60) WCITY_PTS.push([x, 300]);
+  smoothRoad(WCITY_PTS, WC.h, false);
+  const LOOP_A = catmull([[-1300, -850], [-2600, -2600], [-3400, -4800], [-5200, -7200], [-9000, -7400], [-12500, -7100], [-13000, -4000], [-13100, -500], [TUN.x - 300, 2000], [TUN.x, TUN.y0]], 60);
+  smoothRoad(LOOP_A, 6, false);
+  const LOOP_B = catmull([[TUN.x, TUN.y1], [TUN.x - 200, 8600], [-13100, 10600], [-12800, 12800], [-10600, 13100], [-7000, 12950], [-4600, 12600], [-3000, WORLD + 380]], 60);
+  smoothRoad(LOOP_B, 6, false);
+  const RD_PTS = [...MR_PTS, ...COAST_PTS, ...GIANT_PTS, ...DESERT_PTS, ...VILLAGE_PTS, ...WCITY_PTS, ...LOOP_A, ...LOOP_B];
   const MR_GRID = new Map(), MRC = 200;
   RD_PTS.forEach((p, i) => { const k = Math.floor(p[0] / MRC) * 100003 + Math.floor(p[1] / MRC); if (!MR_GRID.has(k)) MR_GRID.set(k, []); MR_GRID.get(k).push(i); });
   function mrNear(x, y) {                                     // ближайшая точка горной дороги: [расстояние, высота дороги]
@@ -1386,7 +1396,9 @@
       if (u < 0 || u > T.U) continue;
       if (Math.abs(v) > (u > T.Lr + T.Lc ? T.CW / 2 : T.W / 2)) continue;
       if (u > T.Lr && z > T.surf) continue;                    // поверху едем по земле
-      return u < T.Lr ? T.f0 + (T.f1 - T.f0) * u / T.Lr : T.f1;
+      const fl = u < T.Lr ? T.f0 + (T.f1 - T.f0) * u / T.Lr : T.f1;
+      if (T.roof && z > fl + T.roof) continue;                 // дорожный тоннель: над ним — гора, там своя земля
+      return fl;
     }
     return null;
   }
@@ -6633,6 +6645,7 @@
   // --- прибрежное шоссе (запад) и набережная вдоль пляжа ---
   ribbon(COAST_PTS, 120, roadMat, 160, 1.2);
   ribbon(GIANT_PTS, 110, roadMat, 160, 1.2); ribbon(DESERT_PTS, 140, roadMat, 160, 1.2); ribbon(VILLAGE_PTS, 120, roadMat, 160, 1.2);   // дороги западных земель
+  ribbon(WCITY_PTS, 180, hwMat, 260, 1.2); ribbon(LOOP_A, 200, hwMat, 260, 1.2); ribbon(LOOP_B, 200, hwMat, 260, 1.2);   // магистраль и шоссе вокруг острова
   const PROM_PTS = []; for (let x = -600; x <= WORLD + 600; x += 60) PROM_PTS.push([x, SHORE - 350 + (Math.abs(x - IX) < 400 ? 0 : Math.sin(x / 700) * 28), 0]);
   ribbon(PROM_PTS, 120, roadMat, 160, .4);
   // карта: эстакада и мост поверх города
@@ -6931,6 +6944,65 @@
       sign('🏔 ГОРА ВЕЛИКАН · ' + Math.round(top) + ' м', x - 40, y + 90, top + 26, 160, 24, 0, '#37474f', '#ffffff');
     }
   }
+  // ---------- второй город «Горноград» на западе и дорожный тоннель сквозь хребет ----------
+  {
+    let sd = 977; const rnd2 = () => (sd = sd * 16807 % 2147483647) / 2147483647;   // одинаковый город у всех
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .7, ...o });
+    const H = WC.h, N = 4, STEPW = (WC.x1 - WC.x0) / N, RW = 90;
+    const streetMat = new THREE.MeshStandardMaterial({ color: '#3b3d40', roughness: .9, polygonOffset: true, polygonOffsetFactor: -3 });
+    for (let k = 0; k <= N; k++) {                                       // улицы сеткой
+      const x = WC.x0 + k * STEPW, y = WC.y0 + k * STEPW;
+      const v = new THREE.Mesh(new THREE.PlaneGeometry(RW, WC.y1 - WC.y0 + RW).rotateX(-Math.PI / 2), streetMat); v.position.set(x, H + .4, (WC.y0 + WC.y1) / 2); v.receiveShadow = true; scene.add(v);
+      const hz = new THREE.Mesh(new THREE.PlaneGeometry(WC.x1 - WC.x0 + RW, RW).rotateX(-Math.PI / 2), streetMat); hz.position.set((WC.x0 + WC.x1) / 2, H + .41, y); hz.receiveShadow = true; scene.add(hz);
+    }
+    const glass = [glassTex('#90a4ae', '#4f6d85'), glassTex('#b0bec5', '#5d7f9e'), glassTex('#78909c', '#37474f'), glassTex('#cfd8dc', '#6b8fa8')].map(tx => new THREE.MeshStandardMaterial({ map: tx, roughness: .3, metalness: .3 }));
+    const roofM = M('#455a64'), parkM = M('#5b8f3e'), plaza = M('#bdb6a8');
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const bx = WC.x0 + i * STEPW + RW / 2 + 20, by = WC.y0 + j * STEPW + RW / 2 + 20, BSW = STEPW - RW - 40;
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(BSW, BSW).rotateX(-Math.PI / 2), (i + j) % 5 === 2 ? parkM : plaza); pl.position.set(bx + BSW / 2, H + .35, by + BSW / 2); pl.receiveShadow = true; scene.add(pl);
+      if ((i + j) % 5 === 2) continue;                                    // парк
+      const center = Math.max(0, 2.2 - Math.hypot(i - 1.5, j - 1.5));     // в центре — выше
+      const tw = (BSW - 60) / 2;
+      for (let a = 0; a < 2; a++) for (let c = 0; c < 2; c++) {
+        if (rnd2() < .15) continue;
+        const w = tw * (.7 + rnd2() * .25), d = tw * (.7 + rnd2() * .25), hh = 90 + rnd2() * 160 + center * 160;
+        const x = bx + 20 + a * (tw + 20), y = by + 20 + c * (tw + 20);
+        box(x, y, w, d, hh, glass[Math.floor(rnd2() * glass.length)], H);
+        box(x - 4, y - 4, w + 8, d + 8, 6, roofM, H + hh, false);
+        if (hh > 300) { const ant = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 50, 6), M('#eceff1')); ant.position.set(x + w / 2, H + hh + 31, y + d / 2); scene.add(ant); }
+      }
+    }
+    // деревья в парках
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if ((i + j) % 5 === 2) for (let k = 0; k < 10; k++) {
+      const x = WC.x0 + i * STEPW + RW + 40 + rnd2() * (STEPW - RW - 120), y = WC.y0 + j * STEPW + RW + 40 + rnd2() * (STEPW - RW - 120);
+      const tr = new THREE.Mesh(new THREE.SphereGeometry(18, 8, 6), M('#3f7d2f')); tr.position.set(x, H + 30, y); tr.castShadow = true; scene.add(tr);
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 16, 6), M('#5d4037')); st.position.set(x, H + 8, y); scene.add(st);
+    }
+    // вывеска у въезда
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96; const g = c.getContext('2d'); g.fillStyle = '#0d47a1'; g.fillRect(0, 0, 512, 96); g.fillStyle = '#fff'; g.font = 'bold 52px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🏙 ГОРНОГРАД', 256, 50);
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+    for (const r of [Math.PI / 2, -Math.PI / 2]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(220, 42), new THREE.MeshBasicMaterial({ map: tx })); sg.position.set(WC.x1 + 120, H + 90, 300 + (r > 0 ? 160 : -160)); sg.rotation.y = r; scene.add(sg); }
+    for (const dy of [-110, 110]) for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(4, 90, 4), M('#607d8b')); post.position.set(WC.x1 + 120, H + 45, 300 + sx * 160 + dy); scene.add(post); }
+  }
+  {   // тоннель шоссе сквозь хребет: стены, свод, фонари, порталы; пол — прямая между порталами
+    const f0 = terrainH(TUN.x, TUN.y0 - 30), f1 = terrainH(TUN.x, TUN.y1 + 30), L = TUN.y1 - TUN.y0, W = 110, HH = 70;
+    const stone = new THREE.MeshStandardMaterial({ color: '#6d6a64', roughness: .95 }), lampM = new THREE.MeshStandardMaterial({ color: '#fff3e0', emissive: '#ffcc80', emissiveIntensity: 2 });
+    const SEGS = 24;
+    for (let k = 0; k < SEGS; k++) {
+      const ya = TUN.y0 + k * L / SEGS, yb = ya + L / SEGS, fa = f0 + (f1 - f0) * k / SEGS, fb = f0 + (f1 - f0) * (k + 1) / SEGS, fm = Math.min(fa, fb) - 2;
+      for (const sx of [-1, 1]) box(TUN.x + sx * (W / 2) - (sx < 0 ? 10 : 0), ya, 10, yb - ya, Math.max(fa, fb) + HH - fm, stone, fm);
+      box(TUN.x - W / 2 - 10, ya, W + 20, yb - ya, 6, stone, Math.max(fa, fb) + HH, false);
+      const lm = new THREE.Mesh(new THREE.BoxGeometry(30, 2, 6), lampM); lm.position.set(TUN.x, (fa + fb) / 2 + HH - 2, (ya + yb) / 2); scene.add(lm);
+    }
+    const P = []; for (let k = 0; k <= 60; k++) P.push([TUN.x, TUN.y0 + L * k / 60, f0 + (f1 - f0) * k / 60]);
+    ribbon(P, 100, hwMat, 260, .6);
+    for (const [y, f] of [[TUN.y0, f0], [TUN.y1, f1]]) {                  // порталы
+      box(TUN.x - W / 2 - 30, y - 15, W + 60, 30, 30, stone, f + HH - 6, false);
+      for (const sx of [-1, 1]) box(TUN.x + sx * (W / 2 + 15) - 15, y - 15, 30, 30, HH + 24, stone, f - 2, false);
+    }
+    PLATS.push({ cx: TUN.x, cy: (TUN.y0 + TUN.y1) / 2, ux: 0, uy: 1, L, Wd: W, h0: Math.max(f0, f1) + HH + 6, h1: Math.max(f0, f1) + HH + 6, bot: Math.min(f0, f1) + HH - 2, tunnel: 1 });   // камера внутри не вылезает наверх
+    TUNNELS.push({ ex: TUN.x, ey: TUN.y0, alongX: false, dir: 1, f0, f1, Lr: L, Lc: 0, CW: W, W, U: L, ceil: Math.max(f0, f1) + HH, surf: 1e9, roof: HH - 10, x0: TUN.x - W / 2, x1: TUN.x + W / 2, y0: TUN.y0, y1: TUN.y1 });
+  }
   // ---------- остров Фиджи: бомбардировщик «Фиджи» (300 км/ч, бомбы) на своей взлётке у края острова ----------
   {
     const I = ISLES.find(q => q.kind === 'fiji');
@@ -7030,7 +7102,7 @@
       airport: [A - 330, GC + 40, 0], terminal: [A + 75, GC + 350, Math.PI / 2], apron: [A + 720, GC + 300, Math.PI * .75], stands: [A + 700, 6950, Math.PI / 2],
       ...(window.__fijiPlane ? { fiji: [window.__fijiPlane[0] - Math.cos(window.__fijiPlane[2]) * 110, window.__fijiPlane[1] - Math.sin(window.__fijiPlane[2]) * 110, window.__fijiPlane[2]] } : {}),
       stadium: [STAD.kx, STAD.ky + 90, -Math.PI / 2],
-      giant: [GIANT_PTS[0][0] - 200, GIANT_PTS[0][1], Math.PI], summit: [GIANT.x + 120, GIANT.y + 160, Math.PI], desert: [DESERT_C[0] + 900, DESERT_C[1] + 300, Math.PI], village: [VILLAGE_C[0] + 600, VILLAGE_C[1] + 300, Math.PI], lake: [LAKE.x, LAKE.y - LAKE.r - 300, Math.PI / 2],
+      giant: [GIANT_PTS[0][0] - 200, GIANT_PTS[0][1], Math.PI], gorograd: [WC.x1 + 300, 300, Math.PI], tunnel: [TUN.x, TUN.y0 - 400, Math.PI / 2], summit: [GIANT.x + 120, GIANT.y + 160, Math.PI], desert: [DESERT_C[0] + 900, DESERT_C[1] + 300, Math.PI], village: [VILLAGE_C[0] + 600, VILLAGE_C[1] + 300, Math.PI], lake: [LAKE.x, LAKE.y - LAKE.r - 300, Math.PI / 2],
       cargo: [A + 950, 1900, Math.PI], fuel: [A + 2140, 1690, 0], fire: [A + 1130, 3100, 0], hangar: [A + 1780, 3420, 0], vip: [A + 2150, 7900, -.3],
     };
     SECRET_TN.forEach((T, i) => {                           // секретные проходы: ставим перед входом, лицом внутрь (кроме тайного лаза с золотом)
@@ -7351,16 +7423,16 @@
     g.fillStyle = sat ? '#7d817a' : '#454a42'; g.fillRect(MB.x0, MB.y0, MB.x1 - MB.x0, MB.y1 - MB.y0);
     path(HW_PTS, HW_W, road, true); path(HW_PTS, 10, sat ? '#ffd54f' : 'rgba(255,255,255,.35)', true);
     for (const r of OUT_ROADS) path(r, 240, road, false);
-    path(MR_PTS, 110, road, false); path(COAST_PTS, 120, road, false); path(GIANT_PTS, 110, road, false); path(DESERT_PTS, 140, road, false); path(VILLAGE_PTS, 120, road, false); path(PROM_PTS, 120, road, false);
+    path(MR_PTS, 110, road, false); path(COAST_PTS, 120, road, false); path(GIANT_PTS, 110, road, false); path(DESERT_PTS, 140, road, false); path(VILLAGE_PTS, 120, road, false); path(WCITY_PTS, 180, road, false); path(LOOP_A, 200, road, false); path(LOOP_B, 200, road, false); path([[TUN.x, TUN.y0], [TUN.x, TUN.y1]], 200, road, false); path(PROM_PTS, 120, road, false);
     g.fillStyle = sat ? '#36383b' : '#8a9099';
     g.fillRect(WORLD + 3380, AP.y0 + 200, 240, AP.y1 - AP.y0 - 400); g.fillRect(MB.x0 + 350, MB_RUN_Y - 115, MB.x1 - MB.x0 - 700, 230);
     g.fillStyle = sat ? '#3e4043' : '#6d737b'; g.fillRect(WORLD + 2645, AP.y0 + 200, 110, AP.y1 - AP.y0 - 400);
     for (const o of outerObs) { g.fillStyle = o.fence ? (sat ? '#c9ccd0' : '#9aa1a8') : (sat ? '#cfd3d6' : '#5a626c'); g.fillRect(o.x, o.y, o.w, o.h); }
     g.fillStyle = sat ? '#8d6e4a' : '#7a6a52'; g.fillRect(GC - 45, SHORE - 200, 90, 820);
   }
-  Object.entries({ ru: ['🏔 Гора Великан', '🏜 Пустыня', '🌾 Деревня', '🏞 Озеро'], en: ['🏔 Giant Mountain', '🏜 Desert', '🌾 Village', '🏞 Lake'] })
-    .forEach(([k, v]) => { if (I18N[k]) [I18N[k].lgGiant, I18N[k].lgDesert, I18N[k].lgVillage, I18N[k].lgLake] = v; });
-  const OUTER_LABELS = [['lgGiant', GIANT.x, GIANT.y - 2700], ['lgDesert', DESERT_C[0], DESERT_C[1] - 900], ['lgVillage', VILLAGE_C[0], VILLAGE_C[1] - 600], ['lgLake', LAKE.x, LAKE.y],
+  Object.entries({ ru: ['🏔 Гора Великан', '🏜 Пустыня', '🌾 Деревня', '🏞 Озеро', '🏙 Горноград', '🚇 Тоннель'], en: ['🏔 Giant Mountain', '🏜 Desert', '🌾 Village', '🏞 Lake', '🏙 Gorograd', '🚇 Tunnel'] })
+    .forEach(([k, v]) => { if (I18N[k]) [I18N[k].lgGiant, I18N[k].lgDesert, I18N[k].lgVillage, I18N[k].lgLake, I18N[k].lgWCity, I18N[k].lgTun] = v; });
+  const OUTER_LABELS = [['lgWCity', (WC.x0 + WC.x1) / 2, WC.y0 - 200], ['lgTun', TUN.x + 400, (TUN.y0 + TUN.y1) / 2], ['lgGiant', GIANT.x, GIANT.y - 2700], ['lgDesert', DESERT_C[0], DESERT_C[1] - 900], ['lgVillage', VILLAGE_C[0], VILLAGE_C[1] - 600], ['lgLake', LAKE.x, LAKE.y],
     ['lgAirport', (AP.x0 + AP.x1) / 2, GC - 200], ['lgBase', (MB.x0 + MB.x1) / 2, MB.y0 + 300], ['lgBeach', WORLD / 2 + 1400, SHORE - 150],
     ['lgMount', MX, MY - 1150], ['lgMansion', MZ.x0 + 220, MZ.y0 - 110], ['lgBridgeBig', IX + 230, (BR.y1 + BR.y2) / 2], ['lgIsland', IX, IY + 430], ['lgFreeway', FWX + 300, WORLD * .3], ['lgCoast', -3450, 2600], ['lgOcean', WORLD * .75 + 2000, MI1 + 3300], ['lgSeaStrip', WORLD * .25, SHORE + 1450], ['lgSecret', SEC_CX, SEC_Y0 - 700], ...ISLES.map(I => [I.key, I.x, I.y - I.r * .15]), ['lgHighway', WORLD / 2 + 2000, -HW_D - 240]];
 
