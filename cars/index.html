@@ -2734,6 +2734,19 @@
     { id: 'begemot', secret: true, hidden: true, amphib: true, name: 'Амфибия «Бегемот»', desc: 'Едет по дороге и плывёт по воде — прямо до островов!', price: 0,
       color: '#00897b', max: 400, accel: 300, turn: 1.8, grip: 12, width: 24, wheelR: 6.2, wheelX: 15, colL: 46, colW: 24,
       body: [[-23, 5], [23, 5], [24, 12], [20, 16], [-22, 16], [-23.5, 12]], cabin: [[-12, 16], [8, 16], [5, 24], [-10, 24]], head: 12, tail: 12 },
+    // --- секретные машины из тайных гаражей: подсказки в миссиях «Найди…» ---
+    { id: 'prizrak', secret: true, hidden: true, name: 'Стелс-гиперкар «Призрак»', desc: 'Чёрный, как ночь, и самый быстрый на острове. Был спрятан в тайном гараже.', price: 0,
+      color: '#121212', accent: '#00e5ff', max: 610, accel: 500, turn: 2.1, grip: 15, width: 23.5, wheelR: 5, wheelX: 14.5,
+      body: [[-23, 3], [23, 3], [23.8, 7], [14, 10], [-18, 11.5], [-23, 9.5]], cabin: [[-12, 11], [10, 9.8], [-1, 17.5], [-10, 17]], head: 7.5, tail: 9, wing: true },
+    { id: 'zoloto', secret: true, hidden: true, name: 'Золотой суперкар «Слиток»', desc: 'Весь из золота! Найден в тайном гараже за пустыней.', price: 0,
+      color: '#d4af37', max: 590, accel: 470, turn: 2.0, grip: 14, width: 23, wheelR: 4.8, wheelX: 14.5,
+      body: [[-23, 3], [23, 3], [23.8, 5.5], [10, 9.5], [-18, 10.5], [-23, 9.5]], cabin: [[-12, 10], [10, 9.2], [-2, 15.5], [-10, 15]], head: 6, tail: 8.5, spoiler: true },
+    { id: 'vulkan', secret: true, hidden: true, rocketBoost: true, name: 'Маслкар «Вулкан»', desc: 'Огненный маслкар с ракетным ускорителем: нажми 👊 (Q / 4)!', price: 0,
+      color: '#d84315', stripes: '#ffeb3b', max: 540, accel: 450, turn: 1.9, grip: 13, width: 23, wheelR: 5, wheelX: 14.5,
+      body: [[-23, 3.5], [23, 3.5], [23.5, 11], [21, 13.5], [-22, 13.5], [-23.5, 11]], cabin: [[-12, 13.5], [6, 13.5], [1, 20], [-9, 20]], head: 11, tail: 11.5, scoop: true, wing: true },
+    { id: 'feniks', secret: true, hidden: true, flycar: true, name: 'Летающий «Феникс»', desc: 'Вторая летающая машина! На скорости зажми ✋ (ручник) — и она взлетит.', price: 0,
+      color: '#ff6f00', accent: '#ffd54f', max: 560, accel: 480, turn: 2.1, grip: 14, width: 22, wheelR: 4.6, wheelX: 14.5,
+      body: [[-23, 3], [23, 3], [23.8, 6], [12, 9.4], [-20, 10.6], [-23, 9.6]], cabin: [[-10, 10.2], [11, 9.2], [0, 16], [-8, 15.6]], head: 6.5, tail: 8.5, wing: true },
     { id: 'bronevik', hidden: true, name: 'Бронеавтомобиль', desc: '', price: 0,
       color: '#37474f', max: 360, accel: 240, turn: 1.6, grip: 13, width: 25, wheelR: 6, wheelX: 15,
       body: [[-24, 5], [24, 5], [25, 13], [22, 22], [-23, 22], [-25, 13]], cabin: [[-6, 22], [16, 22], [14, 26], [-4, 26]], head: 11, tail: 12 },
@@ -7553,7 +7566,7 @@
         const sw = moving ? Math.sin(so.ph) * .7 : 0;
         so.p.limbs[0].rotation.z = sw; so.p.limbs[1].rotation.z = -sw;
         so.p.limbs[2].rotation.z = alarm2 && !moving ? 1.4 : -sw * .8; so.p.limbs[3].rotation.z = alarm2 && !moving ? 1.4 : sw * .8;
-        so.p.root.position.set(so.x, 0, so.y);
+        so.p.root.position.set(so.x, so.tz ? (so.z = Math.max(0, terrainH(so.x, so.y))) : 0, so.y);
         if (!alarm2 || moving) { if (md > 6) so.p.root.rotation.y = -Math.atan2(my, mx); if (!alarm2) continue; }
       }
       const dx = car.x - so.x, dy = car.y - so.y, d = Math.hypot(dx, dy);
@@ -9127,7 +9140,7 @@
     let html = '';
     if (shopKind === 'food') html = FOODS.map(([ic, key, price, heal], i) => item(`<div class="ic">${ic}</div>`, t(key) + ' ❤️+' + heal, price, 'food:' + i, false)).join('');
     else if (shopKind === 'guns') {
-      html = WPN_ORDER.map(id => {
+      html = WPN_ORDER.filter(wpnSeen).map(id => {
         const W = WEAPONS[id], own = save.weapons.owned.includes(id);
         const card = (name, price, act, extra) => `<div class="sitem"><div class="gpic">${gunPic(id)}</div><h3>${esc(name)}</h3>${extra || ''}<div class="price">${fmt(price)}</div><button data-act="${act}">${esc(t('shBuy'))}</button></div>`;
         return own ? card(t(W.key) + ' · ' + t('wpAmmo', { n: W.pack }), W.ammoPrice, 'ammo:' + id, `<small>${esc(t('wpOwned'))} · 🎯 ${save.weapons.ammo[id] || 0}</small>`)
@@ -9175,7 +9188,14 @@
     sniper:  { ico: '🎯', key: 'wpSniper', price: 35000, ammoPrice: 1000, pack: 10, cd: 1.2, range: 1500, acc: 1, pellets: 1, dmg: 45, push: 320, sniper: true, stars: 4, len: 12, col: '#2b2f33' },
     rocket:  { ico: '🚀', key: 'wpRocket', price: 60000, ammoPrice: 3000, pack: 4, cd: 1.3, range: 1000, rocket: true, stars: 5, len: 11, col: '#556b2f' },
   };
-  const WPN_ORDER = ['pistol', 'smg', 'shotgun', 'ak47', 'sniper', 'rocket'];
+  Object.assign(WEAPONS, {                                    // секретное оружие: не продаётся, лежит в тайных гаражах
+    goldak:  { ...WEAPONS.ak47, ico: '🔱', key: 'wpGoldAk', secret: true, price: 40000, ammoPrice: 800, dmg: 18, cd: .09, col: '#d4af37', stars: 4 },
+    minigun: { ...WEAPONS.smg, ico: '🔥', key: 'wpMinigun', secret: true, price: 50000, ammoPrice: 900, pack: 300, cd: .045, dmg: 7, range: 560, len: 11, col: '#424242', stars: 4 },
+    laser:   { ...WEAPONS.sniper, ico: '⚡', key: 'wpLaser', secret: true, price: 60000, ammoPrice: 1000, pack: 40, cd: .3, dmg: 40, col: '#00bcd4', stars: 4 },
+    thunder: { ...WEAPONS.rocket, ico: '💣', key: 'wpThunder', secret: true, price: 90000, ammoPrice: 3000, pack: 8, cd: .55, col: '#b71c1c', stars: 5 },
+  });
+  const WPN_ORDER = ['pistol', 'smg', 'shotgun', 'ak47', 'sniper', 'rocket', 'goldak', 'minigun', 'laser', 'thunder'];
+  const wpnSeen = id => !WEAPONS[id].secret || save.weapons.owned.includes(id);   // секретное видно, только когда нашёл
   for (const id of WPN_ORDER) { WEAPONS[id].price *= 2; WEAPONS[id].ammoPrice *= 2; }   // оружие тоже дороже
   // картинки оружия (вид сбоку) для магазина
   const GUN_SVG = (() => {
@@ -9217,6 +9237,13 @@
       <rect x="56" y="42" width="9" height="15" rx="2" fill="${M}"/>
       <path d="M4 34 L-10 28 L-10 40 Z" fill="#8d6e63"/><rect x="40" y="24" width="4" height="20" fill="#3e4f22"/><rect x="140" y="24" width="4" height="20" fill="#3e4f22"/>`,
   }; })();
+  {
+    const rc = (s, a, b, c, d) => s.replaceAll('#2b2f33', a).replaceAll('#454b52', b).replaceAll('#8d5a2b', c).replaceAll('#6d4220', d);
+    GUN_SVG.goldak = rc(GUN_SVG.ak47, '#8a6d1d', '#d4af37', '#f2d16b', '#b8932f');
+    GUN_SVG.minigun = rc(GUN_SVG.smg, '#212121', '#616161', '#ff7043', '#bf360c') + '<rect x="150" y="24" width="44" height="4" fill="#616161"/><rect x="150" y="30" width="44" height="4" fill="#616161"/><rect x="150" y="36" width="44" height="4" fill="#616161"/>';
+    GUN_SVG.laser = rc(GUN_SVG.sniper, '#004d61', '#00bcd4', '#80deea', '#26c6da');
+    GUN_SVG.thunder = GUN_SVG.rocket.replaceAll('#556b2f', '#b71c1c').replaceAll('#3e4f22', '#7f0000').replaceAll('#6b8e23', '#ff5252');
+  }
   const gunPic = id => `<svg viewBox="-12 0 214 84" xmlns="http://www.w3.org/2000/svg">${GUN_SVG[id]}</svg>`;
   if (!save.weapons || typeof save.weapons !== 'object' || !Array.isArray(save.weapons.owned)) save.weapons = { owned: [], ammo: {}, cur: null };
   if (!save.weapons.ammo || typeof save.weapons.ammo !== 'object') save.weapons.ammo = {};
@@ -9267,10 +9294,11 @@
   }
   // ---------- меню оружия (колесо, как в GTA) ----------
   const wheelEl = document.getElementById('wheel'), whRing = document.getElementById('whRing');
-  const WH_LIST = [null, ...WPN_ORDER];
+  let WH_LIST = [null, ...WPN_ORDER.filter(wpnSeen)];
   let wheelOpen = false, whSel = 0;
   const whOwn = id => !id || save.weapons.owned.includes(id);
   function renderWheel() {
+    WH_LIST = [null, ...WPN_ORDER.filter(wpnSeen)];
     whRing.querySelectorAll('.whItem').forEach(e => e.remove());
     const R = 172;
     WH_LIST.forEach((id, i) => {
@@ -9348,7 +9376,7 @@
     for (const pp of people) if (!pp.inactive && pp.mode !== 'down' && pp.mode !== 'fly') consider(pp, pp.x, pp.y, 'person', 14);
     for (const c of chase.cops) { if (c.mode !== 'drive' && !(c.odown > 0)) consider(c, c.ox, c.oy, 'cop', 14); else if (c.mode === 'drive') consider(c, c.x, c.y, 'copcar', 8); }
     for (const tc of traffic) if (!(tc.crash > 0)) consider(tc, tc.x, tc.y, 'car', 8);
-    for (const so of soldiers) if (!(so.down > 0)) consider(so, so.x, so.y, 'soldier', so.ground ? 14 : so.z + 14);
+    for (const so of soldiers) if (!(so.down > 0)) consider(so, so.x, so.y, 'soldier', so.ground && !so.tz ? 14 : so.z + 14);
     window.__pvpTargets?.(consider);                          // во время битвы админ-абьюза — другие игроки
     return out.sort((a, b) => a.score - b.score);
   }
@@ -10283,6 +10311,88 @@
 
   // ================== Миссии и секретные машины ==================
   if (!save.missions || typeof save.missions !== 'object' || !Array.isArray(save.missions.done)) save.missions = { done: [] };
+  Object.entries({
+    ru: { m8: 'Гонка по пустыне', m9: 'Деревенское ралли', m10: 'Горный серпантин', m11: 'Гонка вдоль побережья', m12: 'Бой у деревни', m13: 'Засада в пустыне',
+      m14: 'Битва за Горноград', m15: 'Посылка в деревню', m16: 'Груз с аэродрома в порт', m17: 'Срочно на горнолыжку',
+      mFindW: '🔎 Найди секретное оружие: {w}', mFindC: '🔎 Найди секретную машину: {w}',
+      mFindHint: '🕵️ Говорят, {w} спрятан в старом гараже {p}. Ищи гараж с жёлтыми воротами! Метка показывает только район.',
+      mFindGo: '🕵️ Ищи гараж с жёлтыми воротами {p}', mFindNear: '👀 Гараж совсем рядом — заезжай в ворота!', mFindNearMsg: '👀 Гараж где-то рядом! Метка ведёт к воротам.',
+      mWinSecretW: '🔫 Секретное оружие найдено: {w}! И ещё {m}. Оно уже у тебя в руках.', mWinSecretC: '🚗 Секретная машина найдена: {c}! Она теперь в твоём гараже.',
+      mWinMoney: '🎉 Миссия пройдена! Награда: {m}',
+      gwDesertRoad: 'у шоссе в пустыню', gwCoast: 'у прибрежного шоссе на западе', gwVillageRoad: 'у дороги в деревню', gwBehindDesert: 'за пустынным посёлком',
+      gwGiant: 'у дороги к горе «Великан»', gwWcity: 'у дороги в Горноград', gwBehindVillage: 'за деревней у озера', gwCoastSouth: 'у прибрежного шоссе на юге',
+      wpGoldAk: 'Золотой АК', wpMinigun: 'Миниган', wpLaser: 'Лазерная винтовка', wpThunder: 'Гранатомёт «Гром»' },
+    en: { m8: 'Desert Race', m9: 'Village Rally', m10: 'Mountain Serpentine', m11: 'Coastal Race', m12: 'Fight at the Village', m13: 'Desert Ambush',
+      m14: 'Battle for Gorograd', m15: 'Parcel to the Village', m16: 'Cargo: Airfield to Port', m17: 'Rush to the Ski Resort',
+      mFindW: '🔎 Find the secret weapon: {w}', mFindC: '🔎 Find the secret car: {w}',
+      mFindHint: '🕵️ Rumour says the {w} is hidden in an old garage {p}. Look for a garage with yellow gates! The marker only shows the area.',
+      mFindGo: '🕵️ Look for a garage with yellow gates {p}', mFindNear: '👀 The garage is very close — drive through the gates!', mFindNearMsg: '👀 The garage is somewhere near! The marker leads to the gates.',
+      mWinSecretW: '🔫 Secret weapon found: {w}! Plus {m}. It is already in your hands.', mWinSecretC: '🚗 Secret car found: {c}! It is in your garage now.',
+      mWinMoney: '🎉 Mission complete! Reward: {m}',
+      gwDesertRoad: 'by the desert highway', gwCoast: 'by the west coast highway', gwVillageRoad: 'by the road to the village', gwBehindDesert: 'past the desert village',
+      gwGiant: 'by the road to Giant Mountain', gwWcity: 'by the road to Gorograd', gwBehindVillage: 'past the lake village', gwCoastSouth: 'by the south coast highway',
+      wpGoldAk: 'Golden AK', wpMinigun: 'Minigun', wpLaser: 'Laser rifle', wpThunder: '“Thunder” grenade launcher' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  Object.assign(I18N.en.cars || {}, { prizrak: ['“Phantom” stealth hypercar', 'Black as night and the fastest on the island. Hidden in a secret garage.'], zoloto: ['“Bullion” golden supercar', 'Made of gold! Found in a secret garage past the desert.'],
+    vulkan: ['“Volcano” muscle car', 'A fiery muscle car with a rocket booster: press 👊 (Q / 4)!'], feniks: ['Flying “Phoenix”', 'The second flying car! At speed hold ✋ (handbrake) to take off.'] });
+  // ---- тайные гаражи по всей карте: в каждом секретное оружие или секретная машина ----
+  function garSpot(P, f) {                                                 // ровное свободное место у дороги, дверью к дороге
+    const i = Math.max(2, Math.min(P.length - 3, Math.round(f * (P.length - 1))));
+    const [px, py] = P[i], dx = P[i + 2][0] - P[i - 2][0], dy = P[i + 2][1] - P[i - 2][1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    let best = null;
+    for (const sd of [1, -1]) for (const off of [140, 180, 230, 290, 360]) {
+      const x = px + nx * sd * off, y = py + ny * sd * off;
+      if (inCity(x, y)) continue;
+      let lo = 1e9, hi = -1e9, ok = true;
+      for (let k = 0; k < 9; k++) {
+        const a = k * Math.PI / 4, r = k === 8 ? 0 : 60, qx = x + Math.cos(a) * r, qy = y + Math.sin(a) * r, h = terrainH(qx, qy);
+        if (h < SEA + 6 || solidAtZ(qx, qy, h + 4) || Math.hypot(qx - DESERT_C[0] - 650, qy - DESERT_C[1] - 105) < 220) { ok = false; break; }
+        lo = Math.min(lo, h); hi = Math.max(hi, h);
+      }
+      if (ok && (!best || hi - lo < best.d)) best = { x, y, d: hi - lo, lo, hi, rx: px, ry: py };
+    }
+    return best;
+  }
+  const garMat = { wall: new THREE.MeshStandardMaterial({ color: '#4e5257', roughness: 1 }), roof: new THREE.MeshStandardMaterial({ color: '#5d4037', roughness: .8 }),
+    door: new THREE.MeshStandardMaterial({ color: '#ffd54f', emissive: '#ffb300', emissiveIntensity: .5, roughness: .6 }), crate: new THREE.MeshStandardMaterial({ color: '#6d4c41', roughness: .8 }) };
+  const icoTex = ch => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = 'rgba(255,213,79,.35)'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.font = '80px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 70); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const GARAGES = [                                                         // что лежит · по какой дороге · где на ней · как место зовут в подсказке
+    ['goldak', 'w', DESERT_PTS, .32, 'gwDesertRoad'], ['prizrak', 'c', COAST_PTS, .45, 'gwCoast'],
+    ['minigun', 'w', VILLAGE_PTS, .5, 'gwVillageRoad'], ['zoloto', 'c', DESERT_PTS, .94, 'gwBehindDesert'],
+    ['laser', 'w', GIANT_PTS, .05, 'gwGiant'], ['vulkan', 'c', WCITY_PTS, .55, 'gwWcity'],
+    ['thunder', 'w', VILLAGE_PTS, .95, 'gwBehindVillage'], ['feniks', 'c', COAST_PTS, .08, 'gwCoastSouth'],
+  ].map(([item, kind, P, f, where]) => {
+    const sp = garSpot(P, f); if (!sp) return null;
+    const ddx = sp.rx - sp.x, ddy = sp.ry - sp.y, alongX = Math.abs(ddx) > Math.abs(ddy), dir = alongX ? Math.sign(ddx) : Math.sign(ddy);   // дверь — к дороге
+    const g = new THREE.Group(); g.position.set(sp.x, 0, sp.y); scene.add(g);
+    const W = 80, D = 70, H = 42, th = 5, bot = sp.lo - 12, top = sp.hi + H;
+    const wall = (lx, ly, w, d) => {                                       // lx, ly — по «вперёд к двери» / «вбок»; переводим в мир
+      const [wx, wy, ww, wd] = alongX ? [lx * dir, ly, w, d] : [ly, lx * dir, d, w];
+      const m = new THREE.Mesh(new THREE.BoxGeometry(ww, top - bot, wd), garMat.wall); m.position.set(wx, (top + bot) / 2, wy); m.castShadow = m.receiveShadow = true; g.add(m);
+      outerObs.push({ x: sp.x + wx - ww / 2, y: sp.y + wy - wd / 2, w: ww, h: wd, top, bot });
+    };
+    wall(-D / 2, 0, th, W);                                                 // задняя стена
+    wall(0, -W / 2, D, th); wall(0, W / 2, D, th);                          // боковые
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(alongX ? D + 8 : W + 8, 4, alongX ? W + 8 : D + 8), garMat.roof); roof.position.y = top + 2; roof.castShadow = true; g.add(roof);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(alongX ? 3 : W, 8, alongX ? W : 3), garMat.door); lintel.position.set(alongX ? dir * D / 2 : 0, top - 4, alongX ? 0 : dir * D / 2); g.add(lintel);
+    const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: icoTex(kind === 'w' ? '🔫' : '🚗'), depthWrite: false })); ico.scale.set(18, 18, 1); ico.position.y = sp.hi + 24; g.add(ico);
+    const G = { item, kind, where, x: sp.x, y: sp.y, rx: sp.rx, ry: sp.ry, ang: alongX ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2), g, ico, door: [sp.x + (alongX ? dir * D / 2 : 0), sp.y + (alongX ? 0 : dir * D / 2)] };
+    if (kind === 'w') { const c = new THREE.Mesh(new THREE.BoxGeometry(16, 10, 12), garMat.crate); c.position.y = sp.lo + 5; g.add(c); ico.position.y = sp.lo + 22; }
+    else placeParked(item, sp.x, sp.y, G.ang + Math.PI, 'secret');
+    // подсказка рисуется не точно: где-то в этом районе
+    const ha = (item.length * 1.7) % (Math.PI * 2); G.hint = [sp.x + Math.cos(ha) * 320, sp.y + Math.sin(ha) * 320];
+    return G;
+  }).filter(Boolean);
+  window.__garages = GARAGES;
+  const inGarage = G => Math.hypot(car.x - G.door[0], car.y - G.door[1]) < 45 || Math.hypot(car.x - G.x, car.y - G.y) < 30;   // у ворот или внутри
+  const gItemName = G => G.kind === 'w' ? t(WEAPONS[G.item].key) : carName(CARS.find(c => c.id === G.item));
+  // гонки за городом: кольца по загородным дорогам
+  const sampleCps = (P, n, a = 0, b = 1) => Array.from({ length: n + 1 }, (_, k) => { const q = P[Math.round((a + (b - a) * k / n) * (P.length - 1))]; return [q[0], q[1]]; });
+  const pathLen = P => { let L = 0; for (let i = 1; i < P.length; i++) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return L; };
+  const at = (P, f) => { const q = P[Math.round(f * (P.length - 1))]; return [q[0], q[1]]; };
+  const CPS_DESERT = sampleCps(DESERT_PTS, 9, 0, .9), CPS_VILLAGE = sampleCps(VILLAGE_PTS, 9, 0, .85), CPS_MOUNT = sampleCps(MR_PTS, 8, .05, 1), CPS_COAST = sampleCps(COAST_PTS, 10, 0, 1);
+  const raceTime = P => Math.round(pathLen(P) / 230 + 25);
+  const WC_C = [(WC.x0 + WC.x1) / 2, (WC.y0 + WC.y1) / 2];
   const MISSIONS = [
     { id: 'race', key: 'm1', reward: 'begemot', at: [nodeC(2), nodeC(1)] },
     { id: 'gang', key: 'm2', reward: 'klin', at: [nodeC(8), nodeC(3)] },
@@ -10291,13 +10401,30 @@
     { id: 'war', key: 'm5', combat: true, money: 50000, weapon: 'ak47', ammo: 180, at: [nodeC(6), nodeC(6)] },
     { id: 'storm', key: 'm6', combat: true, money: 100000, weapon: 'rocket', ammo: 6, at: [nodeC(11), nodeC(6)] },
     { id: 'ambush', key: 'm7', combat: true, money: 60000, weapon: 'shotgun', ammo: 32, at: [nodeC(4), nodeC(10)] },
+    // --- новые миссии по всей карте ---
+    { id: 'race_desert', type: 'race', key: 'm8', money: 40000, cps: CPS_DESERT, time: raceTime(CPS_DESERT), at: CPS_DESERT[0] },
+    { id: 'race_village', type: 'race', key: 'm9', money: 40000, cps: CPS_VILLAGE, time: raceTime(CPS_VILLAGE), at: CPS_VILLAGE[0] },
+    { id: 'race_mount', type: 'race', key: 'm10', money: 50000, cps: CPS_MOUNT, time: raceTime(CPS_MOUNT) + 15, at: CPS_MOUNT[0] },
+    { id: 'race_coast', type: 'race', key: 'm11', money: 60000, cps: CPS_COAST, time: raceTime(CPS_COAST), at: CPS_COAST[0] },
+    { id: 'war_village', type: 'war', key: 'm12', combat: true, money: 70000, weapon: 'sniper', ammo: 20, spot: [VILLAGE_C[0] + 500, VILLAGE_C[1] - 500], at: at(VILLAGE_PTS, .6) },
+    { id: 'ambush_desert', type: 'ambush', key: 'm13', combat: true, money: 80000, weapon: 'smg', ammo: 180, spot: [DESERT_C[0] + 300, DESERT_C[1] - 900], at: at(DESERT_PTS, .7) },
+    { id: 'war_wcity', type: 'war', key: 'm14', combat: true, money: 120000, weapon: 'rocket', ammo: 8, spot: WC_C, at: [WC.x1 + 300, 300] },
+    { id: 'deliver_village', type: 'deliver', key: 'm15', money: 30000, to: [VILLAGE_C[0] + 600, VILLAGE_C[1] + 300], at: [nodeC(0), nodeC(7)] },
+    { id: 'deliver_port', type: 'deliver', key: 'm16', money: 45000, to: [PORT.x0 + 300, PORT.y0 - 240], at: [AF.x1 + 300, (AF.y0 + AF.y1) / 2] },
+    { id: 'deliver_ski', type: 'deliver', key: 'm17', money: 35000, to: [GIANT.x + 2900, GIANT.y + 1000], at: [nodeC(11), nodeC(3)] },
+    // --- найди секретное оружие / машину: подсказка, в каком гараже и где ---
+    ...GARAGES.map((G, i) => ({ id: 'find_' + G.item, type: 'find', key: G.kind === 'w' ? 'mFindW' : 'mFindC', gi: i,
+      ...(G.kind === 'w' ? { combat: true, money: 25000, weapon: G.item, ammo: WEAPONS[G.item].pack * 2 } : { reward: G.item }),
+      at: [[nodeC(0), nodeC(4)], [nodeC(5), nodeC(3)], [nodeC(10), nodeC(1)], [nodeC(7), nodeC(8)], [nodeC(1), nodeC(11)], [nodeC(11), nodeC(11)], [nodeC(3), nodeC(5)], [nodeC(9), nodeC(6)]][i] })),
   ];
-  const rewardText = m => m.reward ? carName(CARS.find(c => c.id === m.reward)) : fmt(m.money) + ' + ' + t(WEAPONS[m.weapon].key);
-  const missionName = id => t((MISSIONS.find(m => m.id === id) || {}).key || 'm1');
+  const mType = m => m.type || m.id;
+  const mTitle = m => m.type === 'find' ? t(m.key, { w: gItemName(GARAGES[m.gi]) }) : t(m.key);
+  const rewardText = m => m.reward ? carName(CARS.find(c => c.id === m.reward)) : m.weapon ? fmt(m.money) + ' + ' + t(WEAPONS[m.weapon].key) : fmt(m.money);
+  const missionName = id => { const m = MISSIONS.find(q => q.id === id); return m ? mTitle(m) : t('m1'); };
   // маркеры миссий: жёлтый столб света и звезда
   const mkTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#ffd54f'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.lineWidth = 8; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = '#3a2a00'; g.font = 'bold 74px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('★', 64, 70); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx; })();
   for (const m of MISSIONS) {
-    const g = new THREE.Group(); g.position.set(m.at[0], 0, m.at[1]); scene.add(g);
+    const g = new THREE.Group(); g.position.set(m.at[0], inCity(m.at[0], m.at[1]) ? 0 : Math.max(0, terrainH(m.at[0], m.at[1])), m.at[1]); scene.add(g);
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 260, 20, 1, true).translate(0, 130, 0), new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .25, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     const ring = new THREE.Mesh(new THREE.RingGeometry(26, 36, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .8, depthWrite: false }));
     ring.position.y = 1; const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: mkTex, depthWrite: false })); ico.scale.set(26, 26, 1); ico.position.y = 40;
@@ -10311,9 +10438,10 @@
   function gangMember(x, y, o = {}) {
     const skin = pickR(['#f1c27d', '#e0ac69', '#c68642', '#ffdbac']);
     const p = o.boss ? buildPerson('#111111', '#b71c1c', '#111111', skin) : buildPerson(pickR(['#b71c1c', '#c62828', '#8e0000']), '#212121', '#212121', skin);
-    p.root.visible = true; const z = o.z || 0; p.root.position.set(x, z, y);
+    const tz = !o.z && !inCity(x, y);                                        // за городом — стоят на земле, а не под ней
+    p.root.visible = true; const z = o.z || (tz ? Math.max(0, terrainH(x, y)) : 0); p.root.position.set(x, z, y);
     if (o.boss) p.root.scale.setScalar(1.35);
-    const so = { x, y, z, p, cd: 1 + Math.random() * 2, ground: !o.sniper, hx: x, hy: y, tx: x, ty: y, ph: 0, down: 0, gang: true, active: !!o.active, hp: o.hp || 1, boss: !!o.boss };
+    const so = { x, y, z, p, cd: 1 + Math.random() * 2, ground: !o.sniper, hx: x, hy: y, tx: x, ty: y, ph: 0, down: 0, gang: true, active: !!o.active, hp: o.hp || 1, boss: !!o.boss, tz };
     if (o.sniper) { p.limbs[2].rotation.z = 1.4; p.limbs[3].rotation.z = 1.4; }
     soldiers.push(so); M.gang.push(so); return so;
   }
@@ -10330,7 +10458,7 @@
     save.weapons.ammo.pistol = Math.max(save.weapons.ammo.pistol || 0, 48); if (!save.weapons.cur) save.weapons.cur = 'pistol';
     persist(); window.__updateWpnPill?.();
   }
-  const ringAround = (cx, cy, n, r0, r1, o) => { for (let k = 0; k < n; k++) { let x, y, tries = 0; do { const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0); x = cx + Math.cos(a) * r; y = cy + Math.sin(a) * r; } while (solidAtZ(x, y, 0) && ++tries < 30); gangMember(x, y, o); } };   // не внутри домов
+  const ringAround = (cx, cy, n, r0, r1, o) => { for (let k = 0; k < n; k++) { let x, y, tries = 0; do { const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0); x = cx + Math.cos(a) * r; y = cy + Math.sin(a) * r; } while ((solidAtZ(x, y, 0) || (!inCity(x, y) && terrainH(x, y) < SEA + 4)) && ++tries < 30); gangMember(x, y, o); } };   // не внутри домов
   function nearMission() {
     if (M || !window.__started) return null;
     if (!car.onFoot && Math.hypot(car.vx, car.vy) > 45) return null;
@@ -10338,8 +10466,13 @@
   }
   function startMission(def) {
     M = { def, stage: 0, time: 0, gang: [], cp: 0 };
-    showMsg('⭐ ' + t(def.key), 2500);
-    if (def.id === 'race') { M.time = 110; dest = RACE_CPS[1]; M.cp = 1; }
+    showMsg('⭐ ' + mTitle(def), 2500);
+    const ty = mType(def);
+    if (ty === 'race') { M.cps = def.cps || RACE_CPS; M.time = def.time || 110; dest = M.cps[1]; M.cp = 1; }
+    else if (ty === 'find') {                                               // поиск тайного гаража: сначала район, вблизи — точное место
+      const G = GARAGES[def.gi]; M.G = G; dest = G.hint; M.near = false;
+      setTimeout(() => showMsg(t('mFindHint', { w: gItemName(G), p: t(G.where) }), 7000), 2600);
+    }
     else if (def.id === 'gang') {
       M.hide = [nodeC(10), nodeC(5)]; dest = M.hide;
       for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; gangMember(M.hide[0] + Math.cos(a) * (90 + Math.random() * 120), M.hide[1] + Math.sin(a) * (90 + Math.random() * 120)); }
@@ -10348,8 +10481,8 @@
       M.van = [nodeC(1) + 140, nodeC(10) - 120];
       placeParked('bronevik', M.van[0], M.van[1], 0, 'mission'); dest = M.van;
       for (let k = 0; k < 4; k++) gangMember(M.van[0] - 60 + k * 40, M.van[1] + 70);
-    } else if (def.id === 'war') {                                          // война банд: три волны, в последней — босс
-      giveLoadout(); M.spot = [def.at[0] + 900, def.at[1]]; dest = M.spot; M.wave = 0;
+    } else if (ty === 'war') {                                              // война банд: три волны, в последней — босс
+      giveLoadout(); M.spot = def.spot || [def.at[0] + 900, def.at[1]]; dest = M.spot; M.wave = 0;
       if (save.friends.on) { for (const f of friends) callFriend(f); setTimeout(() => showMsg(t('mFriends'), 2600), 2600); }
     } else if (def.id === 'storm') {                                        // захват склада: охрана, снайперы на крышах ангаров, босс
       giveLoadout(); M.spot = [AP.x0 + 240, AP.y0 + 560]; dest = M.spot;
@@ -10357,11 +10490,11 @@
       for (const [x, y] of [[AP.x0 + 240, AP.y0 + 350], [AP.x0 + 240, AP.y0 + 770], [AP.x0 + 240, AP.y1 - 370]]) gangMember(x, y, { sniper: true, z: 146, hp: 2 });
       gangMember(M.spot[0] + 320, M.spot[1], { boss: true, hp: 8 });
       if (save.friends.on) { for (const f of friends) callFriend(f); setTimeout(() => showMsg(t('mFriends'), 2600), 2600); }
-    } else if (def.id === 'ambush') {                                       // засада: продержись, бандиты лезут со всех сторон
-      giveLoadout(); M.spot = [def.at[0], def.at[1] - 700]; dest = M.spot; M.time = 0; M.kills = 0; M.spawnT = 0;
+    } else if (ty === 'ambush') {                                           // засада: продержись, бандиты лезут со всех сторон
+      giveLoadout(); M.spot = def.spot || [def.at[0], def.at[1] - 700]; dest = M.spot; M.time = 0; M.kills = 0; M.spawnT = 0;
       if (save.friends.on) { for (const f of friends) callFriend(f); setTimeout(() => showMsg(t('mFriends'), 2600), 2600); }
-    } else if (def.id === 'deliver') {
-      M.time = 150; M.to = [AP.x0 + 600, GC + 700]; dest = M.to;
+    } else if (ty === 'deliver') {
+      M.to = def.to || [AP.x0 + 600, GC + 700]; M.time = def.to ? Math.round(Math.hypot(M.to[0] - def.at[0], M.to[1] - def.at[1]) * 1.3 / 230 + 45) : 150; dest = M.to;
       addWanted(Math.max(1, STAR_HEAT[3] - heat)); setTimeout(() => showMsg(t('mPicked'), 3000), 2600);
     }
     renderMission();
@@ -10374,13 +10507,17 @@
   }
   function winMission() {
     const def = M.def; cleanupMission();
-    if (def.combat) {                                                       // боевые миссии: деньги и оружие
+    if (!def.reward) {                                                      // деньги (и оружие) — боевые, гонки, доставки, тайники с оружием
       const first = !save.missions.done.includes(def.id);
       if (first) {
         save.missions.done.push(def.id); save.money += def.money;
-        if (!save.weapons.owned.includes(def.weapon)) save.weapons.owned.push(def.weapon);
-        save.weapons.ammo[def.weapon] = (save.weapons.ammo[def.weapon] || 0) + def.ammo;
-        persist(); popMoney('+' + fmt(def.money), '#7CFFB2'); showMsg(t('mWinCombat', { m: fmt(def.money), w: t(WEAPONS[def.weapon].key) }), 6000);
+        if (def.weapon) {
+          if (!save.weapons.owned.includes(def.weapon)) save.weapons.owned.push(def.weapon);
+          save.weapons.ammo[def.weapon] = (save.weapons.ammo[def.weapon] || 0) + def.ammo;
+          if (WEAPONS[def.weapon].secret) save.weapons.cur = def.weapon;
+        }
+        persist(); popMoney('+' + fmt(def.money), '#7CFFB2');
+        showMsg(def.weapon ? t(WEAPONS[def.weapon].secret ? 'mWinSecretW' : 'mWinCombat', { m: fmt(def.money), w: t(WEAPONS[def.weapon].key) }) : t('mWinMoney', { m: fmt(def.money) }), 6000);
       } else { save.money += 10000; persist(); popMoney('+10 000 €', '#7CFFB2'); showMsg(t('mWinAgain2'), 3500); }
       window.__updateWpnPill?.(); shake = Math.max(shake, 2); return;
     }
@@ -10388,7 +10525,7 @@
       save.missions.done.push(def.id);
       if (!save.owned.includes(def.reward)) save.owned.push(def.reward);
       persist();
-      showMsg(t('mWin', { c: carName(CARS.find(c => c.id === def.reward)) }), 6000);
+      showMsg(t(def.type === 'find' ? 'mWinSecretC' : 'mWin', { c: carName(CARS.find(c => c.id === def.reward)) }), 6000);
     } else { save.money += 5000; persist(); popMoney('+5 000 €', '#7CFFB2'); showMsg(t('mWinAgain'), 3500); }
     shake = Math.max(shake, 2);
   }
@@ -10396,8 +10533,9 @@
   function renderMission() {
     if (!M) { missionEl.classList.remove('on'); return; }
     let obj = '';
-    const d = M.def.id;
-    if (d === 'race') obj = t('mRace', { i: M.cp - 1, n: RACE_CPS.length - 1 });
+    const d = mType(M.def);
+    if (d === 'race') obj = t('mRace', { i: M.cp - 1, n: M.cps.length - 1 });
+    else if (d === 'find') obj = M.near ? t('mFindNear') : t('mFindGo', { p: t(M.G.where) });
     else if (d === 'gang') { const left = M.gang.filter(so => !(so.down > 0)).length; obj = M.stage ? t('mGang', { n: left }) : t('mGangGo'); }
     else if (d === 'armor') obj = M.stage ? t('mArmorHome') : t('mArmorGo');
     else if (d === 'war') obj = M.wave ? t('mWave', { w: M.wave, n: M.gang.filter(so => !(so.down > 0)).length }) : t('mGoFight');
@@ -10405,7 +10543,7 @@
     else if (d === 'ambush') obj = M.stage ? t('mAmbush', { k: M.kills, s: Math.max(0, Math.ceil(75 - M.hold)) }) : t('mGoFight');
     else obj = t('mDeliver');
     const tm = M.time > 0 ? ' · ' + t('mTime', { s: Math.ceil(M.time) }) : '';
-    missionEl.innerHTML = `<b>⭐ ${esc(t(M.def.key))}</b><span>${esc(obj)}${tm}</span><button id="mCancel">✖</button>`;
+    missionEl.innerHTML = `<b>⭐ ${esc(mTitle(M.def))}</b><span>${esc(obj)}${tm}</span><button id="mCancel">✖</button>`;
     missionEl.classList.add('on');
   }
   missionEl.addEventListener('click', e => { if (e.target.id === 'mCancel' && M) { cleanupMission(); showMsg(t('mCancel'), 2000); } });
@@ -10417,10 +10555,17 @@
       if (!car.onFoot && spec.rocketBoost) { const ca = Math.cos(car.angle), sa = Math.sin(car.angle); for (let k = 0; k < 3; k++) emit(car.x - ca * 26, (car.z || 0) + 8, car.y - sa * 26, k ? '#ff9800' : '#ffeb3b', 3 + Math.random() * 2, .35, -ca * 120 + (Math.random() - .5) * 30, 10, -sa * 120 + (Math.random() - .5) * 30, 14, .9); }
     }
     for (const m of MISSIONS) { m.g.visible = !M; m.ico.position.y = 40 + Math.sin(time / 300) * 3; }
-    if (!M) return;
+    for (const G of GARAGES) G.ico.material.rotation = Math.sin(time / 400) * .3;
+    if (!M) {                                                               // зашёл в тайный гараж и без подсказки — находка твоя
+      for (const G of GARAGES) if (inGarage(G)) {
+        const def = MISSIONS.find(m => m.type === 'find' && GARAGES[m.gi] === G);
+        if (def && !save.missions.done.includes(def.id)) { M = { def, gang: [] }; winMission(); break; }
+      }
+      return;
+    }
     if (document.documentElement.classList.contains('isWasted')) { failMission(); return; }
     if (M.time > 0) { M.time -= dt; if (M.time <= 0) { failMission(t('mLate')); return; } }
-    const d = M.def.id;
+    const d = mType(M.def);
     for (const so of M.gang) if (so.down > 0 && !so.gone) {                  // побеждённые падают и исчезают
       so.goneT = (so.goneT ?? 2.2) - dt; if (so.goneT <= 0) { so.gone = true; scene.remove(so.p.root); }
     }
@@ -10453,12 +10598,17 @@
         if (M.hold >= 75) { winMission(); return; }
       }
     }
-    if (d === 'race') {
-      const cp = RACE_CPS[M.cp]; cpRing.visible = true; cpRing.position.set(cp[0], 40, cp[1]); cpRing.rotation.y = time / 800;
+    if (d === 'find') {
+      const G = M.G, dd = Math.hypot(car.x - G.x, car.y - G.y);
+      if (!M.near && dd < 450) { M.near = true; dest = [G.rx, G.ry]; showMsg(t('mFindNearMsg'), 3500); }
+      if (M.near && Math.hypot(car.x - G.rx, car.y - G.ry) < 90) dest = [G.x, G.y];
+      if (inGarage(G)) { winMission(); return; }
+    } else if (d === 'race') {
+      const cp = M.cps[M.cp]; cpRing.visible = true; cpRing.position.set(cp[0], (inCity(cp[0], cp[1]) ? 0 : Math.max(0, terrainH(cp[0], cp[1]))) + 40, cp[1]); cpRing.rotation.y = time / 800;
       if (Math.hypot(car.x - cp[0], car.y - cp[1]) < 140) {
-        M.cp++; M.time += 6; showMsg('✔ ' + (M.cp - 1) + ' / ' + (RACE_CPS.length - 1), 900);
-        if (M.cp >= RACE_CPS.length) { winMission(); return; }
-        dest = RACE_CPS[M.cp];
+        M.cp++; M.time += 6; showMsg('✔ ' + (M.cp - 1) + ' / ' + (M.cps.length - 1), 900);
+        if (M.cp >= M.cps.length) { winMission(); return; }
+        dest = M.cps[M.cp];
       }
     } else if (d === 'gang' || d === 'armor') {
       for (const so of M.gang) {
@@ -10479,11 +10629,11 @@
     mRenderT -= dt; if (mRenderT <= 0) { mRenderT = .25; renderMission(); }
   }
   window.__boost = () => { if (boostCd > 0) return; boostT = 1.5; boostCd = 4; showMsg(t('boostOn'), 1200); shake = Math.max(shake, 1.5); };
-  window.__missionList = () => MISSIONS.map(m => ({ id: m.id, name: t(m.key), reward: rewardText(m), done: save.missions.done.includes(m.id), at: m.at }));
+  window.__missionList = () => MISSIONS.map(m => ({ id: m.id, name: mTitle(m), reward: rewardText(m), done: save.missions.done.includes(m.id), at: m.at }));
   window.__missionGo = id => { const m = MISSIONS.find(q => q.id === id); if (m) { dest = m.at; showMsg(t('destSet'), 2000); } };
   window.__nearMission = nearMission; window.__startMission = startMission;
   window.__gangList = () => M ? M.gang : [];
-  window.__missionOf = id => { const m = MISSIONS.find(q => q.reward === id); return m ? t(m.key) : ''; };
+  window.__missionOf = id => { const m = MISSIONS.find(q => q.reward === id); return m ? mTitle(m) : ''; };
 
   // ================== Работа: бесконечные случайные задания по всему городу и острову ==================
   // Пока нет сюжетной миссии, приходит задание. Сделал — через пару секунд новое: каждое следующее чуть сложнее и дороже.
