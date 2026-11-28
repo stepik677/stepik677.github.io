@@ -414,6 +414,7 @@
   <div class="pill stars" id="stars"></div>
   <div class="pill" id="clockPill" title="День / ночь (N)"><span>🌙 </span><span id="clock">20:30</span></div>
   <div class="pill" id="hpPill">❤️ <span class="hpbar"><b id="hpFill"></b></span></div>
+  <div class="pill" id="airPill" style="display:none">🫧 <span class="hpbar"><b id="airFill" style="background:linear-gradient(90deg,#4fc3f7,#e1f5fe)"></b></span></div>
   <div class="pill" id="abusePill" style="display:none">🏴‍☠️ <span id="abuseTime">6:00</span> · <span class="coin-ico"></span><span id="abuseCnt">0/6</span></div>
   <div class="pill" id="abuseNextPill" style="display:none">🏴‍☠️ <span id="abuseNextTime">0:00:00</span> <span id="abuseNextLbl" style="opacity:.8;font-size:.85em"></span></div>
   <div class="pill" id="musicPill" style="pointer-events:auto;cursor:pointer;gap:6px"><span id="musicName">🎵</span><b id="musicMute" style="margin-left:4px;opacity:.9">🔊</b></div>
@@ -421,6 +422,7 @@
 </div>
 <div id="help"><span data-i18n="help"></span><br><span data-i18n="helpExtra"></span><br><span data-i18n="fightHelp"></span><br><span data-i18n="driftHelp"></span></div>
 <div id="hurt"></div>
+<div id="underwater" style="position:fixed;inset:0;pointer-events:none;z-index:2;display:none;background:radial-gradient(ellipse at 50% 30%,rgba(60,150,210,.35),rgba(8,40,80,.75))"></div>
 <div id="wasted"><b>WASTED</b></div>
 <div id="sleepFade"><b></b></div>
 <div id="prompt"></div>
@@ -4209,7 +4211,7 @@
   const carHitAt = (x, y, gz) => { const z0 = car.z; car.z = gz; const c = collides(x, y, car.angle); car.z = z0; return c; };
   // ================== Полёт: вертолёты и самолёты ==================
   const isFly = () => isAirSpec(spec) || !!(spec.flycar && car.flyMode);
-  const airFloor = (x, y, z) => Math.max(groundHeight(x, y, z), roofAt(x, y, z));
+  const airFloor = (x, y, z) => Math.max(groundHeight(x, y, z), roofAt(x, y, z), !inCity(x, y) && terrainH(x, y) < SEA ? SEA : -1e9);   // на воде самолёт держится на поверхности
   function flyUpdate(dt) {
     const F = car.fly || (car.fly = { pitch: 0, bank: 0, vz: 0, spd: 0, rotor: 0 });
     if (keys.down) F.dnT = (F.dnT || 0) + dt;                                // быстрое нажатие тормоза — бомба
@@ -5361,7 +5363,10 @@
     }
     const { up, down, left, right, brake, run } = keys;
     car.angle += ((right ? 1 : 0) - (left ? 1 : 0)) * 3.2 * dt;
-    const sp = up ? (run ? 150 : 80) : down ? -45 : 0;
+    const wtr = inCity(car.x, car.y) ? 0 : terrainH(car.x, car.y);
+    const swim = wtr < SEA - 10 && car.z < SEA + 4;                       // глубоко — плывём
+    const wade = !swim && wtr < SEA - 1 && car.z < SEA + 2;                // по колено в воде — идём медленнее
+    const sp = (up ? (run ? 150 : 80) : down ? -45 : 0) * (swim ? .5 : wade ? .7 : 1);
     car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp;
     const hitZ = (x, y, z) => [[7, 0], [-7, 0], [0, 7], [0, -7]].some(([ox, oy]) => solidAtZ(x + ox, y + oy, z));
     const hit = (x, y) => hitZ(x, y, car.z);
@@ -5370,6 +5375,15 @@
     if (!hit(nx, ny)) { car.x = nx; car.y = ny; }
     else if (!hit(nx, car.y)) car.x = nx;
     else if (!hit(car.x, ny)) car.y = ny;
+    if (swim) {                                                            // плаваем: пробел — нырнуть, отпустил — всплываем
+      if (!foot.swim) { foot.swim = true; if (!foot.swimHint) { foot.swimHint = true; showMsg(t('swimHint'), 4000); } for (let i = 0; i < 14; i++) emit(car.x, SEA + 2, car.y, '#e3f2fd', 2.5, .6, (Math.random() - .5) * 80, 40 + Math.random() * 40, (Math.random() - .5) * 80, 10, .9); }
+      const bottom = terrainH(car.x, car.y) + 4, surf = SEA - 12;
+      car.z = brake ? Math.max(bottom, car.z - 45 * dt) : Math.min(surf, car.z + 35 * dt);
+      foot.vz = 0;
+      foot.ph += Math.abs(sp) * dt * .1 + dt * 2;
+      curFwd = 0; collectCoins(); return;
+    }
+    foot.swim = false;
     const gh = groundHeight(car.x, car.y, car.z);
     if (brake && car.z <= gh + .5 && foot.vz <= 0) foot.vz = 135;   // прыжок
     foot.vz -= G * dt; car.z += foot.vz * dt;
@@ -7199,7 +7213,8 @@
   const shells = [];                                          // снаряды танков
   const shellGeo = new THREE.SphereGeometry(2.6, 8, 6), shellMat = new THREE.MeshBasicMaterial({ color: '#ffcc80' });
   function milZone() { return base.alerted && car.x > MB.x0 - 2500 && car.x < MB.x1 + 2500 && car.y > MB.y0 - 2000 && car.y < MB.y1 + 2500; }
-  let drownT = 0;
+  let waterOk = null, waterMsgT = 0, airMsgT = 0;
+  const airPill = document.getElementById('airPill'), airFill = document.getElementById('airFill'), underwaterEl = document.getElementById('underwater');
   function updateOuter(dt) {
     waterTex.offset.x += dt * .006; waterTex.offset.y += dt * .004;
     // военная база: заехал — тревога и звёзды
@@ -7279,18 +7294,33 @@
         if (hit) shotPlayer(15, so.x, so.y);
       }
     }
-    // утонул в океане
-    if (drownT > 0) {
-      drownT -= dt; car.vx *= .9; car.vy *= .9;
-      if (drownT <= 0) {
-        const nx = Math.max(-200, Math.min(WORLD + 200, car.x)), ny = SHORE - 260;
-        Object.assign(car, { x: nx, y: ny, z: 0, vx: 0, vy: 0, air: false, ramp: null });
-        if (!car.onFoot) Object.assign(vstate, { x: nx, y: ny, z: 0 });
-        if (car.fly) { car.fly.vz = 0; car.fly.spd = 0; }
+    // вода: машина вязнет и дальше глубины не едет (можно сдать назад); человек плавает и ныряет — воздуха хватает ненадолго
+    {
+      const wt = inCity(car.x, car.y) ? 0 : terrainH(car.x, car.y);
+      const driving = !car.onFoot && !isBoatSpec(spec) && !spec.amphib && !isFly();
+      if (driving && !car.air) {
+        if (wt >= SEA - 16) waterOk = [car.x, car.y];
+        if (wt < SEA - 1) {
+          if (wt < SEA - 16 && waterOk) { car.x = waterOk[0]; car.y = waterOk[1]; car.vx *= -.15; car.vy *= -.15; }   // глубже не проедешь — упёрлась
+          const sp = Math.hypot(car.vx, car.vy), lim = 55;
+          car.vx *= Math.pow(.35, dt); car.vy *= Math.pow(.35, dt);
+          if (sp > lim) { car.vx *= lim / sp; car.vy *= lim / sp; }
+          if (sp > 8 && Math.random() < .5) emit(car.x + (Math.random() - .5) * 30, SEA + 2, car.y + (Math.random() - .5) * 30, '#e3f2fd', 2.5, .5, (Math.random() - .5) * 60, 30 + Math.random() * 40, (Math.random() - .5) * 60, 10, .9);
+          if (performance.now() > waterMsgT) { waterMsgT = performance.now() + 8000; showMsg(t('carWater'), 3000); }
+        }
       }
-    } else if (!((isBoatSpec(spec) || spec.amphib) && !car.onFoot) && !inCity(car.x, car.y) && (car.z || 0) < SEA + .5 && terrainH(car.x, car.y) < SEA - 1) {
-      drownT = 1.6; showMsg(t('drowned'), 2600);
-      for (let i = 0; i < 24; i++) emit(car.x, 2, car.y, '#e3f2fd', 3, .8, (Math.random() - .5) * 120, 60 + Math.random() * 80, (Math.random() - .5) * 120, 10, .9);
+      // воздух под водой
+      const under = car.onFoot && foot.swim && car.z + 20 < SEA;
+      foot.air = Math.max(0, Math.min(1, (foot.air ?? 1) + (under ? -dt / 20 : dt / 2)));
+      if (under && foot.air <= 0 && foot.ko <= 0) {
+        foot.hp -= 14 * dt; foot.sinceHit = 0;
+        if (foot.hp <= 0) { foot.hp = 0; foot.ko = 2.4; foot.air = 1; showMsg(t('drownKO'), 3000); }
+      }
+      if (under && foot.air < .25 && performance.now() > airMsgT) { airMsgT = performance.now() + 6000; showMsg(t('airLow'), 2000); }
+      const showAir = car.onFoot && (foot.swim || foot.air < 1);
+      airPill.style.display = showAir ? '' : 'none';
+      if (showAir) airFill.style.width = Math.round(foot.air * 100) + '%';
+      underwaterEl.style.display = camera.position.y < SEA - 1 ? '' : 'none';
     }
     // в небе и за городом видно дальше
     const far = Math.min(14000, 2900 + Math.max(0, car.z || 0) * 7 + (inCity(car.x, car.y) ? 0 : 1800) + (isBoatSpec(spec) && !car.onFoot ? 3000 : 0));   // в море видно далеко
@@ -8258,6 +8288,10 @@
       pvKilled: '☠ You killed {n}! Alive: {k}', pvOut: '☠ {n} is out. Alive: {k}', pvWin: '🏆 YOU ARE THE LAST ONE STANDING! +500,000 €', pvWinner: '🏆 {n} is the last one standing and wins 500,000 €!',
       pvTeamWin: '🏆 Team {c} won! Each member gets {m}', pvTeamYou: '🏆 Your team {c} won! You get +{m}', pvDraw: '⏱ The period is over — no winner.',
       pvHud1: '🏴‍☠️ Period 1/3 · find coins', pvHud: '⚔ 2/3 · ❤ {h} · 👥 {k}', pvHudDead: '💀 out · 👥 {k}', pvHud3: '{c} 3/3 · ❤ {h} · {t}', pvTeamMate: '🤝 That is your teammate!' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  Object.entries({
+    ru: { carWater: '🌊 Машина вязнет в воде — дальше глубоко! Сдай назад, чтобы выехать.', swimHint: '🏊 Плывёшь! Пробел / ▼ — нырнуть, отпусти — всплыть.', airLow: '🫧 Кончается воздух — всплывай!', drownKO: '🌊 Захлебнулся… очнулся дома.' },
+    en: { carWater: '🌊 The car is stuck in the water — it gets deep ahead! Reverse to drive out.', swimHint: '🏊 You are swimming! Space / ▼ — dive, release — swim up.', airLow: '🫧 Running out of air — swim up!', drownKO: '🌊 You ran out of air… woke up at home.' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   const PV_PRIZE = 500000, PV_TEAM_PRIZE = 1000000, PV_PERIOD = AB_DUR / 3, TEAMS = ['🔴', '🔵', '🟢'];
   const pv = { bid: null, phase: 0, hp: 100, alive: new Map(), names: new Map(), team: new Map(), cd: new Map(), seen: new Set(), killed: false, done: false, paid: false };
@@ -9866,7 +9900,7 @@
       foot.limbs[0].rotation.z = sw; foot.limbs[1].rotation.z = -sw; foot.limbs[2].rotation.z = -sw * .8; foot.limbs[3].rotation.z = sw * .8;
       if (foot.punchT > 0) foot.limbs[3].rotation.z = Math.sin((.3 - foot.punchT) / .3 * Math.PI) * 1.7;   // удар правой
       poseWeapon();
-      foot.root.rotation.z = foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : 0;                    // нокаут — падает
+      foot.root.rotation.z = foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
       hpFill.style.width = Math.round(foot.hp) + '%';
       const fg = groundHeight(car.x, car.y, car.z);
       footBlob.position.set(car.x, fg + .5, car.y); footBlob.material.opacity = Math.max(0, .9 - (car.z - fg) / 60);
