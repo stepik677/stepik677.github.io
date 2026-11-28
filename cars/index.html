@@ -7293,7 +7293,7 @@
       airport: [A - 330, GC + 40, 0], terminal: [A + 75, GC + 350, Math.PI / 2], apron: [A + 720, GC + 300, Math.PI * .75], stands: [A + 700, 6950, Math.PI / 2],
       ...(window.__fijiPlane ? { fiji: [window.__fijiPlane[0] - Math.cos(window.__fijiPlane[2]) * 110, window.__fijiPlane[1] - Math.sin(window.__fijiPlane[2]) * 110, window.__fijiPlane[2]] } : {}),
       stadium: [STAD.kx, STAD.ky + 90, -Math.PI / 2],
-      giant: [GIANT_PTS[0][0] - 200, GIANT_PTS[0][1], Math.PI], gorograd: [WC.x1 + 300, 300, Math.PI], tunnel: [TUN.x, TUN.y0 - 400, Math.PI / 2], port: [PORT.x0 + 300, PORT.y0 - 240, 0], airfield: [AF.x1 + 300, (AF.y0 + AF.y1) / 2, Math.PI], ski: [GIANT.x + 2900, GIANT.y + 1000, Math.PI], skirun: [GIANT.x - 260, GIANT.y - 260, -Math.PI * .75], summit: [GIANT.x + 120, GIANT.y + 160, Math.PI], desert: [DESERT_C[0] + 900, DESERT_C[1] + 300, Math.PI], village: [VILLAGE_C[0] + 600, VILLAGE_C[1] + 300, Math.PI], lake: [LAKE.x, LAKE.y - LAKE.r - 300, Math.PI / 2],
+      giant: [GIANT_PTS[0][0] - 200, GIANT_PTS[0][1], Math.PI], gorograd: [WC.x1 + 300, 300, Math.PI], tunnel: [TUN.x, TUN.y0 - 400, Math.PI / 2], port: [PORT.x0 + 300, PORT.y0 - 240, 0], airfield: [AF.x1 + 300, (AF.y0 + AF.y1) / 2, Math.PI], ski: [GIANT.x + 2900, GIANT.y + 1000, Math.PI], skirun: [GIANT.x - 260, GIANT.y - 260, -Math.PI * .75], summit: [GIANT.x + 120, GIANT.y + 160, Math.PI], desert: [DESERT_C[0] + 900, DESERT_C[1] + 300, Math.PI], habibi: [DESERT_C[0] + 650 + 80, DESERT_C[1] + 70, Math.PI], village: [VILLAGE_C[0] + 600, VILLAGE_C[1] + 300, Math.PI], lake: [LAKE.x, LAKE.y - LAKE.r - 300, Math.PI / 2],
       cargo: [A + 950, 1900, Math.PI], fuel: [A + 2140, 1690, 0], fire: [A + 1130, 3100, 0], hangar: [A + 1780, 3420, 0], vip: [A + 2150, 7900, -.3],
     };
     SECRET_TN.forEach((T, i) => {                           // секретные проходы: ставим перед входом, лицом внутрь (кроме тайного лаза с золотом)
@@ -7915,12 +7915,13 @@
   // ================== Телефон: звоним друзьям ==================
   const phoneEl = document.getElementById('phone'), phList = document.getElementById('phList');
   let phoneOpen = false, phSel = 0, phCalling = null, phTimer = 0, phView = 'home';
-  const PH_APPS = [['chat', '💬', 'phApp6', '#00acc1'], ['contacts', '📞', 'phApp1', '#43a047'], ['bank', '🏪', 'phApp2', '#ffb300'], ['missions', '⭐', 'phApp5', '#8e24aa'], ['map', '🗺', 'phApp3', '#1e88e5'], ['garage', '🚗', 'phApp4', '#e53935']];
+  const PH_APPS = [['chat', '💬', 'phApp6', '#00acc1'], ['contacts', '📞', 'phApp1', '#43a047'], ['bank', '🏪', 'phApp2', '#ffb300'], ['missions', '⭐', 'phApp5', '#8e24aa'], ['map', '🗺', 'phApp3', '#1e88e5'], ['garage', '🚗', 'phApp4', '#e53935'], ['jobs', '💼', 'jbApp', '#2e7d32']];
   const phApps = () => window.__canAbuse?.() ? [...PH_APPS, ['abuse', '🏴‍☠️', window.__abuseLabel(), '#6d4c41']] : PH_APPS;   // у Степана — админ-абьюз
   function openApp(id) {
     if (id === 'abuse') { togglePhone(false); window.__abuseToggle?.(); return; }
     if (id === 'contacts') { phView = 'contacts'; phSel = 0; renderPhone(); return; }
     if (id === 'missions') { phView = 'missions'; phSel = 0; renderPhone(); return; }
+    if (id === 'jobs') { phView = 'jobs'; phSel = 0; renderPhone(); return; }
     if (id === 'chat') { phView = 'chat'; phList.innerHTML = ''; renderPhone(); setTimeout(() => document.getElementById('chatTx')?.focus(), 60); return; }
     togglePhone(false);
     if (id === 'bank') window.__toggleBank?.(true);
@@ -7936,6 +7937,13 @@
       document.getElementById('phHint').textContent = t('phHintHome');
       const reqs = window.__bankReqs?.() || 0;
       phList.innerHTML = '<div class="phApps">' + phApps().map(([id, ic, key, col], i) => `<button class="phApp${i === phSel ? ' sel' : ''}" data-app="${id}"><span style="background:${col}">${ic}</span>${esc(t(key))}${id === 'bank' && reqs ? `<i>${reqs}</i>` : ''}${id === 'chat' && window.__chatUnread?.() ? `<i>${window.__chatUnread()}</i>` : ''}</button>`).join('') + '</div>';
+      return;
+    }
+    if (phView !== 'jobs') phList.dataset.v = '';
+    if (phView === 'jobs') {                                        // заказ работы (список не перерисовываем — чтобы нажатие не терялось)
+      if (phList.dataset.v === 'jobs') return; phList.dataset.v = 'jobs';
+      document.getElementById('phTitle').textContent = t('jbList'); document.getElementById('phHint').textContent = t('jbHint');
+      phList.innerHTML = `<button class="phBack" data-home="1">${esc(t('back'))}</button>` + (window.__jobMenu?.() || []).map(([id, name]) => `<div class="phRow" data-job="${id}"><div class="phAva" style="background:${id === 'cancel' ? '#c62828' : '#2e7d32'}">💼</div><div class="phTxt"><b>${esc(name)}</b></div></div>`).join('');
       return;
     }
     if (phView === 'missions') {                                    // список миссий
@@ -7970,6 +7978,7 @@
   phList.addEventListener('click', e => {
     const ap = e.target.closest('button[data-app]'); if (ap) { openApp(ap.dataset.app); return; }
     if (e.target.closest('[data-home]')) { phView = 'home'; phSel = 0; window.__chatClosed?.(); renderPhone(); return; }
+    const jb = e.target.closest('[data-job]'); if (jb) { togglePhone(false); window.__orderJob?.(jb.dataset.job); return; }
     const mis = e.target.closest('[data-mis]'); if (mis) { window.__missionGo?.(mis.dataset.mis); togglePhone(false); return; }
     const b = e.target.closest('button[data-i]'); if (b) { phoneAct(+b.dataset.i); return; }
     const r = e.target.closest('[data-row]'); if (r) { phSel = +r.dataset.row; renderPhone(); }
@@ -10476,12 +10485,12 @@
       jbTaxiGo: '🚕 Забери пассажира', jbTaxiTo: '🚕 Отвези пассажира', jbDelGo: '📦 Забери посылку', jbDelTo: '📦 Доставь посылку', jbRace: '🏁 Проедь через кольца: {i}/{n}',
       jbCollect: '🎁 Собери посылки: {i}/{n}', jbEscape: '🚨 Оторвись от полиции или продержись: {s} с', jbAir: '🛫 Пролети в воздухе (трамплины!): {i}/{n} с', jbDrift: '💨 Дрифтуй: {i}/{n} с',
       jbSpeed: '⚡ Разгонись до {n} км/ч (сейчас {i})', jbTour: '📸 Отвези туриста: {w}', jbFind: '🔎 Найди угнанную машину и пригони её к маяку', jbFindBack: '🔎 Пригони машину к маяку',
-      jbGift: '🎁 Рядом подарок! Подбери его', jbGiftGot: '🎁 Подарок: +{m}', jbPick: 'Остановись рядом' },
+      jbGift: '🎁 Рядом подарок! Подбери его', jbGiftGot: '🎁 Подарок: +{m}', jbPick: 'Остановись рядом', jbMore: 'Новая — в телефоне 📱 → 💼', jbApp: 'Работа', jbList: '💼 Закажи работу', jbHint: 'Выбери, что хочешь делать', jbRandom: '🎲 Любая работа', jbCancel: '✖ Отменить текущую работу', jbBusy: 'Сначала закончи сюжетную миссию' },
     en: { jbTitle: '💼 Job #{n}', jbNew: '📞 New job: {w}', jbDone: '✅ Job done! +{m}', jbFail: '❌ Too late — job failed. A new one is coming.', jbSkip: '⏭ Job skipped',
       jbTaxiGo: '🚕 Pick up the passenger', jbTaxiTo: '🚕 Drive the passenger', jbDelGo: '📦 Pick up the parcel', jbDelTo: '📦 Deliver the parcel', jbRace: '🏁 Drive through the rings: {i}/{n}',
       jbCollect: '🎁 Collect the parcels: {i}/{n}', jbEscape: '🚨 Escape the police or hold out: {s} s', jbAir: '🛫 Stay in the air (ramps!): {i}/{n} s', jbDrift: '💨 Drift: {i}/{n} s',
       jbSpeed: '⚡ Reach {n} km/h (now {i})', jbTour: '📸 Drive the tourist: {w}', jbFind: '🔎 Find the stolen car and bring it to the beacon', jbFindBack: '🔎 Bring the car to the beacon',
-      jbGift: '🎁 A gift nearby! Pick it up', jbGiftGot: '🎁 Gift: +{m}', jbPick: 'Stop next to it' },
+      jbGift: '🎁 A gift nearby! Pick it up', jbGiftGot: '🎁 Gift: +{m}', jbPick: 'Stop next to it', jbMore: 'Order a new one in the phone 📱 → 💼', jbApp: 'Jobs', jbList: '💼 Order a job', jbHint: 'Pick what you want to do', jbRandom: '🎲 Any job', jbCancel: '✖ Cancel current job', jbBusy: 'Finish the story mission first' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   if (!save.jobs || typeof save.jobs !== 'object') save.jobs = { n: 0 };
   const jobEl = document.createElement('div'); jobEl.id = 'jobBox';
@@ -10498,8 +10507,8 @@
   const pay = base => Math.round((base + lvl() * 250) / 50) * 50;
   const TOURS = () => { const P = goPlaces(); return [['🏟 Сантьяго Бернабеу', P.stadium], ['✈ Аэропорт', P.airport], ['🏙 Горноград', P.gorograd], ['🚢 Порт', P.port], ['🏔 Гора Великан', P.giant], ['🌾 Деревня', P.village], ['🏜 Пустыня', P.desert]].filter(([, p]) => p); };
   const TYPES = ['taxi', 'deliver', 'race', 'collect', 'escape', 'air', 'drift', 'speed', 'tour', 'find'];
-  function newJob() {
-    const type = TYPES[Math.floor(Math.random() * TYPES.length)], L = lvl();
+  function newJob(force) {
+    const type = TYPES.includes(force) ? force : TYPES[Math.floor(Math.random() * TYPES.length)], L = lvl();
     const me = [car.x, car.y], j = { type, stage: 0, time: 0, prog: 0, objs: [] };
     if (type === 'taxi') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 1800 + L * 120); j.time = 90 + L * 4; j.reward = pay(1500); const p = buildPerson(pickR(SHIRTS), '#212121', pickR(PANTS), pickR(SKIN)); p.root.visible = true; p.root.position.set(j.a[0], 0, j.a[1]); scene.add(p.root); j.person = p; }
     else if (type === 'deliver') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 2200 + L * 150); j.time = 100 + L * 4; j.reward = pay(1800); const bx = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 16), jM('#ffb300', .6)); bx.position.set(j.a[0], 10, j.a[1]); scene.add(bx); j.objs.push(bx); }
@@ -10548,7 +10557,7 @@
     if (j.type === 'find') for (let i = parkedVeh.length - 1; i >= 0; i--) if (parkedVeh[i].zone === 'job') { scene.remove(parkedVeh[i].model.root); parkedVeh.splice(i, 1); }
     jobRing.visible = false; jobBeam.visible = false; if (!M) dest = null;
     J.cur = null; J.wait = ok ? 3 : 6; renderJob();
-    if (ok) { save.jobs.n++; save.money += j.reward; persist(); popMoney('💼 +' + fmt(j.reward), '#69f0ae'); showMsg(t('jbDone', { m: fmt(j.reward) }), 3000); shake = Math.max(shake, 1.2); }
+    if (ok) { save.jobs.n++; save.money += j.reward; persist(); popMoney('💼 +' + fmt(j.reward), '#69f0ae'); showMsg(t('jbDone', { m: fmt(j.reward) }) + ' · ' + t('jbMore'), 3500); shake = Math.max(shake, 1.2); }
   }
   jobEl.addEventListener('click', e => { if (e.target.id === 'jobSkip' && J.cur) { endJob(false); showMsg(t('jbSkip'), 1500); } });
   jobEl.addEventListener('pointerdown', e => e.stopPropagation());
@@ -10566,7 +10575,7 @@
       else if (G.t <= 0) { scene.remove(G.m); J.gift = null; }
     }
     if (M) { jobEl.style.display = 'none'; return; }          // во время сюжетной миссии работа ждёт
-    if (!J.cur) { if ((J.wait -= dt) <= 0) newJob(); return; }
+    if (!J.cur) return;                                       // работу заказывают в телефоне (📱 → 💼)
     const j = J.cur, sp = Math.hypot(car.vx, car.vy);
     if (document.documentElement.classList.contains('isWasted')) { endJob(false); showMsg(t('jbFail'), 3000); return; }
     if (j.time > 0 && j.type !== 'escape') { j.time -= dt; if (j.time <= 0) { endJob(false); showMsg(t('jbFail'), 3000); return; } }
@@ -10605,6 +10614,90 @@
     jobRT -= dt; if (jobRT <= 0) { jobRT = .25; renderJob(); }
   }
   window.__updateJobs = updateJobs;
+
+  // ================== Пустыня: Хабиби у магазинчика зовёт покататься — дрифт и прыжки по барханам ==================
+  Object.entries({
+    ru: { hbHi: 'Habibi, hello! Let’s take a ride! 🏜', hbNo: 'No', hbGo: 'Let’s go 🚙', hbBye: 'Okay habibi, next time! 👋', hbCar: 'Хабиби: «Habibi, садись в машину — поедем!»',
+      hbTask: '🏜 Покатушки с Хабиби: очки {p}/{n} · дрифт и прыжки!', hbWin: 'Хабиби: «Mashallah! You are the king of the desert! 👑» +{m}', hbLose: 'Хабиби: «Next time, habibi! Ещё покатаемся» 😄', hbName: 'Хабиби' },
+    en: { hbHi: 'Habibi, hello! Let’s take a ride! 🏜', hbNo: 'No', hbGo: 'Let’s go 🚙', hbBye: 'Okay habibi, next time! 👋', hbCar: 'Habibi: “Habibi, get in the car — let’s go!”',
+      hbTask: '🏜 Ride with Habibi: points {p}/{n} · drift and jump!', hbWin: 'Habibi: “Mashallah! You are the king of the desert! 👑” +{m}', hbLose: 'Habibi: “Next time, habibi!” 😄', hbName: 'Habibi' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  const HB = { x: DESERT_C[0] + 650, y: DESERT_C[1] + 105, state: 'idle', cd: 0, ride: null, talkT: 0 };
+  {
+    const p = buildPerson('#fafafa', '#e53935', '#f5f5f5', '#c68642'); p.root.visible = true;   // белая рубаха до пят и красный платок
+    HB.p = p; HB.z = terrainH(HB.x, HB.y); p.root.position.set(HB.x, HB.z, HB.y); p.root.rotation.y = Math.PI / 2; scene.add(p.root);
+    const scarf = new THREE.Mesh(new THREE.BoxGeometry(7, 3, 9), new THREE.MeshStandardMaterial({ color: '#fafafa' })); scarf.position.set(-1, 23, 0); p.root.add(scarf);
+    // трамплины из песка вокруг посёлка
+    const sand = new THREE.MeshStandardMaterial({ color: '#d8bf8a', roughness: 1, flatShading: true });
+    let sd = 7; const rnd2 = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+    for (let k = 0, tries = 0; k < 7 && tries < 300; tries++) {
+      const a = rnd2() * 6.283, r = 700 + rnd2() * 1100, cx = DESERT_C[0] + Math.cos(a) * r, cy = DESERT_C[1] + Math.sin(a) * r;
+      if (desertK(cx, cy) < .9 || mrNear(cx, cy)[0] < 220 || Math.hypot(cx - AF.x0 - 1600, cy - (AF.y0 + AF.y1) / 2) < 1900) continue;
+      const d = rnd2() * 6.283, ux = Math.cos(d), uy = Math.sin(d), L = 110, H = 26, Wd = 90, base = terrainH(cx, cy) - 1;
+      RAMPS.push({ kick: true, base, cx, cy, d, ux, uy, L, H, Wd, vzCap: 170, minVz: 120 });
+      const g = new THREE.BufferGeometry(), hl = L / 2, hw = Wd / 2;
+      const P = [[-hl, -hw, 0], [hl, -hw, H], [hl, hw, H], [-hl, hw, 0], [hl, -hw, 0], [hl, hw, 0]];
+      const w = ([u, v, h]) => [cx + u * ux - v * uy, base + h, cy + u * uy + v * ux];
+      const tri = [[0, 1, 2], [0, 2, 3], [1, 4, 5], [1, 5, 2], [0, 4, 1], [3, 2, 5]], pos = [];
+      for (const tr of tri) for (const i of tr) pos.push(...w(P[i]));
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, sand); m.castShadow = m.receiveShadow = true; m.material.side = THREE.DoubleSide; scene.add(m); k++;
+    }
+  }
+  const hbEl = document.createElement('div');
+  hbEl.style.cssText = 'position:fixed;left:50%;bottom:calc(150px + var(--sb));transform:translateX(-50%);z-index:40;display:none;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:rgba(40,28,10,.92);border:2px solid #ffcc80;color:#fff;font:600 16px "Segoe UI",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:94vw;pointer-events:auto';
+  hbEl.innerHTML = '<div style="font-size:38px">🧔🏽‍♂️</div><div><b id="hbN" style="color:#ffcc80"></b><div id="hbT" style="margin:4px 0 8px"></div><div style="display:flex;gap:8px"><button id="hbNo" style="border:0;border-radius:10px;padding:8px 16px;background:#6d4c41;color:#fff;font:700 15px sans-serif;cursor:pointer"></button><button id="hbGo" style="border:0;border-radius:10px;padding:8px 16px;background:#ff9800;color:#1a1a1a;font:800 15px sans-serif;cursor:pointer"></button></div></div>';
+  document.body.appendChild(hbEl);
+  hbEl.addEventListener('pointerdown', e => e.stopPropagation());
+  const hbBox = document.createElement('div');
+  hbBox.style.cssText = 'position:fixed;left:50%;top:calc(112px + var(--st));transform:translateX(-50%);z-index:7;display:none;padding:7px 16px;border-radius:16px;background:rgba(60,40,10,.85);border:2px solid #ffcc80;color:#fff;font:600 14px "Segoe UI",sans-serif;max-width:92vw';
+  document.body.appendChild(hbBox);
+  function hbAsk() {
+    HB.state = 'ask'; document.getElementById('hbN').textContent = t('hbName'); document.getElementById('hbT').textContent = t('hbHi');
+    document.getElementById('hbNo').textContent = t('hbNo'); document.getElementById('hbGo').textContent = t('hbGo'); hbEl.style.display = 'flex';
+  }
+  document.getElementById('hbNo').addEventListener('click', () => { hbEl.style.display = 'none'; HB.state = 'idle'; HB.cd = 25; showMsg(t('hbName') + ': «' + t('hbBye') + '»', 2500); });
+  document.getElementById('hbGo').addEventListener('click', () => {
+    hbEl.style.display = 'none'; HB.state = 'ride'; HB.p.root.visible = false;
+    const n = 2500 + Math.min(4000, (save.hbRides || 0) * 500);
+    HB.ride = { pts: 0, n, time: 120, said: 0 };
+    if (car.onFoot) showMsg(t('hbCar'), 3000); else showMsg(t('hbName') + ': «Yalla, habibi! 🏜»', 2500);
+  });
+  const HB_SAY = ['Yalla! Yalla! 🔥', 'Mashallah, habibi! 😎', 'Wallah, crazy drift! 💨', 'Faster, habibi! ⚡', 'Habibi, jump! 🛫', 'Haha, very nice! 👏'];
+  setInterval(() => {                                       // разговор начинается, когда подъехал к магазинчику
+    if (HB.state !== 'idle' || !window.__started || menuOpen) return;
+    HB.cd -= .25;
+    const d = Math.hypot(car.x - HB.x, car.y - HB.y);
+    if (d < 110 && Math.hypot(car.vx, car.vy) < 45 && HB.cd <= 0) hbAsk();
+  }, 250);
+  function updateHabibi(dt, time) {
+    if (HB.state === 'idle' || HB.state === 'ask') { HB.p.root.rotation.y = -Math.atan2(car.y - HB.y, car.x - HB.x); const wave = HB.state === 'ask' ? Math.sin(time / 120) * .6 - 1.6 : 0; HB.p.limbs[3].rotation.z = wave; }
+    if (HB.state === 'ask' && Math.hypot(car.x - HB.x, car.y - HB.y) > 260) { hbEl.style.display = 'none'; HB.state = 'idle'; HB.cd = 10; }
+    if (HB.state !== 'ride') { hbBox.style.display = 'none'; return; }
+    const R = HB.ride;
+    if (!car.onFoot) {
+      R.time -= dt;
+      if (car.drifting) R.pts += dt * 120;
+      if (car.air) R.pts += dt * 260;
+      R.said -= dt; if ((car.drifting || car.air) && R.said <= 0) { R.said = 4 + Math.random() * 3; showMsg(t('hbName') + ': «' + HB_SAY[Math.floor(Math.random() * HB_SAY.length)] + '»', 1600); }
+    }
+    hbBox.textContent = t('hbTask', { p: Math.round(R.pts), n: R.n }) + ' · ⏱ ' + Math.ceil(R.time) + ' с'; hbBox.style.display = 'block';
+    if (R.pts >= R.n) {
+      const m = 5000 + (save.hbRides || 0) * 1000; save.money += m; save.hbRides = (save.hbRides || 0) + 1; persist(); popMoney('🏜 +' + fmt(m), '#ffcc80');
+      showMsg(t('hbWin', { m: fmt(m) }), 5000); hbEnd();
+    } else if (R.time <= 0) { showMsg(t('hbLose'), 3500); hbEnd(); }
+  }
+  function hbEnd() { HB.state = 'idle'; HB.cd = 30; HB.ride = null; HB.p.root.visible = true; hbBox.style.display = 'none'; }
+  window.__updateHabibi = updateHabibi;
+  const JOB_MENU = [['taxi', '🚕 Такси', '🚕 Taxi'], ['deliver', '📦 Доставка', '📦 Delivery'], ['race', '🏁 Гонка по кольцам', '🏁 Ring race'], ['collect', '🎁 Собрать посылки', '🎁 Collect parcels'], ['escape', '🚨 Уйти от полиции', '🚨 Escape the police'],
+    ['air', '🛫 Полёт с трамплинов', '🛫 Air time'], ['drift', '💨 Дрифт', '💨 Drift'], ['speed', '⚡ Разгон', '⚡ Top speed'], ['tour', '📸 Экскурсия', '📸 Tour'], ['find', '🔎 Угнанная машина', '🔎 Stolen car']];
+  window.__jobMenu = () => [['random', t('jbRandom')], ...JOB_MENU.map(([id, ru, en]) => [id, LANG === 'ru' || LANG === 'uk' ? ru : en]), ...(J.cur ? [['cancel', t('jbCancel')]] : [])];
+  window.__orderJob = id => {
+    if (M) { showMsg(t('jbBusy'), 2200); return; }
+    if (id === 'cancel') { if (J.cur) { endJob(false); showMsg(t('jbSkip'), 1500); } return; }
+    if (J.cur) endJob(false);
+    newJob(id === 'random' ? null : id);
+  };
 
   // ================== Цикл ==================
   const coinsEl = document.getElementById('coins'), moneyEl = document.getElementById('money'), jackpotEl = document.getElementById('jackpot');
@@ -10712,7 +10805,7 @@
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
     updateVisuals(dt, t);
-    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateJobs(dt, t);
+    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateJobs(dt, t); updateHabibi(dt, t);
     for (const d of homeDoors) {                         // двери сами открываются, когда ты рядом (пешком или на машине)
       const want = Math.hypot(car.x - d.x, car.y - d.y) < d.r || Math.hypot(vstate.x - d.x, vstate.y - d.y) < 20 ? 1 : 0;
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
