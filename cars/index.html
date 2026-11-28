@@ -10469,6 +10469,143 @@
   window.__gangList = () => M ? M.gang : [];
   window.__missionOf = id => { const m = MISSIONS.find(q => q.reward === id); return m ? t(m.key) : ''; };
 
+  // ================== Работа: бесконечные случайные задания по всему городу и острову ==================
+  // Пока нет сюжетной миссии, приходит задание. Сделал — через пару секунд новое: каждое следующее чуть сложнее и дороже.
+  Object.entries({
+    ru: { jbTitle: '💼 Работа №{n}', jbNew: '📞 Новая работа: {w}', jbDone: '✅ Работа выполнена! +{m}', jbFail: '❌ Не успел — работа провалена. Сейчас будет новая.', jbSkip: '⏭ Пропустил работу',
+      jbTaxiGo: '🚕 Забери пассажира', jbTaxiTo: '🚕 Отвези пассажира', jbDelGo: '📦 Забери посылку', jbDelTo: '📦 Доставь посылку', jbRace: '🏁 Проедь через кольца: {i}/{n}',
+      jbCollect: '🎁 Собери посылки: {i}/{n}', jbEscape: '🚨 Оторвись от полиции или продержись: {s} с', jbAir: '🛫 Пролети в воздухе (трамплины!): {i}/{n} с', jbDrift: '💨 Дрифтуй: {i}/{n} с',
+      jbSpeed: '⚡ Разгонись до {n} км/ч (сейчас {i})', jbTour: '📸 Отвези туриста: {w}', jbFind: '🔎 Найди угнанную машину и пригони её к маяку', jbFindBack: '🔎 Пригони машину к маяку',
+      jbGift: '🎁 Рядом подарок! Подбери его', jbGiftGot: '🎁 Подарок: +{m}', jbPick: 'Остановись рядом' },
+    en: { jbTitle: '💼 Job #{n}', jbNew: '📞 New job: {w}', jbDone: '✅ Job done! +{m}', jbFail: '❌ Too late — job failed. A new one is coming.', jbSkip: '⏭ Job skipped',
+      jbTaxiGo: '🚕 Pick up the passenger', jbTaxiTo: '🚕 Drive the passenger', jbDelGo: '📦 Pick up the parcel', jbDelTo: '📦 Deliver the parcel', jbRace: '🏁 Drive through the rings: {i}/{n}',
+      jbCollect: '🎁 Collect the parcels: {i}/{n}', jbEscape: '🚨 Escape the police or hold out: {s} s', jbAir: '🛫 Stay in the air (ramps!): {i}/{n} s', jbDrift: '💨 Drift: {i}/{n} s',
+      jbSpeed: '⚡ Reach {n} km/h (now {i})', jbTour: '📸 Drive the tourist: {w}', jbFind: '🔎 Find the stolen car and bring it to the beacon', jbFindBack: '🔎 Bring the car to the beacon',
+      jbGift: '🎁 A gift nearby! Pick it up', jbGiftGot: '🎁 Gift: +{m}', jbPick: 'Stop next to it' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  if (!save.jobs || typeof save.jobs !== 'object') save.jobs = { n: 0 };
+  const jobEl = document.createElement('div'); jobEl.id = 'jobBox';
+  jobEl.style.cssText = 'position:fixed;left:50%;top:calc(112px + var(--st));transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:10px;padding:7px 10px 7px 16px;border-radius:16px;background:rgba(0,30,20,.82);border:2px solid #69f0ae;color:#fff;font:600 14px "Segoe UI",sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.4);max-width:92vw;pointer-events:auto';
+  document.body.appendChild(jobEl);
+  const J = { cur: null, wait: 6, giftT: 40, gift: null };
+  const jM = (c, e = 1) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: e });
+  const jobBeam = new THREE.Group(); { const b = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 300, 18, 1, true).translate(0, 150, 0), new THREE.MeshBasicMaterial({ color: '#69f0ae', transparent: true, opacity: .28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); jobBeam.add(b); jobBeam.visible = false; scene.add(jobBeam); }
+  const jobRing = new THREE.Mesh(new THREE.TorusGeometry(70, 7, 10, 40), jM('#69f0ae', 1.2)); jobRing.visible = false; scene.add(jobRing);
+  const cityPt = () => { const i = Math.floor(Math.random() * (NB + 1)), j = Math.floor(Math.random() * (NB + 1)); return [nodeC(i) + (Math.random() < .5 ? 0 : 200 * (Math.random() < .5 ? 1 : -1)), nodeC(j)]; };
+  const farCityPt = (from, minD) => { for (let k = 0; k < 40; k++) { const p = cityPt(); if (Math.hypot(p[0] - from[0], p[1] - from[1]) > minD) return p; } return cityPt(); };
+  const groundAt = (x, y) => inCity(x, y) ? 0 : Math.max(SEA, terrainH(x, y));
+  const lvl = () => save.jobs.n;
+  const pay = base => Math.round((base + lvl() * 250) / 50) * 50;
+  const TOURS = () => { const P = goPlaces(); return [['🏟 Сантьяго Бернабеу', P.stadium], ['✈ Аэропорт', P.airport], ['🏙 Горноград', P.gorograd], ['🚢 Порт', P.port], ['🏔 Гора Великан', P.giant], ['🌾 Деревня', P.village], ['🏜 Пустыня', P.desert]].filter(([, p]) => p); };
+  const TYPES = ['taxi', 'deliver', 'race', 'collect', 'escape', 'air', 'drift', 'speed', 'tour', 'find'];
+  function newJob() {
+    const type = TYPES[Math.floor(Math.random() * TYPES.length)], L = lvl();
+    const me = [car.x, car.y], j = { type, stage: 0, time: 0, prog: 0, objs: [] };
+    if (type === 'taxi') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 1800 + L * 120); j.time = 90 + L * 4; j.reward = pay(1500); const p = buildPerson(pickR(SHIRTS), '#212121', pickR(PANTS), pickR(SKIN)); p.root.visible = true; p.root.position.set(j.a[0], 0, j.a[1]); scene.add(p.root); j.person = p; }
+    else if (type === 'deliver') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 2200 + L * 150); j.time = 100 + L * 4; j.reward = pay(1800); const bx = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 16), jM('#ffb300', .6)); bx.position.set(j.a[0], 10, j.a[1]); scene.add(bx); j.objs.push(bx); }
+    else if (type === 'race') { const n = 5 + Math.min(5, Math.floor(L / 3)); j.cps = []; let p = me; for (let k = 0; k < n; k++) { p = farCityPt(p, 900); j.cps.push(p); } j.n = n; j.time = 35 + n * 14; j.reward = pay(2200); }
+    else if (type === 'collect') { const c = farCityPt(me, 500), n = 5 + Math.min(6, Math.floor(L / 2)); j.items = []; for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, r = 200 + Math.random() * 1100, x = c[0] + Math.cos(a) * r, y = c[1] + Math.sin(a) * r, m = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14), jM('#e040fb', .9)); m.position.set(x, groundAt(x, y) + 12, y); scene.add(m); j.objs.push(m); j.items.push({ x, y, m, got: false }); } j.n = n; j.c = c; j.time = 60 + n * 10; j.reward = pay(2000); }
+    else if (type === 'escape') { j.time = 45 + Math.min(30, L * 2); j.reward = pay(2500); addWanted(Math.max(2, STAR_HEAT[2] - heat)); }
+    else if (type === 'air') { j.n = 3 + Math.min(5, Math.floor(L / 3)); j.time = 120; j.reward = pay(1600); }
+    else if (type === 'drift') { j.n = 6 + Math.min(10, L); j.time = 120; j.reward = pay(1500); }
+    else if (type === 'speed') { j.n = Math.min(320, 140 + L * 8); j.time = 90; j.reward = pay(1200); }
+    else if (type === 'tour') { const T = TOURS(); const [w, p] = T[Math.floor(Math.random() * T.length)]; j.w = w; j.a = farCityPt(me, 500); j.b = [p[0], p[1]]; j.time = 120 + Math.hypot(j.b[0] - j.a[0], j.b[1] - j.a[1]) / 60; j.reward = pay(2500 + Math.hypot(j.b[0] - j.a[0], j.b[1] - j.a[1]) / 6); const pp = buildPerson('#ff7043', '#fff176', '#3949ab', pickR(SKIN)); pp.root.visible = true; pp.root.position.set(j.a[0], 0, j.a[1]); scene.add(pp.root); j.person = pp; }
+    else if (type === 'find') { j.a = farCityPt(me, 1500); j.b = farCityPt(j.a, 1500); j.time = 150; j.reward = pay(3000); const sp = CARS.filter(c => !c.kind && !c.hidden && c.id !== spec.id); j.car = sp[Math.floor(Math.random() * sp.length)].id; placeParked(j.car, j.a[0], j.a[1], 0, 'job'); }
+    J.cur = j; renderJob(); showMsg(t('jbNew', { w: jobText(j) }), 3500);
+  }
+  const speedGoal = j => Math.max(40, Math.min(j.n, Math.round((spec.max || 300) * .33 * .9)));   // не быстрее, чем может твоя машина
+  function jobTarget(j) {
+    if (j.type === 'taxi' || j.type === 'deliver' || j.type === 'tour') return j.stage ? j.b : j.a;
+    if (j.type === 'race') return j.cps[j.prog];
+    if (j.type === 'collect') { const left = j.items.filter(i => !i.got); let b = left[0]; for (const i of left) if (Math.hypot(i.x - car.x, i.y - car.y) < Math.hypot(b.x - car.x, b.y - car.y)) b = i; return b ? [b.x, b.y] : null; }
+    if (j.type === 'find') return j.stage ? j.b : j.a;
+    return null;
+  }
+  function jobText(j) {
+    switch (j.type) {
+      case 'taxi': return t(j.stage ? 'jbTaxiTo' : 'jbTaxiGo');
+      case 'deliver': return t(j.stage ? 'jbDelTo' : 'jbDelGo');
+      case 'race': return t('jbRace', { i: j.prog, n: j.n });
+      case 'collect': return t('jbCollect', { i: j.items.filter(i => i.got).length, n: j.n });
+      case 'escape': return t('jbEscape', { s: Math.ceil(j.time) });
+      case 'air': return t('jbAir', { i: j.prog.toFixed(1), n: j.n });
+      case 'drift': return t('jbDrift', { i: j.prog.toFixed(1), n: j.n });
+      case 'speed': return t('jbSpeed', { n: speedGoal(j), i: Math.round(Math.hypot(car.vx, car.vy) * .33) });
+      case 'tour': return t('jbTour', { w: j.w }) + (j.stage ? '' : ' · ' + t('jbTaxiGo'));
+      case 'find': return t(j.stage ? 'jbFindBack' : 'jbFind');
+    }
+    return '';
+  }
+  function renderJob() {
+    const j = J.cur; if (!j || M) { jobEl.style.display = 'none'; return; }
+    jobEl.innerHTML = `<b style="color:#69f0ae;white-space:nowrap">${esc(t('jbTitle', { n: lvl() + 1 }))}</b><span>${esc(jobText(j))}${j.type !== 'escape' && j.time > 0 ? ' · ⏱ ' + Math.ceil(j.time) + ' с' : ''}</span><button id="jobSkip" style="border:0;border-radius:50%;width:28px;height:28px;background:#2e4d3f;color:#fff;cursor:pointer;flex:none">✖</button>`;
+    jobEl.style.display = 'flex';
+  }
+  function endJob(ok) {
+    const j = J.cur; if (!j) return;
+    for (const o of j.objs) scene.remove(o);
+    if (j.person) scene.remove(j.person.root);
+    if (j.type === 'find') for (let i = parkedVeh.length - 1; i >= 0; i--) if (parkedVeh[i].zone === 'job') { scene.remove(parkedVeh[i].model.root); parkedVeh.splice(i, 1); }
+    jobRing.visible = false; jobBeam.visible = false; if (!M) dest = null;
+    J.cur = null; J.wait = ok ? 3 : 6; renderJob();
+    if (ok) { save.jobs.n++; save.money += j.reward; persist(); popMoney('💼 +' + fmt(j.reward), '#69f0ae'); showMsg(t('jbDone', { m: fmt(j.reward) }), 3000); shake = Math.max(shake, 1.2); }
+  }
+  jobEl.addEventListener('click', e => { if (e.target.id === 'jobSkip' && J.cur) { endJob(false); showMsg(t('jbSkip'), 1500); } });
+  jobEl.addEventListener('pointerdown', e => e.stopPropagation());
+  let jobRT = 0;
+  function updateJobs(dt, time) {
+    // подарок на дороге рядом
+    if (!J.gift && (J.giftT -= dt) <= 0) {
+      J.giftT = 50 + Math.random() * 40;
+      const a = car.angle + (Math.random() - .5) * 1.2, r = 500 + Math.random() * 400, x = car.x + Math.cos(a) * r, y = car.y + Math.sin(a) * r;
+      if (inCity(x, y) || terrainH(x, y) > SEA + 1) { const m = new THREE.Mesh(new THREE.BoxGeometry(18, 18, 18), jM('#ff4081', .8)); m.position.set(x, groundAt(x, y) + 14, y); scene.add(m); J.gift = { x, y, m, t: 40 }; showMsg(t('jbGift'), 2200); }
+    }
+    if (J.gift) {
+      const G = J.gift; G.t -= dt; G.m.rotation.y += dt * 2; G.m.position.y = groundAt(G.x, G.y) + 14 + Math.sin(time / 250) * 3;
+      if (Math.hypot(car.x - G.x, car.y - G.y) < 40) { const m = 300 + Math.floor(Math.random() * 8) * 100 + lvl() * 50; save.money += m; persist(); popMoney(t('jbGiftGot', { m: fmt(m) }), '#ff80ab'); scene.remove(G.m); J.gift = null; }
+      else if (G.t <= 0) { scene.remove(G.m); J.gift = null; }
+    }
+    if (M) { jobEl.style.display = 'none'; return; }          // во время сюжетной миссии работа ждёт
+    if (!J.cur) { if ((J.wait -= dt) <= 0) newJob(); return; }
+    const j = J.cur, sp = Math.hypot(car.vx, car.vy);
+    if (document.documentElement.classList.contains('isWasted')) { endJob(false); showMsg(t('jbFail'), 3000); return; }
+    if (j.time > 0 && j.type !== 'escape') { j.time -= dt; if (j.time <= 0) { endJob(false); showMsg(t('jbFail'), 3000); return; } }
+    const tg = jobTarget(j);
+    if (tg) { jobBeam.visible = true; jobBeam.position.set(tg[0], groundAt(tg[0], tg[1]), tg[1]); dest = tg; } else jobBeam.visible = false;
+    const near = (p, r) => p && Math.hypot(car.x - p[0], car.y - p[1]) < r;
+    if (j.type === 'taxi' || j.type === 'tour') {
+      if (!j.stage && near(j.a, 70) && sp < 60) { j.stage = 1; j.person.root.visible = false; showMsg(j.type === 'tour' ? t('jbTour', { w: j.w }) : t('jbTaxiTo'), 2200); }
+      else if (j.stage && near(j.b, 140)) { j.person.root.visible = true; j.person.root.position.set(car.x + 30, groundAt(car.x, car.y), car.y); endJob(true); return; }
+      if (!j.stage && j.person) j.person.root.rotation.y = time / 900;
+    } else if (j.type === 'deliver') {
+      if (!j.stage && near(j.a, 60)) { j.stage = 1; for (const o of j.objs) o.visible = false; showMsg(t('jbDelTo'), 2000); }
+      else if (j.stage && near(j.b, 140)) { endJob(true); return; }
+      for (const o of j.objs) o.rotation.y += dt * 2;
+    } else if (j.type === 'race') {
+      const cp = j.cps[j.prog]; jobRing.visible = true; jobRing.position.set(cp[0], groundAt(cp[0], cp[1]) + 40, cp[1]); jobRing.rotation.y = time / 800;
+      if (near(cp, 140)) { j.prog++; j.time += 4; showMsg('✔ ' + j.prog + ' / ' + j.n, 900); if (j.prog >= j.n) { endJob(true); return; } }
+    } else if (j.type === 'collect') {
+      for (const it of j.items) if (!it.got) { it.m.rotation.y += dt * 2; if (Math.hypot(car.x - it.x, car.y - it.y) < 40) { it.got = true; it.m.visible = false; showMsg('🎁 ' + j.items.filter(i => i.got).length + ' / ' + j.n, 900); } }
+      if (j.items.every(i => i.got)) { endJob(true); return; }
+    } else if (j.type === 'escape') {
+      j.time -= dt;
+      if (wanted === 0 || j.time <= 0) { endJob(true); return; }
+    } else if (j.type === 'air') {
+      if (car.air && !car.onFoot) j.prog += dt;
+      if (j.prog >= j.n) { endJob(true); return; }
+    } else if (j.type === 'drift') {
+      if (car.drifting && !car.onFoot) j.prog += dt;
+      if (j.prog >= j.n) { endJob(true); return; }
+    } else if (j.type === 'speed') {
+      if (!car.onFoot && sp * .33 >= speedGoal(j)) { endJob(true); return; }
+    } else if (j.type === 'find') {
+      if (!j.stage && !car.onFoot && spec.id === j.car && near(j.a, 400)) { j.stage = 1; showMsg(t('jbFindBack'), 2200); }
+      else if (j.stage && spec.id === j.car && near(j.b, 150)) { endJob(true); return; }
+    }
+    jobRT -= dt; if (jobRT <= 0) { jobRT = .25; renderJob(); }
+  }
+  window.__updateJobs = updateJobs;
+
   // ================== Цикл ==================
   const coinsEl = document.getElementById('coins'), moneyEl = document.getElementById('money'), jackpotEl = document.getElementById('jackpot');
   jackpotEl.title = '150 монет = 500 000 €';
@@ -10575,7 +10712,7 @@
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
     updateVisuals(dt, t);
-    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t);
+    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateJobs(dt, t);
     for (const d of homeDoors) {                         // двери сами открываются, когда ты рядом (пешком или на машине)
       const want = Math.hypot(car.x - d.x, car.y - d.y) < d.r || Math.hypot(vstate.x - d.x, vstate.y - d.y) < 20 ? 1 : 0;
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
