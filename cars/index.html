@@ -5292,6 +5292,7 @@
   const foot = { ...buildPerson(), vz: 0, ph: 0, hp: 100, ko: 0, punchT: 0, punchCd: 0, sinceHit: 9 };
   const hurtEl = document.getElementById('hurt'), hpFill = document.getElementById('hpFill');
   function punch() {
+    if (car.onFoot && foot.ko <= 0 && foot.punchCd <= 0 && !menuOpen && !garageOpen && !mapOpen && window.__heistAct?.()) { foot.punchT = .3; foot.punchCd = .42; return; }   // действие на миссии угона
     if (!car.onFoot && spec.rocketBoost && !menuOpen && !garageOpen && !mapOpen) { window.__boost?.(); return; }   // ракетный ускоритель
     if (car.onFoot && foot.ko <= 0) for (const so of (window.__gangList?.() || [])) {   // удар по бандиту
       const dx = so.x - car.x, dy = so.y - car.y, d = Math.hypot(dx, dy);
@@ -5392,6 +5393,7 @@
 
   function walkUpdate(dt) {
     if (sleepT > 0) { car.vx = car.vy = 0; return; }                  // спим
+    if (window.__sit && window.__sit.t > 0) { car.vx = car.vy = 0; return; }   // сидим на диване
     foot.punchT -= dt; foot.punchCd -= dt; foot.sinceHit += dt;
     if (foot.sinceHit > 4) foot.hp = Math.min(100, foot.hp + 8 * dt);      // здоровье понемногу восстанавливается
     if (foot.ko > 0) {                                                     // нокаут: лежим, потом очнёмся у машины
@@ -7528,7 +7530,7 @@
   function nearParked() {
     if (!car.onFoot) return null;
     let best = null, bd = Infinity;
-    for (const pv of parkedVeh) { const d = Math.hypot(car.x - pv.x, car.y - pv.y), r = isAirSpec(pv.spec) ? 60 : 45; if (d < r && d < bd && Math.abs((car.z || 0) - pv.z) < 30) { bd = d; best = pv; } }
+    for (const pv of parkedVeh) { if (pv.locked) continue; const d = Math.hypot(car.x - pv.x, car.y - pv.y), r = isAirSpec(pv.spec) ? 60 : 45; if (d < r && d < bd && Math.abs((car.z || 0) - pv.z) < 30) { bd = d; best = pv; } }
     return best;
   }
   // садимся в чужой транспорт: свой остаётся стоять там, где ты его оставил
@@ -7547,7 +7549,7 @@
     if (!car.onFoot) return null;
     let best = null;
     const tryIt = (kind, obj, x, y, z, r) => { const d = Math.hypot(car.x - x, car.y - y); if (d < r && Math.abs((car.z || 0) - (z || 0)) < 30 && (!best || d < best.d)) best = { kind, obj, d }; };
-    for (const pv of parkedVeh) tryIt('parked', pv, pv.x, pv.y, pv.z, isAirSpec(pv.spec) ? 60 : 45);
+    for (const pv of parkedVeh) if (!pv.locked) tryIt('parked', pv, pv.x, pv.y, pv.z, isAirSpec(pv.spec) ? 60 : 45);
     for (const tc of traffic) if (!(tc.crash > 0) && !(tc.dead > 0) && (tc.v < 90 || tc.halt)) tryIt('traffic', tc, tc.x, tc.y, tc.z, 42);
     for (const c of chase.cops) if (c.mode !== 'drive' && !c.blown) tryIt('cop', c, c.x, c.y, c.z, 44);
     if (save.friends.on) for (const f of friends) if (f.onFoot || Math.abs(f.v) < 50) tryIt('friend', f, f.x, f.y, f.z, 44);
@@ -9599,12 +9601,14 @@
     for (const tc of traffic) if (!(tc.crash > 0)) consider(tc, tc.x, tc.y, 'car', 8);
     for (const so of soldiers) if (!(so.down > 0)) consider(so, so.x, so.y, 'soldier', so.ground && !so.tz ? 14 : so.z + 14);
     window.__pvpTargets?.(consider);                          // во время битвы админ-абьюза — другие игроки
+    window.__heistTargets?.(consider);                        // верёвки, замки, трос крана на миссии угона
     return out.sort((a, b) => a.score - b.score);
   }
   function hitTarget(tg, W, mult = 1) {
     const dx = tg.x - car.x, dy = tg.y - car.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
     emit(tg.x, 14, tg.y, '#ffffff', 1.6, .25, (Math.random() - .5) * 90, Math.random() * 60, (Math.random() - .5) * 90, 0, .9);
     if (tg.kind === 'peer') { window.__pvpHit?.(tg.o.id, W.dmg * mult); return; }   // попал в другого игрока
+    if (tg.kind === 'heist') { tg.o.hit?.(); return; }
     if (tg.kind === 'person') { shootPerson(tg.o, ux, uy, W.push * mult); gunWanted(1); }
     else if (tg.kind === 'cop') { tg.o.odown = 1e9; tg.o.dead = true; tg.o.ofall = 0; gunWanted(1); }   // застрелен — не встаёт
     else if (tg.kind === 'soldier') { if (tg.o.gang) window.__hitGang?.(tg.o, Math.max(1, Math.round(W.dmg / 9 * mult))); else { tg.o.down = 1e9; tg.o.p.root.rotation.z = 0; gunWanted(1); } }
@@ -10440,6 +10444,7 @@
       foot.limbs[0].rotation.z = sw; foot.limbs[1].rotation.z = -sw; foot.limbs[2].rotation.z = -sw * .8; foot.limbs[3].rotation.z = sw * .8;
       if (foot.punchT > 0) foot.limbs[3].rotation.z = Math.sin((.3 - foot.punchT) / .3 * Math.PI) * 1.7;   // удар правой
       poseWeapon();
+      if (window.__sit && window.__sit.t > 0) { foot.root.position.y = window.__sit.z; foot.limbs[0].rotation.z = foot.limbs[1].rotation.z = 1.45; }
       foot.root.rotation.z = foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
       hpFill.style.width = Math.round(foot.hp) + '%';
       const fg = groundHeight(car.x, car.y, car.z);
@@ -10536,6 +10541,28 @@
   Object.entries({
     ru: { m8: 'Гонка по пустыне', m9: 'Деревенское ралли', m10: 'Горный серпантин', m11: 'Гонка вдоль побережья', m12: 'Бой у деревни', m13: 'Засада в пустыне',
       m14: 'Битва за Горноград', m15: 'Посылка в деревню', m16: 'Груз с аэродрома в порт', m17: 'Срочно на горнолыжку',
+      mHeist: '🔐 Угон: {w}',
+      hsIntro_sofa: '🔐 {w} заперт в гараже {p}. Ключ у охраны, а пистолет спрятан в диване, который висит на дереве. Сначала срежь верёвки!',
+      hsIntro_tower: '🔐 {w} заперт в гараже {p}. Обрез лежит в сундуке на деревянной вышке. Тарань её машиной!',
+      hsIntro_crane: '🔐 {w} заперт в гараже {p}. Автомат — в ящике, который висит на кране. Опусти его!',
+      hsIntro_trailer: '🔐 {w} заперт в гараже {p}. АК лежит в фургоне на трёх замках. Сломай их!',
+      hsGo: '🚗 Едь к тайному гаражу {p}',
+      hsFree_sofa: '🪢 Срежь верёвки, на которых висит диван: подойди пешком к колышкам у дерева и жми 👊 (или стреляй) · {n}/2',
+      hsFree_tower: '💥 Тарань вышку машиной на скорости, чтобы сундук упал · {n}/2',
+      hsFree_crane: '🏗️ Подойди пешком к пульту у крана и нажми 👊 — ящик опустится (или отстрели трос)',
+      hsFree_trailer: '🔒 Сломай замки на дверях фургона: 👊 или выстрел · {n}/3',
+      hsTake_sofa: '🛋️ Диван упал! Подойди пешком и сядь на него (👊)', hsTake_tower: '📦 Сундук упал! Подойди пешком и взломай его (👊)',
+      hsTake_crane: '📦 Ящик внизу! Подойди пешком и вскрой его (👊)', hsTake_trailer: '🚪 Двери открыты! Подойди пешком и возьми АК (👊)',
+      hsRopeCut: '🪢 Одна верёвка срезана! Диван накренился…', hsSofaFall: '🛋️ Обе верёвки срезаны — диван рухнул!',
+      hsRam: '💥 Вышка качается! Ещё раз! ({n}/2)', hsTowerFall: '💥 Вышка рухнула! Сундук упал на землю.', hsTowerFoot: '💥 Руками вышку не свалить — тарань её машиной!',
+      hsCraneDown: '🏗️ Кран опускает ящик…', hsCable: '💥 Трос оборван — ящик падает!', hsCrateDown: '📦 Ящик на земле!',
+      hsLock: '🔒 Замок сломан! ({n}/3)', hsLocksOff: '🔓 Все замки сломаны — двери фургона открылись!',
+      hsOpening: '🔨 Ломаю… ({n}/3)', hsSit: '🛋️ Сел на диван… под подушкой что-то есть!',
+      hsGunSofa: '🔫 Под подушкой — {w}! Охрана услышала шум!', hsGunGot: '🔫 Внутри — {w}! Охрана услышала шум!',
+      hsAlarm: '🚨 Охрана идёт на тебя! Убей всех: {n}', hsGuards: '🔫 Убей охрану гаража: осталось {n}',
+      hsDoor: '🔑 Охраны нет! Подойди пешком к воротам гаража и открой их (👊)', hsDoorOpen: '🔑 Открываю ворота…',
+      hsNotYet: '🔒 Сначала разберись с охраной!', hsLocked: '🔒 Гараж заперт. Возьми миссию на угон в телефоне (Миссии).',
+      hsInCar: '🚗 Ворота открыты! Садись в {w} и уезжай!',
       mFindW: '🔎 Найди секретное оружие: {w}', mFindC: '🔎 Найди секретную машину: {w}',
       mFindHint: '🕵️ Говорят, {w} спрятан в старом гараже {p}. Ищи гараж с жёлтыми воротами! Метка показывает только район.',
       mFindGo: '🕵️ Ищи гараж с жёлтыми воротами {p}', mFindNear: '👀 Гараж совсем рядом — заезжай в ворота!', mFindNearMsg: '👀 Гараж где-то рядом! Метка ведёт к воротам.',
@@ -10546,6 +10573,28 @@
       wpGoldAk: 'Золотой АК', wpMinigun: 'Миниган', wpLaser: 'Лазерная винтовка', wpThunder: 'Гранатомёт «Гром»' },
     en: { m8: 'Desert Race', m9: 'Village Rally', m10: 'Mountain Serpentine', m11: 'Coastal Race', m12: 'Fight at the Village', m13: 'Desert Ambush',
       m14: 'Battle for Gorograd', m15: 'Parcel to the Village', m16: 'Cargo: Airfield to Port', m17: 'Rush to the Ski Resort',
+      mHeist: '🔐 Heist: {w}',
+      hsIntro_sofa: '🔐 The {w} is locked in a garage {p}. The guards have the key, and a pistol is hidden in a sofa hanging from a tree. Cut the ropes first!',
+      hsIntro_tower: '🔐 The {w} is locked in a garage {p}. A shotgun is in a chest on a wooden watchtower. Ram it with a car!',
+      hsIntro_crane: '🔐 The {w} is locked in a garage {p}. An SMG is in a crate hanging from a crane. Lower it!',
+      hsIntro_trailer: '🔐 The {w} is locked in a garage {p}. An AK is in a trailer with three padlocks. Break them!',
+      hsGo: '🚗 Drive to the secret garage {p}',
+      hsFree_sofa: '🪢 Cut the ropes holding the sofa: walk to the stakes by the tree and press 👊 (or shoot) · {n}/2',
+      hsFree_tower: '💥 Ram the watchtower with a car at speed so the chest falls · {n}/2',
+      hsFree_crane: '🏗️ Walk to the crane control box and press 👊 to lower the crate (or shoot the cable)',
+      hsFree_trailer: '🔒 Break the padlocks on the trailer doors: 👊 or shoot · {n}/3',
+      hsTake_sofa: '🛋️ The sofa fell! Walk up and sit on it (👊)', hsTake_tower: '📦 The chest fell! Walk up and break it open (👊)',
+      hsTake_crane: '📦 The crate is down! Walk up and break it open (👊)', hsTake_trailer: '🚪 The doors are open! Walk up and take the AK (👊)',
+      hsRopeCut: '🪢 One rope cut! The sofa is tilting…', hsSofaFall: '🛋️ Both ropes cut — the sofa crashed down!',
+      hsRam: '💥 The tower is shaking! Again! ({n}/2)', hsTowerFall: '💥 The tower collapsed! The chest fell to the ground.', hsTowerFoot: '💥 You can’t push it over by hand — ram it with a car!',
+      hsCraneDown: '🏗️ The crane is lowering the crate…', hsCable: '💥 Cable snapped — the crate is falling!', hsCrateDown: '📦 The crate is on the ground!',
+      hsLock: '🔒 Padlock broken! ({n}/3)', hsLocksOff: '🔓 All padlocks broken — the trailer doors swing open!',
+      hsOpening: '🔨 Breaking… ({n}/3)', hsSit: '🛋️ You sit on the sofa… something is under the cushion!',
+      hsGunSofa: '🔫 Under the cushion — a {w}! The guards heard you!', hsGunGot: '🔫 Inside — a {w}! The guards heard you!',
+      hsAlarm: '🚨 The guards are coming! Kill them all: {n}', hsGuards: '🔫 Kill the garage guards: {n} left',
+      hsDoor: '🔑 Guards down! Walk to the garage gates and open them (👊)', hsDoorOpen: '🔑 Opening the gates…',
+      hsNotYet: '🔒 Deal with the guards first!', hsLocked: '🔒 The garage is locked. Take the heist mission in your phone (Missions).',
+      hsInCar: '🚗 The gates are open! Get in the {w} and drive away!',
       mFindW: '🔎 Find the secret weapon: {w}', mFindC: '🔎 Find the secret car: {w}',
       mFindHint: '🕵️ Rumour says the {w} is hidden in an old garage {p}. Look for a garage with yellow gates! The marker only shows the area.',
       mFindGo: '🕵️ Look for a garage with yellow gates {p}', mFindNear: '👀 The garage is very close — drive through the gates!', mFindNearMsg: '👀 The garage is somewhere near! The marker leads to the gates.',
@@ -10576,7 +10625,7 @@
     return best;
   }
   const garMat = { wall: new THREE.MeshStandardMaterial({ color: '#4e5257', roughness: 1 }), roof: new THREE.MeshStandardMaterial({ color: '#5d4037', roughness: .8 }),
-    door: new THREE.MeshStandardMaterial({ color: '#ffd54f', emissive: '#ffb300', emissiveIntensity: .5, roughness: .6 }), crate: new THREE.MeshStandardMaterial({ color: '#6d4c41', roughness: .8 }) };
+    door: new THREE.MeshStandardMaterial({ color: '#ffd54f', emissive: '#ffb300', emissiveIntensity: .5, roughness: .6 }), crate: new THREE.MeshStandardMaterial({ color: '#6d4c41', roughness: .8 }), gate: new THREE.MeshStandardMaterial({ color: '#78909c', metalness: .5, roughness: .5 }) };
   const icoTex = ch => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = 'rgba(255,213,79,.35)'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.font = '80px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 70); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
   const GARAGES = [                                                         // что лежит · по какой дороге · где на ней · как место зовут в подсказке
     ['goldak', 'w', DESERT_PTS, .32, 'gwDesertRoad'], ['prizrak', 'c', COAST_PTS, .45, 'gwCoast'],
@@ -10598,9 +10647,17 @@
     const roof = new THREE.Mesh(new THREE.BoxGeometry(alongX ? D + 8 : W + 8, 4, alongX ? W + 8 : D + 8), garMat.roof); roof.position.y = top + 2; roof.castShadow = true; g.add(roof);
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(alongX ? 3 : W, 8, alongX ? W : 3), garMat.door); lintel.position.set(alongX ? dir * D / 2 : 0, top - 4, alongX ? 0 : dir * D / 2); g.add(lintel);
     const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: icoTex(kind === 'w' ? '🔫' : '🚗'), depthWrite: false })); ico.scale.set(18, 18, 1); ico.position.y = sp.hi + 24; g.add(ico);
-    const G = { item, kind, where, x: sp.x, y: sp.y, rx: sp.rx, ry: sp.ry, ang: alongX ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2), g, ico, door: [sp.x + (alongX ? dir * D / 2 : 0), sp.y + (alongX ? 0 : dir * D / 2)] };
+    const G = { item, kind, where, x: sp.x, y: sp.y, rx: sp.rx, ry: sp.ry, ang: alongX ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2), g, ico, door: [sp.x + (alongX ? dir * D / 2 : 0), sp.y + (alongX ? 0 : dir * D / 2)],
+      alongX, dir, lo: sp.lo, hi: sp.hi, top, bot };
     if (kind === 'w') { const c = new THREE.Mesh(new THREE.BoxGeometry(16, 10, 12), garMat.crate); c.position.y = sp.lo + 5; g.add(c); ico.position.y = sp.lo + 22; }
-    else placeParked(item, sp.x, sp.y, G.ang + Math.PI, 'secret');
+    else {                                                                  // секретная машина — за запертыми воротами, их надо открыть на миссии
+      placeParked(item, sp.x, sp.y, G.ang + Math.PI, 'secret'); G.pv = parkedVeh[parkedVeh.length - 1]; G.pv.locked = true;
+      const dh = top - 8 - bot, dm = new THREE.Mesh(new THREE.BoxGeometry(alongX ? 3 : W - th * 2, dh, alongX ? W - th * 2 : 3), garMat.gate);
+      dm.position.set(alongX ? dir * D / 2 : 0, bot + dh / 2, alongX ? 0 : dir * D / 2); dm.castShadow = true; g.add(dm);
+      G.gate = dm; G.gateH = dh; G.gateY = bot + dh / 2;
+      G.gateObs = alongX ? { x: sp.x + dir * D / 2 - 4, y: sp.y - W / 2, w: 8, h: W, top: top - 8, bot } : { x: sp.x - W / 2, y: sp.y + dir * D / 2 - 4, w: W, h: 8, top: top - 8, bot };
+      outerObs.push(G.gateObs);
+    }
     // подсказка рисуется не точно: где-то в этом районе
     const ha = (item.length * 1.7) % (Math.PI * 2); G.hint = [sp.x + Math.cos(ha) * 320, sp.y + Math.sin(ha) * 320];
     return G;
@@ -10608,6 +10665,165 @@
   window.__garages = GARAGES;
   const inGarage = G => Math.hypot(car.x - G.door[0], car.y - G.door[1]) < 45 || Math.hypot(car.x - G.x, car.y - G.y) < 30;   // у ворот или внутри
   const gItemName = G => G.kind === 'w' ? t(WEAPONS[G.item].key) : carName(CARS.find(c => c.id === G.item));
+  // ---- угон секретной машины — миссия в несколько шагов, у каждой машины своя ----
+  // освободи оружие (срежь верёвки / тарань вышку / опусти ящик краном / сломай замки) → возьми его → убей охрану → открой ворота → садись в машину
+  const HM = { wood: new THREE.MeshStandardMaterial({ color: '#6d4c41', roughness: .9 }), leaf: new THREE.MeshStandardMaterial({ color: '#2e7d32', roughness: 1 }),
+    rope: new THREE.MeshStandardMaterial({ color: '#d7ccc8', roughness: 1 }), sofa: new THREE.MeshStandardMaterial({ color: '#8d2b2b', roughness: .9 }),
+    gold: new THREE.MeshStandardMaterial({ color: '#ffca28', metalness: .7, roughness: .3, emissive: '#8a6d00', emissiveIntensity: .3 }), gun: new THREE.MeshStandardMaterial({ color: '#212121', metalness: .6, roughness: .4 }),
+    yel: new THREE.MeshStandardMaterial({ color: '#fbc02d', roughness: .6 }), grey: new THREE.MeshStandardMaterial({ color: '#607d8b', roughness: .7 }),
+    red: new THREE.MeshStandardMaterial({ color: '#e53935', emissive: '#b71c1c', emissiveIntensity: .6 }), green: new THREE.MeshStandardMaterial({ color: '#33691e', roughness: .8 }) };
+  const hBox = (par, w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; par.add(o); return o; };
+  function hRope(par, a, b) {                                               // верёвка между двумя точками
+    const v = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = v.length();
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(.7, .7, L, 5), HM.rope);
+    o.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); par.add(o); return o;
+  }
+  function heistSpot(G) {                                                   // ровное сухое место сбоку от гаража
+    const L = Math.hypot(G.door[0] - G.x, G.door[1] - G.y) || 1, ox = (G.door[0] - G.x) / L, oy = (G.door[1] - G.y) / L, sx = -oy, sy = ox;
+    for (const [fo, fs] of [[60, 150], [60, -150], [130, 170], [130, -170], [-40, 170], [-40, -170], [200, 120], [200, -120], [0, 230], [0, -230]]) {
+      const x = G.x + ox * fo + sx * fs, y = G.y + oy * fo + sy * fs; let lo = 1e9, hi = -1e9, ok = true;
+      for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, r = k === 8 ? 0 : 55, qx = x + Math.cos(a) * r, qy = y + Math.sin(a) * r, h = terrainH(qx, qy); if (h < SEA + 6 || solidAtZ(qx, qy, h + 4)) { ok = false; break; } lo = Math.min(lo, h); hi = Math.max(hi, h); }
+      if (ok && hi - lo < 30) return [x, y, terrainH(x, y)];
+    }
+    return [G.x + sx * 160, G.y + sy * 160, Math.max(SEA, terrainH(G.x + sx * 160, G.y + sy * 160))];
+  }
+  const HEIST_KIND = { prizrak: 'sofa', zoloto: 'tower', vulkan: 'crane', feniks: 'trailer' };
+  const HEIST_LOOT = { sofa: ['pistol', 48], tower: ['shotgun', 30], crane: ['smg', 150], trailer: ['ak47', 120] };
+  const HEIST_GUARDS = { sofa: 5, tower: 6, crane: 6, trailer: 7 };
+  function buildHeist(G) {
+    const kind = HEIST_KIND[G.item]; if (!kind) return null;
+    const [px, py, ph] = heistSpot(G), g = new THREE.Group(); g.position.set(px, ph, py); scene.add(g);
+    const H = { G, kind, x: px, y: py, z: ph, g, parts: {} }, P = H.parts;
+    if (kind === 'sofa') {                                                  // диван висит на дереве на двух верёвках
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(5, 8, 120, 8), HM.wood); tr.position.y = 60; tr.castShadow = true; g.add(tr);
+      for (const [x, y, z, r] of [[0, 128, 0, 38], [26, 112, 12, 26], [-22, 114, -10, 24]]) { const f = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), HM.leaf); f.position.set(x, y, z); f.castShadow = true; g.add(f); }
+      hBox(g, 80, 6, 6, HM.wood, 40, 100, 0);
+      const S = new THREE.Group(); g.add(S); P.sofa = S;
+      hBox(S, 44, 9, 20, HM.sofa, 0, 0, 0); hBox(S, 44, 16, 5, HM.sofa, 0, 10, -8); hBox(S, 5, 12, 20, HM.sofa, -22, 4, 0); hBox(S, 5, 12, 20, HM.sofa, 22, 4, 0);
+      P.gun = hBox(S, 10, 2.5, 3, HM.gun, 4, 5.5, 3);
+      P.ropes = [[], []]; P.stakes = [];
+      for (const i of [0, 1]) {
+        const sx = i ? 20 : -20, st = [-20, 0, i ? 16 : -16];
+        P.ropes[i].push(hRope(g, [60 + sx, 62, 0], [60 + sx, 100, 0]), hRope(g, [8, 100, 0], [st[0], 6, st[2]]));
+        const stake = hBox(g, 3, 12, 3, HM.wood, st[0], 6, st[2]);
+        P.stakes.push({ x: px + st[0], y: py + st[2], cut: false, m: stake, i });
+      }
+    } else if (kind === 'tower') {                                          // сундук на деревянной вышке — тарань её машиной
+      const T = new THREE.Group(); g.add(T); P.tower = T;
+      for (const sx of [-14, 14]) for (const sz of [-14, 14]) hBox(T, 4, 90, 4, HM.wood, sx, 45, sz);
+      hBox(T, 32, 3, 3, HM.wood, 0, 40, 14); hBox(T, 32, 3, 3, HM.wood, 0, 40, -14); hBox(T, 3, 3, 32, HM.wood, 14, 40, 0); hBox(T, 3, 3, 32, HM.wood, -14, 40, 0);
+      hBox(T, 40, 4, 40, HM.wood, 0, 92, 0); hBox(T, 40, 8, 2, HM.wood, 0, 98, 20); hBox(T, 40, 8, 2, HM.wood, 0, 98, -20);
+      const C = new THREE.Group(); g.add(C); P.chest = C; hBox(C, 16, 9, 11, HM.gold, 0, 4.5, 0); P.lid = hBox(C, 16, 3, 11, HM.wood, 0, 10.5, 0);
+    } else if (kind === 'crane') {                                          // ящик висит на кране — нажми кнопку на пульте (или отстрели трос)
+      hBox(g, 9, 150, 9, HM.yel, 0, 75, 0); hBox(g, 115, 6, 6, HM.yel, 40, 152, 0); hBox(g, 18, 14, 14, HM.grey, -16, 146, 0);
+      const box = hBox(g, 10, 14, 8, HM.grey, -14, 7, 16); hBox(g, 3, 3, 1, HM.red, -14, 11, 20.5); P.panel = { x: px - 14, y: py + 16, m: box };
+      const C = new THREE.Group(); g.add(C); P.crate = C; hBox(C, 24, 18, 24, HM.wood, 0, 9, 0); hBox(C, 25, 3, 25, HM.yel, 0, 9, 0); P.lid = hBox(C, 24, 3, 24, HM.wood, 0, 19.5, 0);
+      P.cable = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 1, 5), HM.gun); g.add(P.cable);
+    } else {                                                                // фургон на трёх замках
+      hBox(g, 70, 30, 28, HM.green, 0, 21, 0); for (const sx of [-24, 24]) for (const sz of [-15, 15]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 4, 12), HM.gun); w.rotation.x = Math.PI / 2; w.position.set(sx, 6, sz); g.add(w); }
+      P.doors = [hBox(g, 1.5, 28, 13.5, HM.grey, 35.8, 21, -7), hBox(g, 1.5, 28, 13.5, HM.grey, 35.8, 21, 7)];
+      P.locks = [-9, 0, 9].map(z => ({ x: px + 37, y: py + z, hp: 2, m: hBox(g, 2.5, 5, 4, HM.yel, 37.5, 22, z) }));
+      P.ak = hBox(g, 18, 3, 3, HM.gun, 28, 9, 0);
+      outerObs.push({ x: px - 35, y: py - 14, w: 70, h: 28, top: ph + 36, bot: ph - 5 });
+    }
+    resetHeist(H); return H;
+  }
+  function resetHeist(H) {                                                  // всё как было: висит, заперто, закрыто
+    const P = H.parts; H.freed = false; H.taken = false; H.fallT = 0; H.hits = 0; H.ramCd = 0; H.opens = 0;
+    if (H.kind === 'sofa') { P.sofa.position.set(60, 55, 0); P.sofa.rotation.set(0, 0, 0); P.gun.visible = true; for (const st of P.stakes) st.cut = false; for (const r of P.ropes.flat()) r.visible = true; }
+    else if (H.kind === 'tower') { P.tower.quaternion.identity(); P.chest.position.set(0, 94, 0); P.chest.rotation.set(0, 0, 0); P.lid.rotation.set(0, 0, 0); P.lid.position.set(0, 10.5, 0); }
+    else if (H.kind === 'crane') { H.cz = 80; H.lower = 0; P.lid.position.set(0, 19.5, 0); P.lid.rotation.set(0, 0, 0); placeCrate(H); }
+    else { for (const L of H.parts.locks) { L.hp = 2; L.m.visible = true; } P.doors.forEach(d => { d.rotation.y = 0; }); P.ak.visible = true; }
+    const G = H.G; G.gate.scale.y = 1; G.gate.position.y = G.gateY; G.opening = 0; if (!outerObs.includes(G.gateObs)) outerObs.push(G.gateObs);
+    if (!parkedVeh.includes(G.pv) && !(spec.id === G.item && !car.onFoot)) { placeParked(G.item, G.x, G.y, G.ang + Math.PI, 'secret'); G.pv = parkedVeh[parkedVeh.length - 1]; }
+    if (G.pv) G.pv.locked = true;
+  }
+  function placeCrate(H) { const P = H.parts; P.crate.position.set(80, H.cz, 0); const top = H.cz + 21, L = Math.max(1, 149 - top); P.cable.scale.y = L; P.cable.position.set(80, top + L / 2, 0); P.cable.visible = H.cz > 1; }
+  const HEISTS = GARAGES.map(buildHeist).filter(Boolean);
+  const heistOf = G => HEISTS.find(H => H.G === G);
+  const footNear = (x, y, r, z) => car.onFoot && Math.hypot(car.x - x, car.y - y) < r && (z === undefined || Math.abs((car.z || 0) - z) < 40);
+  function heistFree(H, msgKey) { if (H.freed) return; H.freed = true; H.fallT = 1.2; shake = Math.max(shake, 2); if (msgKey) showMsg(t(msgKey), 3000); }
+  function cutRope(H, st) {
+    if (st.cut || H.freed) return; st.cut = true; st.m.rotation.z = 1.2;
+    for (const r of H.parts.ropes[st.i]) r.visible = false;
+    for (let k = 0; k < 6; k++) emit(st.x, H.z + 8, st.y, '#d7ccc8', 1.2, .4, (Math.random() - .5) * 60, Math.random() * 50, (Math.random() - .5) * 60, 0, 1);
+    if (H.parts.stakes.every(s => s.cut)) heistFree(H, 'hsSofaFall'); else { H.parts.sofa.rotation.z = st.i ? -.45 : .45; H.parts.sofa.position.y = 50; showMsg(t('hsRopeCut'), 2200); }
+  }
+  function breakLock(H, L, n) {
+    if (L.hp <= 0) return; L.hp -= n;
+    for (let k = 0; k < 5; k++) emit(L.x, H.z + 22, L.y, '#ffd54f', 1.2, .25, (Math.random() - .5) * 80, Math.random() * 60, (Math.random() - .5) * 80, 0, 1);
+    if (L.hp <= 0) { L.m.visible = false; const left = H.parts.locks.filter(q => q.hp > 0).length; if (!left) heistFree(H, 'hsLocksOff'); else showMsg(t('hsLock', { n: 3 - left }), 1800); }
+  }
+  function heistGive(H) {                                                   // взял оружие — охрана заметила
+    if (H.taken === true) return; H.taken = true;
+    const [w, a] = HEIST_LOOT[H.kind];
+    if (!save.weapons.owned.includes(w)) save.weapons.owned.push(w);
+    save.weapons.ammo[w] = (save.weapons.ammo[w] || 0) + a; save.weapons.cur = w; persist(); window.__updateWpnPill?.();
+    showMsg(t(H.kind === 'sofa' ? 'hsGunSofa' : 'hsGunGot', { w: t(WEAPONS[w].key) }), 4000);
+  }
+  function heistHere() { return M && M.def.type === 'heist' ? M.H : null; }
+  window.__heistAct = () => {                                               // кнопка 👊 рядом с чем-то нужным
+    for (const G of GARAGES) if (G.gate && footNear(G.door[0], G.door[1], 34) && outerObs.includes(G.gateObs) && !(G.opening > 0)) {
+      const H = heistHere();
+      if (!H || H.G !== G) { showMsg(t('hsLocked'), 2600); return true; }
+      if (M.hs !== 'door') { showMsg(t('hsNotYet'), 2200); return true; }
+      G.opening = 2.2; showMsg(t('hsDoorOpen'), 2200); return true;
+    }
+    const H = heistHere(); if (!H) return false; const P = H.parts;
+    if (!H.freed) {
+      if (H.kind === 'sofa') { for (const st of P.stakes) if (!st.cut && footNear(st.x, st.y, 24)) { cutRope(H, st); return true; } }
+      else if (H.kind === 'crane') { if (!H.lower && footNear(P.panel.x, P.panel.y, 26)) { H.lower = 1; showMsg(t('hsCraneDown'), 2600); return true; } }
+      else if (H.kind === 'trailer') { for (const L of P.locks) if (L.hp > 0 && footNear(L.x, L.y, 24)) { breakLock(H, L, 1); return true; } }
+      else if (H.kind === 'tower' && footNear(H.x, H.y, 40)) { showMsg(t('hsTowerFoot'), 2400); return true; }
+      return false;
+    }
+    if (H.taken || H.fallT > 0) return false;
+    const ip = heistItemPos(H);
+    if (!footNear(ip[0], ip[1], H.kind === 'trailer' ? 30 : 28)) return false;
+    if (H.kind === 'sofa') { car.x = ip[0]; car.y = ip[1]; car.angle = Math.PI / 2; window.__sit = { t: 2, z: H.z + 6 }; showMsg(t('hsSit'), 2000); setTimeout(() => { P.gun.visible = false; heistGive(H); }, 1500); H.taken = 'wait'; return true; }
+    if (H.kind === 'trailer') { P.ak.visible = false; heistGive(H); return true; }
+    H.opens++; shake = Math.max(shake, .8);
+    if (H.opens >= 3) { P.lid.rotation.x = -1.3; P.lid.position.z = -6; heistGive(H); } else showMsg(t('hsOpening', { n: H.opens }), 900);
+    return true;
+  };
+  function heistItemPos(H) {                                                // где сейчас лежит то, что надо взять
+    const P = H.parts;
+    if (H.kind === 'sofa') return [H.x + P.sofa.position.x, H.y + P.sofa.position.z];
+    if (H.kind === 'tower') return [H.x + P.chest.position.x, H.y + P.chest.position.z];
+    if (H.kind === 'crane') return [H.x + 80, H.y];
+    return [H.x + 40, H.y];
+  }
+  window.__heistTargets = consider => {                                     // по верёвкам, замкам и тросу можно стрелять
+    const H = heistHere(); if (!H || H.freed) return; const P = H.parts;
+    if (H.kind === 'sofa') for (const st of P.stakes) { if (!st.cut) consider({ hit: () => cutRope(H, st) }, st.x, st.y, 'heist', H.z - (car.z || 0) + 6); }
+    if (H.kind === 'trailer') for (const L of P.locks) { if (L.hp > 0) consider({ hit: () => breakLock(H, L, 2) }, L.x, L.y, 'heist', H.z - (car.z || 0) + 22); }
+    if (H.kind === 'crane') consider({ hit: () => { if (H.lower !== 3) { H.lower = 3; showMsg(t('hsCable'), 2200); } } }, H.x + 80, H.y, 'heist', H.z + H.cz + 30 - (car.z || 0));
+  };
+  function updateHeistProps(dt) {
+    if (window.__sit && window.__sit.t > 0) window.__sit.t -= dt;
+    for (const G of GARAGES) if (G.opening > 0) {                          // ворота уезжают вверх
+      G.opening -= dt; const k = Math.max(.06, G.opening / 2.2); G.gate.scale.y = k; G.gate.position.y = G.gateY + G.gateH * (1 - k) / 2;
+      if (G.opening <= 0) { const i = outerObs.indexOf(G.gateObs); if (i >= 0) outerObs.splice(i, 1); if (G.pv) G.pv.locked = false; const H = heistHere(); if (H && H.G === G) { M.hs = 'car'; dest = [G.x, G.y]; showMsg(t('hsInCar', { w: gItemName(G) }), 4000); } }
+      else if (Math.random() < .5) emit(G.door[0], G.top - 6, G.door[1], '#9e9e9e', 2, .5, (Math.random() - .5) * 30, 10, (Math.random() - .5) * 30, 4, .5);
+    }
+    const H = heistHere(); if (!H) return; const P = H.parts;
+    if (H.kind === 'tower' && !H.freed) {                                   // таран вышки
+      H.ramCd -= dt; const sp = Math.hypot(car.vx, car.vy);
+      if (!car.onFoot && H.ramCd <= 0 && sp > 50 && Math.hypot(car.x - H.x, car.y - H.y) < 34) {
+        H.ramCd = 1.2; H.hits++; H.rdx = car.vx / sp; H.rdy = car.vy / sp; car.vx *= -.35; car.vy *= -.35; shake = Math.max(shake, 3);
+        for (let k = 0; k < 10; k++) emit(H.x, H.z + 20, H.y, '#8d6e63', 2, .6, (Math.random() - .5) * 140, Math.random() * 90, (Math.random() - .5) * 140, 0, 1);
+        if (H.hits >= 2) heistFree(H, 'hsTowerFall'); else { P.tower.quaternion.setFromAxisAngle(new THREE.Vector3(H.rdy, 0, -H.rdx), .12); showMsg(t('hsRam', { n: H.hits }), 1800); }
+      }
+    }
+    if (H.kind === 'crane' && H.lower && H.cz > 0) { H.cz = Math.max(0, H.cz - dt * (H.lower > 1 ? 160 : 20)); placeCrate(H); if (H.cz <= 0) { if (H.lower > 1) { shake = Math.max(shake, 2); for (let k = 0; k < 10; k++) emit(H.x + 80, H.z + 4, H.y, '#a1887f', 3, .7, (Math.random() - .5) * 120, Math.random() * 40, (Math.random() - .5) * 120, 8, .8); } heistFree(H, 'hsCrateDown'); H.fallT = 0; } }
+    if (H.fallT > 0) {                                                      // падение
+      H.fallT -= dt; const k = 1 - Math.max(0, H.fallT) / 1.2;
+      if (H.kind === 'sofa') { P.sofa.position.y = 50 - 45 * k * k; P.sofa.rotation.z *= .9; }
+      else if (H.kind === 'tower') { P.tower.quaternion.setFromAxisAngle(new THREE.Vector3(H.rdy, 0, -H.rdx), .12 + (Math.PI / 2 - .12) * k * k); P.chest.position.set(H.rdx * 100 * k, 94 * (1 - k * k) + 2 * k, H.rdy * 100 * k); P.chest.rotation.y = k * 2; }
+      else if (H.kind === 'trailer') { P.doors[0].rotation.y = -1.6 * k; P.doors[1].rotation.y = 1.6 * k; }
+      if (H.fallT <= 0 && H.kind !== 'trailer') { shake = Math.max(shake, 2); const ip = heistItemPos(H); for (let k2 = 0; k2 < 12; k2++) emit(ip[0], H.z + 4, ip[1], '#a1887f', 3, .8, (Math.random() - .5) * 120, Math.random() * 40, (Math.random() - .5) * 120, 8, .8); }
+    }
+  }
   // гонки за городом: кольца по загородным дорогам
   const sampleCps = (P, n, a = 0, b = 1) => Array.from({ length: n + 1 }, (_, k) => { const q = P[Math.round((a + (b - a) * k / n) * (P.length - 1))]; return [q[0], q[1]]; });
   const pathLen = P => { let L = 0; for (let i = 1; i < P.length; i++) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return L; };
@@ -10635,12 +10851,12 @@
     { id: 'deliver_port', type: 'deliver', key: 'm16', money: 45000, to: [PORT.x0 + 300, PORT.y0 - 240], at: [AF.x1 + 300, (AF.y0 + AF.y1) / 2] },
     { id: 'deliver_ski', type: 'deliver', key: 'm17', money: 35000, to: [GIANT.x + 2900, GIANT.y + 1000], at: [nodeC(11), nodeC(3)] },
     // --- найди секретное оружие / машину: подсказка, в каком гараже и где ---
-    ...GARAGES.map((G, i) => ({ id: 'find_' + G.item, type: 'find', key: G.kind === 'w' ? 'mFindW' : 'mFindC', gi: i,
+    ...GARAGES.map((G, i) => ({ id: 'find_' + G.item, type: G.kind === 'w' ? 'find' : 'heist', key: G.kind === 'w' ? 'mFindW' : 'mHeist', gi: i,
       ...(G.kind === 'w' ? { combat: true, money: 25000, weapon: G.item, ammo: WEAPONS[G.item].pack * 2 } : { reward: G.item }),
       at: [[nodeC(0), nodeC(4)], [nodeC(5), nodeC(3)], [nodeC(10), nodeC(1)], [nodeC(7), nodeC(8)], [nodeC(1), nodeC(11)], [nodeC(11), nodeC(11)], [nodeC(3), nodeC(5)], [nodeC(9), nodeC(6)]][i] })),
   ];
   const mType = m => m.type || m.id;
-  const mTitle = m => m.type === 'find' ? t(m.key, { w: gItemName(GARAGES[m.gi]) }) : t(m.key);
+  const mTitle = m => m.type === 'find' || m.type === 'heist' ? t(m.key, { w: gItemName(GARAGES[m.gi]) }) : t(m.key);
   const rewardText = m => m.reward ? carName(CARS.find(c => c.id === m.reward)) : m.weapon ? fmt(m.money) + ' + ' + t(WEAPONS[m.weapon].key) : fmt(m.money);
   const missionName = id => { const m = MISSIONS.find(q => q.id === id); return m ? mTitle(m) : t('m1'); };
   // маркеры миссий: жёлтый столб света и звезда
@@ -10695,6 +10911,12 @@
       const G = GARAGES[def.gi]; M.G = G; dest = G.hint; M.near = false;
       setTimeout(() => showMsg(t('mFindHint', { w: gItemName(G), p: t(G.where) }), 7000), 2600);
     }
+    else if (ty === 'heist') {                                              // угон: гараж заперт, сначала добудь оружие
+      const G = GARAGES[def.gi], H = heistOf(G); M.G = G; M.H = H; M.hs = 'go'; resetHeist(H); dest = [H.x, H.y];
+      const ring = (n, o) => { for (let k = 0; k < n; k++) { let x, y, tries = 0; do { const a = Math.random() * Math.PI * 2, r = 110 + Math.random() * 170; x = G.x + Math.cos(a) * r; y = G.y + Math.sin(a) * r; } while ((solidAtZ(x, y, terrainH(x, y) + 4) || terrainH(x, y) < SEA + 4 || Math.hypot(x - H.x, y - H.y) < 70) && ++tries < 30); gangMember(x, y, o); } };
+      ring(HEIST_GUARDS[H.kind] - 1, {}); ring(1, { boss: true, hp: 5 });
+      setTimeout(() => showMsg(t('hsIntro_' + H.kind, { w: gItemName(G), p: t(G.where) }), 7000), 2600);
+    }
     else if (def.id === 'gang') {
       M.hide = [nodeC(10), nodeC(5)]; dest = M.hide;
       for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; gangMember(M.hide[0] + Math.cos(a) * (90 + Math.random() * 120), M.hide[1] + Math.sin(a) * (90 + Math.random() * 120)); }
@@ -10724,6 +10946,7 @@
   function cleanupMission() {
     if (!M) return;
     for (const so of M.gang) { scene.remove(so.p.root); const k = soldiers.indexOf(so); if (k >= 0) soldiers.splice(k, 1); }
+    if (M.H) { window.__sit = null; resetHeist(M.H); }
     for (let i = parkedVeh.length - 1; i >= 0; i--) if (parkedVeh[i].zone === 'mission') { scene.remove(parkedVeh[i].model.root); parkedVeh.splice(i, 1); }
     cpRing.visible = false; dest = null; M = null; renderMission();
   }
@@ -10747,9 +10970,32 @@
       save.missions.done.push(def.id);
       if (!save.owned.includes(def.reward)) save.owned.push(def.reward);
       persist();
-      showMsg(t(def.type === 'find' ? 'mWinSecretC' : 'mWin', { c: carName(CARS.find(c => c.id === def.reward)) }), 6000);
+      showMsg(t(def.type === 'find' || def.type === 'heist' ? 'mWinSecretC' : 'mWin', { c: carName(CARS.find(c => c.id === def.reward)) }), 6000);
     } else { save.money += 5000; persist(); popMoney('+5 000 €', '#7CFFB2'); showMsg(t('mWinAgain'), 3500); }
     shake = Math.max(shake, 2);
+  }
+  function heistObj() {                                                     // что делать сейчас
+    const H = M.H, alive = M.gang.filter(so => !(so.down > 0)).length;
+    if (M.hs === 'go') return t('hsGo', { p: t(M.G.where) });
+    if (M.hs === 'free') return t('hsFree_' + H.kind, { n: H.kind === 'tower' ? H.hits : H.kind === 'trailer' ? H.parts.locks.filter(q => q.hp <= 0).length : H.parts.stakes ? H.parts.stakes.filter(q => q.cut).length : 0 });
+    if (M.hs === 'take') return t('hsTake_' + H.kind);
+    if (M.hs === 'guards') return t('hsGuards', { n: alive });
+    if (M.hs === 'door') return t('hsDoor');
+    return t('hsInCar', { w: gItemName(M.G) });
+  }
+  function updateHeist(dt) {                                                // true — миссия выполнена
+    const H = M.H, G = M.G, alive = M.gang.filter(so => !(so.down > 0));
+    for (const so of M.gang) if (!(so.down > 0) && so.ground && !car.onFoot && Math.hypot(car.vx, car.vy) > 60 && Math.hypot(car.x - so.x, car.y - so.y) < 26) hitGang(so, 99);   // сбил машиной
+    if (M.gang.some(so => so.down > 0) || M.hs === 'guards' || M.hs === 'door' || M.hs === 'car') for (const so of alive) so.active = true;   // стрельба подняла тревогу
+    if (M.hs === 'go' && Math.hypot(car.x - H.x, car.y - H.y) < 500) { M.hs = 'free'; dest = [H.x, H.y]; showMsg(t('hsFree_' + H.kind, { n: 0 }), 4000); }
+    if (M.hs === 'free' && H.freed && !(H.fallT > 0) && !(H.kind === 'crane' && H.cz > 0)) { M.hs = 'take'; const ip = heistItemPos(H); dest = ip; showMsg(t('hsTake_' + H.kind), 3500); }
+    if (M.hs === 'take' && H.taken === true) { M.hs = 'guards'; for (const so of alive) so.active = true; if (alive.length) showMsg(t('hsAlarm', { n: alive.length }), 3000); }
+    if (M.hs === 'guards') {
+      if (!alive.length) { M.hs = 'door'; dest = G.door; showMsg(t('hsDoor'), 3500); }
+      else { let b = alive[0]; for (const so of alive) if (Math.hypot(so.x - car.x, so.y - car.y) < Math.hypot(b.x - car.x, b.y - car.y)) b = so; dest = [b.x, b.y]; }
+    }
+    if (M.hs === 'car' && !car.onFoot && spec.id === G.item) return true;
+    return false;
   }
   function failMission(why) { cleanupMission(); showMsg(why || t('mFail'), 3500); }
   function renderMission() {
@@ -10758,6 +11004,7 @@
     const d = mType(M.def);
     if (d === 'race') obj = t('mRace', { i: M.cp - 1, n: M.cps.length - 1 });
     else if (d === 'find') obj = M.near ? t('mFindNear') : t('mFindGo', { p: t(M.G.where) });
+    else if (d === 'heist') obj = heistObj();
     else if (d === 'gang') { const left = M.gang.filter(so => !(so.down > 0)).length; obj = M.stage ? t('mGang', { n: left }) : t('mGangGo'); }
     else if (d === 'armor') obj = M.stage ? t('mArmorHome') : t('mArmorGo');
     else if (d === 'war') obj = M.wave ? t('mWave', { w: M.wave, n: M.gang.filter(so => !(so.down > 0)).length }) : t('mGoFight');
@@ -10778,8 +11025,9 @@
     }
     for (const m of MISSIONS) { m.g.visible = !M; m.ico.position.y = 40 + Math.sin(time / 300) * 3; }
     for (const G of GARAGES) G.ico.material.rotation = Math.sin(time / 400) * .3;
+    updateHeistProps(dt);
     if (!M) {                                                               // зашёл в тайный гараж и без подсказки — находка твоя
-      for (const G of GARAGES) if (inGarage(G)) {
+      for (const G of GARAGES) if (G.kind === 'w' && inGarage(G)) {
         const def = MISSIONS.find(m => m.type === 'find' && GARAGES[m.gi] === G);
         if (def && !save.missions.done.includes(def.id)) { M = { def, gang: [] }; winMission(); break; }
       }
@@ -10820,7 +11068,8 @@
         if (M.hold >= 75) { winMission(); return; }
       }
     }
-    if (d === 'find') {
+    if (d === 'heist') { if (updateHeist(dt)) { winMission(); return; } }
+    else if (d === 'find') {
       const G = M.G, dd = Math.hypot(car.x - G.x, car.y - G.y);
       if (!M.near && dd < 450) { M.near = true; dest = [G.rx, G.ry]; showMsg(t('mFindNearMsg'), 3500); }
       if (M.near && Math.hypot(car.x - G.rx, car.y - G.ry) < 90) dest = [G.x, G.y];
