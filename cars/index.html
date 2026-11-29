@@ -10565,7 +10565,7 @@
       hsInCar: '🚗 Ворота открыты! Садись в {w} и уезжай!',
       mFindW: '🔎 Найди секретное оружие: {w}', mFindC: '🔎 Найди секретную машину: {w}',
       mFindHint: '🕵️ Говорят, {w} спрятан в старом гараже {p}. Ищи гараж с жёлтыми воротами! Метка показывает только район.',
-      mFindGo: '🕵️ Ищи гараж с жёлтыми воротами {p}', mFindNear: '👀 Гараж совсем рядом — заезжай в ворота!', mFindNearMsg: '👀 Гараж где-то рядом! Метка ведёт к воротам.',
+      mFindGo: '🕵️ Ищи гараж с жёлтыми воротами {p}', mFindNear: '👀 Гараж совсем рядом — заезжай в ворота!', mFindNearMsg: '👀 Гараж совсем рядом — над ним жёлтый столб света! Метка ведёт к воротам.',
       mWinSecretW: '🔫 Секретное оружие найдено: {w}! И ещё {m}. Оно уже у тебя в руках.', mWinSecretC: '🚗 Секретная машина найдена: {c}! Она теперь в твоём гараже.',
       mWinMoney: '🎉 Миссия пройдена! Награда: {m}',
       gwDesertRoad: 'у шоссе в пустыню', gwCoast: 'у прибрежного шоссе на западе', gwVillageRoad: 'у дороги в деревню', gwBehindDesert: 'за пустынным посёлком',
@@ -10597,7 +10597,7 @@
       hsInCar: '🚗 The gates are open! Get in the {w} and drive away!',
       mFindW: '🔎 Find the secret weapon: {w}', mFindC: '🔎 Find the secret car: {w}',
       mFindHint: '🕵️ Rumour says the {w} is hidden in an old garage {p}. Look for a garage with yellow gates! The marker only shows the area.',
-      mFindGo: '🕵️ Look for a garage with yellow gates {p}', mFindNear: '👀 The garage is very close — drive through the gates!', mFindNearMsg: '👀 The garage is somewhere near! The marker leads to the gates.',
+      mFindGo: '🕵️ Look for a garage with yellow gates {p}', mFindNear: '👀 The garage is very close — drive through the gates!', mFindNearMsg: '👀 The garage is very close — look for the yellow beam of light! The marker leads to the gates.',
       mWinSecretW: '🔫 Secret weapon found: {w}! Plus {m}. It is already in your hands.', mWinSecretC: '🚗 Secret car found: {c}! It is in your garage now.',
       mWinMoney: '🎉 Mission complete! Reward: {m}',
       gwDesertRoad: 'by the desert highway', gwCoast: 'by the west coast highway', gwVillageRoad: 'by the road to the village', gwBehindDesert: 'past the desert village',
@@ -10649,6 +10649,8 @@
     const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: icoTex(kind === 'w' ? '🔫' : '🚗'), depthWrite: false })); ico.scale.set(18, 18, 1); ico.position.y = sp.hi + 24; g.add(ico);
     const G = { item, kind, where, x: sp.x, y: sp.y, rx: sp.rx, ry: sp.ry, ang: alongX ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2), g, ico, door: [sp.x + (alongX ? dir * D / 2 : 0), sp.y + (alongX ? 0 : dir * D / 2)],
       alongX, dir, lo: sp.lo, hi: sp.hi, top, bot };
+    G.beam = new THREE.Mesh(new THREE.CylinderGeometry(30, 30, 700, 20, 1, true).translate(0, 350, 0), new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    G.beam.position.y = sp.lo; G.beam.visible = false; g.add(G.beam);             // столб света над гаражом, когда ты уже рядом
     if (kind === 'w') { const c = new THREE.Mesh(new THREE.BoxGeometry(16, 10, 12), garMat.crate); c.position.y = sp.lo + 5; g.add(c); ico.position.y = sp.lo + 22; }
     else {                                                                  // секретная машина — за запертыми воротами, их надо открыть на миссии
       placeParked(item, sp.x, sp.y, G.ang + Math.PI, 'secret'); G.pv = parkedVeh[parkedVeh.length - 1]; G.pv.locked = true;
@@ -11026,6 +11028,7 @@
     for (const m of MISSIONS) { m.g.visible = !M; m.ico.position.y = 40 + Math.sin(time / 300) * 3; }
     for (const G of GARAGES) G.ico.material.rotation = Math.sin(time / 400) * .3;
     updateHeistProps(dt);
+    for (const G of GARAGES) G.beam.visible = !!(M && M.G === G && (M.near || M.def.type === 'heist'));
     if (!M) {                                                               // зашёл в тайный гараж и без подсказки — находка твоя
       for (const G of GARAGES) if (G.kind === 'w' && inGarage(G)) {
         const def = MISSIONS.find(m => m.type === 'find' && GARAGES[m.gi] === G);
