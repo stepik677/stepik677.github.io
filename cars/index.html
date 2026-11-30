@@ -1624,14 +1624,14 @@
   const houseRoofs = ['#b24a35', '#8d3b2c', '#6b4a3a', '#55606b', '#3f6b54', '#a8613b'];
   const carCols = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fafafa', '#212121', '#8e24aa', '#fb8c00', '#90a4ae', '#00897b'];
 
-  function addBuilding(x, y, w, h, H, style) {
-    const c = style === 'glass' ? pick(glassCols) : pick(concreteCols);
+  function addBuilding(x, y, w, h, H, style, col) {
+    const c = col || (style === 'glass' ? pick(glassCols) : pick(concreteCols));
     const roof = pick(roofCols);
     const b = {
       k: 'b', x, y, w, h, H, style, cx: x + w / 2, cy: y + h / 2,
       cols: { n: shade(c, 1.05), e: shade(c, .72), s: shade(c, .62), w: shade(c, .9) },
       base: c, roof, roofEdge: shade(roof, 1.15), roofIn: shade(roof, .9),
-      details: [], heli: H > 280 && rnd() < .6, lit: Math.floor(rnd() * 1000),
+      details: [], heli: H > 280 && rnd() < .6, lit: Math.floor(rnd() * 1000), dark: !!col,
     };
     const nd = Math.floor(rr(1, 4));
     for (let i = 0; i < nd; i++) {
@@ -1676,9 +1676,9 @@
     tall.push({ k: 'l', x, y, cx: x, cy: y, dx, dy });   // без препятствия — машина проезжает сквозь фонари
   }
 
-  function addParked(x, y, angle) {
+  function addParked(x, y, angle, col) {
     if (inCornerCut(x, y, SW + 26)) return;
-    const c = pick(carCols);
+    const c = col || pick(carCols);
     parked.push({ x, y, angle, color: c });
     const vert = Math.abs(Math.sin(angle)) > .5;
     const w = vert ? 22 : 44, h = vert ? 44 : 22;
@@ -1699,6 +1699,31 @@
     return lines;
   }
 
+  // ---------- районы города: на окраине у каждого угла свой характер ----------
+  function cityDistrict(i, j) {
+    const CC = (NB - 1) / 2; if (Math.max(Math.abs(i - CC), Math.abs(j - CC)) < 4) return null;   // центр не трогаем
+    const E = i > CC, S = j > CC;
+    if (E && !S) return 'rich';                                    // северо-восток — богатый район
+    if (E && S) return 'danger';                                   // юго-восток — опасный район
+    if (!E && S) return 'poor';                                    // юго-запад — бедный район
+    return (i + j) % 2 === 0 ? 'garages' : null;                   // северо-запад — гаражи вперемешку с домами
+  }
+  const CITY_DISTRICTS = [];                                       // прямоугольники районов — для надписи «ты въехал в …»
+  const GAR_BOXES = [], DANGER_FIRES = [], DANGER_THUGS = [];      // строятся в 3D позже, когда готова сцена
+  function addHouseX(x, y, w, h, wall, roof, H1, chimney = false) {
+    tall.push({
+      k: 'h', x, y, w, h, H: H1, H2: H1 + Math.min(w, h) * .3, cx: x + w / 2, cy: y + h / 2,
+      cols: { n: shade(wall, 1.0), e: shade(wall, .75), s: shade(wall, .66), w: shade(wall, .92) },
+      roofA: shade(roof, 1.1), roofB: shade(roof, .72), ridge: shade(roof, .55), chimney,
+    });
+    addObs({ t: 'r', x, y, w, h, tall: true, H: H1 + 22 });
+  }
+  function drawPool(px, py, pw, ph) {
+    ctx.fillStyle = PAT.deck; roundRect(px - 14, py - 14, pw + 28, ph + 28, 6); ctx.fill();
+    const gr = ctx.createLinearGradient(px, py, px + pw, py + ph); gr.addColorStop(0, '#6fd3f7'); gr.addColorStop(1, '#2b9fd6');
+    ctx.fillStyle = '#e8f6fb'; roundRect(px - 3, py - 3, pw + 6, ph + 6, 8); ctx.fill();
+    ctx.fillStyle = gr; roundRect(px, py, pw, ph, 6); ctx.fill();
+  }
   function genBlock(i, j) {
     const x = i * STEP * T + ROAD_W, y = j * STEP * T + ROAD_W;   // квартал начинается сразу за дорогой
     const lx = x + SW, ly = y + SW;
@@ -1709,6 +1734,7 @@
     else if (d === 1) type = r < .8 ? 'downtown' : 'office';
     else if (d === 2 || d === 3) type = r < .4 ? 'office' : r < .6 ? 'parking' : r < .8 ? 'park' : 'downtown';
     else type = r < .55 ? 'residential' : r < .72 ? 'lake' : r < .88 ? 'park' : 'parking';
+    const dist = cityDistrict(i, j); if (dist) type = dist;   // районы на окраине: богатый, бедный, опасный, гаражи
     if (HOME_LOTS.includes(i + ',' + j)) type = 'home';        // дома игроков
     if (SHOP_LOTS.includes(i + ',' + j)) type = 'shops';      // торговые ряды в разных частях города
     if ((type === 'office' || type === 'parking') && (i + 2 * j) % 3 === 0) type = 'roofpark';   // дом с заездом на крышу
@@ -1979,6 +2005,69 @@
       addObs({ t: 'e', x: cx, y: cy, rx: wrx, ry: wry });
       for (const [tx, ty] of [[24, 24], [LS - 24, 24], [24, LS - 24], [LS - 24, LS - 24], [LS / 2, 16], [16, LS / 2]])
         if (rnd() < .8) addTree(lx + tx, ly + ty, rr(15, 22));
+    }
+
+    if (type === 'rich' || type === 'poor' || type === 'danger' || type === 'garages') CITY_DISTRICTS.push({ type, x0: x, y0: y, x1: x + BS, y1: y + BS });
+    if (type === 'rich') {                                         // две виллы с бассейнами, газоны, живая изгородь и дорогие машины
+      op(() => { ctx.fillStyle = PAT.grass; ctx.fillRect(lx, ly, LS, LS); });
+      const half = LS / 2;
+      for (let k = 0; k < 2; k++) {
+        const ox = lx + k * half, vw = rr(118, 136), vh = rr(92, 104), vx = ox + (half - vw) / 2, vy = ly + 34;
+        addHouseX(vx, vy, vw, vh, pick(['#fafafa', '#f5f0e6', '#eceff1', '#fff8e1']), pick(['#37474f', '#263238', '#4e342e', '#1b5e20']), rr(40, 48));
+        const pw = 96, ph = 46, px = ox + (half - pw) / 2, py = vy + vh + 40;
+        op(() => {
+          drawPool(px, py, pw, ph);
+          ctx.fillStyle = '#d7ccc8'; ctx.fillRect(ox + half / 2 - 14, py + ph + 18, 28, LS - (py + ph + 18 - ly));   // подъездная дорожка
+          ctx.fillStyle = '#2e7d32'; for (const [hx, hy, hw, hh] of [[ox + 4, ly + 2, 6, LS - 4], [ox + half - 10, ly + 2, 6, LS - 4], [ox + 4, ly + 2, half - 8, 6]]) { roundRect(hx, hy, hw, hh, 3); ctx.fill(); }
+        });
+        addObs({ t: 'r', x: px, y: py, w: pw, h: ph });
+        addParked(ox + half / 2 + 34, ly + LS - 44, Math.PI / 2, pick(['#ffd54f', '#212121', '#fafafa', '#b71c1c', '#1a237e']));
+        for (const [tx, ty] of [[22, 24], [half - 22, 24], [22, LS - 26], [half - 22, LS - 26]]) addTree(ox + tx, ly + ty, rr(14, 18));
+      }
+    }
+    else if (type === 'poor') {                                    // тесные домишки, пыльные дворы, мусор и ржавые машины
+      op(() => {
+        ctx.fillStyle = '#9c8a64'; ctx.fillRect(lx, ly, LS, LS);
+        for (let k = 0; k < 40; k++) { ctx.fillStyle = k % 3 ? 'rgba(90,70,40,.25)' : 'rgba(160,150,110,.3)'; ctx.beginPath(); ctx.arc(lx + ((k * 97) % LS), ly + ((k * 53 + i * 31) % LS), 6 + (k % 5) * 4, 0, 7); ctx.fill(); }
+      });
+      const n = 4, cs = LS / n;
+      for (let cj = 0; cj < n; cj++) for (let ci = 0; ci < n; ci++) {
+        if (rnd() < .2) continue;                                  // пустырь
+        const hw = rr(40, 56), hh = rr(34, 46), hx = lx + ci * cs + (cs - hw) / 2 + rr(-6, 6), hy = ly + cj * cs + (cs - hh) / 2 + rr(-6, 6);
+        addHouseX(hx, hy, hw, hh, pick(['#a1887f', '#9e9e9e', '#bcaaa4', '#8d8d7a', '#90a4ae', '#c5b89a']), pick(['#5d4037', '#616161', '#6d4c41', '#455a64', '#7b6a58']), rr(18, 22), rnd() < .3);
+      }
+      op(() => { for (let k = 0; k < 7; k++) { const tx = lx + 20 + ((k * 131 + j * 17) % (LS - 40)), ty = ly + 20 + ((k * 89 + i * 23) % (LS - 40)); ctx.fillStyle = '#5d5d5d'; ctx.beginPath(); ctx.arc(tx, ty, 7, 0, 7); ctx.fill(); ctx.fillStyle = '#795548'; ctx.fillRect(tx - 3, ty - 9, 9, 6); } });   // кучи мусора
+      addParked(lx + LS - 40, ly + LS - 30, 0, pick(['#8d5524', '#6d6d5a', '#7b5e45']));
+      addTree(lx + 16, ly + 16, 13); addTree(lx + LS - 16, ly + 18, 12);
+    }
+    else if (type === 'danger') {                                  // заброшки, граффити, сгоревшие машины, бочки с огнём и бандиты
+      op(() => {
+        ctx.fillStyle = '#4a4a48'; ctx.fillRect(lx, ly, LS, LS);
+        ctx.strokeStyle = 'rgba(20,20,20,.7)'; ctx.lineWidth = 2;
+        for (let k = 0; k < 14; k++) { let cx0 = lx + ((k * 113 + i * 7) % LS), cy0 = ly + ((k * 71 + j * 13) % LS); ctx.beginPath(); ctx.moveTo(cx0, cy0); for (let q = 0; q < 4; q++) { cx0 += ((k + q) % 3 - 1) * 18 + 6; cy0 += ((k * q) % 3 - 1) * 16 + 5; ctx.lineTo(cx0, cy0); } ctx.stroke(); }   // трещины
+        const tags = ['#e91e63', '#00e5ff', '#76ff03', '#ffea00', '#ff3d00', '#d500f9'];
+        for (let k = 0; k < 6; k++) { ctx.strokeStyle = tags[(k + i + j) % tags.length]; ctx.lineWidth = 5; const gx = lx + 30 + ((k * 151) % (LS - 90)), gy = ly + 30 + ((k * 97) % (LS - 60)); ctx.beginPath(); for (let q = 0; q <= 12; q++) ctx.lineTo(gx + q * 5, gy + Math.sin(q * 1.7 + k) * 10); ctx.stroke(); }   // граффити
+      });
+      const vert = rnd() < .5;
+      for (let k = 0; k < 2; k++) {
+        const bw = vert ? LS * .34 : LS - 120, bh = vert ? LS - 120 : LS * .34;
+        const bx = vert ? lx + 24 + k * (LS - 48 - bw) : lx + 60, by = vert ? ly + 60 : ly + 24 + k * (LS - 48 - bh);
+        addBuilding(bx, by, bw, bh, rr(45, 95), 'grid', pick(['#6d6a63', '#5f5c57', '#7a7065', '#55524d']));
+      }
+      const mx = lx + LS / 2, my = ly + LS / 2;
+      for (const [dx, dy, a] of [[-40, -30, 0], [45, 35, Math.PI / 2]]) addParked(mx + dx, my + dy, a, '#1e1e1e');   // сгоревшие машины
+      DANGER_FIRES.push([mx + 8, my - 60], [mx - 70, my + 50]);
+      for (let k = 0; k < 4; k++) DANGER_THUGS.push([mx + Math.cos(k * 1.6) * 75, my + Math.sin(k * 1.6) * 60]);
+    }
+    else if (type === 'garages') {                                 // гаражный кооператив: два ряда боксов воротами к проезду
+      op(() => { ctx.fillStyle = PAT.lot; ctx.fillRect(lx, ly, LS, LS); ctx.fillStyle = 'rgba(255,255,255,.5)'; for (let xx = lx + 20; xx < lx + LS - 20; xx += 40) ctx.fillRect(xx, ly + LS / 2 - 2, 20, 4); });
+      const gw = 46, gd = 72, n = Math.floor((LS - 24) / (gw + 2)), x0 = lx + (LS - n * (gw + 2)) / 2;
+      for (const row of [0, 1]) for (let k = 0; k < n; k++) {
+        const gx = x0 + k * (gw + 2), gy = row ? ly + LS - 26 - gd : ly + 26;
+        GAR_BOXES.push({ x: gx, y: gy, w: gw, d: gd, face: row ? -1 : 1, col: pick(['#8d99a6', '#a1887f', '#90a4ae', '#b0a080', '#7e8c6a', '#9e7f6a', '#5c7fa3', '#b56b5a']), open: rnd() < .12 });
+        addObs({ t: 'r', x: gx, y: gy, w: gw, h: gd, tall: true, H: 34 });
+      }
+      op(() => { for (const g of GAR_BOXES) if (g.x >= lx && g.x < lx + LS && g.y >= ly && g.y < ly + LS) { ctx.fillStyle = '#6b6f73'; ctx.fillRect(g.x, g.y, g.w, g.d); } });
     }
 
     // Фонари на тротуаре
@@ -2558,7 +2647,7 @@
         map: facadeTex(o.style, o.base), roughness: o.style === 'glass' ? .12 : .85, metalness: o.style === 'glass' ? .55 : 0, envMap: o.style === 'glass' ? scene.userData.env : null, envMapIntensity: 1.1,
         emissive: '#ffffff', emissiveMap: winMask(o.style), emissiveIntensity: 0,
       }));
-      if (!nightFacades.includes(side)) { side.userData.glow = .6 + ((o.base.charCodeAt(1) * 7 + o.base.charCodeAt(3)) % 10) / 12; nightFacades.push(side); }
+      if (!o.dark && !nightFacades.includes(side)) { side.userData.glow = .6 + ((o.base.charCodeAt(1) * 7 + o.base.charCodeAt(3)) % 10) / 12; nightFacades.push(side); }
       const roof = mat('r' + o.roof, () => new THREE.MeshStandardMaterial({ color: o.roof, roughness: .9 }));
       addMesh(geo, [side, side, roof, roof, side, side], o.x + o.w / 2, o.H / 2, o.y + o.h / 2);
       const inner = mat('ri' + o.roof, () => new THREE.MeshStandardMaterial({ color: shade(o.roof, .8), roughness: 1 }));
@@ -10675,6 +10764,61 @@
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   Object.assign(I18N.en.cars || {}, { prizrak: ['“Phantom” stealth hypercar', 'Black as night and the fastest on the island. Hidden in a secret garage.'], zoloto: ['“Bullion” golden supercar', 'Made of gold! Found in a secret garage past the desert.'],
     vulkan: ['“Volcano” muscle car', 'A fiery muscle car with a rocket booster: press 👊 (Q / 4)!'], feniks: ['Flying “Phoenix”', 'The second flying car! At speed hold ✋ (handbrake) to take off.'] });
+
+  // ---- районы города в 3D: гаражные боксы, бочки с огнём, бандиты; надпись при въезде в район ----
+  {
+    const gm = {}, M3 = c => gm[c] || (gm[c] = new THREE.MeshStandardMaterial({ color: c, roughness: .85 }));
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const mk = (m, w, h, d, x, y, z) => { const o = new THREE.Mesh(boxGeo, m); o.scale.set(w, h, d); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; scene.add(o); return o; };
+    for (const g of GAR_BOXES) {                                   // бокс: стены, плоская крыша, ворота к проезду
+      const cx = g.x + g.w / 2, cy = g.y + g.d / 2, fy = g.face > 0 ? g.y + g.d : g.y;
+      mk(M3('#9a9b96'), g.w, 30, 3, cx, 15, g.face > 0 ? g.y + 1.5 : g.y + g.d - 1.5);   // задняя стена
+      mk(M3('#9a9b96'), 3, 30, g.d, g.x + 1.5, 15, cy); mk(M3('#9a9b96'), 3, 30, g.d, g.x + g.w - 1.5, 15, cy);
+      mk(M3('#5d6266'), g.w + 4, 3, g.d + 6, cx, 31.5, cy);
+      if (g.open) { mk(M3('#222'), g.w - 8, 4, 1, cx, 26, fy); mk(M3(g.col), g.w - 8, 3, g.d * .5, cx, 27, cy); }   // ворота подняты
+      else mk(M3(g.col), g.w - 6, 26, 1.5, cx, 13, fy + g.face * .2);
+    }
+    const fireLights = [];
+    for (const [x, y] of DANGER_FIRES) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 14, 12), M3('#5d4037')); b.position.set(x, 7, y); b.castShadow = true; scene.add(b);
+      addObs({ t: 'c', x, y, r: 7 });
+      fireLights.push({ x, y });
+    }
+    const THUGS = DANGER_THUGS.map(([x, y]) => {
+      if (solidAt(x, y)) return null;
+      const p = buildPerson(pickR(['#212121', '#311b92', '#b71c1c', '#263238']), pickR(['#000000', '#424242', '#b71c1c']), '#1a1a1a', pickR(['#f1c27d', '#c68642', '#8d5524', '#e0ac69']));
+      p.root.position.set(x, 0, y); p.root.visible = true; scene.add(p.root);
+      return { p, x, y, ph: Math.random() * 6, talkCd: 0 };
+    }).filter(Boolean);
+    Object.entries({
+      ru: { dsRich: '💎 Богатый район «Золотые холмы»: виллы, бассейны и дорогие машины', dsPoor: '🏚️ Бедный район «Ржавый квартал»', dsDanger: '☠️ Опасный район «Тёмный квартал» — тут банды, будь осторожен!',
+        dsGarages: '🔧 Гаражи', dsThug: ['🔪 «Чё надо? Вали отсюда!»', '🔪 «Это наш район!»', '🔪 «Э, ты кто такой?»', '🔪 «Не задерживайся тут…»'] },
+      en: { dsRich: '💎 Rich district “Golden Hills”: villas, pools and expensive cars', dsPoor: '🏚️ Poor district “Rusty Quarter”', dsDanger: '☠️ Dangerous district “Dark Quarter” — gangs here, be careful!',
+        dsGarages: '🔧 Garages', dsThug: ['🔪 “What do you want? Get lost!”', '🔪 “This is our turf!”', '🔪 “Hey, who are you?”', '🔪 “Don’t hang around here…”'] },
+    }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+    const DS_KEY = { rich: 'dsRich', poor: 'dsPoor', danger: 'dsDanger', garages: 'dsGarages' };
+    let curDs = null, dsT = 0;
+    window.__districtAt = (x, y) => { const D = CITY_DISTRICTS.find(d => x >= d.x0 - 60 && x <= d.x1 + 60 && y >= d.y0 - 60 && y <= d.y1 + 60); return D ? D.type : null; };
+    window.__districtFrame = (dt, now) => {
+      dsT -= dt;
+      if (dsT <= 0) {
+        dsT = .5;
+        const D = CITY_DISTRICTS.find(d => car.x >= d.x0 && car.x <= d.x1 && car.y >= d.y0 && car.y <= d.y1);
+        const ty = D ? D.type : null;
+        if (ty && ty !== curDs && window.__started) showMsg(t(DS_KEY[ty]), 3500);
+        if (ty || !CITY_DISTRICTS.some(d => car.x >= d.x0 - 500 && car.x <= d.x1 + 500 && car.y >= d.y0 - 500 && car.y <= d.y1 + 500)) curDs = ty;
+      }
+      for (const f of fireLights) if (Math.hypot(f.x - car.x, f.y - car.y) < 1500 && Math.random() < .5) emit(f.x + (Math.random() - .5) * 6, 15, f.y + (Math.random() - .5) * 6, Math.random() < .5 ? '#ff9800' : '#ffd54f', 2 + Math.random() * 2, .5, (Math.random() - .5) * 10, 30 + Math.random() * 20, (Math.random() - .5) * 10, 6, .9);
+      for (const th of THUGS) {
+        const d = Math.hypot(car.x - th.x, car.y - th.y);
+        if (d > 1600) continue;
+        th.ph += dt; th.talkCd -= dt;
+        if (d < 260) th.p.root.rotation.y = -Math.atan2(car.y - th.y, car.x - th.x) + Math.PI / 2 * 0;
+        th.p.limbs[2].rotation.z = Math.sin(th.ph * 2) * .15; th.p.limbs[3].rotation.z = -Math.sin(th.ph * 2) * .15;
+        if (car.onFoot && d < 70 && th.talkCd <= 0) { th.talkCd = 8; const L = t('dsThug'); showMsg(Array.isArray(L) ? L[Math.floor(Math.random() * L.length)] : L, 2500); }
+      }
+    };
+  }
   // ---- тайные гаражи по всей карте: в каждом секретное оружие или секретная машина ----
   function garSpot(P, f) {                                                 // ровное свободное место у дороги, дверью к дороге
     const i = Math.max(2, Math.min(P.length - 3, Math.round(f * (P.length - 1))));
@@ -11505,7 +11649,7 @@
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
     updateVisuals(dt, t);
-    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateJobs(dt, t); updateHabibi(dt, t);
+    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); window.__districtFrame?.(dt, t); updateJobs(dt, t); updateHabibi(dt, t);
     for (const d of homeDoors) {                         // двери сами открываются, когда ты рядом (пешком или на машине)
       const want = Math.hypot(car.x - d.x, car.y - d.y) < d.r || Math.hypot(vstate.x - d.x, vstate.y - d.y) < 20 ? 1 : 0;
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
