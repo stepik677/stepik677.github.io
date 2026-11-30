@@ -46,6 +46,8 @@
     padding: 8px 16px; border-radius: 999px; font-size: 16px; font-weight: 600;
     box-shadow: 0 4px 16px rgba(0,0,0,.25); display: flex; align-items: center; gap: 8px;
   }
+  .abTf { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; opacity: .95; }
+  .abTf input { width: 64px; font-size: 22px; font-weight: 800; text-align: center; padding: 6px 2px; border-radius: 10px; border: 1px solid #b388ff; background: rgba(0,0,0,.35); color: #fff; }
   #abusePill { background: rgba(62,39,35,.8); border: 1px solid #ffd54f; }
   #abusePill.hurry { background: rgba(198,40,40,.8); animation: abHurry 1s infinite; }
   #abuseNextPill { background: rgba(62,39,35,.7); border: 1px solid rgba(255,213,79,.6); }
@@ -506,6 +508,18 @@
         <button class="mbtn" id="mFs">⛶ <span data-i18n="fsTitle"></span></button>
         <button class="mbtn" id="mRestart" data-i18n="restart"></button>
         <button class="mbtn" id="mAbuse" style="display:none;grid-column:1/-1;background:rgba(124,77,255,.35);border-color:#b388ff"></button>
+        <div id="mAbTimer" style="display:none;grid-column:1/-1;background:rgba(124,77,255,.2);border:1px solid #b388ff;border-radius:14px;padding:10px;text-align:center">
+          <div id="abTTitle" style="font-weight:800;margin-bottom:8px"></div>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+            <label class="abTf"><input type="number" id="abTD" min="0" max="365" value="0" inputmode="numeric"><span id="abTDl"></span></label>
+            <label class="abTf"><input type="number" id="abTH" min="0" max="23" value="1" inputmode="numeric"><span id="abTHl"></span></label>
+            <label class="abTf"><input type="number" id="abTM" min="0" max="59" value="0" inputmode="numeric"><span id="abTMl"></span></label>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:center;margin-top:8px">
+            <button class="mbtn" id="abTSet" style="flex:1"></button><button class="mbtn" id="abTOff" style="flex:1"></button>
+          </div>
+          <div id="abTInfo" style="margin-top:8px;font-weight:700"></div>
+        </div>
       </div>
       <div id="rotateHint" data-i18n="rotate"></div>
     </div>
@@ -8749,6 +8763,7 @@
       return;
     }
     if (!(peer && peer.presence && peer.presence.ab && STEPAN_NICKS.includes(nickKey(peer.presence.nm)))) return;   // запускать и останавливать может только настоящий Степан
+    if (a.t === 'sched' || a.t === 'unsched') { window.__abSched?.(a); return; }   // таймер админ-абьюза
     if (a.t === 'stop') { if (ab.id === a.id) abFinish(); return; }
     if (a.t !== 'go' || typeof a.id !== 'string' || !Array.isArray(a.c) || a.c.length > 60) return;
     if (ab.auto) return;                                    // идёт автоматический админ-абьюз — его не перебиваем
@@ -8974,13 +8989,72 @@
   };
   const abNextPill = document.getElementById('abuseNextPill'), abNextTime = document.getElementById('abuseNextTime'), abNextLbl = document.getElementById('abuseNextLbl');
   let abAutoBeat = 0;
+  // ---- таймер админ-абьюза: Степан ставит, через сколько дней / часов / минут он начнётся ----
+  Object.entries({
+    ru: { abTTitle: '⏰ Таймер админ-абьюза', abTD: 'дней', abTH: 'часов', abTM: 'минут', abTSet: '⏰ Поставить таймер', abTOff: '✖ Убрать таймер',
+      abTNone: 'Таймер не стоит', abTIn: 'Начнётся через {s}', abTSetMsg: '⏰ Таймер поставлен! Админ-абьюз начнётся через {s}', abTOffMsg: '✖ Таймер админ-абьюза убран',
+      abTZero: 'Поставь хотя бы 1 минуту', abAutoGo: '🏴‍☠️ АДМИН-АБЬЮЗ НАЧАЛСЯ! Спрятано {n} пиратских монет: 🥉 бронзовая — {b}, 🥈 серебряная — {s}, 🥇 золотая — {g}. Единственная золотая — на Таинственном острове! У тебя 21 минута!',
+      abBusy: '⏳ Сейчас идёт админ-абьюз по таймеру — дождись, пока он закончится.', abTGot: '⏰ Степан поставил таймер: админ-абьюз начнётся через {s}!', abTGone: '✖ Степан отменил админ-абьюз по таймеру', abDay: 'д' },
+    en: { abTTitle: '⏰ Admin abuse timer', abTD: 'days', abTH: 'hours', abTM: 'minutes', abTSet: '⏰ Set timer', abTOff: '✖ Remove timer',
+      abTNone: 'No timer set', abTIn: 'Starts in {s}', abTSetMsg: '⏰ Timer set! Admin abuse starts in {s}', abTOffMsg: '✖ Admin abuse timer removed',
+      abTZero: 'Set at least 1 minute', abAutoGo: '🏴‍☠️ ADMIN ABUSE HAS STARTED! {n} pirate coins are hidden: 🥉 bronze — {b}, 🥈 silver — {s}, 🥇 gold — {g}. The only gold one is on Mystery Island! You have 21 minutes!',
+      abBusy: '⏳ A timed admin abuse is running — wait until it ends.', abTGot: '⏰ Stepan set a timer: admin abuse starts in {s}!', abTGone: '✖ Stepan cancelled the timed admin abuse', abDay: 'd' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  const AB_SCHED_KEY = 'mashinki_ab_sched';
+  let abSched = null; try { const v = JSON.parse(localStorage.getItem(AB_SCHED_KEY)); if (v && Number.isFinite(v.at) && Number.isInteger(v.seed)) abSched = v; } catch (e) {}
+  const abSchedSave = () => { try { if (abSched) localStorage.setItem(AB_SCHED_KEY, JSON.stringify(abSched)); else localStorage.removeItem(AB_SCHED_KEY); } catch (e) {} };
+  const abLeftTxt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)), dd = Math.floor(s / 86400), p2 = n => String(n).padStart(2, '0');
+    return (dd ? dd + ' ' + t('abDay') + ' ' : '') + p2(Math.floor(s / 3600) % 24) + ':' + p2(Math.floor(s / 60) % 60) + ':' + p2(s % 60); };
+  let abSchedBeat = 0;
+  const abSchedSend = () => { if (abSched) { abSchedBeat = Date.now(); mqPublish(JSON.stringify({ abuse: { t: 'sched', at: abSched.at, seed: abSched.seed, rid: Math.random().toString(36).slice(2, 10) } })); } };
+  window.__abSched = a => {                                 // пришло от настоящего Степана (проверено в __onAbuse)
+    if (a.t === 'unsched') { if (abSched && abSched.seed === a.seed) { abSched = null; abSchedSave(); showMsg(t('abTGone'), 4000); } return; }
+    const at = +a.at; if (!Number.isFinite(at) || !Number.isInteger(a.seed) || at < Date.now() - AB_DUR || at > Date.now() + 400 * DAY_MS) return;
+    const isNew = !abSched || abSched.seed !== a.seed;
+    if (isNew || abSched.at !== at) { abSched = { at, seed: a.seed }; abSchedSave(); if (isNew && at > Date.now()) showMsg(t('abTGot', { s: abLeftTxt(at - Date.now()) }), 6000); }
+  };
+  const abTEl = document.getElementById('mAbTimer'), abTInfo = document.getElementById('abTInfo');
+  const abTIn = ['abTD', 'abTH', 'abTM'].map(id => document.getElementById(id));
+  function abTRender() {
+    if (!abTEl) return;
+    const show = isRealStepan(); abTEl.style.display = show ? '' : 'none'; if (!show) return;
+    for (const id of ['abTTitle', 'abTSet', 'abTOff']) { const el = document.getElementById(id); if (el.textContent !== t(id)) el.textContent = t(id); }
+    for (const id of ['abTD', 'abTH', 'abTM']) { const el = document.getElementById(id + 'l'); if (el.textContent !== t(id)) el.textContent = t(id); }
+    const txt = abSched && abSched.at > Date.now() ? t('abTIn', { s: abLeftTxt(abSched.at - Date.now()) }) : t('abTNone');
+    if (abTInfo.textContent !== txt) abTInfo.textContent = txt;
+  }
+  document.getElementById('abTSet')?.addEventListener('click', () => {
+    if (!isRealStepan()) return;
+    if (net.room || !net.mq.some(c => c.ok)) { showMsg(t('abOffline'), 3500); return; }
+    const [dd, hh, mm] = abTIn.map((el, i) => Math.max(0, Math.min([365, 23, 59][i], Math.floor(+el.value || 0))));
+    abTIn.forEach((el, i) => { el.value = [dd, hh, mm][i]; });
+    const ms = ((dd * 24 + hh) * 60 + mm) * 60000; if (ms < 60000) { showMsg(t('abTZero'), 2500); return; }
+    if (abSched) mqPublish(JSON.stringify({ abuse: { t: 'unsched', seed: abSched.seed, rid: Math.random().toString(36).slice(2, 10) } }));
+    abSched = { at: Date.now() + ms, seed: 1 + Math.floor(Math.random() * 2e9) }; abSchedSave(); abSchedSend();
+    showMsg(t('abTSetMsg', { s: abLeftTxt(ms) }), 4000); abTRender();
+  });
+  document.getElementById('abTOff')?.addEventListener('click', () => {
+    if (!isRealStepan() || !abSched) return;
+    mqPublish(JSON.stringify({ abuse: { t: 'unsched', seed: abSched.seed, rid: Math.random().toString(36).slice(2, 10) } }));
+    abSched = null; abSchedSave(); showMsg(t('abTOffMsg'), 3000); abTRender();
+  });
+  langHooks.push(abTRender);
   function abAutoTick() {
-    if (ab.auto && ab.id) abFinish();                       // автоматический админ-абьюз выключен: начинать его может только Степан
-    if (abNextPill) abNextPill.style.display = 'none';
-    return;
-    const now = Date.now(), day = abAutoDay(now), st = abAutoStartOf(day), id = 'auto-' + day, left = st + AB_DUR - now;
+    if (ab.auto && typeof ab.id === 'string' && ab.id.startsWith('auto-')) abFinish();   // ежедневный автоматический админ-абьюз выключен
+    abTRender();
+    const now = Date.now();
+    if (abSched && now > abSched.at + AB_DUR) { abSched = null; abSchedSave(); }
+    if (abSched && isRealStepan() && now - abSchedBeat > 15000) abSchedSend();   // Степан в игре — напоминаем всем про таймер
+    if (abNextPill) {                                       // обратный отсчёт до админ-абьюза по таймеру — виден всем
+      const on = !!(abSched && abSched.at > now && !ab.id);
+      abNextPill.style.display = on ? '' : 'none'; abNextPill.classList.toggle('soon', on && abSched.at - now <= 300000);
+      if (on) { const txt = abLeftTxt(abSched.at - now); if (abNextTime.textContent !== txt) abNextTime.textContent = txt; const lbl = t('abNext'); if (abNextLbl.textContent !== lbl) abNextLbl.textContent = lbl; }
+    }
+    if (!abSched) return;
+    const day = abSched.seed, id = 'sched-' + abSched.seed, left = abSched.at + AB_DUR - now;
+    if (now < abSched.at) return;
     const done = ab.autoDone === id || (abAutoMem && abAutoMem.id === id && abAutoMem.done);
-    if (left > 1000 && !ab.id && !done) {                   // 19:35 наступило (или игрок зашёл во время события) — начинаем
+    if (left > 1000 && !ab.id && !done) {                   // время по таймеру наступило (или игрок зашёл во время события) — начинаем
       const pts = abusePlaces(AB_N, abAutoRnd(day), true);
       if (pts.length) {
         abStart(id, pts, left); ab.auto = true;
@@ -8996,14 +9070,6 @@
         mqPublish(JSON.stringify({ abuse: { t: 'tk', id, tk: ab.coins.filter(c => c.taken).map(c => [c.x, c.y]), rid: Math.random().toString(36).slice(2, 10) } }));
       }
     }
-    // таймер до следующего админ-абьюза — виден всем, пока событие не идёт
-    if (!abNextPill) return;
-    abNextPill.style.display = 'none'; return;                // обратный отсчёт до админ-абьюза убран
-    const s = Math.max(0, Math.ceil((abAutoStartOf(day + 1) - now) / 1000));
-    const txt = Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-    if (abNextTime.textContent !== txt) abNextTime.textContent = txt;
-    const lbl = t('abNext'); if (abNextLbl.textContent !== lbl) abNextLbl.textContent = lbl;
-    abNextPill.classList.toggle('soon', s <= 300);
   }
   setInterval(abAutoTick, 500); abAutoTick();
   // ================== Золотой пиратский жетон: один на всю игру, спрятан на Таинственном острове ==================
