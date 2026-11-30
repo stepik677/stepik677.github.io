@@ -4350,7 +4350,8 @@
         save.money += reward; persist();
         popMoney(names.join(' + ') + '! +' + reward + ' €', flips || rolls ? '#7CFFB2' : '#ffffff');
       }
-      if ((flips || rolls) && !inPark) setTimeout(() => addWanted(1), 900);   // после трюка — звезда розыска (в скейт-парке — нет)
+      const calm = inPark || !!isleAt(car.x, car.y) || desertK(car.x, car.y) > .2;   // в скейт-парках, на островах и в пустыне полицию за трюки не вызывают
+      if ((flips || rolls) && !calm) setTimeout(() => addWanted(1), 900);   // после трюка в городе — звезда розыска
       Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
       shake = 3;
     } else {
@@ -4909,6 +4910,9 @@
     rageHintShown = false; fightT = 10;
     showMsg(t('roadRage'), 2400);
   }
+  window.__panicAround = (x, y, r) => {                      // все вокруг пугаются и разбегаются
+    for (const pp of people) if (!pp.inactive && !pp.dead && !pp.driverOf && (pp.mode === 'walk' || pp.mode === 'return') && Math.hypot(pp.x - x, pp.y - y) < r) { pp.mode = 'flee'; pp.fleeT = 6 + Math.random() * 4; pp.fx = x; pp.fy = y; pp.side = 0; }
+  };
   function updatePeople(dt) {
     rageCd -= dt; runCd -= dt;
     const n = people.length;
@@ -4958,10 +4962,12 @@
       } else {
         x = pp.x; y = pp.y;
         let tx, ty, wantSpd;
-        if (pp.mode === 'fight' && (fighter || (pp.driverOf && !car.onFoot)) && pp.angryT > 0 && Math.hypot(car.x - x, car.y - y) < 600) {
+        if (pp.mode === 'flee' && pp.fleeT > 0) {                  // испугался — убегает подальше
+          pp.fleeT -= dt; const fx = x - pp.fx, fy = y - pp.fy, fd = Math.hypot(fx, fy) || 1; tx = x + fx / fd * 80; ty = y + fy / fd * 80; wantSpd = 150;
+        } else if (pp.mode === 'fight' && (fighter || (pp.driverOf && !car.onFoot)) && pp.angryT > 0 && Math.hypot(car.x - x, car.y - y) < 600) {
           pp.angryT -= dt; tx = car.x; ty = car.y; wantSpd = 88;
         } else {
-          if (pp.mode === 'fight') pp.mode = 'return';
+          if (pp.mode === 'fight' || pp.mode === 'flee') pp.mode = 'return';
           if (pp.driverOf) { tx = pp.driverOf.x; ty = pp.driverOf.y; wantSpd = 110; } else { [tx, ty] = perim(pp.b, pp.s); wantSpd = 60; }
         }
         const ddx = tx - x, ddy = ty - y, dd = Math.hypot(ddx, ddy);
@@ -10819,20 +10825,24 @@
       addObs({ t: 'c', x, y, r: 7 });
       fireLights.push({ x, y });
     }
-    const THUGS = DANGER_THUGS.map(([x, y]) => {
-      if (solidAt(x, y)) return null;
-      const p = buildPerson(pickR(['#212121', '#311b92', '#b71c1c', '#263238']), pickR(['#000000', '#424242', '#b71c1c']), '#1a1a1a', pickR(['#f1c27d', '#c68642', '#8d5524', '#e0ac69']));
-      p.root.position.set(x, 0, y); p.root.visible = true; scene.add(p.root);
-      return { p, x, y, ph: Math.random() * 6, talkCd: 0 };
-    }).filter(Boolean);
+    const thugBody = () => buildPerson(pickR(['#212121', '#311b92', '#b71c1c', '#263238']), pickR(['#000000', '#424242', '#b71c1c']), '#1a1a1a', pickR(['#f1c27d', '#c68642', '#8d5524', '#e0ac69']));
+    function addThug(x, y, active) {                               // бандит района — как бандиты на миссиях: ходит, а разозлишь — стреляет
+      const p = thugBody(); p.root.position.set(x, 0, y); p.root.visible = true; scene.add(p.root);
+      const so = { x, y, z: 0, p, cd: 1 + Math.random() * 2, ground: true, hx: x, hy: y, tx: x, ty: y, ph: Math.random() * 6, down: 0, gang: true, active, hp: 2, boss: false, tz: false, thug: true, talkCd: 0 };
+      soldiers.push(so); THUGS.push(so); return so;
+    }
+    const THUGS = [];
+    for (const [x, y] of DANGER_THUGS) if (!solidAt(x, y)) addThug(x, y, false);
     Object.entries({
-      ru: { dsRich: '💎 Богатый район «Золотые холмы»: виллы, бассейны и дорогие машины', dsPoor: '🏚️ Бедный район «Ржавый квартал»', dsDanger: '☠️ Опасный район «Тёмный квартал» — тут банды, будь осторожен!',
+      ru: { dsWar: '☠️ Ты убил бандита! Вся банда района идёт за тобой — беги!', dsWarCall: '📞 Бандиты позвали друзей с района!', dsRichKill: '😱 В богатом районе убийство! Все разбегаются и звонят в полицию!',
+        dsThreat: ['🔪 «Тебе конец!»', '🔪 «Держи его, пацаны!»', '🔪 «Ты на нашей земле, покойник!»', '🔪 «Не уйдёшь!»'], dsRich: '💎 Богатый район «Золотые холмы»: виллы, бассейны и дорогие машины', dsPoor: '🏚️ Бедный район «Ржавый квартал»', dsDanger: '☠️ Опасный район «Тёмный квартал» — тут банды, будь осторожен!',
         dsGarages: '🔧 Гаражи', dsThug: ['🔪 «Чё надо? Вали отсюда!»', '🔪 «Это наш район!»', '🔪 «Э, ты кто такой?»', '🔪 «Не задерживайся тут…»'] },
-      en: { dsRich: '💎 Rich district “Golden Hills”: villas, pools and expensive cars', dsPoor: '🏚️ Poor district “Rusty Quarter”', dsDanger: '☠️ Dangerous district “Dark Quarter” — gangs here, be careful!',
+      en: { dsWar: '☠️ You killed a gang member! The whole district gang is after you — run!', dsWarCall: '📞 The gang called their friends from the district!', dsRichKill: '😱 A murder in the rich district! Everyone runs and calls the police!',
+        dsThreat: ['🔪 “You’re dead!”', '🔪 “Get him, boys!”', '🔪 “You’re on our turf, dead man!”', '🔪 “You won’t get away!”'], dsRich: '💎 Rich district “Golden Hills”: villas, pools and expensive cars', dsPoor: '🏚️ Poor district “Rusty Quarter”', dsDanger: '☠️ Dangerous district “Dark Quarter” — gangs here, be careful!',
         dsGarages: '🔧 Garages', dsThug: ['🔪 “What do you want? Get lost!”', '🔪 “This is our turf!”', '🔪 “Hey, who are you?”', '🔪 “Don’t hang around here…”'] },
     }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     const DS_KEY = { rich: 'dsRich', poor: 'dsPoor', danger: 'dsDanger', garages: 'dsGarages' };
-    let curDs = null, dsT = 0;
+    let curDs = null, dsT = 0, warT = 0, threatT = 0, richT = 0;
     window.__districtAt = (x, y) => { const D = CITY_DISTRICTS.find(d => x >= d.x0 - 60 && x <= d.x1 + 60 && y >= d.y0 - 60 && y <= d.y1 + 60); return D ? D.type : null; };
     window.__districtFrame = (dt, now) => {
       dsT -= dt;
@@ -10844,13 +10854,42 @@
         if (ty || !CITY_DISTRICTS.some(d => car.x >= d.x0 - 500 && car.x <= d.x1 + 500 && car.y >= d.y0 - 500 && car.y <= d.y1 + 500)) curDs = ty;
       }
       for (const f of fireLights) if (Math.hypot(f.x - car.x, f.y - car.y) < 1500 && Math.random() < .5) emit(f.x + (Math.random() - .5) * 6, 15, f.y + (Math.random() - .5) * 6, Math.random() < .5 ? '#ff9800' : '#ffd54f', 2 + Math.random() * 2, .5, (Math.random() - .5) * 10, 30 + Math.random() * 20, (Math.random() - .5) * 10, 6, .9);
-      for (const th of THUGS) {
-        const d = Math.hypot(car.x - th.x, car.y - th.y);
-        if (d > 1600) continue;
-        th.ph += dt; th.talkCd -= dt;
-        if (d < 260) th.p.root.rotation.y = -Math.atan2(car.y - th.y, car.x - th.x) + Math.PI / 2 * 0;
-        th.p.limbs[2].rotation.z = Math.sin(th.ph * 2) * .15; th.p.limbs[3].rotation.z = -Math.sin(th.ph * 2) * .15;
-        if (car.onFoot && d < 70 && th.talkCd <= 0) { th.talkCd = 8; const L = t('dsThug'); showMsg(Array.isArray(L) ? L[Math.floor(Math.random() * L.length)] : L, 2500); }
+      const say = key => { const L = t(key); showMsg(Array.isArray(L) ? L[Math.floor(Math.random() * L.length)] : L, 2500); };
+      warT -= dt; threatT -= dt;
+      for (const so of THUGS) {
+        if (so.down > 0) {                                         // убитый бандит — вся банда района в бешенстве
+          so.down = Math.max(so.down, 500);                          // не встаёт
+          if (!so.counted) {
+            so.counted = true; so.goneT = 25;
+            const near = THUGS.filter(q => !(q.down > 0) && Math.hypot(q.x - so.x, q.y - so.y) < 2500);
+            for (const q of near) { q.active = true; q.hx = car.x; q.hy = car.y; }
+            if (warT <= 0) { showMsg(t('dsWar'), 3500); shake = Math.max(shake, 1.5); threatT = 5; }
+            if (warT <= 0) setTimeout(() => {                      // подмога: друзья с района бегут с краёв квартала
+              const D = CITY_DISTRICTS.filter(q => q.type === 'danger').sort((a, b) => Math.hypot((a.x0 + a.x1) / 2 - so.x, (a.y0 + a.y1) / 2 - so.y) - Math.hypot((b.x0 + b.x1) / 2 - so.x, (b.y0 + b.y1) / 2 - so.y))[0];
+              if (!D) return;
+              let n = 0; for (const [cx, cy] of [[D.x0 - 60, D.y0 - 60], [D.x1 + 60, D.y0 - 60], [D.x0 - 60, D.y1 + 60], [D.x1 + 60, D.y1 + 60], [(D.x0 + D.x1) / 2, D.y0 - 60], [(D.x0 + D.x1) / 2, D.y1 + 60]]) if (!solidAt(cx, cy) && n < 5) { addThug(cx, cy, true); n++; }
+              showMsg(t('dsWarCall'), 3000);
+            }, 4000);
+            warT = 30;
+          }
+          so.goneT -= dt; if (so.goneT <= 0 && so.p.root.visible) so.p.root.visible = false;   // полежал и исчез
+          continue;
+        }
+        if (!car.onFoot && Math.hypot(car.vx, car.vy) > 60 && Math.hypot(car.x - so.x, car.y - so.y) < 26) { window.__hitGang?.(so, 99); continue; }   // сбил машиной
+        const d = Math.hypot(car.x - so.x, car.y - so.y);
+        if (so.active) {
+          if (d < 900) { so.hx = car.x; so.hy = car.y; }                // гонятся за тобой
+          if (d < 400 && threatT <= 0) { threatT = 6; say('dsThreat'); }
+        } else if (car.onFoot && d < 70) { so.talkCd -= dt; if (so.talkCd <= 0) { so.talkCd = 8; say('dsThug'); } }
+      }
+      if (richT > 0) richT -= dt;
+      for (const pp of people) {                                     // убийство в богатом районе — паника и полиция
+        if (!pp.dead) { pp.dsSeen = false; continue; }
+        if (pp.dsSeen) continue; pp.dsSeen = true;
+        if (window.__districtAt(pp.x, pp.y) !== 'rich') continue;
+        window.__panicAround(pp.x, pp.y, 700);
+        if (richT <= 0) { richT = 8; showMsg(t('dsRichKill'), 3500); }
+        addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, Math.max(2, wanted + 1))] - heat));
       }
     };
   }
