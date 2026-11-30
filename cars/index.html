@@ -1708,6 +1708,21 @@
     if (!E && S) return 'poor';                                    // юго-запад — бедный район
     return (i + j) % 2 === 0 ? 'garages' : null;                   // северо-запад — гаражи вперемешку с домами
   }
+  const CURVY_LOTS = ['3,2', '6,3', '2,6', '7,7', '4,8', '8,4', '1,3', '9,6', '6,9', '3,9', '7,1', '0,6'];
+  function curvyPath(x, y, k) {                                    // извилистая дорога от одной улицы до другой, у каждого квартала своя
+    const P = [], c = BS / 2, n = 90;
+    for (let q = 0; q <= n; q++) {
+      const u = q / n, e = Math.sin(Math.PI * u);
+      let px, py;
+      if (k % 4 === 0) { px = u * BS; py = c + 150 * e * Math.sin(3 * Math.PI * u); }                          // S-образная, слева направо
+      else if (k % 4 === 1) { py = u * BS; px = c + 150 * e * Math.sin(3 * Math.PI * u); }                     // S-образная, сверху вниз
+      else if (k % 4 === 2) { px = u * BS; py = c - 165 * Math.sin(2 * Math.PI * u) * e + 40 * Math.sin(6 * Math.PI * u) * e; }   // змейка с крутыми петлями
+      else { const a = u * Math.PI; px = c - Math.cos(a) * c; py = 60 + Math.sin(a) * (BS - 150) + 50 * Math.sin(4 * a) * e; }   // большая дуга-подкова
+      P.push([x + px, y + py]);
+    }
+    return P;
+  }
+  function curvyDist(P, x, y) { let bd = 1e9; for (let q = 1; q < P.length; q++) { const [ax, ay] = P[q - 1], [bx, by] = P[q], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1; const tt = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); bd = Math.min(bd, Math.hypot(x - ax - dx * tt, y - ay - dy * tt)); } return bd; }
   const CITY_DISTRICTS = [];                                       // прямоугольники районов — для надписи «ты въехал в …»
   const GAR_BOXES = [], DANGER_FIRES = [], DANGER_THUGS = [];      // строятся в 3D позже, когда готова сцена
   function addHouseX(x, y, w, h, wall, roof, H1, chimney = false) {
@@ -1734,7 +1749,8 @@
     else if (d === 1) type = r < .8 ? 'downtown' : 'office';
     else if (d === 2 || d === 3) type = r < .4 ? 'office' : r < .6 ? 'parking' : r < .8 ? 'park' : 'downtown';
     else type = r < .55 ? 'residential' : r < .72 ? 'lake' : r < .88 ? 'park' : 'parking';
-    const dist = cityDistrict(i, j); if (dist) type = dist;   // районы на окраине: богатый, бедный, опасный, гаражи
+    const dist = cityDistrict(i, j); if (dist) type = dist;
+    if (CURVY_LOTS.includes(i + ',' + j)) type = 'curvy';      // извилистая дорога через квартал   // районы на окраине: богатый, бедный, опасный, гаражи
     if (HOME_LOTS.includes(i + ',' + j)) type = 'home';        // дома игроков
     if (SHOP_LOTS.includes(i + ',' + j)) type = 'shops';      // торговые ряды в разных частях города
     if ((type === 'office' || type === 'parking') && (i + 2 * j) % 3 === 0) type = 'roofpark';   // дом с заездом на крышу
@@ -2007,6 +2023,23 @@
         if (rnd() < .8) addTree(lx + tx, ly + ty, rr(15, 22));
     }
 
+    if (type === 'curvy') {                                        // квартал-парк, через который петляет дорога
+      const P = curvyPath(x, y, CURVY_LOTS.indexOf(i + ',' + j)); b.curve = P;
+      op(() => {
+        ctx.fillStyle = PAT.grass; ctx.fillRect(lx, ly, LS, LS);
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const path = () => { ctx.beginPath(); P.forEach(([px, py], q) => q ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); };
+        path(); ctx.strokeStyle = '#bdbdbd'; ctx.lineWidth = 128; ctx.stroke();          // бордюр
+        path(); ctx.strokeStyle = PAT.asphalt; ctx.lineWidth = 112; ctx.stroke();
+        path(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.setLineDash([]); ctx.save(); ctx.translate(0, 0);
+        for (const off of [-50, 50]) { ctx.beginPath(); P.forEach(([px, py], q) => { const [ax, ay] = P[Math.max(0, q - 1)], [bx2, by2] = P[Math.min(P.length - 1, q + 1)], L = Math.hypot(bx2 - ax, by2 - ay) || 1, nx = -(by2 - ay) / L, ny = (bx2 - ax) / L; q ? ctx.lineTo(px + nx * off, py + ny * off) : ctx.moveTo(px + nx * off, py + ny * off); }); ctx.stroke(); }
+        ctx.restore();
+        path(); ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 4; ctx.setLineDash([26, 22]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+      });
+      for (let k = 0; k < 26; k++) { const tx = lx + 18 + rnd() * (LS - 36), ty = ly + 18 + rnd() * (LS - 36); if (curvyDist(P, tx, ty) > 85) addTree(tx, ty, rr(13, 20), false); }
+      for (let q = 10; q < P.length - 5; q += 16) { const [px, py] = P[q], [ax, ay] = P[q - 1], [bx2, by2] = P[q + 1], L = Math.hypot(bx2 - ax, by2 - ay) || 1, nx = -(by2 - ay) / L, ny = (bx2 - ax) / L, sd = (q / 16) % 2 ? 1 : -1; addLamp(px + nx * 64 * sd, py + ny * 64 * sd, -nx * sd, -ny * sd); }
+    }
     if (type === 'rich' || type === 'poor' || type === 'danger' || type === 'garages') CITY_DISTRICTS.push({ type, x0: x, y0: y, x1: x + BS, y1: y + BS });
     if (type === 'rich') {                                         // две виллы с бассейнами, газоны, живая изгородь и дорогие машины
       op(() => { ctx.fillStyle = PAT.grass; ctx.fillRect(lx, ly, LS, LS); });
@@ -2074,6 +2107,7 @@
     for (const t of [125, BS / 2, BS - 125]) {
       addLamp(x + t, y + 7, 0, -1);
       addLamp(x + t, y + BS - 7, 0, 1);
+      if (type === 'curvy' && t === BS / 2) continue;             // здесь въезд на извилистую дорогу
       if (!(type === 'roofpark' && t === BS / 2) && type !== 'home') addLamp(x + 7, y + t, -1, 0);   // фонарь не стоит на пандусе
       addLamp(x + BS - 7, y + t, 1, 0);
     }
@@ -2328,6 +2362,7 @@
     if (inCornerCut(x, y, SW)) return false;
     const i = Math.floor(x / (STEP * T)), j = Math.floor(y / (STEP * T));
     const b = blocks[j * NB + i];
+    if (b && b.type === 'curvy') return curvyDist(b.curve, x, y) > 62;   // по извилистой дороге — как по асфальту
     return b && (b.type === 'park' || b.type === 'residential' || b.type === 'lake');
   }
 
