@@ -1417,6 +1417,30 @@ vec3 cwarp( vec3 p ) {
   }
   const WM_SNOWY = new Set(['Russia', 'Canada', 'Greenland', 'Iceland', 'Norway', 'Sweden', 'Finland', 'Antarctica']);
   const WM_DESERT = [[-17, 15, 35, 31], [35, 14, 58, 31], [118, -31, 144, -19], [92, 38, 115, 46], [-118, 30, -108, 37], [54, 24, 70, 40], [12, -28, 22, -17], [-72, -27, -68, -18]];
+  // ---------- страны: регион (какие дома) и богатство (какие машины) ----------
+  const WM_RICH = new Set(['United States of America', 'Canada', 'United Kingdom', 'France', 'Germany', 'Italy', 'Spain', 'Portugal', 'Netherlands', 'Belgium', 'Luxembourg', 'Switzerland', 'Austria', 'Denmark', 'Norway', 'Sweden', 'Finland', 'Iceland', 'Ireland', 'Japan', 'South Korea', 'Australia', 'New Zealand', 'Israel', 'United Arab Emirates', 'Qatar', 'Kuwait', 'Saudi Arabia', 'Bahrain', 'Taiwan', 'Brunei', 'Oman']);
+  const WM_POOR = new Set(['Afghanistan', 'Yemen', 'Haiti', 'Nepal', 'Bangladesh', 'Myanmar', 'Pakistan', 'Cambodia', 'Laos', 'Papua New Guinea', 'Tajikistan', 'Kyrgyzstan', 'North Korea', 'Bolivia', 'Honduras', 'Nicaragua', 'Guatemala', 'Syria', 'Iraq', 'Sudan', 'S. Sudan', 'Somalia', 'Mongolia']);
+  const WM_AFRICA_OK = new Set(['South Africa', 'Botswana', 'Namibia', 'Gabon', 'Egypt', 'Morocco', 'Algeria', 'Tunisia', 'Libya']);
+  function wmRegion(nm, lon, lat) {
+    if (['Russia', 'Ukraine', 'Belarus', 'Kazakhstan', 'Uzbekistan', 'Turkmenistan', 'Kyrgyzstan', 'Tajikistan', 'Moldova', 'Georgia', 'Armenia', 'Azerbaijan', 'Mongolia', 'Poland', 'Romania', 'Bulgaria', 'Serbia', 'Hungary', 'Slovakia', 'Czechia', 'Lithuania', 'Latvia', 'Estonia', 'Bosnia and Herz.', 'Macedonia', 'Albania', 'Montenegro', 'Croatia', 'Slovenia', 'Kosovo'].includes(nm)) return 'east';
+    if (['India', 'Pakistan', 'Bangladesh', 'Nepal', 'Sri Lanka', 'Bhutan'].includes(nm)) return 'india';
+    if (lon < -30) return lat > 33 || nm === 'United States of America' || nm === 'Canada' ? 'west' : 'latam';
+    if (lon > 110 && lat < -10) return 'west';                     // Австралия, Новая Зеландия
+    if (lat < 15 && lon > -20 && lon < 55 && !WM_AFRICA_OK.has(nm)) return 'africa';
+    if (lat < 42 && lon > -20 && lon < 63 && lat > 10 && !['Turkey', 'Greece', 'Italy', 'Spain', 'Portugal', 'Cyprus', 'Malta'].includes(nm)) return nm === 'South Africa' ? 'west' : 'arab';
+    if (lon > 63) return 'asia';
+    return 'west';
+  }
+  function wmWealth(nm, region) { if (WM_RICH.has(nm)) return 2; if (WM_POOR.has(nm) || region === 'africa') return 0; return 1; }
+  function urbanAt(x, y, h) {                                       // здесь стоят кварталы (вся суша страны, кроме гор, тундры и наших старых мест)
+    if (h < 8 || h > 650 || oldW(x, y) > .25) return false;
+    const lat = wmLat(y); if (lat > 68 || lat < -48) return false;
+    for (const C of WM_CITIES) if (Math.abs(C.x - x) < 1700 && Math.abs(C.y - y) < 1700) return false;   // у знаменитых городов свой центр
+    if (window.__roadNear?.(x, y)) return false;                   // междугородние дороги не застраиваем
+    const n = Math.sin(x * .00031 + 1.7) * Math.cos(y * .00027 + .4) + .6 * Math.sin(x * .0011 - y * .0009);
+    const desert = WM_DESERT.some(([a, c, e, f]) => { const lo = wmLon(x); return lo > a && lo < e && lat > c && lat < f; });
+    return n > (desert ? .55 : -.85);                               // в пустыне — редкие посёлки, в остальных местах почти всё застроено
+  }
   function worldTint(x, y, h, n) {                                 // цвет земли материка: снег, пустыня, зелень разных оттенков и границы стран
     const id = wmCountry(x, y), lat = wmLat(y), lon = wmLon(x), nm = id ? WM.names[id - 1] : '';
     if (h < 7) return '#e3cf98';                                   // пляж
@@ -5880,7 +5904,7 @@ vec3 cwarp( vec3 p ) {
       for (let i = 0; i < P.count; i++) {
         const x = P.getX(i) + x0, y = P.getZ(i) + y0, h = terrainH(x, y), n = Math.sin(x * .013) * Math.cos(y * .011) * .5 + .5;
         P.setX(i, x); P.setZ(i, y); P.setY(i, h);
-        if (h < SEA - 2) c.copy(seaCol).lerp(seaCol2, Math.min(1, -h / 60)); else c.set(worldTint(x, y, h, n));
+        if (h < SEA - 2) c.copy(seaCol).lerp(seaCol2, Math.min(1, -h / 60)); else { c.set(worldTint(x, y, h, n)); if (urbanAt(x, y, h)) c.lerp(URBC, .45); }   // в кварталах земля — как в городе
         C2[i * 3] = c.r; C2[i * 3 + 1] = c.g; C2[i * 3 + 2] = c.b;
       }
       g2.computeVertexNormals();
@@ -5893,6 +5917,7 @@ vec3 cwarp( vec3 p ) {
       const pines = [], leafy = [];
       for (let k = 0; k < 170; k++) {
         const x = x0 + (rnd() - .5) * CH, y = y0 + (rnd() - .5) * CH, h = terrainH(x, y);
+        if (urbanAt(x, y, h)) continue;                               // в кварталах деревьев нет — там дома
         if (h < 9 || h > 700 || oldW(x, y) > .3 || WM_CITIES.some(C => Math.abs(C.x - x) < 1600 && Math.abs(C.y - y) < 1600) || window.__roadNear?.(x, y)) continue;
         const tint = worldTint(x, y, h, .5); if (tint === '#8a7f63' || tint === '#e3cf98' || tint === '#7d776c' || tint === '#dcc38a' || tint === '#cfb47b') continue;
         const snowy = tint === '#f4f6f8' || tint === '#e6ebef'; if (snowy && wmLat(y) > 70) continue;
@@ -5905,8 +5930,11 @@ vec3 cwarp( vec3 p ) {
         list.forEach(([x, h, y, k, r], i) => { q.setFromAxisAngle(Y, r * 6); m4.compose(v.set(x, h - 2, y), q, sc.set(k, k, k)); tr.setMatrixAt(i, m4); m4.compose(v.set(x, h + trunkH * k, y), q, sc.set(k, k * (.9 + r * .4), k)); cr.setMatrixAt(i, m4); });
         tr.castShadow = cr.castShadow = true; grp.add(tr, cr);
       }
-      scene.add(grp); return grp;
+      scene.add(grp);
+      grp.userData.u = window.__urbanChunk?.(ci, cj, x0, y0, CH, grp);   // кварталы, дороги, машины, жители
+      return grp;
     }
+    const URBC = new THREE.Color('#a9a69d');
     const TREE = { trunk: new THREE.CylinderGeometry(1.6, 2.4, 1, 6).translate(0, .5, 0).scale(1, 16, 1), pine: new THREE.ConeGeometry(11, 34, 7).translate(0, 12, 0), leaf: new THREE.IcosahedronGeometry(14, 0),
       trunkM: new THREE.MeshStandardMaterial({ color: '#6b4a2f', roughness: 1 }), pineM: new THREE.MeshStandardMaterial({ color: '#2f5d3a', roughness: .9, flatShading: true }), leafM: new THREE.MeshStandardMaterial({ color: '#4f8a36', roughness: .9, flatShading: true }) };
     let chT = 0;
@@ -5914,16 +5942,16 @@ vec3 cwarp( vec3 p ) {
       chT -= dt; if (chT > 0 && !force) return; chT = .1;
       const R = force ? 2 : 3, ci0 = Math.floor((car.x - F0) / CH), cj0 = Math.floor((car.y - F0) / CH);
       let built = 0;
-      for (let r = 0; r <= R && (built < (force ? 99 : 2)); r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+      for (let r = 0; r <= R && (built < (force ? 99 : 1)); r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
         if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
         const ci = ci0 + di, cj = cj0 + dj;
         if (ci >= 0 && ci < NCH && cj >= 0 && cj < NCH) continue;          // это старая карта — у неё своя земля
         const cx = F0 + ci * CH, cy = F0 + cj * CH; if (cx + CH < GX0 || cx > GX1 || cy + CH < GY0 || cy > GY1) continue;
         const key = ci * 100003 + cj; if (chunks.has(key)) continue;
-        if (built >= (force ? 99 : 2)) break;
+        if (built >= (force ? 99 : 1)) break;
         chunks.set(key, { m: buildChunk(ci, cj), ci, cj }); built++;
       }
-      for (const [key, ch] of chunks) if (Math.max(Math.abs(ch.ci - ci0), Math.abs(ch.cj - cj0)) > R + 2) { scene.remove(ch.m); ch.m.children.forEach(o => { if (o.geometry && o.isInstancedMesh) o.dispose?.(); }); ch.m.children[0].geometry.dispose(); chunks.delete(key); }
+      for (const [key, ch] of chunks) if (Math.max(Math.abs(ch.ci - ci0), Math.abs(ch.cj - cj0)) > R + 2) { scene.remove(ch.m); ch.m.children.forEach(o => { if (o.geometry && o.isInstancedMesh) o.dispose?.(); }); ch.m.children[0].geometry.dispose(); window.__urbanFree?.(ch.m.userData.u); chunks.delete(key); }
     };
   }
   // --- океан ---
@@ -10698,6 +10726,7 @@ vec3 cwarp( vec3 p ) {
     g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
   }
   function mapOverlay(g, s, full, time) {
+    window.__urbMap?.(g, s);                                          // улицы кварталов вокруг тебя
     if (HOME) {                                            // твой дом на карте — золотая звезда
       const hx = HOME.house.x0 + HOME.house.w / 2, hy = HOME.house.y0 + HOME.house.h / 2, r = Math.max(9, full ? 15 : 10) / s;
       g.save(); g.fillStyle = '#ffd54f'; g.strokeStyle = '#e65100'; g.lineWidth = 2.5 / s; g.beginPath();
@@ -11467,34 +11496,202 @@ vec3 cwarp( vec3 p ) {
       if (kind === 'elephant') { const t = add(new THREE.CylinderGeometry(1.5, 2.5, 14, 6), c, 18 * s, 18 * s, 0); t.rotation.z = .3; }
       return { g, legs };
     };
-    for (const A of ACTS) {                                         // расставляем жителей по сценам
-      const C = A.C, z = C.h, x = A.x, y = A.y; A.ppl = []; A.items = [];
-      const ground = (c, r) => { const o = new THREE.Mesh(new THREE.CircleGeometry(r, 28).rotateX(-Math.PI / 2), Mt(c)); o.position.set(x, z + 1, y); o.receiveShadow = true; scene.add(o); };
+    function buildAct(A) {                                          // расставляем жителей одной сцены
+      const C = A.C, z = C.h, x = A.x, y = A.y; A.ppl = []; A.items = []; A.grp = new THREE.Group(); scene.add(A.grp);
+      const ground = (c, r) => { const o = new THREE.Mesh(new THREE.CircleGeometry(r, 28).rotateX(-Math.PI / 2), Mt(c)); o.position.set(x, z + 1, y); o.receiveShadow = true; A.grp.add(o); };
       const k = A.kind;
       if (k === 'snow' || k === 'hockey') {                         // снег, куртки и шапки
         if (k === 'hockey') ground('#dff3ff', 75);
-        for (let i = 0; i < 8; i++) { const p = mkPerson(pr(['#263238', '#4e342e', '#1a237e', '#b71c1c', '#004d40']), x, y, z); p.root.scale.set(1.15, 1, 1.25); hat(p, pr(['#e53935', '#fafafa', '#1565c0', '#455a64'])); scene.add(p.root); A.ppl.push({ p, a: i / 8 * Math.PI * 2, r: k === 'hockey' ? 20 + i * 6 : 30 + i * 7, sp: (k === 'hockey' ? .9 : .25) * (i % 2 ? 1 : -1) }); }
-        if (k === 'snow') for (let i = 0; i < 3; i++) { const sx = x + (i - 1) * 40, sy = y - 62; for (const [r, h] of [[10, 10], [7.5, 25], [5, 36]]) { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), Mt('#fafafa')); o.position.set(sx, z + h, sy); scene.add(o); } const n = new THREE.Mesh(new THREE.ConeGeometry(1.2, 6, 6), Mt('#ff6f00')); n.rotation.z = -Math.PI / 2; n.position.set(sx + 7, z + 36, sy); scene.add(n); }
-        if (k === 'hockey') { const puck = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 1.2, 12), Mt('#111')); scene.add(puck); A.ball = puck; A.ballH = 1.2; }
+        for (let i = 0; i < 8; i++) { const p = mkPerson(pr(['#263238', '#4e342e', '#1a237e', '#b71c1c', '#004d40']), x, y, z); p.root.scale.set(1.15, 1, 1.25); hat(p, pr(['#e53935', '#fafafa', '#1565c0', '#455a64'])); A.grp.add(p.root); A.ppl.push({ p, a: i / 8 * Math.PI * 2, r: k === 'hockey' ? 20 + i * 6 : 30 + i * 7, sp: (k === 'hockey' ? .9 : .25) * (i % 2 ? 1 : -1) }); }
+        if (k === 'snow') for (let i = 0; i < 3; i++) { const sx = x + (i - 1) * 40, sy = y - 62; for (const [r, h] of [[10, 10], [7.5, 25], [5, 36]]) { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), Mt('#fafafa')); o.position.set(sx, z + h, sy); A.grp.add(o); } const n = new THREE.Mesh(new THREE.ConeGeometry(1.2, 6, 6), Mt('#ff6f00')); n.rotation.z = -Math.PI / 2; n.position.set(sx + 7, z + 36, sy); A.grp.add(n); }
+        if (k === 'hockey') { const puck = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 1.2, 12), Mt('#111')); A.grp.add(puck); A.ball = puck; A.ballH = 1.2; }
+      } else if (k === 'basketball') {                               // баскетбольная площадка: кольца и игроки
+        const court = new THREE.Mesh(new THREE.BoxGeometry(150, 1, 84), Mt('#c96a2b')); court.position.set(x, z + .6, y); A.grp.add(court);
+        for (const sx of [-1, 1]) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 34, 8), Mt('#90a4ae')); pole.position.set(x + sx * 72, z + 17, y); A.grp.add(pole); const bd = new THREE.Mesh(new THREE.BoxGeometry(1, 12, 18), Mt('#fafafa')); bd.position.set(x + sx * 70, z + 34, y); A.grp.add(bd); const ring = new THREE.Mesh(new THREE.TorusGeometry(4, .6, 6, 16), Mt('#ff5722')); ring.rotation.x = Math.PI / 2; ring.position.set(x + sx * 65, z + 30, y); A.grp.add(ring); }
+        for (let i = 0; i < 8; i++) { const p = mkPerson(i % 2 ? '#ffffff' : '#c62828', x, y, z); p.root.scale.setScalar(1.15); A.grp.add(p.root); A.ppl.push({ p, hx: x + (i % 4 - 1.5) * 32, hy: y + (i < 4 ? -18 : 18) }); }
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(3.2, 12, 10), Mt('#e65100')); A.grp.add(ball); A.ball = ball; A.from = 0; A.to = 1; A.bt = 0; A.bb = true;
       } else if (k === 'football' || k === 'cricket') {
-        ground(k === 'football' && C.cn !== 'Нигерия' ? '#e8d39a' : '#7cb342', 85);
-        for (let i = 0; i < 8; i++) { const p = mkPerson(i % 2 ? '#fdd835' : '#1e88e5', x + Math.cos(i) * 80, y + Math.sin(i * 1.3) * 60, z); scene.add(p.root); if (k === 'cricket' && i === 0) p.limbs[3].add(prop('bat')); A.ppl.push({ p, hx: x + Math.cos(i * .8) * 55, hy: y + Math.sin(i * 1.3) * 45 }); }
-        const ball = new THREE.Mesh(new THREE.SphereGeometry(k === 'cricket' ? 2.2 : 3.4, 12, 10), Mt(k === 'cricket' ? '#c62828' : '#fafafa')); scene.add(ball); A.ball = ball; A.from = 0; A.to = 1; A.bt = 0;
+        const beach = k === 'football' && (C.cn === 'Бразилия' || C.cn === 'Brazil');
+        if (beach || k === 'cricket') ground(beach ? '#e8d39a' : '#7cb342', 85);
+        else {                                                         // настоящее поле: газон, разметка, ворота
+          const add = (geo, c, px, py, pz) => { const o = new THREE.Mesh(geo, Mt(c)); o.position.set(px, py, pz); A.grp.add(o); return o; };
+          add(new THREE.BoxGeometry(170, 1, 110), '#4caf50', x, z + .6, y); add(new THREE.BoxGeometry(2, 1.2, 110), '#ffffff', x, z + .8, y);
+          for (const sx of [-1, 1]) { add(new THREE.BoxGeometry(170, 1.2, 2), '#ffffff', x, z + .8, y + sx * 54); add(new THREE.BoxGeometry(2, 1.2, 110), '#ffffff', x + sx * 84, z + .8, y);
+            for (const sz of [-1, 1]) add(new THREE.BoxGeometry(2, 14, 2), '#fafafa', x + sx * 85, z + 7, y + sz * 14); add(new THREE.BoxGeometry(2, 2, 30), '#fafafa', x + sx * 85, z + 14, y); }
+        }
+        for (let i = 0; i < 8; i++) { const p = mkPerson(i % 2 ? '#fdd835' : '#1e88e5', x + Math.cos(i) * 80, y + Math.sin(i * 1.3) * 60, z); A.grp.add(p.root); if (k === 'cricket' && i === 0) p.limbs[3].add(prop('bat')); A.ppl.push({ p, hx: x + Math.cos(i * .8) * 55, hy: y + Math.sin(i * 1.3) * 45 }); }
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(k === 'cricket' ? 2.2 : 3.4, 12, 10), Mt(k === 'cricket' ? '#c62828' : '#fafafa')); A.grp.add(ball); A.ball = ball; A.from = 0; A.to = 1; A.bt = 0;
       } else if (k === 'yoga' || k === 'taichi') {
-        for (let i = 0; i < 8; i++) { const px = x + (i % 4 - 1.5) * 30, py = y + (Math.floor(i / 4) - .5) * 38; if (k === 'yoga') { const mat = new THREE.Mesh(new THREE.BoxGeometry(30, 1, 12), Mt(pr(['#ab47bc', '#26a69a', '#ec407a', '#5c6bc0']))); mat.position.set(px, z + 1, py); scene.add(mat); } const p = mkPerson(k === 'yoga' ? pr(['#f8bbd0', '#b2dfdb', '#fff59d']) : '#fafafa', px, py, z); scene.add(p.root); A.ppl.push({ p, ph: i * .4 }); }
+        for (let i = 0; i < 8; i++) { const px = x + (i % 4 - 1.5) * 30, py = y + (Math.floor(i / 4) - .5) * 38; if (k === 'yoga') { const mat = new THREE.Mesh(new THREE.BoxGeometry(30, 1, 12), Mt(pr(['#ab47bc', '#26a69a', '#ec407a', '#5c6bc0']))); mat.position.set(px, z + 1, py); A.grp.add(mat); } const p = mkPerson(k === 'yoga' ? pr(['#f8bbd0', '#b2dfdb', '#fff59d']) : '#fafafa', px, py, z); A.grp.add(p.root); A.ppl.push({ p, ph: i * .4 }); }
       } else if (k === 'snakes' || k === 'run') {
-        for (let i = 0; i < 6; i++) { const p = mkPerson(pr(['#ff7043', '#29b6f6', '#66bb6a', '#ffee58']), x, y, z); scene.add(p.root); const sn = []; if (k === 'snakes' && i % 2 === 0) for (let s2 = 0; s2 < 9; s2++) { const o = new THREE.Mesh(new THREE.SphereGeometry(2.6 - s2 * .12, 8, 6), Mt(s2 ? '#558b2f' : '#33691e')); scene.add(o); sn.push(o); } A.ppl.push({ p, a: i / 6 * Math.PI * 2, r: 65, sn }); }
+        for (let i = 0; i < 6; i++) { const p = mkPerson(pr(['#ff7043', '#29b6f6', '#66bb6a', '#ffee58']), x, y, z); A.grp.add(p.root); const sn = []; if (k === 'snakes' && i % 2 === 0) for (let s2 = 0; s2 < 9; s2++) { const o = new THREE.Mesh(new THREE.SphereGeometry(2.6 - s2 * .12, 8, 6), Mt(s2 ? '#558b2f' : '#33691e')); A.grp.add(o); sn.push(o); } A.ppl.push({ p, a: i / 6 * Math.PI * 2, r: 65, sn }); }
       } else if (k === 'dance') {
-        for (let i = 0; i < 8; i++) { const p = mkPerson(pr(['#e53935', '#8e24aa', '#fdd835', '#00897b', '#fafafa']), x, y, z); if (C.cn === 'Мексика') sombrero(p); scene.add(p.root); A.ppl.push({ p, pair: Math.floor(i / 2), side: i % 2 }); }
+        for (let i = 0; i < 8; i++) { const p = mkPerson(pr(['#e53935', '#8e24aa', '#fdd835', '#00897b', '#fafafa']), x, y, z); if (C.cn === 'Мексика') sombrero(p); A.grp.add(p.root); A.ppl.push({ p, pair: Math.floor(i / 2), side: i % 2 }); }
       } else if (['camel', 'zebra', 'llama', 'elephant', 'horse', 'sheep'].includes(k)) {
-        for (let i = 0; i < 6; i++) { const an = animal(k); scene.add(an.g); A.items.push({ an, a: i / 6 * Math.PI * 2, r: 45 + (i % 3) * 18 }); }
-        for (let i = 0; i < 2; i++) { const p = mkPerson(pr(['#fafafa', '#8d6e63', '#c62828']), x, y, z); scene.add(p.root); A.ppl.push({ p, a: i * Math.PI, r: 30 }); }
+        for (let i = 0; i < 6; i++) { const an = animal(k); A.grp.add(an.g); A.items.push({ an, a: i / 6 * Math.PI * 2, r: 45 + (i % 3) * 18 }); }
+        for (let i = 0; i < 2; i++) { const p = mkPerson(pr(['#fafafa', '#8d6e63', '#c62828']), x, y, z); A.grp.add(p.root); A.ppl.push({ p, a: i * Math.PI, r: 30 }); }
       } else {                                                       // едят / пьют / держат: бургер, багет, пицца, чай, крендель, бублик, сокол
         const kind = k === 'falcon' ? 'falcon' : k;
-        const stand = new THREE.Mesh(new THREE.BoxGeometry(50, 22, 22), Mt('#ef6c00')); stand.position.set(x, z + 11, y - 55); scene.add(stand);
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(58, 3, 30), Mt('#fafafa')); roof.position.set(x, z + 40, y - 55); scene.add(roof);
-        for (let i = 0; i < 9; i++) { const p = mkPerson(pr(['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00']), x + (i % 3 - 1) * 26, y + (Math.floor(i / 3) - 1) * 26, z); const pp = prop(kind); pp.position.set(0, -9, 0); p.limbs[3].add(pp); p.root.rotation.y = Math.random() * 6; scene.add(p.root); A.ppl.push({ p, ph: Math.random() * 6 }); }
+        const stand = new THREE.Mesh(new THREE.BoxGeometry(50, 22, 22), Mt('#ef6c00')); stand.position.set(x, z + 11, y - 55); A.grp.add(stand);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(58, 3, 30), Mt('#fafafa')); roof.position.set(x, z + 40, y - 55); A.grp.add(roof);
+        for (let i = 0; i < 9; i++) { const p = mkPerson(pr(['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00']), x + (i % 3 - 1) * 26, y + (Math.floor(i / 3) - 1) * 26, z); const pp = prop(kind); pp.position.set(0, -9, 0); p.limbs[3].add(pp); p.root.rotation.y = Math.random() * 6; A.grp.add(p.root); A.ppl.push({ p, ph: Math.random() * 6 }); }
       }
+    }
+    for (const A of ACTS) buildAct(A);
+    // ================== Кварталы по всей стране: дома как в регионе, машины по богатству, футбол, баскетбол, бургерные ==================
+    {
+      const UG = 900, RW2 = 55;                                       // шаг улиц и половина ширины улицы
+      const UC = (() => { const L = CARS.filter(c => !c.hidden && !c.secret && !c.kind && !isAirSpec(c) && !isBoatSpec(c)).sort((a, b) => a.price - b.price), n = L.length; return [L.slice(0, Math.max(2, Math.ceil(n / 3))), L.slice(Math.floor(n / 3), Math.ceil(2 * n / 3)), L.slice(Math.floor(2 * n / 3))]; })();
+      const roadTx = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 256); for (let i = 0; i < 900; i++) { g.fillStyle = ['#e8e8e8', '#d6d6d6', '#f2f2f2'][i % 3]; g.fillRect(Math.random() * 64, Math.random() * 256, 2, 2); } g.fillStyle = '#ffffff'; g.fillRect(4, 0, 3, 256); g.fillRect(57, 0, 3, 256); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
+      const dashTx = (() => { const c = document.createElement('canvas'); c.width = 16; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#ffd54f'; g.fillRect(4, 0, 8, 34); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+      const RM = [new THREE.MeshStandardMaterial({ map: roadTx, color: '#9c8566', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),   // грунтовка — в бедных странах
+        new THREE.MeshStandardMaterial({ map: roadTx, color: '#55585d', roughness: .95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+        new THREE.MeshStandardMaterial({ map: roadTx, color: '#4a4d52', roughness: .9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })];
+      const DM = new THREE.MeshBasicMaterial({ map: dashTx, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      const UBOX = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), UDOME = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+      const UMAT = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .85 }), UWIN = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .25, metalness: .45 });
+      const SHARED = new Set([UBOX, UDOME, ...Object.values(pGeo)]);
+      const pk = (r, a) => a[Math.floor(r() * a.length)];
+      const THEME_BY_NM = {}; for (const [, , theme, list] of WM_COUNTRIES) { const id = wmCountry(wmX(list[0][2]), wmY(list[0][1])); if (id) THEME_BY_NM[WM.names[id - 1]] = theme; }
+      const POIS = { west: ['basketball', 'burger', 'football', 'basketball', 'burger'], east: ['football', 'dance', 'snow'], arab: ['football', 'camel'], africa: ['football', 'run', 'zebra', 'football'],
+        india: ['cricket', 'football', 'cricket'], asia: ['taichi', 'basketball', 'yoga', 'football'], latam: ['football', 'dance', 'football'] };
+      function lotParts(region, wealth, r) {                          // какие дома стоят на участке 380×380 — как в этом регионе
+        const P = [], hk = [.65, 1, 1.35][wealth];
+        const box = (dx, dy, w, d, h, col, kind) => P.push([dx, dy, w, d, h * hk, col, kind || 0]);
+        if (region === 'west') {
+          const q = r();
+          if (wealth === 2 && q < .22) box(0, 0, 120 + r() * 60, 120 + r() * 60, 160 + r() * 240, pk(r, ['#7f9bb3', '#6b8fa8', '#9fb3c8', '#5d7f9e', '#8fa3b5']), 1);
+          else if (q < .6) { box(-80, 0, 130 + r() * 30, 170 + r() * 60, 40 + r() * 80, pk(r, ['#b5654a', '#c8b49a', '#d6cdbb', '#a9a397', '#9a6b54'])); box(95, -40, 110, 120, 30 + r() * 50, pk(r, ['#c2b59b', '#e0d6c4', '#b9a58b'])); }
+          else for (const [dx, dy] of [[-90, -90], [90, -90], [-90, 90], [90, 90]]) box(dx, dy, 70 + r() * 20, 60 + r() * 20, 22 + r() * 8, pk(r, ['#f1e6d0', '#e8dcc4', '#dfe6e9', '#f0d9c0', '#cfe0e8']), 2);
+        } else if (region === 'east') {
+          if (r() < .75) { const along = r() < .5; box(0, 0, along ? 280 : 80, along ? 80 : 280, 50 + r() * 60, pk(r, ['#c9c5bb', '#b9b4aa', '#d8d2c4', '#a7b1b8', '#c2b59b', '#e0d9c8'])); if (r() < .5) box(along ? 0 : 120, along ? 120 : 0, along ? 220 : 70, along ? 70 : 220, 40 + r() * 40, pk(r, ['#c9c5bb', '#d8d2c4', '#b0bec5'])); }
+          else for (const [dx, dy] of [[-80, -80], [80, -80], [-80, 80], [80, 80]]) box(dx, dy, 60, 60, 20 + r() * 6, pk(r, ['#8d6e63', '#a1887f', '#6d8f6a', '#7986cb']), 2);   // деревянные домики
+        } else if (region === 'arab') {
+          for (const [dx, dy] of [[-85, -85], [85, -85], [-85, 85], [85, 85]]) if (r() < .85) box(dx, dy, 90 + r() * 60, 90 + r() * 60, 18 + r() * (wealth === 2 ? 120 : 40), pk(r, ['#e8dcc0', '#f2ede0', '#d9c7a0', '#efe6d2', '#e0cda4']));
+          if (r() < .12) { box(0, 0, 90, 90, 30, '#f5f5f5'); P.push([0, 0, 44, 44, 30 * hk, pk(r, ['#2e7d32', '#ffca28', '#fafafa', '#1e88e5']), 3]); }   // мечеть с куполом
+        } else if (region === 'africa') {
+          for (let k = 0; k < 7; k++) { const dx = (r() - .5) * 280, dy = (r() - .5) * 280, w = 30 + r() * 25; if (r() < .5) { box(dx, dy, w, w, 10 + r() * 6, pk(r, ['#8d6e4a', '#a1887f', '#b08d62', '#9c7a54'])); P.push([dx, dy, w * .6, w * .6, (10 + 3) * hk, '#6d5a3a', 4]); } else box(dx, dy, w * 1.4, w, 12 + r() * 6, pk(r, ['#b0a48c', '#c2b8a3', '#8d8d7a']), 2); }   // хижины с крышей-конусом и домики с жестяной крышей
+        } else if (region === 'india') {
+          for (const [dx, dy] of [[-90, -80], [90, -80], [-90, 85], [85, 90]]) box(dx, dy, 100 + r() * 50, 90 + r() * 50, 22 + r() * 55, pk(r, ['#e57373', '#ffb74d', '#fff176', '#81c784', '#64b5f6', '#ba68c8', '#f0e6d2']));
+        } else if (region === 'asia') {
+          if (wealth >= 1 && r() < .45) { box(-70, -60, 110, 110, 140 + r() * 220, pk(r, ['#90a4ae', '#b0bec5', '#78909c', '#cfd8dc', '#8fa3b5']), 1); box(90, 80, 100, 100, 90 + r() * 150, pk(r, ['#b0bec5', '#9fb3c8', '#cfd8dc']), 1); }
+          else for (const [dx, dy] of [[-85, -85], [85, -85], [-85, 85], [85, 85]]) box(dx, dy, 100, 100, 30 + r() * 60, pk(r, ['#d7ccc8', '#bcaaa4', '#e0e0e0', '#ef9a9a', '#ffe082']));
+        } else {                                                        // Латинская Америка: яркие домики
+          for (const [dx, dy] of [[-90, -90], [90, -90], [-90, 90], [90, 90]]) box(dx, dy, 80 + r() * 40, 70 + r() * 40, 16 + r() * (wealth ? 40 : 18), pk(r, ['#ffcc80', '#80cbc4', '#f48fb1', '#fff59d', '#a5d6a7', '#90caf9', '#ef9a9a']));
+        }
+        return P;
+      }
+      const URB = new Map();
+      window.__dbgURB = () => [...URB.values()];
+      window.__urbMap = (g, s) => { g.strokeStyle = '#6f757c'; g.lineWidth = Math.max(110, 1.5 / s); g.lineCap = 'butt'; g.beginPath(); for (const U of URB.values()) for (const l of U.lines) { const P = l.P; g.moveTo(P[0][0], P[0][1]); g.lineTo(P[P.length - 1][0], P[P.length - 1][1]); } g.stroke(); };
+      window.__urbanChunk = (ci, cj, x0, y0, CH, grp) => {
+        const xa = x0 - CH / 2, xb = x0 + CH / 2, ya = y0 - CH / 2, yb = y0 + CH / 2;
+        let sd = ((ci + 7919) * 104729 ^ (cj + 3571) * 7919) >>> 0 || 1; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+        const U = { ci, cj, CH, grp, obs: [], acts: [], cars: null, lines: [], meshes: [] };
+        // улицы: сетка через всю страну, отрезки только там, где город
+        const RB = [[], [], []].map(() => ({ pos: [], uv: [], idx: [] })), DB = { pos: [], uv: [], idx: [] };
+        const ribbon = (B, P, w, yOff) => { const base = B.pos.length / 3; let acc = 0; for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); B.pos.push(P[i][0] + nx * w / 2, P[i][2] + yOff, P[i][1] + ny * w / 2, P[i][0] - nx * w / 2, P[i][2] + yOff, P[i][1] - ny * w / 2); B.uv.push(0, acc / 120, 1, acc / 120); if (i) { const k = base + i * 2; B.idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } } };
+        for (const vert of [true, false]) for (let k = Math.ceil((vert ? xa : ya) / UG); k * UG < (vert ? xb : yb); k++) {
+          const c = k * UG; let run = [];
+          const flush = () => { if (run.length > 6) { const m = run[run.length >> 1], id = wmCountry(m[0], m[1]), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(m[0]), wmLat(m[1]))); ribbon(RB[wl], run, RW2 * 2, 1.4); if (wl) ribbon(DB, run, 3, 1.6); U.lines.push({ P: run, wl }); } run = []; };
+          for (let t = (vert ? ya : xa); t <= (vert ? yb : xb) + .1; t += 60) { const x = vert ? c : t, y = vert ? t : c, h = terrainH(x, y); if (urbanAt(x, y, h)) run.push([x, y, h]); else flush(); }
+          flush();
+        }
+        for (const [i, B] of [...RB.entries(), [3, DB]]) { if (!B.idx.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2)); g.setIndex(B.idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, i === 3 ? DM : RM[i]); m.receiveShadow = true; grp.add(m); U.meshes.push(m); }
+        // кварталы
+        const parts = [];
+        let pois = 0;
+        for (let kx = Math.floor(xa / UG); kx * UG < xb; kx++) for (let ky = Math.floor(ya / UG); ky * UG < yb; ky++) {
+          const bx = (kx + .5) * UG, by = (ky + .5) * UG; if (bx < xa || bx >= xb || by < ya || by >= yb) continue;
+          const h0 = terrainH(bx, by); if (!urbanAt(bx, by, h0)) continue;
+          const id = wmCountry(bx, by), nm = id ? WM.names[id - 1] : '', region = wmRegion(nm, wmLon(bx), wmLat(by)), wl = wmWealth(nm, region);
+          if (pois < 2 && r() < .16) {                                 // площадка: футбол, баскетбол, бургерная или своё, как в этой стране
+            pois++; const own = THEME_BY_NM[nm], kind = own && r() < .3 ? own : pk(r, POIS[region] || POIS.west);
+            const A = { C: { h: h0, cn: nm, theme: kind }, kind: kind === 'snow' && !WM_SNOWY.has(nm) ? 'dance' : kind, x: bx, y: by, t: r() * 10 };
+            buildAct(A); ACTS.push(A); U.acts.push(A);
+            if (kind === 'burger') {                                   // бургерная: красное здание с огромным бургером на крыше
+              const add = (geo, c, x, y, z) => { const o = new THREE.Mesh(geo, Mt(c)); o.position.set(x, y, z); o.castShadow = true; A.grp.add(o); return o; };
+              const fy = by - 150, gz = terrainH(bx, fy) - 3;
+              add(new THREE.BoxGeometry(200, 52, 90), '#c62828', bx, gz + 26, fy); add(new THREE.BoxGeometry(206, 10, 96), '#ffca28', bx, gz + 50, fy);
+              add(new THREE.BoxGeometry(120, 30, 2), '#90caf9', bx, gz + 22, fy + 46);
+              for (const [r1, hh, c, yy] of [[30, 12, '#d18b3c', 60], [32, 9, '#5d3a1a', 72], [33, 3, '#7cb342', 79], [33, 3, '#ffca28', 82]]) add(new THREE.CylinderGeometry(r1, r1, hh, 20), c, bx, gz + yy, fy);
+              add(new THREE.SphereGeometry(30, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), '#d18b3c', bx, gz + 84, fy);
+              const sg = label('🍔 BURGER', '#ffcc80'); sg.scale.set(240, 30, 1); sg.position.set(bx, gz + 150, fy); A.grp.add(sg);
+              const ob = { x: bx - 100, y: fy - 45, w: 200, h: 90, top: gz + 60, bot: gz - 30 }; U.obs.push(ob); for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const key = wmObsKey(kx2, ky2); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); }
+            }
+            continue;
+          }
+          if (r() < .07) continue;                                     // сквер
+          for (const [lx, ly] of [[-UG / 4, -UG / 4], [UG / 4, -UG / 4], [-UG / 4, UG / 4], [UG / 4, UG / 4]]) for (const q of lotParts(region, wl, r)) parts.push([bx + lx + q[0], by + ly + q[1], q[2], q[3], q[4], q[5], q[6]]);
+        }
+        if (parts.length) {
+          const m4 = new THREE.Matrix4(), col = new THREE.Color(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+          const sets = [[UBOX, UMAT, p => p[6] !== 1 && p[6] !== 3 && p[6] !== 4], [UBOX, UWIN, p => p[6] === 1], [UDOME, UMAT, p => p[6] === 3], [new THREE.ConeGeometry(1, 1, 8).translate(0, .5, 0), UMAT, p => p[6] === 4]];
+          SHARED.add(sets[3][0]);
+          for (const [geo, mat, f] of sets) {
+            const L = parts.filter(f); if (!L.length) continue;
+            const im = new THREE.InstancedMesh(geo, mat, L.length);
+            L.forEach(([x, y, w, d, h, c, kind], i) => {
+              const gz = Math.min(terrainH(x - w / 2, y - d / 2), terrainH(x + w / 2, y + d / 2), terrainH(x, y)) - 4;
+              if (kind === 3) m4.compose(v.set(x, gz + 30, y), qq, sc.set(w / 2, h, d / 2)); else if (kind === 4) m4.compose(v.set(x, gz + 14, y), qq, sc.set(w, h * .7, d)); else m4.compose(v.set(x, gz, y), qq, sc.set(w, h + 4, d));
+              im.setMatrixAt(i, m4); im.setColorAt(i, col.set(c));
+              if (kind !== 3 && kind !== 4) { const ob = { x: x - w / 2, y: y - d / 2, w, h: d, top: gz + h + 4, bot: gz - 30 }; U.obs.push(ob); for (const kx2 of [ob.x, ob.x + w]) for (const ky2 of [ob.y, ob.y + d]) { const key = wmObsKey(kx2, ky2); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); } }
+            });
+            im.castShadow = im.receiveShadow = true; grp.add(im); U.meshes.push(im);
+          }
+          // крыши — потемнее, чтобы дома не были «коробками»
+          const flat = parts.filter(p => p[6] === 0 || p[6] === 1 || p[6] === 2);
+          if (flat.length) { const im = new THREE.InstancedMesh(UBOX, UMAT, flat.length); flat.forEach(([x, y, w, d, h, c, kind], i) => { const gz = Math.min(terrainH(x - w / 2, y - d / 2), terrainH(x + w / 2, y + d / 2), terrainH(x, y)) - 4; m4.compose(v.set(x, gz + h + 4, y), qq, sc.set(w * (kind === 2 ? 1.12 : 1.02), kind === 2 ? 7 : 3, d * (kind === 2 ? 1.12 : 1.02))); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(kind === 2 ? pk(r, ['#8d3b2c', '#5d4037', '#455a64', '#6b4a3a']) : '#6f6a62')); }); im.castShadow = true; grp.add(im); U.meshes.push(im); }
+        }
+        URB.set(ci * 100003 + cj, U); return U;
+      };
+      const dropCars = U => { if (!U.cars) return; for (const c of U.cars) { U.grp.remove(c.m.root); c.m.root.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); }); } for (const w of U.walk || []) U.grp.remove(w.p.root); U.cars = null; U.walk = null; };
+      window.__urbanFree = U => {
+        if (!U) return; dropCars(U);
+        for (const ob of U.obs) for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const LL = WMOBS.get(wmObsKey(kx2, ky2)); if (LL) { const i = LL.indexOf(ob); if (i >= 0) LL.splice(i, 1); } }
+        for (const A of U.acts) { scene.remove(A.grp); A.grp.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); }); const i = ACTS.indexOf(A); if (i >= 0) ACTS.splice(i, 1); }
+        for (const m of U.meshes) { if (m.isInstancedMesh) m.dispose(); else m.geometry.dispose(); }
+        URB.delete(U.ci * 100003 + U.cj);
+      };
+      // машины на улицах: богатые страны — дорогие, бедные — дешёвые; ездят только рядом с тобой
+      window.__urbanTraffic = dt => {
+        let pc = null;
+        for (const U of URB.values()) { pc = pc || [Math.floor((car.x - F0) / U.CH), Math.floor((car.y - F0) / U.CH)]; break; }
+        if (!pc) return;
+        for (const U of URB.values()) {
+          const near = Math.abs(U.ci - pc[0]) <= 1 && Math.abs(U.cj - pc[1]) <= 1;
+          if (!near) { dropCars(U); continue; }
+          if (!U.cars) {
+            U.cars = [];
+            const lines = U.lines.filter(l => l.P.length > 10);
+            for (let k = 0; k < Math.min(10, lines.length * 2); k++) {
+              const l = lines[k % lines.length], spec = pk(Math.random, UC[l.wl]), m = buildVehicle(spec); if (m.driver) m.driver.visible = true;
+              U.grp.add(m.root); U.cars.push({ m, l, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, v: (l.wl === 2 ? 2.6 : l.wl ? 2 : 1.4) * (.8 + Math.random() * .4) });
+            }
+            U.walk = [];                                               // пешеходы на тротуарах — одеты по погоде и по стране
+            for (let k = 0; k < Math.min(14, lines.length * 3); k++) {
+              const l = lines[(k * 7) % lines.length], m0 = l.P[l.P.length >> 1], id = wmCountry(m0[0], m0[1]), nm = id ? WM.names[id - 1] : '', reg = wmRegion(nm, wmLon(m0[0]), wmLat(m0[1])), cold = WM_SNOWY.has(nm);
+              const shirt = cold ? pk(Math.random, ['#263238', '#4e342e', '#1a237e', '#b71c1c', '#004d40']) : reg === 'arab' ? pk(Math.random, ['#fafafa', '#f5f5f5', '#212121']) : reg === 'africa' || reg === 'latam' || reg === 'india' ? pk(Math.random, ['#fdd835', '#e53935', '#43a047', '#fb8c00', '#8e24aa', '#00acc1']) : pk(Math.random, ['#1e88e5', '#e53935', '#43a047', '#fafafa', '#424242', '#ff7043']);
+              const p = mkPerson(shirt, m0[0], m0[1], m0[2]); if (cold) { p.root.scale.set(1.15, 1, 1.25); hat(p, pk(Math.random, ['#e53935', '#fafafa', '#1565c0'])); }
+              U.grp.add(p.root); U.walk.push({ p, l, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, side: Math.random() < .5 ? 1 : -1, ph: Math.random() * 6 });
+            }
+          }
+          for (const c of U.cars) {
+            const P = c.l.P; c.s += c.dir * c.v * dt; if (c.s >= P.length - 1.001) { c.s = P.length - 1.001; c.dir = -1; } if (c.s <= 0) { c.s = 0; c.dir = 1; }
+            const i = Math.floor(c.s), f = c.s - i, a = P[i], b = P[i + 1], x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, h = a[2] + (b[2] - a[2]) * f;
+            const ang = Math.atan2((b[1] - a[1]) * c.dir, (b[0] - a[0]) * c.dir), lane = 26;
+            c.m.root.position.set(x - Math.sin(ang) * lane * -1, h + 1.4, y + Math.cos(ang) * lane * -1); c.m.root.rotation.y = -ang;
+            if (Math.hypot(car.x - x, car.y - y) < 34 && !car.onFoot) { c.v *= .9; }   // рядом с тобой притормаживают
+          }
+          for (const w of U.walk || []) {
+            const P = w.l.P; w.s += w.dir * .5 * dt; if (w.s >= P.length - 1.001) { w.s = P.length - 1.001; w.dir = -1; } if (w.s <= 0) { w.s = 0; w.dir = 1; }
+            const i = Math.floor(w.s), f = w.s - i, a = P[i], b = P[i + 1], ang = Math.atan2((b[1] - a[1]) * w.dir, (b[0] - a[0]) * w.dir), nx = -(b[1] - a[1]), ny = b[0] - a[0], L = Math.hypot(nx, ny) || 1;
+            const x = a[0] + (b[0] - a[0]) * f + nx / L * 72 * w.side, y = a[1] + (b[1] - a[1]) * f + ny / L * 72 * w.side;
+            w.p.root.position.set(x, terrainH(x, y), y); w.p.root.rotation.y = -ang; w.ph += dt * 7;
+            const sw = Math.sin(w.ph) * .6; w.p.limbs[0].rotation.z = sw; w.p.limbs[1].rotation.z = -sw; w.p.limbs[2].rotation.z = -sw * .8; w.p.limbs[3].rotation.z = sw * .8;
+          }
+        }
+      };
     }
     // ---------- анимация: только рядом с тобой ----------
     let snowT = 0;
@@ -11514,12 +11711,12 @@ vec3 cwarp( vec3 p ) {
             if (q.sn && q.sn.length) q.sn.forEach((o, s2) => { const aa = q.a - .14 - s2 * .035; const rr2 = q.r + Math.sin(t * 9 - s2 * .9) * 4; o.position.set(A.x + Math.cos(aa) * rr2, z + 2.5, A.y + Math.sin(aa) * rr2); });
           }
           if (A.ball) { const a = t * .9; A.ball.position.set(A.x + Math.cos(a) * 50, z + A.ballH, A.y + Math.sin(a * 1.3) * 40); }
-        } else if (k === 'football' || k === 'cricket') {
+        } else if (k === 'football' || k === 'cricket' || k === 'basketball') {
           A.bt += dt / 1.1; if (A.bt >= 1) { A.bt = 0; A.from = A.to; do { A.to = Math.floor(Math.random() * A.ppl.length); } while (A.to === A.from); }
           const P0 = A.ppl[A.from], P1 = A.ppl[A.to];
           for (const [i, q] of A.ppl.entries()) { const tx = i === A.to ? q.hx + (P1.hx - q.hx) * 0 : q.hx + Math.sin(t + i) * 15, ty = q.hy + Math.cos(t * .8 + i) * 15; q.p.root.position.set(tx, z, ty); const bx = A.ball.position.x - tx, by = A.ball.position.z - ty; q.p.root.rotation.y = -Math.atan2(by, bx); walk(q.p, t * 8 + i, .6); }
           if (A.bt < .15) P0.p.limbs[0].rotation.z = 1.2;
-          const u = A.bt, hgt = Math.sin(u * Math.PI) * 26;
+          const u = A.bt, hgt = A.bb ? Math.abs(Math.sin(u * Math.PI * 3)) * 22 + 8 : Math.sin(u * Math.PI) * 26;   // баскетбол — ведут мяч, он скачет
           A.ball.position.set(P0.p.root.position.x + (P1.p.root.position.x - P0.p.root.position.x) * u, z + 3.4 + hgt, P0.p.root.position.z + (P1.p.root.position.z - P0.p.root.position.z) * u);
         } else if (k === 'yoga' || k === 'taichi') {
           for (const q of A.ppl) { const s1 = Math.sin(t * (k === 'yoga' ? .6 : 1.1) + q.ph); q.p.limbs[2].rotation.x = 1.4 + s1 * .8; q.p.limbs[3].rotation.x = -1.4 - s1 * .8; q.p.limbs[2].rotation.z = s1 * .5; q.p.limbs[3].rotation.z = s1 * .5; q.p.limbs[0].rotation.z = k === 'yoga' ? Math.max(0, s1) * 1.3 : s1 * .3; q.p.root.rotation.y = k === 'taichi' ? s1 * .6 : 0; }
@@ -12419,7 +12616,7 @@ vec3 cwarp( vec3 p ) {
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
     updateVisuals(dt, t);
-    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
+    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
     for (const d of homeDoors) {                         // двери сами открываются, когда ты рядом (пешком или на машине)
       const want = Math.hypot(car.x - d.x, car.y - d.y) < d.r || Math.hypot(vstate.x - d.x, vstate.y - d.y) < 20 ? 1 : 0;
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
