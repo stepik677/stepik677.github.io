@@ -5939,7 +5939,7 @@ vec3 cwarp( vec3 p ) {
       trunkM: new THREE.MeshStandardMaterial({ color: '#6b4a2f', roughness: 1 }), pineM: new THREE.MeshStandardMaterial({ color: '#2f5d3a', roughness: .9, flatShading: true }), leafM: new THREE.MeshStandardMaterial({ color: '#4f8a36', roughness: .9, flatShading: true }) };
     let chT = 0;
     window.__chunks = (dt, force) => {
-      chT -= dt; if (chT > 0 && !force) return; chT = .1;
+      chT -= dt; if (chT > 0 && !force) return; chT = .25;   // по одному куску за раз — без рывков
       const R = force ? 2 : 3, ci0 = Math.floor((car.x - F0) / CH), cj0 = Math.floor((car.y - F0) / CH);
       let built = 0;
       for (let r = 0; r <= R && (built < (force ? 99 : 1)); r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
@@ -11599,7 +11599,7 @@ vec3 cwarp( vec3 p ) {
         }
         for (const [i, B] of [...RB.entries(), [3, DB]]) { if (!B.idx.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2)); g.setIndex(B.idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, i === 3 ? DM : RM[i]); m.receiveShadow = true; grp.add(m); U.meshes.push(m); }
         // кварталы
-        const parts = [];
+        const parts = [], extras = [];
         let pois = 0;
         for (let kx = Math.floor(xa / UG); kx * UG < xb; kx++) for (let ky = Math.floor(ya / UG); ky * UG < yb; ky++) {
           const bx = (kx + .5) * UG, by = (ky + .5) * UG; if (bx < xa || bx >= xb || by < ya || by >= yb) continue;
@@ -11621,8 +11621,15 @@ vec3 cwarp( vec3 p ) {
             }
             continue;
           }
+          const lat = wmLat(by), treeKind = WM_SNOWY.has(nm) || lat > 55 ? 0 : Math.abs(lat) < 32 && region !== 'east' ? 2 : 1;   // ели, лиственные, пальмы
+          for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) if (region !== 'africa' || r() < .4) extras.push(['tree', bx + sx * (UG / 2 - 95), by + sy * (UG / 2 - 95), treeKind]);   // деревья вдоль улиц
           if (r() < .07) continue;                                     // сквер
-          for (const [lx, ly] of [[-UG / 4, -UG / 4], [UG / 4, -UG / 4], [-UG / 4, UG / 4], [UG / 4, UG / 4]]) for (const q of lotParts(region, wl, r)) parts.push([bx + lx + q[0], by + ly + q[1], q[2], q[3], q[4], q[5], q[6]]);
+          for (const [lx, ly] of [[-UG / 4, -UG / 4], [UG / 4, -UG / 4], [-UG / 4, UG / 4], [UG / 4, UG / 4]]) {
+            if ((region === 'africa' || region === 'india') && r() < .18) { for (let m2 = 0; m2 < 6; m2++) extras.push(['stall', bx + lx + (m2 % 3 - 1) * 70, by + ly + (m2 < 3 ? -40 : 40), pk(r, ['#e53935', '#fdd835', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa'])]); continue; }   // рынок
+            const lp = lotParts(region, wl, r);
+            for (const q of lp) parts.push([bx + lx + q[0], by + ly + q[1], q[2], q[3], q[4], q[5], q[6]]);
+            if (wl === 2 && lp.length === 4 && lp[0][6] === 2 && r() < .6) extras.push(['pool', bx + lx, by + ly]);   // у богатых — бассейн во дворе
+          }
         }
         if (parts.length) {
           const m4 = new THREE.Matrix4(), col = new THREE.Color(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
@@ -11643,8 +11650,27 @@ vec3 cwarp( vec3 p ) {
           const flat = parts.filter(p => p[6] === 0 || p[6] === 1 || p[6] === 2);
           if (flat.length) { const im = new THREE.InstancedMesh(UBOX, UMAT, flat.length); flat.forEach(([x, y, w, d, h, c, kind], i) => { const gz = Math.min(terrainH(x - w / 2, y - d / 2), terrainH(x + w / 2, y + d / 2), terrainH(x, y)) - 4; m4.compose(v.set(x, gz + h + 4, y), qq, sc.set(w * (kind === 2 ? 1.12 : 1.02), kind === 2 ? 7 : 3, d * (kind === 2 ? 1.12 : 1.02))); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(kind === 2 ? pk(r, ['#8d3b2c', '#5d4037', '#455a64', '#6b4a3a']) : '#6f6a62')); }); im.castShadow = true; grp.add(im); U.meshes.push(im); }
         }
+        if (extras.length) {                                          // деревья, бассейны, рынки — пачками
+          const m4 = new THREE.Matrix4(), col = new THREE.Color(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+          const T0 = extras.filter(e => e[0] === 'tree');
+          const groups = [[XG.trunk, XG.trunkM, T0, (e, i) => { const k = e[3] === 2 ? 1.6 : 1; m4.compose(v.set(e[1], terrainH(e[1], e[2]) - 2, e[2]), qq, sc.set(k, k * (e[3] === 2 ? 2.2 : 1), k)); }],
+            [XG.pine, XG.pineM, T0.filter(e => e[3] === 0), e => { qq.setFromAxisAngle(Y, e[1] % 6); m4.compose(v.set(e[1], terrainH(e[1], e[2]) + 12, e[2]), qq, sc.set(1, 1, 1)); }],
+            [XG.leaf, XG.leafM, T0.filter(e => e[3] === 1), e => { qq.setFromAxisAngle(Y, e[1] % 6); m4.compose(v.set(e[1], terrainH(e[1], e[2]) + 26, e[2]), qq, sc.set(1, .9, 1)); }],
+            [XG.palm, XG.palmM, T0.filter(e => e[3] === 2), e => { qq.setFromAxisAngle(Y, e[2] % 6); m4.compose(v.set(e[1], terrainH(e[1], e[2]) + 34, e[2]), qq, sc.set(1, 1, 1)); }],
+            [XG.pool, XG.poolM, extras.filter(e => e[0] === 'pool'), e => { qq.identity(); m4.compose(v.set(e[1], terrainH(e[1], e[2]) + .8, e[2]), qq, sc.set(1, 1, 1)); }],
+            [UBOX, UMAT, extras.filter(e => e[0] === 'stall'), e => { qq.identity(); m4.compose(v.set(e[1], terrainH(e[1], e[2]) - 2, e[2]), qq, sc.set(44, 18, 30)); }]];
+          for (const [geo, mat, L, set] of groups) {
+            if (!L.length) continue; const im = new THREE.InstancedMesh(geo, mat, L.length);
+            L.forEach((e, i) => { set(e, i); im.setMatrixAt(i, m4); if (e[0] === 'stall') im.setColorAt(i, col.set(e[3])); });
+            im.castShadow = true; grp.add(im); U.meshes.push(im);
+          }
+        }
         URB.set(ci * 100003 + cj, U); return U;
       };
+      const XG = { trunk: new THREE.CylinderGeometry(1.4, 2.2, 16, 6).translate(0, 8, 0), pine: new THREE.ConeGeometry(10, 30, 7).translate(0, 10, 0), leaf: new THREE.IcosahedronGeometry(13, 0), palm: new THREE.ConeGeometry(17, 5, 7),
+        pool: new THREE.BoxGeometry(70, 1.5, 36), trunkM: new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 1 }), pineM: new THREE.MeshStandardMaterial({ color: '#2f5d3a', flatShading: true }), leafM: new THREE.MeshStandardMaterial({ color: '#4f8a36', flatShading: true }),
+        palmM: new THREE.MeshStandardMaterial({ color: '#3f9a3a', flatShading: true }), poolM: new THREE.MeshStandardMaterial({ color: '#29b6f6', roughness: .1, metalness: .2 }) };
+      for (const g of Object.values(XG)) if (g.isBufferGeometry) SHARED.add(g);
       const dropCars = U => { if (!U.cars) return; for (const c of U.cars) { U.grp.remove(c.m.root); c.m.root.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); }); } for (const w of U.walk || []) U.grp.remove(w.p.root); U.cars = null; U.walk = null; };
       window.__urbanFree = U => {
         if (!U) return; dropCars(U);
@@ -11664,12 +11690,12 @@ vec3 cwarp( vec3 p ) {
           if (!U.cars) {
             U.cars = [];
             const lines = U.lines.filter(l => l.P.length > 10);
-            for (let k = 0; k < Math.min(10, lines.length * 2); k++) {
+            for (let k = 0; k < Math.min(6, lines.length * 2); k++) {
               const l = lines[k % lines.length], spec = pk(Math.random, UC[l.wl]), m = buildVehicle(spec); if (m.driver) m.driver.visible = true;
               U.grp.add(m.root); U.cars.push({ m, l, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, v: (l.wl === 2 ? 2.6 : l.wl ? 2 : 1.4) * (.8 + Math.random() * .4) });
             }
             U.walk = [];                                               // пешеходы на тротуарах — одеты по погоде и по стране
-            for (let k = 0; k < Math.min(14, lines.length * 3); k++) {
+            for (let k = 0; k < Math.min(8, lines.length * 3); k++) {
               const l = lines[(k * 7) % lines.length], m0 = l.P[l.P.length >> 1], id = wmCountry(m0[0], m0[1]), nm = id ? WM.names[id - 1] : '', reg = wmRegion(nm, wmLon(m0[0]), wmLat(m0[1])), cold = WM_SNOWY.has(nm);
               const shirt = cold ? pk(Math.random, ['#263238', '#4e342e', '#1a237e', '#b71c1c', '#004d40']) : reg === 'arab' ? pk(Math.random, ['#fafafa', '#f5f5f5', '#212121']) : reg === 'africa' || reg === 'latam' || reg === 'india' ? pk(Math.random, ['#fdd835', '#e53935', '#43a047', '#fb8c00', '#8e24aa', '#00acc1']) : pk(Math.random, ['#1e88e5', '#e53935', '#43a047', '#fafafa', '#424242', '#ff7043']);
               const p = mkPerson(shirt, m0[0], m0[1], m0[2]); if (cold) { p.root.scale.set(1.15, 1, 1.25); hat(p, pk(Math.random, ['#e53935', '#fafafa', '#1565c0'])); }
