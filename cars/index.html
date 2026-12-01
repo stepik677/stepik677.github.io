@@ -1170,13 +1170,15 @@
   // ================== Живой город: улицы плавно изгибаются, город поднимается и опускается, край неровный ==================
   // Логика игры (машины, люди, полиция) живёт на ровной сетке, а при отрисовке весь город плавно изгибается — как настоящий.
   const CW = { A1: 150, F1: 2 * Math.PI / 7500, A2: 70, F2: 2 * Math.PI / 3100, F3: 2 * Math.PI / 9000,
-    H0: 46, H1: 26, G1: 2 * Math.PI / 5200, G2: 2 * Math.PI / 4600, H2: 18, G3: 2 * Math.PI / 3800, FADE: 900 };
+    H0: 46, H1: 26, G1: 2 * Math.PI / 5200, G2: 2 * Math.PI / 4600, H2: 18, G3: 2 * Math.PI / 3800, FADE: 900,
+    R1: 26, W1: 2 * Math.PI / 1700, R2: 22, W2: 2 * Math.PI / 1900 };   // R — волны дороги: то в горку, то под горку
   function cwK(x, y) { const d = Math.max(-x, x - WORLD, -y, y - WORLD); if (d <= 0) return 1; if (d >= CW.FADE) return 0; const t = d / CW.FADE; return 1 - t * t * (3 - 2 * t); }
   function cityWarp(x, y) {                                       // → [сдвиг по x, сдвиг по y, подъём]
     const k = cwK(x, y); if (k <= 0) return [0, 0, 0];
     return [k * (CW.A1 * Math.sin(y * CW.F1 + .7) + CW.A2 * Math.sin(y * CW.F2 + x * CW.F3 + 2.1)),
       k * (CW.A1 * Math.sin(x * CW.F1 + 1.9) + CW.A2 * Math.sin(x * CW.F2 - y * CW.F3 + .4)),
-      k * Math.max(0, CW.H0 + CW.H1 * Math.sin(x * CW.G1 + 1.2) * Math.cos(y * CW.G2 + .3) + CW.H2 * Math.sin((x - y) * CW.G3 + 2.5))];   // никогда не ниже моря
+      k * Math.max(0, CW.H0 + CW.H1 * Math.sin(x * CW.G1 + 1.2) * Math.cos(y * CW.G2 + .3) + CW.H2 * Math.sin((x - y) * CW.G3 + 2.5)
+        + CW.R1 * (1 - Math.cos(x * CW.W1 + .4)) + CW.R2 * (1 - Math.cos(y * CW.W2 + 1.3)))];   // никогда не ниже моря
   }
   {
     const f = v => (Math.round(v * 1e9) / 1e9).toFixed(9);
@@ -1187,7 +1189,8 @@ vec3 cwarp( vec3 p ) {
   if ( k <= 0.0 ) return p;
   float dx = ${f(CW.A1)} * sin( p.z * ${f(CW.F1)} + 0.7 ) + ${f(CW.A2)} * sin( p.z * ${f(CW.F2)} + p.x * ${f(CW.F3)} + 2.1 );
   float dz = ${f(CW.A1)} * sin( p.x * ${f(CW.F1)} + 1.9 ) + ${f(CW.A2)} * sin( p.x * ${f(CW.F2)} - p.z * ${f(CW.F3)} + 0.4 );
-  float h = ${f(CW.H0)} + ${f(CW.H1)} * sin( p.x * ${f(CW.G1)} + 1.2 ) * cos( p.z * ${f(CW.G2)} + 0.3 ) + ${f(CW.H2)} * sin( ( p.x - p.z ) * ${f(CW.G3)} + 2.5 );
+  float h = ${f(CW.H0)} + ${f(CW.H1)} * sin( p.x * ${f(CW.G1)} + 1.2 ) * cos( p.z * ${f(CW.G2)} + 0.3 ) + ${f(CW.H2)} * sin( ( p.x - p.z ) * ${f(CW.G3)} + 2.5 )
+    + ${f(CW.R1)} * ( 1.0 - cos( p.x * ${f(CW.W1)} + 0.4 ) ) + ${f(CW.R2)} * ( 1.0 - cos( p.z * ${f(CW.W2)} + 1.3 ) );
   return p + k * vec3( dx, max( h, 0.0 ), dz );
 }
 `;
