@@ -1166,6 +1166,39 @@
   const T = 64, STEP = 15, NB = 11;           // клетка, шаг дорог (8 клеток дорога + 7 квартал), кварталов на сторону
   const ROAD_W = 8 * T;                      // ширина дороги: 8 полос
   const WORLD = NB * STEP * T + ROAD_W;      // 7232
+
+  // ================== Живой город: улицы плавно изгибаются, город поднимается и опускается, край неровный ==================
+  // Логика игры (машины, люди, полиция) живёт на ровной сетке, а при отрисовке весь город плавно изгибается — как настоящий.
+  const CW = { A1: 150, F1: 2 * Math.PI / 7500, A2: 70, F2: 2 * Math.PI / 3100, F3: 2 * Math.PI / 9000,
+    H0: 38, H1: 26, G1: 2 * Math.PI / 5200, G2: 2 * Math.PI / 4600, H2: 18, G3: 2 * Math.PI / 3800, FADE: 900 };
+  function cwK(x, y) { const d = Math.max(-x, x - WORLD, -y, y - WORLD); if (d <= 0) return 1; if (d >= CW.FADE) return 0; const t = d / CW.FADE; return 1 - t * t * (3 - 2 * t); }
+  function cityWarp(x, y) {                                       // → [сдвиг по x, сдвиг по y, подъём]
+    const k = cwK(x, y); if (k <= 0) return [0, 0, 0];
+    return [k * (CW.A1 * Math.sin(y * CW.F1 + .7) + CW.A2 * Math.sin(y * CW.F2 + x * CW.F3 + 2.1)),
+      k * (CW.A1 * Math.sin(x * CW.F1 + 1.9) + CW.A2 * Math.sin(x * CW.F2 - y * CW.F3 + .4)),
+      k * (CW.H0 + CW.H1 * Math.sin(x * CW.G1 + 1.2) * Math.cos(y * CW.G2 + .3) + CW.H2 * Math.sin((x - y) * CW.G3 + 2.5))];
+  }
+  {
+    const f = v => (Math.round(v * 1e9) / 1e9).toFixed(9);
+    const glsl = `
+vec3 cwarp( vec3 p ) {
+  float d = max( max( - p.x, p.x - ${f(WORLD)} ), max( - p.z, p.z - ${f(WORLD)} ) );
+  float k = d <= 0.0 ? 1.0 : 1.0 - smoothstep( 0.0, ${f(CW.FADE)}, d );
+  if ( k <= 0.0 ) return p;
+  float dx = ${f(CW.A1)} * sin( p.z * ${f(CW.F1)} + 0.7 ) + ${f(CW.A2)} * sin( p.z * ${f(CW.F2)} + p.x * ${f(CW.F3)} + 2.1 );
+  float dz = ${f(CW.A1)} * sin( p.x * ${f(CW.F1)} + 1.9 ) + ${f(CW.A2)} * sin( p.x * ${f(CW.F2)} - p.z * ${f(CW.F3)} + 0.4 );
+  float h = ${f(CW.H0)} + ${f(CW.H1)} * sin( p.x * ${f(CW.G1)} + 1.2 ) * cos( p.z * ${f(CW.G2)} + 0.3 ) + ${f(CW.H2)} * sin( ( p.x - p.z ) * ${f(CW.G3)} + 2.5 );
+  return p + k * vec3( dx, h, dz );
+}
+`;
+    THREE.ShaderChunk.common += glsl;
+    THREE.ShaderChunk.project_vertex = THREE.ShaderChunk.project_vertex.replace('mvPosition = modelViewMatrix * mvPosition;', 'mvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * mvPosition ).xyz ), 1.0 );');
+    THREE.ShaderChunk.worldpos_vertex = THREE.ShaderChunk.worldpos_vertex.replace('worldPosition = modelMatrix * worldPosition;', 'worldPosition = vec4( cwarp( ( modelMatrix * worldPosition ).xyz ), 1.0 );');
+    THREE.ShaderLib.sprite.vertexShader = THREE.ShaderLib.sprite.vertexShader.replace('vec4 mvPosition = modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 );', 'vec4 mvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz ), 1.0 );');
+    const isS = THREE.Frustum.prototype.intersectsSphere;           // предметы сдвинуты — отсекаем за краем экрана с запасом
+    THREE.Frustum.prototype.intersectsSphere = function (sp) { const r = sp.radius; sp.radius = r + 260; const res = isS.call(this, sp); sp.radius = r; return res; };
+  }
+  const warpV = v => { const [dx, dy, h] = cityWarp(v.x, v.z); v.x += dx; v.y += h; v.z += dy; return v; };
   // ================== Мир за городом: шоссе, горы, аэропорт, военная база, пляж ==================
   const MI0 = -4400, MI1 = WORLD + 4800;                      // главный остров (город — в его середине)
   const F0 = -18000, F1 = WORLD + 25500, FS = F1 - F0;        // весь мир: океан с островами (на юго-востоке — Таинственный остров)
@@ -2590,7 +2623,7 @@
   const groundTex = new THREE.CanvasTexture(groundCanvas);
   groundTex.colorSpace = THREE.SRGBColorSpace;
   groundTex.anisotropy = maxAniso;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(GS, GS), new THREE.MeshStandardMaterial({ map: groundTex, roughness: .95, emissive: '#ffffff', emissiveMap: groundTex, emissiveIntensity: 0 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(GS, GS, 128, 128), new THREE.MeshStandardMaterial({ map: groundTex, roughness: .95, emissive: '#ffffff', emissiveMap: groundTex, emissiveIntensity: 0 }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(WORLD / 2, 0, WORLD / 2);
   ground.receiveShadow = true;
@@ -3440,6 +3473,7 @@
       else if (isAirSpec(c)) { const k = c.kind === 'heli' ? (c.size || 1) * 1.15 : 1.1; tc.position.set(78 * k, 52 * k, 98 * k); tc.lookAt(0, 13, 0); }
       else if (isBoatSpec(c)) { const k = Math.max(.7, c.colL / 46); tc.far = 4000; tc.updateProjectionMatrix(); tc.position.set(78 * k, 52 * k, 98 * k); tc.lookAt(0, 6 * k, 0); }
       else { tc.position.set(62, 38, 78); tc.lookAt(0, 7, 0); }
+      m.root.position.set(-90000, 0, -90000); tc.position.x -= 90000; tc.position.z -= 90000; dl.position.set(-90000 + 40, 60, -90000 + 50); dl.target.position.set(-90000, 0, -90000); dl.target.updateMatrixWorld();   // далеко от города: там он не изгибается
       ts.add(m.root);
       tr.render(ts, tc);
       thumbs[c.id] = tr.domElement.toDataURL();
@@ -5393,10 +5427,65 @@
     }
     return composer;
   }
+  const _cp = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cf = new THREE.Vector3(), _lsave = [];
+  let WARP_LIGHTS = null, tessDone = false;
   function renderFrame() {
+    if (!tessDone) { tessDone = true; tessellateCity(); }
+    if (!WARP_LIGHTS) { WARP_LIGHTS = []; scene.traverse(o => { if ((o.isPointLight || o.isSpotLight) && o.parent === scene) WARP_LIGHTS.push(o); }); }
+    _cp.copy(camera.position); _cq.copy(camera.quaternion);   // камера смотрит на изогнутый город
+    _cf.set(0, 0, -1).applyQuaternion(_cq).multiplyScalar(140).add(_cp);
+    warpV(camera.position); warpV(_cf); camera.lookAt(_cf);
+    _lsave.length = 0;
+    for (const L of WARP_LIGHTS) { _lsave.push(L.position.clone()); warpV(L.position); if (L.isSpotLight) { _lsave.push(L.target.position.clone()); warpV(L.target.position); L.target.updateMatrixWorld(); } }
+    const st = sun.target.position, [sdx, sdy, sh] = cityWarp(st.x, st.z);
+    sun.position.x += sdx; sun.position.y += sh; sun.position.z += sdy; st.x += sdx; st.y += sh; st.z += sdy; sun.target.updateMatrixWorld();
     sky.position.copy(camera.position);                      // небо всегда вокруг камеры
     if (settings.gfx === 'high') getComposer().render();
     else renderer.render(scene, camera);
+    sun.position.x -= sdx; sun.position.y -= sh; sun.position.z -= sdy; st.x -= sdx; st.y -= sh; st.z -= sdy; sun.target.updateMatrixWorld();
+    let li = 0; for (const L of WARP_LIGHTS) { L.position.copy(_lsave[li++]); if (L.isSpotLight) { L.target.position.copy(_lsave[li++]); L.target.updateMatrixWorld(); } }
+    camera.position.copy(_cp); camera.quaternion.copy(_cq); camera.updateMatrixWorld();
+  }
+  // длинные предметы (эстакады, мосты, земля) режем на кусочки, чтобы они изгибались вместе с городом
+  function tessellateCity() {
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3(), M = 260, vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+    const list = [];
+    scene.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o !== sky && !(o.material && o.material.isShaderMaterial) && o.geometry && o.geometry.attributes.position && o !== ground) list.push(o); });
+    for (const o of list) {
+      o.updateMatrixWorld(true);
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      if (box.max.x < -CW.FADE || box.min.x > WORLD + CW.FADE || box.max.z < -CW.FADE || box.min.z > WORLD + CW.FADE) continue;
+      const ext = Math.max(box.max.x - box.min.x, box.max.z - box.min.z), cx = (box.max.x + box.min.x) / 2, cz = (box.max.z + box.min.z) / 2;
+      if (ext < 300 || ext > WORLD + 2 * CW.FADE + 400 || o.geometry.attributes.position.count > 6000) continue;   // мелкое, огромное (океан, горы) или уже подробное — не трогаем
+      if (cx < -CW.FADE || cx > WORLD + CW.FADE || cz < -CW.FADE || cz > WORLD + CW.FADE) continue;
+      const g0 = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, names = Object.keys(g0.attributes).filter(n => g0.attributes[n].itemSize <= 4);
+      const P = g0.attributes.position, mw = o.matrixWorld, out = {}; names.forEach(n => out[n] = []);
+      const groups = g0.groups.length ? g0.groups : [{ start: 0, count: P.count, materialIndex: 0 }], ng = [];
+      const vert = i => names.map(n => { const a = g0.attributes[n], r = []; for (let c = 0; c < a.itemSize; c++) r.push(a.array[i * a.itemSize + c]); return r; });
+      const lerp = (a, b) => a.map((arr, k) => arr.map((x, c) => (x + b[k][c]) / 2));
+      const pi = names.indexOf('position'); let cnt = 0;
+      const wl = (a, b) => vA.set(...a[pi]).applyMatrix4(mw).distanceTo(vB.set(...b[pi]).applyMatrix4(mw));
+      const emit = (a, b, c, depth) => {
+        const ab = wl(a, b), bc = wl(b, c), ca = wl(c, a), mx = Math.max(ab, bc, ca);
+        if (mx <= M || depth > 14 || cnt > 400000) { for (const v of [a, b, c]) names.forEach((n, k) => out[n].push(...v[k])); cnt += 3; return; }
+        if (mx === ab) { const m = lerp(a, b); emit(a, m, c, depth + 1); emit(m, b, c, depth + 1); }
+        else if (mx === bc) { const m = lerp(b, c); emit(a, b, m, depth + 1); emit(a, m, c, depth + 1); }
+        else { const m = lerp(c, a); emit(a, b, m, depth + 1); emit(m, b, c, depth + 1); }
+      };
+      for (const gr of groups) {
+        const s0 = cnt;
+        for (let i = gr.start; i < gr.start + gr.count; i += 3) emit(vert(i), vert(i + 1), vert(i + 2), 0);
+        ng.push({ start: s0, count: cnt - s0, materialIndex: gr.materialIndex });
+      }
+      if (cnt <= P.count) continue;                                  // ничего не пришлось резать — оставляем как было
+      const g = new THREE.BufferGeometry();
+      names.forEach(n => g.setAttribute(n, new THREE.Float32BufferAttribute(out[n], g0.attributes[n].itemSize)));
+      if (g0.groups.length) ng.forEach(q => g.addGroup(q.start, q.count, q.materialIndex));
+      g.computeBoundingSphere(); g.computeBoundingBox();
+      o.geometry = g;
+    }
   }
 
   // ================== Настройки ==================
@@ -6860,6 +6949,15 @@
         const u = (x - x0) / (x1 - x0), fade = sstepS(0, .16, u) * sstepS(1, .84, u);
         const h = (150 + 22 * Math.sin(u * Math.PI * 6)) * sstepS(0, .14, u) * sstepS(1, .86, u);
         P.push([x, yc + 150 * Math.sin(u * Math.PI * 4 + .5) * fade, h]);
+      }
+      skyway(P, W);
+    }
+    {   // эстакада «Радуга»: вдоль 9-й горизонтальной улицы, широкими дугами, высоко над «Змейкой» и скоростной эстакадой
+      const yc = roadPos(8) + ROAD_W / 2, x0 = roadPos(1) + ROAD_W + 40, x1 = roadPos(10) - 40, P = [];
+      for (let x = x0; x <= x1; x += 40) {
+        const u = (x - x0) / (x1 - x0), fade = sstepS(0, .15, u) * sstepS(1, .85, u);
+        const h = (150 + 14 * Math.sin(u * Math.PI * 5 + 1)) * sstepS(0, .13, u) * sstepS(1, .87, u);
+        P.push([x, yc - 165 * Math.sin(u * Math.PI * 3) * fade, h]);
       }
       skyway(P, W);
     }
