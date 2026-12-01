@@ -1178,21 +1178,38 @@
     const k = cwK(x, y); if (k <= 0) return [0, 0, 0];
     return [k * (CW.A1 * Math.sin(y * CW.F1 + .7) + CW.A2 * Math.sin(y * CW.F2 + x * CW.F3 + 2.1)),
       k * (CW.A1 * Math.sin(x * CW.F1 + 1.9) + CW.A2 * Math.sin(x * CW.F2 - y * CW.F3 + .4)),
-      k * Math.max(0, CW.H0 + CW.H1 * Math.sin(x * CW.G1 + 1.2) * Math.cos(y * CW.G2 + .3) + CW.H2 * Math.sin((x - y) * CW.G3 + 2.5)
-        + CW.R1 * (1 - Math.cos(x * CW.W1 + .4)) + CW.R2 * (1 - Math.cos(y * CW.W2 + 1.3)))];   // никогда не ниже моря
+      k * (cwLine(x, CW_HX) + cwLine(y, CW_HY))];
+  }
+  // холмы как на настоящей дороге: поперёк улицы всегда ровно, перекрёстки ровные, а между перекрёстками дорога плавно идёт в горку и под горку
+  const CW_HX = [10, 40, 18, 55, 25, 62, 30, 48, 12, 38, 20, 8], CW_HY = [8, 30, 52, 22, 45, 15, 50, 28, 60, 26, 42, 12];
+  function cwLine(v, H) {
+    const S = STEP * T, k = Math.floor(v / S), lv = v - k * S;
+    const a = H[Math.max(0, Math.min(H.length - 1, k))], b = H[Math.max(0, Math.min(H.length - 1, k + 1))];
+    if (lv < ROAD_W) return a;
+    const u = (lv - ROAD_W) / (S - ROAD_W); return a + (b - a) * u * u * (3 - 2 * u);
   }
   {
     const f = v => (Math.round(v * 1e9) / 1e9).toFixed(9);
+    const arr = H => 'float[' + H.length + '](' + H.map(v => f(v)).join(', ') + ')';
     const glsl = `
+const float CW_HX[${CW_HX.length}] = ${arr(CW_HX)};
+const float CW_HY[${CW_HY.length}] = ${arr(CW_HY)};
+float cwLine( float v, int axis ) {
+  float S = ${f(STEP * T)}, RW = ${f(ROAD_W)};
+  int k = int( floor( v / S ) ); float lv = v - float( k ) * S;
+  int ka = clamp( k, 0, ${CW_HX.length - 1} ), kb = clamp( k + 1, 0, ${CW_HX.length - 1} );
+  float a = axis == 0 ? CW_HX[ ka ] : CW_HY[ ka ], b = axis == 0 ? CW_HX[ kb ] : CW_HY[ kb ];
+  if ( lv < RW ) return a;
+  float u = ( lv - RW ) / ( S - RW ); return a + ( b - a ) * u * u * ( 3.0 - 2.0 * u );
+}
 vec3 cwarp( vec3 p ) {
   float d = max( max( - p.x, p.x - ${f(WORLD)} ), max( - p.z, p.z - ${f(WORLD)} ) );
   float k = d <= 0.0 ? 1.0 : 1.0 - smoothstep( 0.0, ${f(CW.FADE)}, d );
   if ( k <= 0.0 ) return p;
   float dx = ${f(CW.A1)} * sin( p.z * ${f(CW.F1)} + 0.7 ) + ${f(CW.A2)} * sin( p.z * ${f(CW.F2)} + p.x * ${f(CW.F3)} + 2.1 );
   float dz = ${f(CW.A1)} * sin( p.x * ${f(CW.F1)} + 1.9 ) + ${f(CW.A2)} * sin( p.x * ${f(CW.F2)} - p.z * ${f(CW.F3)} + 0.4 );
-  float h = ${f(CW.H0)} + ${f(CW.H1)} * sin( p.x * ${f(CW.G1)} + 1.2 ) * cos( p.z * ${f(CW.G2)} + 0.3 ) + ${f(CW.H2)} * sin( ( p.x - p.z ) * ${f(CW.G3)} + 2.5 )
-    + ${f(CW.R1)} * ( 1.0 - cos( p.x * ${f(CW.W1)} + 0.4 ) ) + ${f(CW.R2)} * ( 1.0 - cos( p.z * ${f(CW.W2)} + 1.3 ) );
-  return p + k * vec3( dx, max( h, 0.0 ), dz );
+  float h = cwLine( p.x, 0 ) + cwLine( p.z, 1 );
+  return p + k * vec3( dx, h, dz );
 }
 `;
     THREE.ShaderChunk.common += glsl;
