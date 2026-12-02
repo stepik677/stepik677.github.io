@@ -1499,12 +1499,12 @@ vec3 cwarp( vec3 p ) {
   const WM_MIL = { 'United States of America': 3, 'Russia': 3, 'China': 3, 'India': 2, 'United Kingdom': 2, 'France': 2, 'South Korea': 2, 'Turkey': 2, 'Israel': 2, 'Pakistan': 2, 'Japan': 2,
     'Iran': 1, 'Egypt': 1, 'Brazil': 1, 'Germany': 1, 'Italy': 1, 'Ukraine': 1, 'Saudi Arabia': 1, 'Australia': 1, 'North Korea': 1, 'Indonesia': 1, 'Poland': 1, 'Spain': 1, 'Canada': 1, 'Mexico': 1, 'Argentina': 1 };
   {
-    const roadP = [];                                                // примерный путь междугородних дорог (та же формула, что ниже) — базы на дороги не ставим
+    const roadP = new Set(), RC = 1000, rk = (x, y) => Math.floor(x / RC) * 1000003 + Math.floor(y / RC);                                                // примерный путь междугородних дорог (та же формула, что ниже) — базы на дороги не ставим
     const pairs = new Set();
     for (const A of WM_CITIES) for (const [B, d] of WM_CITIES.filter(B => B !== A).map(B => [B, Math.hypot(B.x - A.x, B.y - A.y)]).sort((p, q) => p[1] - q[1]).slice(0, 3)) {
       if (d > 90000) continue; const key = [A.name, B.name].sort().join('|'); if (pairs.has(key)) continue; pairs.add(key);
       const nx = -(B.y - A.y) / d, ny = (B.x - A.x) / d, bend = (Math.sin(A.x * .001 + B.y * .001) * .12) * d;
-      for (let u = 0; u <= 1.0001; u += 400 / d) { const e = 4 * u * (1 - u); roadP.push([A.x + (B.x - A.x) * u + nx * bend * e + nx * Math.sin(u * Math.PI * 6) * 220 * e, A.y + (B.y - A.y) * u + ny * bend * e + ny * Math.sin(u * Math.PI * 6) * 220 * e]); }
+      for (let u = 0; u <= 1.0001; u += 400 / d) { const e = 4 * u * (1 - u); roadP.add(rk(A.x + (B.x - A.x) * u + nx * bend * e + nx * Math.sin(u * Math.PI * 6) * 220 * e, A.y + (B.y - A.y) * u + ny * bend * e + ny * Math.sin(u * Math.PI * 6) * 220 * e)); }
     }
     const cand = {};
     for (let lat = -45; lat <= 64; lat += .4) for (let lon = -170; lon <= 179; lon += .4) {
@@ -1517,11 +1517,12 @@ vec3 cwarp( vec3 p ) {
       const L = cand[nm]; if (!L) continue;
       const R = [0, 1000, 1250, 1550][tier], want = tier, id = WM.names.indexOf(nm) + 1;
       L.sort((p, q) => Math.abs(p[2] - 9000) - Math.abs(q[2] - 9000));
-      const got = [];
+      const got = []; let tries = 0;
       for (const [x, y, dc] of L) {
-        if (got.length >= want) break;
+        if (got.length >= want || ++tries > 4000) break;
         if (dc < R + 4500 || got.some(g => Math.hypot(g.x - x, g.y - y) < 30000)) continue;
-        if (roadP.some(([px, py]) => Math.abs(px - x) < R + 900 && Math.abs(py - y) < R + 900)) continue;
+        let road = false; for (let a = Math.floor((x - R - 900) / RC); a <= Math.floor((x + R + 900) / RC) && !road; a++) for (let b = Math.floor((y - R - 900) / RC); b <= Math.floor((y + R + 900) / RC); b++) if (roadP.has(a * 1000003 + b)) { road = true; break; }
+        if (road) continue;
         if (Math.abs(y + 900) < R + 900 && x < 25000) continue;     // дорога-насыпь из Петербурга
         let ok = true, hmin = 1e9, hmax = -1e9;
         for (let a = -1; a <= 1 && ok; a++) for (let b = -1; b <= 1 && ok; b++) {
