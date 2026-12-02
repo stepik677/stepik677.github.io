@@ -2703,7 +2703,7 @@ vec3 cwarp( vec3 p ) {
   }
   scene.fog = new THREE.Fog(HORIZON, 1000, 2900);
   // облака
-  const cloudMats = [];
+  const cloudMats = [], cloudSpr = [];
   {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const g = c.getContext('2d');
@@ -2714,11 +2714,11 @@ vec3 cwarp( vec3 p ) {
       g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
     }
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    for (let i = 0; i < 28; i++) {
-      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: .55 + Math.random() * .35, color: '#ffffff' })); cloudMats.push(m.material);
+    for (let i = 0; i < 40; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: .55 + Math.random() * .35, color: '#ffffff' })); cloudMats.push(m.material); cloudSpr.push(m);
       const sc = 700 + Math.random() * 900;
       m.scale.set(sc, sc * .5, 1);
-      m.position.set(-1500 + Math.random() * (WORLD + 3000), 900 + Math.random() * 500, -1500 + Math.random() * (WORLD + 3000));
+      m.position.set(WORLD / 2 - 7000 + Math.random() * 14000, 900 + Math.random() * 500, WORLD / 2 - 7000 + Math.random() * 14000);
       scene.add(m);
     }
   }
@@ -2775,6 +2775,11 @@ vec3 cwarp( vec3 p ) {
     const el = SUN_DIR.y * day * day - .04;
     sky.material.uniforms.sunPosition.value.set(SUN_DIR.x, el, SUN_DIR.z).normalize();
     for (const m of cloudMats) m.color.setScalar(.07 + .93 * day).lerp(DUSK.sun, dusk * .45);
+    for (const m of cloudSpr) {                                            // облака везде: и над островом, и над странами — плывут и окружают камеру
+      m.position.x += .004 * 16; const P = m.position, cx = camera.position.x, cz = camera.position.z;
+      if (P.x - cx > 7000) P.x -= 14000; else if (cx - P.x > 7000) P.x += 14000;
+      if (P.z - cz > 7000) P.z -= 14000; else if (cz - P.z > 7000) P.z += 14000;
+    }
     for (const m of nightFacades) m.emissiveIntensity = night * m.userData.glow;
     if (NIGHT.headMat) { NIGHT.headMat.emissiveIntensity = 1.8 + 3.5 * night; NIGHT.poolMat.opacity = .75 * night; if (NIGHT.beamMat) NIGHT.beamMat.opacity = .55 * night; if (NIGHT.tMat) { NIGHT.tMat.head.emissiveIntensity = 2 + 3 * night; NIGHT.tMat.tail.emissiveIntensity = .5 + 2 * night; } NIGHT.pools.visible = night > .02; if (NIGHT.pools2) NIGHT.pools2.visible = night > .02; }
     if (!envMats.length) scene.traverse(o => { const ms = o.material ? [].concat(o.material) : []; for (const m of ms) if (m.envMap && !envMats.includes(m)) { m.userData.env0 = m.envMapIntensity; envMats.push(m); } });
@@ -11675,7 +11680,7 @@ vec3 cwarp( vec3 p ) {
         const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
       })();
       const dashTx = (() => { const c = document.createElement('canvas'); c.width = 16; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#ffd54f'; g.fillRect(4, 0, 8, 34); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
-      const RM = [new THREE.MeshStandardMaterial({ map: roadTx, color: '#9c8566', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),   // грунтовка — в бедных странах
+      const RM = [new THREE.MeshStandardMaterial({ map: roadTx4, color: '#e4dccd', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),   // грунтовка — в бедных странах
         new THREE.MeshStandardMaterial({ map: roadTx4, color: '#ffffff', roughness: .92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
         new THREE.MeshStandardMaterial({ map: roadTx4, color: '#f0f0f0', roughness: .85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })];
       const SWM = new THREE.MeshStandardMaterial({ color: '#b9b6ae', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });   // тротуары
@@ -11809,14 +11814,14 @@ vec3 cwarp( vec3 p ) {
         const ribbon = (B, P, w, yOff) => { const base = B.pos.length / 3; let acc = 0; for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); B.pos.push(P[i][0] + nx * w / 2, P[i][2] + yOff, P[i][1] + ny * w / 2, P[i][0] - nx * w / 2, P[i][2] + yOff, P[i][1] - ny * w / 2); B.uv.push(0, acc / 120, 1, acc / 120); if (i) { const k = base + i * 2; B.idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } } };
         for (const vert of [true, false]) for (let k = Math.ceil((vert ? xa : ya) / UG); k * UG < (vert ? xb : yb); k++) {
           const c = k * UG; let run = [];
-          const flush = () => { if (run.length > 6) { const m = run[run.length >> 1], id = wmCountry(m[0], m[1]), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(m[0]), wmLat(m[1]))); ribbon(RB[wl], run, RW2 * 2, 1.4); if (wl) ribbon(SWB, run, RW2 * 2 + 44, 1.1); const ln = { P: run, wl, vert, c, U }; U.lines.push(ln); wIdxAdd(ln);
+          const flush = () => { if (run.length > 6) { const m = run[run.length >> 1], id = wmCountry(m[0], m[1]), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(m[0]), wmLat(m[1]))); ribbon(RB[wl], run, RW2 * 2, 1.4); ribbon(SWB, run, RW2 * 2 + 44, 1.1); const ln = { P: run, wl, vert, c, U }; U.lines.push(ln); wIdxAdd(ln);
             if (run.length > 30 && U.ramps.length < 3 && r() < .35) {   // трамплин посреди улицы
               const i = 8 + Math.floor(r() * (run.length - 16)), a = run[i - 1], b = run[i + 1], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dir = r() < .5 ? 1 : -1;
               addRamp(U, grp, run[i][0], run[i][1], run[i][2], (b[0] - a[0]) / L2 * dir, (b[1] - a[1]) / L2 * dir, 110, 34, 70);
             }
             for (let i = 0; i < run.length; i++) {                     // фонари и машины у обочины (не на перекрёстках)
               const q = run[i], along = vert ? q[1] : q[0], m2 = ((along % UG) + UG) % UG; if (m2 < RW2 + 40 || m2 > UG - RW2 - 40) continue;
-              if (wl && i % 5 === 0) { const sd2 = (i / 5) % 2 ? 1 : -1; lamps.push([vert ? q[0] + sd2 * (RW2 + 16) : q[0], vert ? q[1] : q[1] + sd2 * (RW2 + 16), q[2], sd2, vert]); }
+              if (i % 5 === 0) { const sd2 = (i / 5) % 2 ? 1 : -1; lamps.push([vert ? q[0] + sd2 * (RW2 + 16) : q[0], vert ? q[1] : q[1] + sd2 * (RW2 + 16), q[2], sd2, vert]); }
               if (i % 2 === 0 && r() < .38) { const sd2 = r() < .5 ? 1 : -1; parked.push([vert ? q[0] + sd2 * (RW2 - 13) : q[0], vert ? q[1] : q[1] + sd2 * (RW2 - 13), q[2], vert, pk(r, wl === 2 ? ['#212121', '#fafafa', '#b0bec5', '#1a237e', '#b71c1c', '#ffd54f'] : wl ? ['#e53935', '#1e88e5', '#fafafa', '#90a4ae', '#43a047', '#fdd835'] : ['#8d6e63', '#90a4ae', '#a1887f', '#c5b89a', '#7b8b6f'])]); }
             } } run = []; };
           for (let t = (vert ? ya : xa); t <= (vert ? yb : xb) + .1; t += 60) { const x = vert ? c : t, y = vert ? t : c, h = terrainH(x, y); if (urbanAt(x, y, h) && !inTrack(x, y)) run.push([x, y, h]); else flush(); }
@@ -11962,7 +11967,7 @@ vec3 cwarp( vec3 p ) {
           const zebra = [], tl = [];
           for (let kx = Math.ceil(xa / UG); kx * UG < xb; kx++) for (let ky = Math.ceil(ya / UG); ky * UG < yb; ky++) {
             const ix = kx * UG, iy = ky * UG, h = terrainH(ix, iy); if (!urbanAt(ix, iy, h)) continue;
-            const id = wmCountry(ix, iy), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(ix), wmLat(iy))); if (!wl) continue;
+            const id = wmCountry(ix, iy), nm = id ? WM.names[id - 1] : '';
             for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cx = ix + dx * (RW2 + 14), cy = iy + dy * (RW2 + 14); if (!urbanAt(cx + dx * 60, cy + dy * 60, h)) continue; for (let k = -5; k <= 5; k++) zebra.push([cx + (dy ? k * 13 : 0), cy + (dx ? k * 13 : 0), dx !== 0]); }
             for (const [sx, sy] of [[1, 1], [-1, -1]]) tl.push([ix + sx * (RW2 + 8), iy + sy * (RW2 + 8), h, lightSt(sx > 0 ? 1 : 0), sx > 0 ? 1 : 0]);
           }
@@ -12143,7 +12148,7 @@ vec3 cwarp( vec3 p ) {
           const ahead = (x, y, gap, wide) => { const dx = x - c.x, dy = y - c.y, f = dx * hx + dy * hy, sd = Math.abs(-dx * hy + dy * hx); return f > 0 && f < gap && sd < wide; };
           if (ahead(car.x, car.y, 110, car.onFoot ? 34 : 40) && Math.abs((car.z || 0) - c.h) < 30) want = 0;
           for (const o of WT) if (o !== c && ahead(o.x, o.y, 85, 16)) { want = 0; break; }
-          if (!c.road && c.l.wl) {
+          if (!c.road) {
             const a = c.l.vert ? c.y : c.x, nx = c.dir > 0 ? Math.ceil(a / UG) * UG : Math.floor(a / UG) * UG, dist = Math.abs(nx - a);
             if (dist > RW2 + 6 && dist < RW2 + 70 && lightSt(c.l.vert ? 1 : 0) < 2) want = 0;   // стоп-линия перед перекрёстком
           }
