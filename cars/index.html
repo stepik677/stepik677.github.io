@@ -117,6 +117,13 @@
   .sitem .ic { font-size: 46px; line-height: 1.1; }
   .sitem .gpic { width: 100%; height: 74px; border-radius: 12px; background: radial-gradient(#e8edf2, #b8c2cc); display: grid; place-items: center; }
   .sitem .gpic svg { width: 92%; height: 66px; filter: drop-shadow(0 3px 3px rgba(0,0,0,.35)); }
+  .tprev { position: sticky; top: -20px; z-index: 3; margin: 0 0 12px; box-shadow: 0 8px 20px rgba(0,0,0,.5); height: 230px; border-radius: 16px; overflow: hidden; background: radial-gradient(ellipse at 50% 70%, #3a4a5e, #111823 75%); display: flex; align-items: center; justify-content: center; }
+  .tprev canvas { width: 100%; height: 100%; display: block; }
+  @media (max-height: 520px) { .tprev { height: 140px; } }
+  .tprev small { position: absolute; left: 14px; bottom: 10px; opacity: .7; }
+  .sitem .tico { font-size: 34px; line-height: 56px; height: 56px; }
+  .sitem .sw.glow { box-shadow: 0 0 16px 4px currentColor; }
+  .sitem .sw.rb { background: conic-gradient(red, orange, yellow, lime, cyan, blue, magenta, red) !important; }
   .sitem .sw { width: 56px; height: 56px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.4); }
   .sitem h3 { margin: 2px 0; font-size: 16px; }
   .sitem .price { color: #ffd54f; font-weight: 800; }
@@ -433,6 +440,7 @@
   <div class="gbox">
     <div class="ghead"><h2 id="shopTitle"></h2><div class="pill money">💶 <span id="sMoney">0 €</span></div><button id="sClose">✕</button></div>
     <div class="ghint" id="shopHint"></div>
+    <div class="tprev" id="tprev" style="display:none"><small id="tprevName"></small></div>
     <div id="shopItems"></div>
   </div>
 </div>
@@ -3678,7 +3686,7 @@ vec3 cwarp( vec3 p ) {
       add(new THREE.BoxGeometry(1.2, r * 1.25, 4.2), hubMat, 0, 0, 0, w);
       wheels.push(w); pivots.push(pivot);
     }
-    return { root, tg, body, wheels, pivots, tailMat, r, lights, driver, paint };
+    return { root, tg, body, wheels, pivots, tailMat, r, lights, driver, paint, hubMat, glass, inner, W, cab: c, dark, carSpec: spec };
   }
 
   // ---------- Сохранение: деньги, купленные машины ----------
@@ -3714,7 +3722,7 @@ vec3 cwarp( vec3 p ) {
     car.flyMode = false;
     if (car.onFoot && player.driver) player.driver.visible = false;
     scene.add(player.root);
-    applyPaint();
+    applyPaint(); applyTune(player, spec);
   }
   setCar(save.current);
 
@@ -10070,8 +10078,138 @@ vec3 cwarp( vec3 p ) {
     if (save.outfit.shirt) foot.shirt.color.set(save.outfit.shirt);
     if (save.outfit.cap) foot.capM.color.set(save.outfit.cap);
   }
+  // ================== Тюнинг-ателье: диски, светящиеся шины, подвеска, спойлер, неон, тонировка, полосы ==================
+  var TUNE = null, TUNE_SECS = null, PV = null, GLOWTX = null;
+  TUNE = {
+    rims: [{ id: 'std', ru: 'Обычные', en: 'Standard', price: 0, col: '#c9ccd0' }, { id: 'chrome', ru: 'Хром', en: 'Chrome', price: 1500, col: '#ffffff', metal: 1, rough: .05 },
+      { id: 'gold', ru: 'Золотые', en: 'Gold', price: 3000, col: '#ffca28', metal: 1, rough: .15 }, { id: 'black', ru: 'Чёрные', en: 'Black', price: 1200, col: '#1c1c1c', metal: .6, rough: .35 },
+      { id: 'red', ru: 'Красные', en: 'Red', price: 1500, col: '#e53935', metal: .7, rough: .2 }, { id: 'nblue', ru: 'Неон голубой', en: 'Neon cyan', price: 5000, col: '#00e5ff', glow: 1 },
+      { id: 'npink', ru: 'Неон розовый', en: 'Neon pink', price: 5000, col: '#ff40ff', glow: 1 }, { id: 'ngreen', ru: 'Неон зелёный', en: 'Neon green', price: 5000, col: '#76ff03', glow: 1 },
+      { id: 'rainbow', ru: 'Радуга', en: 'Rainbow', price: 9000, col: '#ff0000', glow: 1, rainbow: 1 }],
+    tires: [{ id: 'none', ru: 'Обычные', en: 'Normal', price: 0 }, { id: 'blue', ru: 'Голубое свечение', en: 'Cyan glow', price: 4000, col: '#00e5ff' },
+      { id: 'red', ru: 'Красное свечение', en: 'Red glow', price: 4000, col: '#ff1744' }, { id: 'green', ru: 'Зелёное свечение', en: 'Green glow', price: 4000, col: '#76ff03' },
+      { id: 'gold', ru: 'Золотые искры', en: 'Golden sparkle', price: 6000, col: '#ffd54f' }, { id: 'rainbow', ru: 'Радужные', en: 'Rainbow', price: 10000, col: '#ff0000', rainbow: 1 }],
+    susp: [{ id: 'std', ru: 'Обычная', en: 'Stock', price: 0, dy: 0 }, { id: 'low', ru: 'Заниженная', en: 'Lowered', price: 2500, dy: -2.6 },
+      { id: 'slam', ru: 'Лоурайдер', en: 'Slammed', price: 4000, dy: -4 }, { id: 'lift', ru: 'Лифт + большие колёса', en: 'Lifted + big wheels', price: 6000, dy: 3, lift: 1.4 }],
+    spoil: [{ id: 'none', ru: 'Без спойлера', en: 'None', price: 0 }, { id: 'lip', ru: 'Маленький', en: 'Lip', price: 1500 }, { id: 'gt', ru: 'Гоночное крыло', en: 'GT wing', price: 4000 }, { id: 'huge', ru: 'Огромное крыло', en: 'Huge wing', price: 7000 }],
+    neon: [{ id: 'none', ru: 'Нет', en: 'None', price: 0 }, { id: 'blue', ru: 'Синий', en: 'Blue', price: 3000, col: '#2979ff' }, { id: 'pink', ru: 'Розовый', en: 'Pink', price: 3000, col: '#ff4081' },
+      { id: 'green', ru: 'Зелёный', en: 'Green', price: 3000, col: '#00e676' }, { id: 'red', ru: 'Красный', en: 'Red', price: 3000, col: '#ff1744' }, { id: 'rainbow', ru: 'Радуга', en: 'Rainbow', price: 8000, col: '#ff0000', rainbow: 1 }],
+    tint: [{ id: 'none', ru: 'Прозрачные', en: 'Clear', price: 0, col: '#0f1922', op: .5 }, { id: 'dark', ru: 'Тёмные', en: 'Dark', price: 800, col: '#05080b', op: .78 },
+      { id: 'black', ru: 'Чёрные', en: 'Black', price: 1500, col: '#000000', op: .94 }, { id: 'blue', ru: 'Синие', en: 'Blue', price: 1500, col: '#0d47a1', op: .7 }],
+    stripe: [{ id: 'none', ru: 'Нет', en: 'None', price: 0 }, { id: 'white', ru: 'Белые', en: 'White', price: 1200, col: '#fafafa' }, { id: 'black', ru: 'Чёрные', en: 'Black', price: 1200, col: '#151515' },
+      { id: 'red', ru: 'Красные', en: 'Red', price: 1200, col: '#e53935' }, { id: 'gold', ru: 'Золотые', en: 'Gold', price: 2500, col: '#ffca28', metal: 1 }],
+  };
+  TUNE_SECS = [['rims', '🛞', TUNE.rims], ['tires', '✨', TUNE.tires], ['susp', '🔧', TUNE.susp], ['spoil', '🏁', TUNE.spoil], ['neon', '💡', TUNE.neon], ['tint', '🕶️', TUNE.tint], ['stripe', '〰️', TUNE.stripe]];
+  Object.entries({
+    ru: { shPaint: '🔧 Тюнинг-ателье', shPaintHint: 'Покраска, диски, светящиеся шины, подвеска, спойлер, неон — для машины: {car}', tnPaint: 'Покраска', tn_rims: 'Диски', tn_tires: 'Светящиеся шины', tn_susp: 'Подвеска', tn_spoil: 'Спойлер', tn_neon: 'Неон под машиной', tn_tint: 'Тонировка стёкол', tn_stripe: 'Гоночные полосы', tnOnlyCars: 'Диски, подвеску и неон можно ставить только на машины' },
+    en: { shPaint: '🔧 Tuning shop', shPaintHint: 'Paint, rims, glowing tires, suspension, spoiler, neon — for: {car}', tnPaint: 'Paint', tn_rims: 'Rims', tn_tires: 'Glowing tires', tn_susp: 'Suspension', tn_spoil: 'Spoiler', tn_neon: 'Underglow neon', tn_tint: 'Window tint', tn_stripe: 'Racing stripes', tnOnlyCars: 'Rims, suspension and neon are only for cars' },
+    uk: { shPaint: '🔧 Тюнінг-ательє', shPaintHint: 'Фарбування, диски, шини, що світяться, підвіска, спойлер, неон — для машини: {car}', tnPaint: 'Фарбування', tn_rims: 'Диски', tn_tires: 'Шини, що світяться', tn_susp: 'Підвіска', tn_spoil: 'Спойлер', tn_neon: 'Неон під машиною', tn_tint: 'Тонування', tn_stripe: 'Гоночні смуги', tnOnlyCars: 'Диски, підвіску й неон можна ставити лише на машини' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  if (!save.tune || typeof save.tune !== 'object') save.tune = {};
+  const isTunable = sp => !sp.kind;
+  const tuneOf = id => save.tune[id] || (save.tune[id] = {});
+  const tnName = o => o[LANG] || o.en || o.ru;
+  function tunePic(sec, o) {
+    if (sec === 'susp') return `<div class="tico">${{ std: '🚗', low: '🏎️', slam: '🛹', lift: '🛻' }[o.id]}</div>`;
+    if (sec === 'spoil') return `<div class="tico">${{ none: '🚫', lip: '➖', gt: '🏁', huge: '🛫' }[o.id]}</div>`;
+    if (!o.col) return `<div class="tico">🚫</div>`;
+    return `<div class="sw${o.glow || sec === 'tires' || sec === 'neon' ? ' glow' : ''}${o.rainbow ? ' rb' : ''}" style="background:${o.col};color:${o.col}"></div>`;
+  }
+  function glowTex() {
+    if (GLOWTX) return GLOWTX;
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    GLOWTX = new THREE.CanvasTexture(c); return GLOWTX;
+  }
+  function applyTune(m, sp) {
+    if (!TUNE || !m || !m.hubMat || !m.inner || !sp || sp.kind) return;
+    const T = save.tune[sp.id] || {}, get = sec => TUNE[sec].find(o => o.id === T[sec]) || TUNE[sec][0];
+    const drop = o => { o.parent && o.parent.remove(o); o.traverse(q => { if (q.geometry) q.geometry.dispose(); if (q.material && q.material !== m.dark && q.material !== m.paint) q.material.dispose(); }); };
+    if (m.tuneG) drop(m.tuneG); for (const o of m.tuneW || []) drop(o);
+    m.tuneG = new THREE.Group(); m.body.add(m.tuneG); m.tuneW = []; m.rainbow = [];
+    const W = m.W, c = m.cab, r = m.r, body = (m.carSpec || sp).body;
+    const add = (geo, mat, x, y, z, par = m.tuneG) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; par.add(o); return o; };
+    const topAt = x0 => { let best = 8; for (let i = 0; i < body.length; i++) { const a = body[i], b = body[(i + 1) % body.length]; if ((a[0] - x0) * (b[0] - x0) <= 0 && a[0] !== b[0]) { const y = a[1] + (b[1] - a[1]) * (x0 - a[0]) / (b[0] - a[0]); if (y > best) best = y; } } return best; };
+    const roofY = Math.max(c[2][1], c[3][1]);
+    // диски
+    const R = get('rims'); m.hubMat.color.set(R.col); m.hubMat.metalness = R.metal ?? .5; m.hubMat.roughness = R.rough ?? .3;
+    m.hubMat.emissive.set(R.glow ? R.col : '#000000'); m.hubMat.emissiveIntensity = R.glow ? 1.8 : 0; if (R.rainbow) m.rainbow.push(m.hubMat);
+    // светящиеся шины: кольца по бокам колёс
+    const TI = get('tires');
+    if (TI.col) {
+      const mat = new THREE.MeshStandardMaterial({ color: TI.col, emissive: TI.col, emissiveIntensity: 2.4, roughness: .3 }); if (TI.rainbow) m.rainbow.push(mat);
+      for (const w of m.wheels) for (const z of [-1.95, 1.95]) { const o = new THREE.Mesh(new THREE.TorusGeometry(r * .9, .42, 6, 28), mat); o.position.z = z; w.add(o); m.tuneW.push(o); }
+    }
+    // подвеска
+    const SU = get('susp'), k = SU.lift || 1;
+    m.pivots.forEach(pv => { pv.scale.setScalar(k); pv.position.y = r * k; });
+    m.body.position.y = SU.dy + (k - 1) * r;
+    // спойлер
+    const SP = get('spoil'), rx = Math.min(...body.map(p => p[0])) + 2.5, ry = topAt(rx + 1);
+    if (SP.id === 'lip') add(new THREE.BoxGeometry(4, 1, W - 2), m.dark, rx + 1, ry + .6, 0);
+    if (SP.id === 'gt' || SP.id === 'huge') {
+      const big = SP.id === 'huge', h = big ? 13 : 7;
+      add(new THREE.BoxGeometry(big ? 8 : 6, 1, W + (big ? 6 : 2)), SP.id === 'huge' ? m.paint : m.dark, rx + 1, ry + h, 0);
+      for (const z of [-W / 2 + 4, W / 2 - 4]) add(new THREE.BoxGeometry(1.6, h, 1.2), m.dark, rx + 1.5, ry + h / 2, z);
+      if (big) for (const z of [-1, 1]) add(new THREE.BoxGeometry(9, 5, .6), m.dark, rx + 1, ry + h + 1.5, z * (W / 2 + 3));
+    }
+    // неон снизу: светящееся пятно на земле и полоски под порогами
+    const NE = get('neon');
+    if (NE.col) {
+      const gm = new THREE.MeshBasicMaterial({ color: NE.col, map: glowTex(), transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false });
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(64, W + 26).rotateX(-Math.PI / 2), gm); pl.position.y = .8; pl.renderOrder = 2; m.inner.add(pl); m.tuneW.push(pl);
+      const sm = new THREE.MeshStandardMaterial({ color: NE.col, emissive: NE.col, emissiveIntensity: 3 });
+      for (const z of [-1, 1]) add(new THREE.BoxGeometry(36, .8, .8), sm, 0, 2.6, z * (W / 2 - 1.5));
+      if (NE.rainbow) m.rainbow.push(gm, sm);
+    }
+    // тонировка
+    const TN = get('tint'); m.glass.color.set(TN.col); m.glass.opacity = TN.op;
+    // гоночные полосы: капот, крыша, багажник
+    const ST = get('stripe');
+    if (ST.col) {
+      const sm = new THREE.MeshStandardMaterial({ color: ST.col, roughness: .35, metalness: ST.metal ? .9 : .1 });
+      const fx = Math.max(...c.map(p => p[0])), bx = Math.min(...c.map(p => p[0])), front = Math.max(...body.map(p => p[0])), back = Math.min(...body.map(p => p[0]));
+      for (const z of [-2.8, 2.8]) {
+        const hx = (fx + front) / 2, hl = front - fx - 2; if (hl > 2) add(new THREE.BoxGeometry(hl, .4, 2.4), sm, hx, topAt(hx) + .25, z);
+        add(new THREE.BoxGeometry(Math.abs(c[2][0] - c[3][0]) + 1, .4, 2.4), sm, (c[2][0] + c[3][0]) / 2, roofY + 2.05, z);
+        const tx = (bx + back) / 2, tl = bx - back - 2; if (tl > 2) add(new THREE.BoxGeometry(tl, .4, 2.4), sm, tx, topAt(tx) + .25, z);
+      }
+    }
+  }
+  function tuneAnim(m, now) {
+    if (!m || !m.rainbow || !m.rainbow.length) return;
+    const h = (now / 1000 * .22) % 1;
+    for (const mat of m.rainbow) { mat.color.setHSL(h, 1, .55); if (mat.emissive) mat.emissive.setHSL(h, 1, .5); }
+  }
+  // живая машина в магазине: крутится, сразу видно покраску и тюнинг
+  function tunePreview(on) {
+    if (!on) { if (PV) PV.on = false; return; }
+    const host = document.getElementById('tprev'); if (!host) return;
+    if (!PV) {
+      const r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+      const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight('#ffffff', '#445566', 1.5)); const dl = new THREE.DirectionalLight('#ffffff', 2.4); dl.position.set(-90000 + 40, 80, -90000 + 60); dl.target.position.set(-90000, 0, -90000); sc.add(dl, dl.target);   // далеко от города: там нет изгиба дорог
+      const fl = new THREE.Mesh(new THREE.CircleGeometry(70, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#273140', roughness: .55, metalness: .25 })); fl.position.set(-90000, 0, -90000); sc.add(fl);
+      PV = { r, sc, cam: new THREE.PerspectiveCamera(30, 2, 1, 2000), m: null, on: false, ang: .6, host: null };
+    }
+    PV.host = host; host.appendChild(PV.r.domElement);
+    if (PV.m) { PV.sc.remove(PV.m.root); PV.m.root.traverse(q => { if (q.geometry) q.geometry.dispose(); }); }
+    PV.m = buildVehicle(spec); if (PV.m.driver) PV.m.driver.visible = false;
+    if (PV.m.paint) PV.m.paint.color.set(save.paint[spec.id] || spec.color);
+    applyTune(PV.m, spec); PV.m.root.position.set(-90000, 0, -90000); PV.sc.add(PV.m.root);
+    const k = isAirSpec(spec) ? (spec.kind === 'heli' ? 1.7 : 2.2) : isBoatSpec(spec) ? Math.max(1.2, (spec.colL || 46) / 40) : spec.kind === 'moto' ? .9 : 1;
+    PV.cam.position.set(-90000, 40 * k, -90000 + 112 * k); PV.cam.lookAt(-90000, 12 * k, -90000);
+    if (PV.on) return; PV.on = true;
+    const loop = () => {
+      if (!PV.on || !shopOpen) { PV.on = false; return; }
+      const w = PV.host.clientWidth, h = PV.host.clientHeight;
+      if (w && h && (PV.w !== w || PV.h !== h)) { PV.w = w; PV.h = h; PV.r.setSize(w, h, false); PV.cam.aspect = w / h; PV.cam.updateProjectionMatrix(); }
+      PV.ang += .012; PV.m.root.rotation.y = PV.ang; tuneAnim(PV.m, performance.now());
+      PV.r.render(PV.sc, PV.cam); requestAnimationFrame(loop);
+    };
+    loop();
+  }
   function applyPaint() { if (player && player.paint) player.paint.color.set((save.paint && save.paint[spec.id]) || spec.color); }
-  applyOutfit(); applyPaint();
+  applyOutfit(); applyPaint(); applyTune(player, spec);
   function bedOf(hm) { const b = hm && hm.furn.find(f => f[5] === 'bed'); return b && [b[0] + b[2] / 2, b[1] + b[3] / 2]; }
   function nearBed() { if (!car.onFoot || !HOME) return false; const b = bedOf(HOME); return !!b && Math.hypot(car.x - b[0], car.y - b[1]) < 50 && (car.z || 0) < 20; }
   function shopHere() {
@@ -10095,7 +10233,7 @@ vec3 cwarp( vec3 p ) {
     held.clear(); touchHeld.clear(); refreshKeys();
     renderShop(); shopEl.style.display = 'flex';
   }
-  function closeShop() { shopOpen = false; shopEl.style.display = 'none'; if (!menuOpen) canvas.focus(); }
+  function closeShop() { tunePreview(false); shopOpen = false; shopEl.style.display = 'none'; if (!menuOpen) canvas.focus(); }
   window.__shopOpen = () => shopOpen; window.__closeShop = closeShop;
   document.getElementById('sClose').addEventListener('click', closeShop);
   function renderShop() {
@@ -10119,15 +10257,29 @@ vec3 cwarp( vec3 p ) {
       html = `<h4>👕 ${esc(t('shShirts'))}</h4>` + SHOP_SHIRTS.map((c, i) => item(`<div class="sw" style="background:${c}"></div>`, '', SHIRT_PRICE, 'shirt:' + i, (save.outfit.shirt || '#c62828') === c)).join('');
       html += `<h4>🧢 ${esc(t('shCaps'))}</h4>` + CAPS.map((c, i) => item(`<div class="sw" style="background:${c}"></div>`, '', CAP_PRICE, 'cap:' + i, (save.outfit.cap || '#ffd54f') === c)).join('');
     } else {
-      const cur = save.paint[spec.id];
-      html = item(`<div class="sw" style="background:${spec.color}"></div>`, t('shFactory'), 0, 'paint:-1', !cur);
+      const cur = save.paint[spec.id], tunable = isTunable(spec);
+      html = `<h4>🎨 ${esc(t('tnPaint'))}</h4>`; document.getElementById('tprevName').textContent = '🔄 ' + carName(spec);
+      html += item(`<div class="sw" style="background:${spec.color}"></div>`, t('shFactory'), 0, 'paint:-1', !cur);
       html += PAINTS.map((c, i) => item(`<div class="sw" style="background:${c}"></div>`, '', PAINT_PRICE, 'paint:' + i, cur === c)).join('');
+      if (tunable) {
+        const T = tuneOf(spec.id);
+        for (const [sec, ico, list] of TUNE_SECS) {
+          html += `<h4>${ico} ${esc(t('tn_' + sec))}</h4>`;
+          html += list.map((o, i) => item(tunePic(sec, o), tnName(o), o.price, 'tune:' + sec + ':' + i, (T[sec] || list[0].id) === o.id)).join('');
+        }
+      } else html += `<h4>🔧 ${esc(t('tnOnlyCars'))}</h4>`;
     }
     shopItemsEl.innerHTML = html;
+    document.getElementById('tprev').style.display = shopKind === 'paint' ? '' : 'none';
+    if (shopKind === 'paint') tunePreview(true); else tunePreview(false);
   }
   shopItemsEl.addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
-    const [kind, si] = b.dataset.act.split(':'), i = +si;
+    const [kind, si, si2] = b.dataset.act.split(':'), i = +si;
+    if (kind === 'tune') {                                     // тюнинг: диски, шины, подвеска, спойлер, неон, тонировка, полосы
+      const o = TUNE[si][+si2]; if (save.money < o.price) { showMsg(t('shNoMoney'), 2200); return; }
+      save.money -= o.price; tuneOf(spec.id)[si] = o.id; applyTune(player, spec); showMsg('🔧 ' + t('shDone'), 1500); persist(); renderShop(); return;
+    }
     if (kind === 'gun' || kind === 'ammo') {                   // оружейный магазин
       if (kind === 'ammo') { buyAmmo(si); renderShop(); return; }
       const W = WEAPONS[si], price = W.price;
@@ -11252,6 +11404,7 @@ vec3 cwarp( vec3 p ) {
     player.body.rotation.x = spec.kind === 'moto' ? 0 : roll;
     player.body.rotation.z = pitch;
     for (const w of player.wheels) w.rotation.z -= curFwd * dt / player.r;
+    tuneAnim(player, performance.now());
     for (const pv of player.pivots) if (pv.position.x > 0) pv.rotation.y = -car.steer * .5;
     player.tailMat.emissiveIntensity = (keys.down || keys.brake) ? 2.5 : .3;
 
