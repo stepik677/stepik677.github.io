@@ -1399,7 +1399,7 @@ vec3 cwarp( vec3 p ) {
   const WM_MOUNTS = [[74, 35, 95, 28, 420, 2.2], [80, 33, 98, 33, 240, 4], [-78, 8, -75, -15, 300, 1.5], [-75, -15, -70, -35, 340, 1.5], [-70, -35, -72, -52, 220, 1.3],
     [-105, 35, -115, 48, 250, 2.5], [-115, 48, -132, 60, 230, 2.5], [6, 45.5, 15, 47, 220, 1], [40, 43.5, 48, 41.5, 200, .9], [59, 50, 61, 68, 110, 1.2], [-8, 31, 8, 35, 140, 1.2],
     [38, 9, 39, 13, 150, 2.5], [45, 35, 56, 28, 140, 1.3], [70, 42, 88, 43, 220, 1.6], [146, -38, 152, -26, 110, 1.4], [8, 60, 18, 68, 140, 1.4], [-84, 34, -72, 43, 45, 1.3]];
-  let WM_CITIES = [];                                              // заполняется ниже (нужны для ровных площадок под города)
+  let WM_CITIES = [], WM_BASES = [];                               // WM_BASES — военные базы сильных армий                                              // заполняется ниже (нужны для ровных площадок под города)
   function worldH(x, y) {
     const m = wmLand(x, y);
     let h;
@@ -1412,7 +1412,8 @@ vec3 cwarp( vec3 p ) {
       if (d2 < 9 * sg * sg) h += k * H * 2.6 * Math.exp(-d2 / (2 * sg * sg)) * (.75 + .25 * Math.sin(x * .013) * Math.cos(y * .011));
     }
     }
-    for (const C of WM_CITIES) { if (Math.abs(x - C.x) > 1500 || Math.abs(y - C.y) > 1500) continue; const dd = Math.hypot(x - C.x, y - C.y); if (dd < 1500) { const q = dd < 1200 ? 1 : 1 - (dd - 1200) / 300; h = h * (1 - q) + C.h * q; } }   // ровная площадка под город (и на берегу тоже)
+    for (const C of WM_CITIES) { if (Math.abs(x - C.x) > 1500 || Math.abs(y - C.y) > 1500) continue; const dd = Math.hypot(x - C.x, y - C.y); if (dd < 1500) { const q = dd < 1200 ? 1 : 1 - (dd - 1200) / 300; h = h * (1 - q) + C.h * q; } }
+    for (const B of WM_BASES) { const dd = Math.max(Math.abs(x - B.x), Math.abs(y - B.y)); if (dd < B.R + 700) { const q = dd < B.R + 250 ? 1 : 1 - (dd - B.R - 250) / 450; h = h * (1 - q) + B.h * q; } }   // ровная площадка под город (и на берегу тоже)
     return h;
   }
   const WM_SNOWY = new Set(['Russia', 'Canada', 'Greenland', 'Iceland', 'Norway', 'Sweden', 'Finland', 'Antarctica']);
@@ -1435,6 +1436,7 @@ vec3 cwarp( vec3 p ) {
   function urbanAt(x, y, h) {                                       // здесь стоят кварталы (вся суша страны, кроме гор, тундры и наших старых мест)
     if (h < 8 || h > 650 || oldW(x, y) > .25) return false;
     const lat = wmLat(y); if (lat > 68 || lat < -48) return false;
+    for (const B of WM_BASES) if (Math.abs(B.x - x) < B.R + 450 && Math.abs(B.y - y) < B.R + 450) return false;   // военная база
     for (const C of WM_CITIES) if (Math.abs(C.x - x) < 1700 && Math.abs(C.y - y) < 1700) return false;   // у знаменитых городов свой центр
     if (window.__roadNear?.(x, y)) return false;                   // междугородние дороги не застраиваем
     const n = Math.sin(x * .00031 + 1.7) * Math.cos(y * .00027 + .4) + .6 * Math.sin(x * .0011 - y * .0009);
@@ -1493,6 +1495,45 @@ vec3 cwarp( vec3 p ) {
     }
     for (const C of tmp) { let hh = 0; for (let k = 0; k < 9; k++) hh = Math.max(hh, worldH(C.x + (k % 3 - 1) * 500, C.y + (Math.floor(k / 3) - 1) * 500)); C.h = Math.max(10, Math.min(hh, 420)); }
     WM_CITIES = tmp; }
+  // ---------- военные базы: у стран с сильной армией; чем сильнее армия, тем больше баз и техники ----------
+  const WM_MIL = { 'United States of America': 3, 'Russia': 3, 'China': 3, 'India': 2, 'United Kingdom': 2, 'France': 2, 'South Korea': 2, 'Turkey': 2, 'Israel': 2, 'Pakistan': 2, 'Japan': 2,
+    'Iran': 1, 'Egypt': 1, 'Brazil': 1, 'Germany': 1, 'Italy': 1, 'Ukraine': 1, 'Saudi Arabia': 1, 'Australia': 1, 'North Korea': 1, 'Indonesia': 1, 'Poland': 1, 'Spain': 1, 'Canada': 1, 'Mexico': 1, 'Argentina': 1 };
+  {
+    const roadP = [];                                                // примерный путь междугородних дорог (та же формула, что ниже) — базы на дороги не ставим
+    const pairs = new Set();
+    for (const A of WM_CITIES) for (const [B, d] of WM_CITIES.filter(B => B !== A).map(B => [B, Math.hypot(B.x - A.x, B.y - A.y)]).sort((p, q) => p[1] - q[1]).slice(0, 3)) {
+      if (d > 90000) continue; const key = [A.name, B.name].sort().join('|'); if (pairs.has(key)) continue; pairs.add(key);
+      const nx = -(B.y - A.y) / d, ny = (B.x - A.x) / d, bend = (Math.sin(A.x * .001 + B.y * .001) * .12) * d;
+      for (let u = 0; u <= 1.0001; u += 400 / d) { const e = 4 * u * (1 - u); roadP.push([A.x + (B.x - A.x) * u + nx * bend * e + nx * Math.sin(u * Math.PI * 6) * 220 * e, A.y + (B.y - A.y) * u + ny * bend * e + ny * Math.sin(u * Math.PI * 6) * 220 * e]); }
+    }
+    const cand = {};
+    for (let lat = -45; lat <= 64; lat += .4) for (let lon = -170; lon <= 179; lon += .4) {
+      const x = wmX(lon), y = wmY(lat), id = wmCountry(x, y); if (!id) continue;
+      const nm = WM.names[id - 1]; if (!WM_MIL[nm] || oldW(x, y) > 0) continue;
+      let dc = 1e9; for (const C of WM_CITIES) { const d = Math.hypot(C.x - x, C.y - y); if (d < dc) dc = d; }
+      (cand[nm] = cand[nm] || []).push([x, y, dc]);
+    }
+    for (const [nm, tier] of Object.entries(WM_MIL)) {
+      const L = cand[nm]; if (!L) continue;
+      const R = [0, 1000, 1250, 1550][tier], want = tier, id = WM.names.indexOf(nm) + 1;
+      L.sort((p, q) => Math.abs(p[2] - 9000) - Math.abs(q[2] - 9000));
+      const got = [];
+      for (const [x, y, dc] of L) {
+        if (got.length >= want) break;
+        if (dc < R + 4500 || got.some(g => Math.hypot(g.x - x, g.y - y) < 30000)) continue;
+        if (roadP.some(([px, py]) => Math.abs(px - x) < R + 900 && Math.abs(py - y) < R + 900)) continue;
+        if (Math.abs(y + 900) < R + 900 && x < 25000) continue;     // дорога-насыпь из Петербурга
+        let ok = true, hmin = 1e9, hmax = -1e9;
+        for (let a = -1; a <= 1 && ok; a++) for (let b = -1; b <= 1 && ok; b++) {
+          const px = x + a * (R + 400), py = y + b * (R + 400); if (wmCountry(px, py) !== id || oldW(px, py) > 0) { ok = false; break; }
+          const h = worldH(px, py); hmin = Math.min(hmin, h); hmax = Math.max(hmax, h);
+        }
+        if (!ok || hmin < 14 || hmax > 420 || hmax - hmin > 160) continue;
+        got.push({ x, y, R, tier, nm, h: Math.max(16, (hmin + hmax) / 2), id: WM_BASES.length + got.length });
+      }
+      WM_BASES.push(...got);
+    }
+  }
   function baseH(x, y) {                                      // наш остров (Санкт-Петербург) внутри карты мира
     if (x > -300 && y > -300 && x < WORLD + 300 && y < WORLD + 300) return 0;
     const w = oldW(x, y);
@@ -3077,6 +3118,61 @@ vec3 cwarp( vec3 p ) {
       color: '#1e40af', accent: '#0b1120', max: 565, accel: 442, turn: 2.0, grip: 14, width: 23.5, wheelR: 5, wheelX: 14.5,
       body: [[-23, 3], [23, 3], [23.8, 7], [14, 10], [-18, 11.5], [-23, 9.5]],
       cabin: [[-12, 11], [10, 9.8], [-1, 17.5], [-10, 17]], head: 7.5, tail: 9, wing: true },
+    // --- машины разных стран: ездят у себя на родине, продаются в гараже ---
+    { id: 'nat_texas', nat: 'United States of America', name: 'Пикап «Техас» 🇺🇸', desc: 'Огромный американский пикап — кузов, мощь и рёв мотора.', price: 3500,
+      color: '#b71c1c', max: 372, accel: 262, turn: 1.7, grip: 12, width: 25, wheelR: 6.2, wheelX: 14.5,
+      body: [[-26, 4], [26, 4], [26.5, 11], [23, 14], [-26, 14], [-26.5, 11]], cabin: [[-3, 14], [12, 14], [8, 24], [-3, 24]], head: 11, tail: 12 },
+    { id: 'nat_brodway', nat: 'United States of America', name: 'Лимузин «Бродвей» 🇺🇸', desc: 'Длинный чёрный лимузин для звёзд Голливуда.', price: 9000,
+      color: '#151515', accent: '#c0c0c0', max: 400, accel: 250, turn: 1.5, grip: 12, width: 24, wheelR: 5, wheelX: 14.5,
+      body: [[-30, 3.5], [30, 3.5], [30.5, 9.5], [27, 13], [-28, 13.5], [-30.5, 10]], cabin: [[-20, 13], [14, 13], [8, 21], [-16, 21]], head: 10.5, tail: 11 },
+    { id: 'nat_mustang', nat: 'United States of America', name: 'Маслкар «Мустанг-Х» 🇺🇸', desc: 'Американский маслкар с двумя полосами по капоту.', price: 6500,
+      color: '#1565c0', stripes: '#ffffff', max: 480, accel: 360, turn: 1.8, grip: 12, width: 23, wheelR: 5, wheelX: 14.5,
+      body: [[-24, 3.5], [24, 3.5], [24.5, 11], [21, 13.5], [-23, 13.5], [-24.5, 11]], cabin: [[-13, 13.5], [6, 13.5], [1, 20], [-10, 20]], head: 11, tail: 11.5, scoop: true },
+    { id: 'nat_taiga', nat: 'Russia', name: 'Седан «Тайга» 🇷🇺', desc: 'Крепкий российский седан: не боится ни снега, ни ям.', price: 1200,
+      color: '#eceff1', max: 330, accel: 230, turn: 1.8, grip: 12, width: 22, wheelR: 4.8, wheelX: 14.5,
+      body: [[-23, 3.5], [23, 3.5], [23.5, 9.5], [20, 13], [-21, 13.5], [-23.5, 10]], cabin: [[-14, 13], [9, 13], [3, 21], [-10, 21]], head: 10.5, tail: 11 },
+    { id: 'nat_medved', nat: 'Russia', name: 'Внедорожник «Медведь» 🇷🇺', desc: 'Российский вездеход: проедет по любому бездорожью.', price: 4000,
+      color: '#556b2f', max: 360, accel: 280, turn: 1.7, grip: 13, width: 24, wheelR: 6.4, wheelX: 14.5,
+      body: [[-23, 5], [23, 5], [23.5, 13], [21, 16], [-22.5, 16], [-23.5, 13]], cabin: [[-20, 16], [11, 16], [7, 26], [-20, 26]], head: 13, tail: 13 },
+    { id: 'nat_pampa', nat: 'Argentina', name: 'Купе «Пампа» 🇦🇷', desc: 'Аргентинское спортивное купе цвета неба над Буэнос-Айресом.', price: 4500,
+      color: '#64b5f6', stripes: '#ffffff', max: 440, accel: 330, turn: 2.0, grip: 13, width: 23, wheelR: 4.8, wheelX: 14.5,
+      body: [[-23, 3], [23, 3], [23.8, 7], [14, 10.5], [-19, 11.5], [-23, 10]], cabin: [[-12, 11], [9, 10.2], [-1, 17], [-10, 17]], head: 8, tail: 9.5, spoiler: true },
+    { id: 'nat_gaucho', nat: 'Argentina', name: 'Пикап «Гаучо» 🇦🇷', desc: 'Рабочий пикап аргентинских ковбоев.', price: 2500,
+      color: '#8d6e63', max: 345, accel: 240, turn: 1.7, grip: 12, width: 25, wheelR: 6, wheelX: 14.5,
+      body: [[-26, 4], [26, 4], [26.5, 11], [23, 14], [-26, 14], [-26.5, 11]], cabin: [[-3, 14], [12, 14], [8, 24], [-3, 24]], head: 11, tail: 12 },
+    { id: 'nat_kenguru', nat: 'Australia', name: 'Ют «Кенгуру» 🇦🇺', desc: 'Австралийский ют: наполовину легковушка, наполовину пикап.', price: 3800,
+      color: '#ff8f00', max: 420, accel: 320, turn: 1.9, grip: 12, width: 23, wheelR: 5, wheelX: 14.5,
+      body: [[-25, 3.5], [25, 3.5], [25.5, 9.5], [22, 12.5], [-25, 12.5], [-25.5, 10]], cabin: [[-2, 12.5], [12, 12.5], [7, 21], [-2, 21]], head: 10, tail: 11 },
+    { id: 'nat_outback', nat: 'Australia', name: 'Вездеход «Аутбэк» 🇦🇺', desc: 'Для пустыни, песка и кенгуру на дороге.', price: 5000,
+      color: '#d7ccc8', max: 380, accel: 290, turn: 1.7, grip: 13, width: 24, wheelR: 6.4, wheelX: 14.5,
+      body: [[-23, 5], [23, 5], [23.5, 13], [21, 16], [-22.5, 16], [-23.5, 13]], cabin: [[-20, 16], [11, 16], [7, 26], [-20, 26]], head: 13, tail: 13 },
+    { id: 'nat_sakura', nat: 'Japan', name: 'Кей-кар «Сакура» 🇯🇵', desc: 'Крошечная японская коробочка — паркуется где угодно.', price: 1500,
+      color: '#f8bbd0', max: 300, accel: 260, turn: 2.3, grip: 13, width: 20, wheelR: 4.2, wheelX: 14.5,
+      body: [[-18, 4], [18, 4], [18.5, 11], [17, 13], [-18, 13], [-18.5, 11]], cabin: [[-17, 13], [15, 13], [13, 25], [-17, 25]], head: 9, tail: 10 },
+    { id: 'nat_drift', nat: 'Japan', name: 'Дрифт-купе «Токио» 🇯🇵', desc: 'Японское купе для дрифта по ночным улицам.', price: 6000,
+      color: '#fafafa', stripes: '#d50000', max: 470, accel: 370, turn: 2.2, grip: 11, width: 23, wheelR: 4.8, wheelX: 14.5,
+      body: [[-23, 3], [23, 3], [23.8, 7], [14, 10.5], [-19, 11.5], [-23, 10]], cabin: [[-12, 11], [9, 10.2], [-1, 17], [-10, 17]], head: 8, tail: 9.5, spoiler: true },
+    { id: 'nat_autobahn', nat: 'Germany', name: 'Седан «Автобан» 🇩🇪', desc: 'Немецкий седан: быстрый и точный, как часы.', price: 7000,
+      color: '#37474f', max: 500, accel: 370, turn: 2.0, grip: 14, width: 22, wheelR: 4.8, wheelX: 14.5,
+      body: [[-23, 3.5], [23, 3.5], [23.5, 9.5], [20, 13], [-21, 13.5], [-23.5, 10]], cabin: [[-14, 13], [9, 13], [3, 21], [-10, 21]], head: 10.5, tail: 11 },
+    { id: 'nat_london', nat: 'United Kingdom', name: 'Такси «Лондон» 🇬🇧', desc: 'Знаменитое чёрное английское такси.', price: 2000,
+      color: '#212121', max: 320, accel: 230, turn: 2.1, grip: 12, width: 22, wheelR: 4.8, wheelX: 14.5,
+      body: [[-22, 4], [22, 4], [23, 11], [19, 14], [-21, 14], [-22.5, 11]], cabin: [[-17, 14], [10, 14], [6, 27], [-15, 27]], head: 11, tail: 11 },
+    { id: 'nat_panda', nat: 'China', name: 'Электрокар «Панда» 🇨🇳', desc: 'Тихий китайский электромобиль.', price: 2200,
+      color: '#ffffff', accent: '#212121', max: 350, accel: 330, turn: 2.1, grip: 13, width: 21, wheelR: 4.4, wheelX: 14.5,
+      body: [[-18, 4], [18, 4], [18.5, 11], [17, 13], [-18, 13], [-18.5, 11]], cabin: [[-17, 13], [15, 13], [13, 25], [-17, 25]], head: 9, tail: 10 },
+    { id: 'nat_mumbai', nat: 'India', name: 'Хэтчбек «Мумбаи» 🇮🇳', desc: 'Маленький индийский хэтчбек для узких улиц.', price: 900,
+      color: '#ff7043', max: 300, accel: 220, turn: 2.1, grip: 12, width: 21, wheelR: 4.4, wheelX: 14.5,
+      body: [[-23, 3.5], [23, 3.5], [23.5, 10], [21, 13], [-22, 13], [-23.5, 10]], cabin: [[-15, 13], [10, 13], [5, 21.5], [-13, 21.5]], head: 10, tail: 11 },
+    { id: 'nat_samba', nat: 'Brazil', name: 'Седан «Самба» 🇧🇷', desc: 'Весёлый бразильский седан цвета флага.', price: 1800,
+      color: '#2e7d32', stripes: '#fdd835', max: 340, accel: 250, turn: 1.9, grip: 12, width: 22, wheelR: 4.8, wheelX: 14.5,
+      body: [[-23, 3.5], [23, 3.5], [23.5, 9.5], [20, 13], [-21, 13.5], [-23.5, 10]], cabin: [[-14, 13], [9, 13], [3, 21], [-10, 21]], head: 10.5, tail: 11 },
+    { id: 'nat_paris', nat: 'France', name: 'Ситикар «Париж» 🇫🇷', desc: 'Изящная французская малолитражка.', price: 2400,
+      color: '#1e88e5', max: 360, accel: 270, turn: 2.1, grip: 13, width: 21, wheelR: 4.5, wheelX: 14.5,
+      body: [[-23, 3.5], [23, 3.5], [23.5, 10], [21, 13], [-22, 13], [-23.5, 10]], cabin: [[-15, 13], [10, 13], [5, 21.5], [-13, 21.5]], head: 10, tail: 11 },
+    { id: 'nat_roma', nat: 'Italy', name: 'Купе «Рома» 🇮🇹', desc: 'Итальянская красная стрела.', price: 8000,
+      color: '#d50000', max: 520, accel: 400, turn: 2.1, grip: 14, width: 23, wheelR: 4.8, wheelX: 14.5,
+      body: [[-23, 3], [23, 3], [23.8, 7], [14, 10.5], [-19, 11.5], [-23, 10]], cabin: [[-12, 11], [9, 10.2], [-1, 17], [-10, 17]], head: 8, tail: 9.5, spoiler: true },
     // --- секретные машины: награды за миссии ---
     { id: 'kometa', secret: true, hidden: true, flycar: true, name: 'Электро-родстер «Комета»', desc: 'Летающая машина! На скорости зажми ✋ (ручник) — и она взлетит.', price: 0,
       color: '#c62828', max: 540, accel: 470, turn: 2.1, grip: 14, width: 22, wheelR: 4.6, wheelX: 14.5,
@@ -5928,7 +6024,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < 170; k++) {
         const x = x0 + (rnd() - .5) * CH, y = y0 + (rnd() - .5) * CH, h = terrainH(x, y);
         if (urbanAt(x, y, h)) continue;                               // в кварталах деревьев нет — там дома
-        if (h < 9 || h > 700 || oldW(x, y) > .3 || WM_CITIES.some(C => Math.abs(C.x - x) < 1600 && Math.abs(C.y - y) < 1600) || window.__roadNear?.(x, y)) continue;
+        if (h < 9 || h > 700 || oldW(x, y) > .3 || WM_BASES.some(B => Math.abs(B.x - x) < B.R + 300 && Math.abs(B.y - y) < B.R + 300) || WM_CITIES.some(C => Math.abs(C.x - x) < 1600 && Math.abs(C.y - y) < 1600) || window.__roadNear?.(x, y)) continue;
         const tint = worldTint(x, y, h, .5); if (tint === '#8a7f63' || tint === '#e3cf98' || tint === '#7d776c' || tint === '#dcc38a' || tint === '#cfb47b') continue;
         const snowy = tint === '#f4f6f8' || tint === '#e6ebef'; if (snowy && wmLat(y) > 70) continue;
         (snowy ? pines : leafy).push([x, h, y, 1.4 + rnd() * 1.2, rnd()]);
@@ -8130,13 +8226,21 @@ vec3 cwarp( vec3 p ) {
     const tryIt = (kind, obj, x, y, z, r) => { const d = Math.hypot(car.x - x, car.y - y); if (d < r && Math.abs((car.z || 0) - (z || 0)) < 30 && (!best || d < best.d)) best = { kind, obj, d }; };
     for (const pv of parkedVeh) if (!pv.locked) tryIt('parked', pv, pv.x, pv.y, pv.z, isAirSpec(pv.spec) ? 60 : 45);
     for (const tc of traffic) if (!(tc.crash > 0) && !(tc.dead > 0) && (tc.v < 90 || tc.halt)) tryIt('traffic', tc, tc.x, tc.y, tc.z, 42);
+    for (const o of window.__wtCars?.() || []) tryIt('wtraffic', o, o.x, o.y, o.z, 44);
     for (const c of chase.cops) if (c.mode !== 'drive' && !c.blown) tryIt('cop', c, c.x, c.y, c.z, 44);
     if (save.friends.on) for (const f of friends) if (f.onFoot || Math.abs(f.v) < 50) tryIt('friend', f, f.x, f.y, f.z, 44);
     return best;
   }
-  const stealName = st => st.kind === 'parked' ? carName(st.obj.spec) : st.kind === 'cop' ? t('stolenPolice') : st.kind === 'friend' ? t('friendCar', { n: frName(st.obj) }) : t('stolenCar');
+  const stealName = st => st.kind === 'parked' ? carName(st.obj.spec) : st.kind === 'wtraffic' ? (st.obj.c.spec.nat ? carName(st.obj.c.spec) : st.obj.c.police ? t('stolenPolice') : t('stolenCar')) : st.kind === 'cop' ? t('stolenPolice') : st.kind === 'friend' ? t('friendCar', { n: frName(st.obj) }) : t('stolenCar');
   function doSteal(st) {
     if (st.kind === 'parked') { stealVehicle(st.obj); return; }
+    if (st.kind === 'wtraffic') {                              // машина на улице другой страны
+      const o = st.obj, r = window.__wtTake(o); if (!r) return;
+      takeVehicle(r.sp, r.m, o.x, o.y, o.z, r.angle);
+      if (r.police) { addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, wanted + 1)] - heat)); showMsg(t('jackPolice'), 2600); }
+      else { showMsg(t('jackRun'), 2000); if (Math.random() < .35) addWanted(1); }
+      return;
+    }
     if (st.kind === 'traffic') {
       const tc = st.obj, x = tc.x, y = tc.y, a = tc.h;
       const sp = { ...CARS.find(c => c.id === (tc.van ? 'bizon' : 'sedan')), id: 'stolen-car', hidden: true, color: tc.color, stripes: null, name: t('stolenCar'), desc: '' };
@@ -11276,6 +11380,7 @@ vec3 cwarp( vec3 p ) {
       gwGiant: 'by the road to Giant Mountain', gwWcity: 'by the road to Gorograd', gwBehindVillage: 'past the lake village', gwCoastSouth: 'by the south coast highway',
       wpGoldAk: 'Golden AK', wpMinigun: 'Minigun', wpLaser: 'Laser rifle', wpThunder: '“Thunder” grenade launcher' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  Object.assign(I18N.en.cars || {}, {"nat_texas": ["Pickup “Texas” 🇺🇸", "A huge American pickup — cargo bed, power and a roaring engine."], "nat_brodway": ["Limo “Broadway” 🇺🇸", "A long black limousine for Hollywood stars."], "nat_mustang": ["Muscle car “Stallion X” 🇺🇸", "An American muscle car with twin stripes on the hood."], "nat_taiga": ["Sedan “Taiga” 🇷🇺", "A tough Russian sedan: not afraid of snow or potholes."], "nat_medved": ["4×4 “Bear” 🇷🇺", "A Russian off-roader: goes through any mud."], "nat_pampa": ["Coupe “Pampa” 🇦🇷", "An Argentine sports coupe the color of the Buenos Aires sky."], "nat_gaucho": ["Pickup “Gaucho” 🇦🇷", "A workhorse pickup of Argentine cowboys."], "nat_kenguru": ["Ute “Kangaroo” 🇦🇺", "An Australian ute: half car, half pickup."], "nat_outback": ["Off-roader “Outback” 🇦🇺", "For desert, sand and kangaroos on the road."], "nat_sakura": ["Kei car “Sakura” 🇯🇵", "A tiny Japanese box — parks anywhere."], "nat_drift": ["Drift coupe “Tokyo” 🇯🇵", "A Japanese coupe for drifting through night streets."], "nat_autobahn": ["Sedan “Autobahn” 🇩🇪", "A German sedan: fast and precise like a clock."], "nat_london": ["Cab “London” 🇬🇧", "The famous black English taxi."], "nat_panda": ["E-car “Panda” 🇨🇳", "A quiet Chinese electric car."], "nat_mumbai": ["Hatchback “Mumbai” 🇮🇳", "A small Indian hatchback for narrow streets."], "nat_samba": ["Sedan “Samba” 🇧🇷", "A cheerful Brazilian sedan in flag colors."], "nat_paris": ["City car “Paris” 🇫🇷", "An elegant little French car."], "nat_roma": ["Coupe “Roma” 🇮🇹", "An Italian red arrow."]});
   Object.assign(I18N.en.cars || {}, { f1red: ['F1 car “Red Arrow”', 'A real racing car: 300 km/h and corners like it is on rails.'], f1silver: ['F1 car “Silver Bullet”', 'The champions’ silver car: 300 km/h, best acceleration.'], f1blue: ['F1 car “Blue Lightning”', 'Blue racing car: 300 km/h and the sharpest steering.'] });
   Object.assign(I18N.en.cars || {}, { prizrak: ['“Phantom” stealth hypercar', 'Black as night and the fastest on the island. Hidden in a secret garage.'], zoloto: ['“Bullion” golden supercar', 'Made of gold! Found in a secret garage past the desert.'],
     vulkan: ['“Volcano” muscle car', 'A fiery muscle car with a rocket booster: press 👊 (Q / 4)!'], feniks: ['Flying “Phoenix”', 'The second flying car! At speed hold ✋ (handbrake) to take off.'] });
@@ -11369,6 +11474,9 @@ vec3 cwarp( vec3 p ) {
   }
   // ================== Материк «Карта мира»: города, достопримечательности и жители ==================
   {
+    Object.entries({ ru: { wbName: 'Военная база', wbWarn: '⚠️ Военная база! Посторонним вход запрещён. Уходи, иначе поднимут тревогу!', wbAlarm: '🚨 Тревога на военной базе! Солдаты и танки открыли огонь!' },
+      en: { wbName: 'Military base', wbWarn: '⚠️ Military base! No entry. Leave now or they will sound the alarm!', wbAlarm: '🚨 Alarm at the military base! Soldiers and tanks open fire!' },
+      uk: { wbName: 'Військова база', wbWarn: '⚠️ Військова база! Стороннім вхід заборонено. Іди, інакше піднімуть тривогу!', wbAlarm: '🚨 Тривога на військовій базі! Солдати й танки відкрили вогонь!' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     Object.entries({ ru: { f1Lap: 'Круг: {t} с · лучший: {b} с', f1Go: 'Круг начался! Проедь всю трассу и вернись к старту' }, en: { f1Lap: 'Lap: {t} s · best: {b} s', f1Go: 'Lap started! Drive the whole track and come back to the start' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     Object.entries({ ru: { mapGo: '🚀 Поехать сюда', mapGoBoat: '🚤 На лодке так нельзя — возьми машину или самолёт', mapArrived: '🚀 Ты на месте!' },
       en: { mapGo: '🚀 Go here', mapGoBoat: '🚤 Not on a boat — take a car or a plane', mapArrived: '🚀 You have arrived!' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
@@ -11553,7 +11661,7 @@ vec3 cwarp( vec3 p ) {
     // ================== Кварталы по всей стране: дома как в регионе, машины по богатству, футбол, баскетбол, бургерные ==================
     {
       const UG = 720, RW2 = 48;                                       // шаг улиц и половина ширины улицы (плотнее, как в настоящем городе)
-      const UC = (() => { const L = CARS.filter(c => !c.hidden && !c.secret && !c.kind && !isAirSpec(c) && !isBoatSpec(c)).sort((a, b) => a.price - b.price), n = L.length; return [L.slice(0, Math.max(2, Math.ceil(n / 3))), L.slice(Math.floor(n / 3), Math.ceil(2 * n / 3)), L.slice(Math.floor(2 * n / 3))]; })();
+      const UC = (() => { const L = CARS.filter(c => !c.hidden && !c.secret && !c.kind && !c.nat && !c.f1 && !isAirSpec(c) && !isBoatSpec(c)).sort((a, b) => a.price - b.price), n = L.length; return [L.slice(0, Math.max(2, Math.ceil(n / 3))), L.slice(Math.floor(n / 3), Math.ceil(2 * n / 3)), L.slice(Math.floor(2 * n / 3))]; })();
       const roadTx = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 256); for (let i = 0; i < 900; i++) { g.fillStyle = ['#e8e8e8', '#d6d6d6', '#f2f2f2'][i % 3]; g.fillRect(Math.random() * 64, Math.random() * 256, 2, 2); } g.fillStyle = '#ffffff'; g.fillRect(4, 0, 3, 256); g.fillRect(57, 0, 3, 256); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
       const dashTx = (() => { const c = document.createElement('canvas'); c.width = 16; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#ffd54f'; g.fillRect(4, 0, 8, 34); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
       const RM = [new THREE.MeshStandardMaterial({ map: roadTx, color: '#9c8566', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),   // грунтовка — в бедных странах
@@ -11653,6 +11761,17 @@ vec3 cwarp( vec3 p ) {
           case 'hospital': B(240, 80, 130, '#fafafa'); B(240, 6, 130, '#90a4ae', 0, 80); B(50, 12, 4, '#e53935', 0, 60, 66); B(12, 50, 4, '#e53935', 0, 41, 66); B(60, 1, 60, '#e53935', 0, 87); carBox(150, 30, '#fafafa'); B(23, 3, 4, '#e53935', 150, 8, 8); sign('🏥 ' + L[1], '#ffcdd2', 0, 120, 70, 240); ob(0, 0, 240, 130, 86); break;
           case 'police': B(190, 55, 110, '#607d8b'); B(190, 6, 110, '#37474f', 0, 55); B(190, 10, 4, '#1565c0', 0, 40, 56); for (const x of [-60, 0, 60]) { carBox(x, 110, '#fafafa', Math.PI / 2); B(14, 3, 5, x === 0 ? '#e53935' : '#1e88e5', x, 21, 110); } sign('🚓 ' + L[2], '#bbdefb', 0, 95, 60, 200); ob(0, 0, 190, 110, 60); break;
           case 'school': B(220, 50, 80, wl === 0 ? '#d7b98a' : '#e6a15a', 0, 0, -60); B(80, 50, 160, wl === 0 ? '#d7b98a' : '#e6a15a', -110, 0, 20); B(160, 1, 100, '#66bb6a', 50, 0, 70); for (const x of [-25, 125]) B(3, 14, 26, '#fafafa', x, 0, 70); sign('🏫 ' + L[3], '#fff9c4', 0, 95, -10, 200); ob(0, -60, 220, 80, 50); ob(-110, 20, 80, 160, 50); break;
+          case 'mall': {                                              // торговый ряд, как в нашем городе: еда 24/7, одежда, покраска, оружие
+            mput(acc, MG.box, '#9aa0a6', bx, gz + 1.2, by, 620, 2.4, 620);
+            ['food', 'clothes', 'paint', 'guns'].forEach((kind, k) => {
+              const I = SHOP_INFO[kind], x = -225 + k * 150;
+              B(136, 46, 120, I.wall, x, 0, -150); B(142, 7, 126, '#eceff1', x, 46, -150); B(108, 26, 2, '#fff8e1', x, 6, -89); B(30, 34, 2.5, '#4e342e', x + 48, 0, -88.5);
+              B(142, 3, 22, I.sign, x, 32, -80); B(120, 18, 3, I.sign, x, 50, -88);
+              sign(I.icon + ' ' + t(I.key), '#ffffff', x, 82, -86, 140); ob(x, -150, 136, 120, 54);
+            });
+            for (let k = 0; k < 9; k++) { B(2, 1, 60, '#fafafa', -240 + k * 60, 2.6, 140); if (r() < .6) carBox(-210 + k * 60, 140, pk(r, ['#e53935', '#1e88e5', '#fafafa', '#212121', '#fdd835', '#43a047']), 0); }
+            break;
+          }
           case 'shop': { B(260, 42, 150, '#eceff1', 0, 0, -60); B(264, 12, 154, pk(r, ['#e53935', '#43a047', '#1e88e5', '#fb8c00', '#8e24aa']), 0, 42, -60); B(200, 24, 3, '#90caf9', 0, 6, 16); for (let k = 0; k < 7; k++) carBox(-150 + k * 50, 130, pk(r, ['#e53935', '#1e88e5', '#fafafa', '#212121', '#fdd835', '#43a047']), Math.PI / 2 * 0); sign('🛒 ' + L[0], '#ffffff', 0, 90, 20, 240); ob(0, -60, 260, 150, 54); break; }
           case 'gas': { const brand = pk(r, ['#e53935', '#2e7d32', '#1565c0', '#fdd835']); for (const [x, z] of [[-70, -35], [70, -35], [-70, 35], [70, 35]]) B(4, 40, 4, '#cfd8dc', x, 0, z); B(180, 5, 100, '#fafafa', 0, 40); B(184, 6, 104, brand, 0, 45); for (const x of [-35, 35]) B(10, 16, 6, brand, x, 0, 0); B(90, 30, 60, '#eceff1', 0, 0, -130); B(4, 90, 4, '#9e9e9e', 120, 0, 90); B(36, 26, 4, brand, 120, 90, 90); sign('⛽ ' + L[4], '#ffffff', 0, 85, -100, 200); ob(0, -130, 90, 60, 30); break; }
           case 'park': mput(acc, MG.disc, '#5aa845', bx, gz + 2.6, by, 300, 1, 300); mput(acc, MG.disc, '#2b9fd6', bx + 60, gz + 3, by + 40, 90, 1.2, 70); C(10, 4, '#b0bec5', -110, 3, -80); for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2, x = Math.cos(a) * 230, z = Math.sin(a) * 230; C(2.5, 22, '#6d4c41', x, 0, z); S(16, '#4f8a36', x, 34, z); } for (const [x, z] of [[-60, 120], [0, -160], [140, -90]]) B(22, 5, 7, '#8d6e63', x, 4, z); break;
@@ -11701,6 +11820,20 @@ vec3 cwarp( vec3 p ) {
           if (inTrack(bx, by)) continue;
           const h0 = terrainH(bx, by); if (!urbanAt(bx, by, h0)) continue;
           const id = wmCountry(bx, by), nm = id ? WM.names[id - 1] : '', region = wmRegion(nm, wmLon(bx), wmLat(by)), wl = wmWealth(nm, region);
+          if ((U.malls || 0) < 2 && r() < .07) {                       // магазины: можно зайти и купить еду, одежду, краску и оружие
+            U.malls = (U.malls || 0) + 1; buildSpecial(acc, labels, sobs, 'mall', bx, by, region, nm, wl, r);
+            const gz = terrainH(bx, by) - 3;
+            ['food', 'clothes', 'paint', 'guns'].forEach((kind, k) => {
+              const x = bx - 225 + k * 150, S = { kind, x0: x - 68, y0: by - 210, w: 136, h: 120, H: 46, mx: x, my: by - 62, world: true };
+              SHOPS.push(S); (U.shops = U.shops || []).push(S);
+              const mk = new THREE.Group(); mk.position.set(x, gz + 3, by - 62); grp.add(mk);
+              const ring = new THREE.Mesh(XG.mRing, XG.mRingM); ring.position.y = 3.5; mk.add(ring);
+              const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false })); ico.scale.set(16, 16, 1); ico.position.y = 20; mk.add(ico);
+              const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false, fog: false })); blip.scale.set(34, 34, 1); blip.position.set(x, gz + 100, by - 150); blip.renderOrder = 4; grp.add(blip);
+              const sm = { ico, ring, blip, base: gz + 100, ph: x * .01 }; shopMarkers.push(sm); (U.smk = U.smk || []).push(sm);
+            });
+            (U.spec = U.spec || []).push(['mall', bx, by]); continue;
+          }
           if (specials < 5 && r() < .16) {                             // своё здание: храм по культуре, больница, полиция, школа, магазин, заправка, парк, стоянка, стадион
             specials++; const L2 = SPECIALS[region] || SPECIALS.west; let type = pk(r, L2); if (type === 'stadium' && r() < .6) type = 'park';
             if ((nm === 'Netherlands' || nm === 'Denmark') && r() < .5) type = 'windmill';   // мельницы
@@ -11842,6 +11975,7 @@ vec3 cwarp( vec3 p ) {
       const XG = { trunk: new THREE.CylinderGeometry(1.4, 2.2, 16, 6).translate(0, 8, 0), pine: new THREE.ConeGeometry(10, 30, 7).translate(0, 10, 0), leaf: new THREE.IcosahedronGeometry(13, 0), palm: new THREE.ConeGeometry(17, 5, 7),
         pool: new THREE.BoxGeometry(70, 1.5, 36), pole: new THREE.CylinderGeometry(1.1, 1.6, 52, 6).translate(0, 26, 0), head: new THREE.BoxGeometry(12, 2.5, 6), carBody: new THREE.BoxGeometry(21, 9, 44).translate(0, 7, 0), carCab: new THREE.BoxGeometry(18, 8, 22).translate(0, 15.5, 2),
         poleM: new THREE.MeshStandardMaterial({ color: '#4a4e54', metalness: .5, roughness: .5 }),
+        mRing: new THREE.CylinderGeometry(15, 15, 7, 28, 1, true), mRingM: new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .45, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
         stripe: new THREE.BoxGeometry(30, .6, 7), stripeM: new THREE.MeshStandardMaterial({ color: '#f5f5f5', roughness: .9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
         tlPole: new THREE.CylinderGeometry(1, 1.3, 40, 6).translate(0, 20, 0), tlBox: new THREE.BoxGeometry(6, 18, 6).translate(0, 9, 0), tlBoxM: new THREE.MeshStandardMaterial({ color: '#263238' }),
         tlLamp: new THREE.SphereGeometry(2.2, 8, 6), tlLampM: new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: .9 }), trunkM: new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 1 }), pineM: new THREE.MeshStandardMaterial({ color: '#2f5d3a', flatShading: true }), leafM: new THREE.MeshStandardMaterial({ color: '#4f8a36', flatShading: true }),
@@ -11865,8 +11999,18 @@ vec3 cwarp( vec3 p ) {
       }
       const SHOWCARS = () => CARS.filter(c => !c.kind && !isAirSpec(c) && !isBoatSpec(c)).sort((a, b) => (b.secret ? 1e9 : b.price) - (a.secret ? 1e9 : a.price)).slice(0, 14);
       const dropCars = U => { for (const o of U.extraCars || []) { U.grp.remove(o.m.root); o.m.root.traverse(q => { if (q.geometry && !SHARED.has(q.geometry)) q.geometry.dispose(); }); } U.extraCars = null; if (!U.cars) return; for (const c of U.cars) { U.grp.remove(c.m.root); c.m.root.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); }); } for (const w of U.walk || []) U.grp.remove(w.p.root); U.cars = null; U.walk = null; };
+      // машины с улиц стран можно угнать, как в нашем городе
+      window.__wtCars = () => { const out = []; for (const U of URB.values()) for (const c of U.cars || []) if (c.spec) { const p = c.m.root.position; out.push({ c, U, x: p.x, y: p.z, z: p.y - 1.4 }); } return out; };
+      window.__wtTake = o => {
+        const { c, U } = o, i = U.cars.indexOf(c); if (i < 0) return null;
+        U.cars.splice(i, 1); U.grp.remove(c.m.root); scene.add(c.m.root);
+        const sp = c.spec.nat ? c.spec : { ...c.spec, id: c.police ? 'stolen-police' : 'stolen-car', hidden: true, name: c.police ? t('stolenPolice') : t('stolenCar'), desc: '' };
+        return { sp, m: c.m, angle: -c.m.root.rotation.y, police: c.police };
+      };
       window.__urbanFree = U => {
         if (!U) return; dropCars(U);
+        for (const S of U.shops || []) { const i = SHOPS.indexOf(S); if (i >= 0) SHOPS.splice(i, 1); }
+        for (const sm of U.smk || []) { const i = shopMarkers.indexOf(sm); if (i >= 0) shopMarkers.splice(i, 1); sm.ico.material.dispose(); sm.blip.material.dispose(); }
         for (const ob of U.obs) for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const LL = WMOBS.get(wmObsKey(kx2, ky2)); if (LL) { const i = LL.indexOf(ob); if (i >= 0) LL.splice(i, 1); } }
         for (const A of U.acts) { scene.remove(A.grp); A.grp.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); }); const i = ACTS.indexOf(A); if (i >= 0) ACTS.splice(i, 1); }
         for (const m of U.meshes) { if (m.isInstancedMesh) m.dispose(); else m.geometry.dispose(); }
@@ -11888,12 +12032,13 @@ vec3 cwarp( vec3 p ) {
             for (let k = 0; k < Math.min(6, lines.length * 2); k++) {
               const l = lines[k % lines.length], m0 = l.P[l.P.length >> 1], cid = wmCountry(m0[0], m0[1]), cnm = cid ? WM.names[cid - 1] : '', isBus = k % 5 === 4;
               const tuk = ['India', 'Thailand', 'Bangladesh', 'Pakistan', 'Indonesia', 'Cambodia', 'Sri Lanka'].includes(cnm) && k % 3 === 1;
-              const spec = pk(Math.random, UC[l.wl]), taxi = k % 6 === 5 && l.wl, police = k % 7 === 6 && l.wl;
+              const NAT = CARS.filter(c => c.nat === cnm), spec = NAT.length && Math.random() < .6 ? pk(Math.random, NAT) : pk(Math.random, UC[l.wl]), taxi = k % 6 === 5 && l.wl, police = k % 7 === 6 && l.wl;
               const m = isBus ? makeBus(l) : tuk ? makeTuk() : buildVehicle(taxi ? { ...UC[1][0], color: cnm === 'United Kingdom' ? '#212121' : '#fdd835' } : police ? { ...UC[1][0], color: '#fafafa' } : spec);
               if (police) { const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 18), Mt('#e53935')); bar.position.set(-2, 24, -5); m.root.add(bar); const bar2 = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#1e88e5')); bar2.position.set(-2, 24.2, 5); m.root.add(bar2); }
               if (taxi) { const sg = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 10), Mt('#fff59d')); sg.position.set(-2, 24, 0); m.root.add(sg); }
               if (m.driver) m.driver.visible = true;
-              U.grp.add(m.root); U.cars.push({ m, l, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, v: (l.wl === 2 ? 2.6 : l.wl ? 2 : 1.4) * (.8 + Math.random() * .4) });
+              const sp2 = isBus || tuk ? null : taxi ? { ...UC[1][0], color: cnm === 'United Kingdom' ? '#212121' : '#fdd835' } : police ? { ...UC[1][0], color: '#fafafa' } : spec;
+              U.grp.add(m.root); U.cars.push({ m, l, spec: sp2, police, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, v: (l.wl === 2 ? 2.6 : l.wl ? 2 : 1.4) * (.8 + Math.random() * .4) });
             }
             U.walk = [];                                               // пешеходы на тротуарах — одеты по погоде и по стране
             for (let k = 0; k < Math.min(8, lines.length * 3); k++) {
@@ -11932,6 +12077,17 @@ vec3 cwarp( vec3 p ) {
             if (Math.hypot(car.x - x, car.y - y) < 34 && !car.onFoot) { c.v *= .9; }   // рядом с тобой притормаживают
           }
           for (const w of U.walk || []) {
+            if (w.down > 0) {                                        // сбитый пешеход лежит, потом встаёт и уходит
+              w.down -= dt; w.p.root.rotation.z = Math.min(Math.PI / 2, w.p.root.rotation.z + dt * 9);
+              if (w.down <= 0) w.p.root.rotation.z = 0; continue;
+            }
+            const wp = w.p.root.position;
+            if (!car.onFoot && !(car.z > terrainH(car.x, car.y) + 25) && Math.hypot(car.vx, car.vy) > 70 && Math.hypot(car.x - wp.x, car.y - wp.z) < 20) {
+              w.down = 6 + Math.random() * 4; car.vx *= .9; car.vy *= .9;
+              for (let k = 0; k < 8; k++) emit(wp.x, wp.y + 12, wp.z, '#c62828', 1.5, .4, (Math.random() - .5) * 80, Math.random() * 60, (Math.random() - .5) * 80, 60, 1);
+              if (Math.random() < .5) { addWanted(1); showMsg(t('runOver'), 2500); }   // свидетели вызвали полицию
+              continue;
+            }
             const P = w.l.P; w.s += w.dir * .5 * dt; if (w.s >= P.length - 1.001) { w.s = P.length - 1.001; w.dir = -1; } if (w.s <= 0) { w.s = 0; w.dir = 1; }
             const i = Math.floor(w.s), f = w.s - i, a = P[i], b = P[i + 1], ang = Math.atan2((b[1] - a[1]) * w.dir, (b[0] - a[0]) * w.dir), nx = -(b[1] - a[1]), ny = b[0] - a[0], L = Math.hypot(nx, ny) || 1;
             const x = a[0] + (b[0] - a[0]) * f + nx / L * 72 * w.side, y = a[1] + (b[1] - a[1]) * f + ny / L * 72 * w.side;
@@ -11940,10 +12096,137 @@ vec3 cwarp( vec3 p ) {
           }
         }
       };
+
+      // ---------- военные базы стран: строятся, когда подъезжаешь; техника угоняется, солдаты и танки стреляют по тревоге ----------
+      {
+        const BOXG = new THREE.BoxGeometry(1, 1, 1), HALF = new THREE.CylinderGeometry(1, 1, 1, 18, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), CYL = new THREE.CylinderGeometry(1, 1, 1, 10), DISC = new THREE.CylinderGeometry(1, 1, 1, 24);
+        const SHELLG = new THREE.SphereGeometry(3, 8, 6);
+        for (const g of [BOXG, HALF, CYL, DISC, SHELLG]) SHARED.add(g);
+        const rwTex = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const q = c.getContext('2d'); q.fillStyle = '#3c4247'; q.fillRect(0, 0, 256, 128); q.fillStyle = '#f5f5f5'; q.fillRect(30, 60, 110, 8); q.fillRect(0, 6, 256, 5); q.fillRect(0, 117, 256, 5); const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; return tx; })();
+        const ON = new Map();
+        const ARMY = ['#556b2f', '#4b5320', '#6b6b47', '#3d4a2f'];
+        function buildBase(B) {
+          const g = new THREE.Group(); scene.add(g);
+          const o = { B, g, obs: [], parked: [], sol: [], tanks: [], shells: [], radar: null, alert: false, inT: 0, warned: false, mats: [] };
+          const R = B.R, gz = B.h, T = B.tier, bx = B.x, by = B.y;
+          let sd = (B.id * 7919 + 13) >>> 0; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+          const box = (w, h, d, col, x, y, z, ry = 0) => { const m = new THREE.Mesh(BOXG, Mt(col)); m.scale.set(w, h, d); m.position.set(bx + x, gz + y + h / 2, by + z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+          const ob = (x, z, w, d, h) => addOb(o, { x: bx + x - w / 2, y: by + z - d / 2, w, h: d, top: gz + h, bot: gz - 40 });
+          // забор с колючей проволокой и воротами на юге
+          const fence = (w, d, x, z) => { box(w, 30, d, '#90a4ae', x, 0, z); box(w + (d > w ? 0 : 0), 3, d, '#37474f', x, 33, z); ob(x, z, w, d, 36); };
+          fence(2 * R, 5, 0, -R); fence(5, 2 * R, -R, 0); fence(5, 2 * R, R, 0);
+          fence(R - 120, 5, -(R + 120) / 2, R); fence(R - 120, 5, (R + 120) / 2, R);
+          box(10, 40, 10, '#eceff1', -125, 0, R); box(10, 40, 10, '#eceff1', 125, 0, R);
+          const bar = box(220, 4, 4, '#e53935', 0, 16, R); bar.material = Mt('#e53935');
+          box(40, 34, 40, '#cfd8dc', 170, 0, R - 40); box(46, 4, 46, '#455a64', 170, 34, R - 40); ob(170, R - 40, 40, 40, 38);   // будка охраны
+          // вышки по углам
+          for (const [x, z] of [[-R + 40, -R + 40], [R - 40, -R + 40], [-R + 40, R - 40], [R - 40, R - 40]]) {
+            for (const [a, b] of [[-10, -10], [10, -10], [-10, 10], [10, 10]]) box(3, 70, 3, '#5d4037', x + a, 0, z + b);
+            box(30, 16, 30, '#6d4c41', x, 70, z); box(36, 4, 36, '#3e2723', x, 86, z); ob(x, z, 26, 26, 90);
+          }
+          // взлётная полоса
+          const rwL = 2 * R - 280, rw = new THREE.Mesh(new THREE.PlaneGeometry(rwL, 120).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: rwTex.clone(), roughness: .95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+          rw.material.map.repeat.set(rwL / 256, 1); rw.material.map.needsUpdate = true; rw.position.set(bx, gz + 1.2, by - R * .55); rw.receiveShadow = true; g.add(rw); o.mats.push(rw);
+          box(rwL, .8, 170, '#5d6166', 0, 0, -R * .55 + 150);                                           // стоянка у полосы
+          // ангары
+          const nH = 1 + T;
+          for (let k = 0; k < nH; k++) {
+            const x = -R + 260 + k * ((2 * R - 520) / Math.max(1, nH - 1 || 1)) * (nH > 1 ? 1 : 0) + (nH > 1 ? 0 : R - 260), z = -R * .05;
+            const m = new THREE.Mesh(HALF, Mt('#78909c')); m.scale.set(200, 70, 120); m.position.set(bx + x, gz, by + z); m.castShadow = m.receiveShadow = true; g.add(m);
+            box(120, 50, 2, '#37474f', x, 0, z + 61); ob(x, z, 200, 120, 70);
+          }
+          // казармы, склад, столовая
+          for (let k = 0; k < 1 + T; k++) { const x = -R * .55 + k * 190, z = R * .32; box(160, 32, 70, '#c8b88a', x, 0, z); box(166, 5, 76, '#5d4037', x, 32, z); ob(x, z, 160, 70, 37); }
+          // радар (у сильных армий)
+          if (T >= 2) { box(30, 60, 30, '#b0bec5', R * .55, 0, -R * .05); const d = new THREE.Mesh(DISC, Mt('#eceff1')); d.scale.set(36, 4, 36); d.rotation.x = 1.1; const dg = new THREE.Group(); dg.position.set(bx + R * .55, gz + 74, by - R * .05); dg.add(d); g.add(dg); o.radar = dg; ob(R * .55, -R * .05, 30, 30, 70); }
+          // вывеска у ворот
+          const sg = label('🪖 ' + (RU_NAMES[B.nm] || B.nm) + ' · ' + t('wbName'), '#ffcdd2'); sg.scale.set(320, 40, 1); sg.position.set(bx, gz + 75, by + R + 20); g.add(sg); o.mats.push(sg);
+          // самолёты на стоянке (угоняются — 4 звезды розыска)
+          const jets = ['istrebitel', 'shturmovik', 'istrebitel', 'stels', 'bombardir', 'istrebitel', 'transport', 'shturmovik'];
+          const nJ = 2 + T * 2;
+          for (let k = 0; k < nJ; k++) { const x = bx - R + 260 + k * Math.min(240, (2 * R - 520) / Math.max(1, nJ - 1)), y = by - R * .55 + 150; const id = jets[(k + B.id) % (T >= 3 ? 8 : T >= 2 ? 6 : 3)]; parkAt(o, id, x, y, -Math.PI / 2, gz); }
+          // вертолётные площадки
+          for (let k = 0; k < T + (T >= 3 ? 1 : 0); k++) { const x = R * .2 + k * 150, z = R * .62; const pd = new THREE.Mesh(DISC, Mt('#455a64')); pd.scale.set(55, 1.4, 55); pd.position.set(bx + x, gz + 1.2, by + z); g.add(pd); box(30, .4, 6, '#fafafa', x, 1.6, z); box(6, .4, 30, '#fafafa', x - 12, 1.6, z); box(6, .4, 30, '#fafafa', x + 12, 1.6, z); parkAt(o, 'boevoy', bx + x, by + z, 0, gz); }
+          // броневики
+          for (let k = 0; k < T; k++) parkAt(o, 'bronevik', bx - R * .2 + k * 60, by + R * .62, Math.PI / 2, gz);
+          // танки: при тревоге поворачивают башни и стреляют
+          for (let k = 0; k < 1 + T * 2; k++) {
+            const x = -R * .75 + k * 80, z = R * .62, tg = new THREE.Group(); tg.position.set(bx + x, gz, by + z); g.add(tg);
+            const P = (geo, col, w, h, d, px, py, pz, par) => { const m = new THREE.Mesh(geo, Mt(col)); m.scale.set(w, h, d); m.position.set(px, py, pz); m.castShadow = true; (par || tg).add(m); return m; };
+            P(BOXG, '#4b5320', 54, 12, 32, 0, 9, 0); P(BOXG, '#2e2e2e', 56, 8, 8, 0, 5, 14); P(BOXG, '#2e2e2e', 56, 8, 8, 0, 5, -14);
+            const tur = new THREE.Group(); tur.position.y = 15; tg.add(tur); P(BOXG, '#556b2f', 26, 9, 22, -3, 4.5, 0, tur);
+            const br = P(CYL, '#3d4a2f', 2, 34, 2, 24, 5, 0, tur); br.rotation.z = Math.PI / 2;
+            tg.rotation.y = Math.PI / 2; o.tanks.push({ x: bx + x, y: by + z, tur, tg, cd: 2 + r() * 3, hp: 3 }); ob(x, z, 34, 56, 24);
+          }
+          // солдаты
+          for (let k = 0; k < 4 + T * 4; k++) {
+            const x = bx + (r() - .5) * R * 1.5, y = by + (r() - .3) * R * 1.2;
+            const p = buildPerson(pk(r, ARMY), '#3b4a1a', '#3b4a1a', pk(r, ['#f1c27d', '#e0ac69', '#c68642', '#ffdbac', '#8d5524'])); p.root.visible = true; p.root.position.set(x, gz, y); scene.add(p.root);
+            const so = { x, y, z: gz, p, cd: 1 + r() * 2, ground: true, tz: true, hx: x, hy: y, tx: x, ty: y, ph: r() * 6, down: 0, gang: true, active: false, hp: 2, boss: false, wbase: true };
+            soldiers.push(so); o.sol.push(so);
+          }
+          ON.set(B, o);
+        }
+        function parkAt(o, id, x, y, angle, gz) {
+          const sp = CARS.find(c => c.id === id); if (!sp) return;
+          const m = buildVehicle(sp); m.root.position.set(x, gz, y); m.root.rotation.y = -angle; if (m.driver) m.driver.visible = false; scene.add(m.root);
+          const pv = { spec: sp, x, y, z: gz, angle, model: m, zone: 'military' }; parkedVeh.push(pv); o.parked.push(pv);
+        }
+        function freeBase(o) {
+          scene.remove(o.g);
+          for (const m of o.mats) { m.material.map?.dispose(); m.material.dispose(); if (m.geometry && !SHARED.has(m.geometry)) m.geometry.dispose(); }
+          for (const ob of o.obs) for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const LL = WMOBS.get(wmObsKey(kx2, ky2)); if (LL) { const i = LL.indexOf(ob); if (i >= 0) LL.splice(i, 1); } }
+          for (const pv of o.parked) { const i = parkedVeh.indexOf(pv); if (i >= 0) { parkedVeh.splice(i, 1); scene.remove(pv.model.root); } }
+          for (const so of o.sol) { const i = soldiers.indexOf(so); if (i >= 0) soldiers.splice(i, 1); scene.remove(so.p.root); }
+          for (const sh of o.shells) scene.remove(sh.m);
+          ON.delete(o.B);
+        }
+        window.__wbases = () => [...ON.values()];
+        window.__basesFrame = dt => {
+          let built = false;
+          for (const B of WM_BASES) {
+            const d = Math.max(Math.abs(car.x - B.x), Math.abs(car.y - B.y)), o = ON.get(B);
+            if (!o && !built && d < B.R + 5000) { buildBase(B); built = true; }
+            else if (o && d > B.R + 8000) freeBase(o);
+          }
+          for (const o of ON.values()) {
+            const B = o.B, inside = Math.abs(car.x - B.x) < B.R && Math.abs(car.y - B.y) < B.R, dB = Math.hypot(car.x - B.x, car.y - B.y);
+            if (o.radar) o.radar.rotation.y += dt * 1.2;
+            if (inside) { o.inT += dt; if (!o.warned) { o.warned = true; showMsg(t('wbWarn'), 4500); } } else o.inT = Math.max(0, o.inT - dt);
+            const stolen = o.parked.some(pv => !parkedVeh.includes(pv)), hurt = o.sol.some(so => so.down > 0);
+            if (!o.alert && (o.inT > 10 || stolen || hurt || (inside && wanted >= 2))) {
+              o.alert = true; showMsg(t('wbAlarm'), 3500); for (const so of o.sol) so.active = true;
+              if (wanted < 3) addWanted(Math.max(1, STAR_HEAT[3] - heat));
+            }
+            if (o.alert && !inside && dB > B.R * 2.5 && wanted === 0) { o.alert = false; o.warned = false; o.inT = 0; for (const so of o.sol) so.active = false; o.parked = o.parked.filter(pv => parkedVeh.includes(pv)); }
+            for (const tk of o.tanks) {
+              if (tk.hp <= 0) continue;
+              const dx = car.x - tk.x, dy = car.y - tk.y, d = Math.hypot(dx, dy);
+              if (!o.alert || d > 1400) continue;
+              tk.tur.rotation.y += angDiff(-Math.atan2(dy, dx) - Math.PI / 2, tk.tur.rotation.y) * Math.min(1, dt * 1.5);
+              tk.cd -= dt;
+              if (d < 1200 && d > 110 && tk.cd <= 0) {
+                tk.cd = 3.5 + Math.random() * 2.5;
+                const lead = Math.min(.9, d / 700), tx = car.x + car.vx * lead, ty = car.y + car.vy * lead, a = Math.atan2(ty - tk.y, tx - tk.x), z0 = B.h + 22;
+                const m = new THREE.Mesh(SHELLG, Mt('#ffcc80')); m.position.set(tk.x + Math.cos(a) * 30, z0, tk.y + Math.sin(a) * 30); scene.add(m);
+                o.shells.push({ m, x: tk.x + Math.cos(a) * 30, y: tk.y + Math.sin(a) * 30, z: z0, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, vz: ((car.z || B.h) + 8 - z0) / Math.max(.2, d / 620), left: Math.hypot(tx - tk.x, ty - tk.y) - 30 });
+                for (let k = 0; k < 10; k++) emit(tk.x + Math.cos(a) * 34, z0, tk.y + Math.sin(a) * 34, k % 2 ? '#ffd54f' : '#9e9e9e', 4, .4, Math.cos(a) * 80 + (Math.random() - .5) * 40, 20, Math.sin(a) * 80 + (Math.random() - .5) * 40, 20, .9);
+              }
+            }
+            for (let i = o.shells.length - 1; i >= 0; i--) {
+              const sh = o.shells[i]; sh.left -= 620 * dt; sh.x += sh.vx * dt; sh.y += sh.vy * dt; sh.z += sh.vz * dt;
+              emit(sh.x, sh.z, sh.y, '#bdbdbd', 2, .3, 0, 6, 0, 10, .5);
+              if (sh.left <= 0) { explode(sh.x, sh.y, Math.max(terrainH(sh.x, sh.y), sh.z - 10), 'enemy'); scene.remove(sh.m); o.shells.splice(i, 1); continue; }
+              sh.m.position.set(sh.x, sh.z, sh.y);
+            }
+          }
+        };
+      }
     }
     // ---------- анимация: только рядом с тобой ----------
     let snowT = 0;
     window.__worldFrame = (dt) => {
+      window.__basesFrame?.(dt);
       if (!inWM(car.x, car.y)) return;
       const id = wmCountry(car.x, car.y), nm = id ? WM.names[id - 1] : '';
       if (WM_SNOWY.has(nm) || wmLat(car.y) > 60) { snowT -= dt; if (snowT <= 0) { snowT = .03; for (let k = 0; k < 4; k++) emit(car.x + (Math.random() - .5) * 700, (car.z || 0) + 120 + Math.random() * 80, car.y + (Math.random() - .5) * 700, '#ffffff', 1.6, 3, (Math.random() - .5) * 10, -45, (Math.random() - .5) * 10, 0, .9); } }   // идёт снег
@@ -12019,6 +12302,7 @@ vec3 cwarp( vec3 p ) {
       if (!CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
       for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
       for (const C of WM_CITIES) mapLabelFn(g, s, '● ' + C.name, C.x, C.y, 11, '#ffe082');
+      for (const B of WM_BASES) mapLabelFn(g, s, '🪖 ' + t('wbName'), B.x, B.y, 10, '#ef9a9a');
       mapLabelFn(g, s, '🇷🇺 Санкт-Петербург (наш город)', WORLD / 2, -1400, 15, '#fff8e1');
       g.strokeStyle = 'rgba(255,224,130,.7)'; g.lineWidth = Math.max(110, 2.5 / s); g.lineCap = 'round'; g.lineJoin = 'round';
       for (const P of ROADS) { g.beginPath(); P.forEach(([x, y], i) => i % 6 === 0 || i === P.length - 1 ? (i ? g.lineTo(x, y) : g.moveTo(x, y)) : 0); g.stroke(); }
