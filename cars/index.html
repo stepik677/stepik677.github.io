@@ -11679,7 +11679,7 @@ vec3 cwarp( vec3 p ) {
           const id = wmCountry(bx, by), nm = id ? WM.names[id - 1] : '', region = wmRegion(nm, wmLon(bx), wmLat(by)), wl = wmWealth(nm, region);
           if (specials < 5 && r() < .16) {                             // своё здание: храм по культуре, больница, полиция, школа, магазин, заправка, парк, стоянка, стадион
             specials++; const L2 = SPECIALS[region] || SPECIALS.west; let type = pk(r, L2); if (type === 'stadium' && r() < .6) type = 'park';
-            buildSpecial(acc, labels, sobs, type, bx, by, region, nm, wl, r); continue;
+            buildSpecial(acc, labels, sobs, type, bx, by, region, nm, wl, r); (U.spec = U.spec || []).push([type, bx, by]); continue;
           }
           if (pois < 2 && r() < .16) {                                 // площадка: футбол, баскетбол, бургерная или своё, как в этой стране
             pois++; const own = THEME_BY_NM[nm], kind = own && r() < .3 ? own : pk(r, POIS[region] || POIS.west);
@@ -11747,6 +11747,22 @@ vec3 cwarp( vec3 p ) {
         }
         for (const s2 of labels) { grp.add(s2); U.labels = (U.labels || []).concat(s2); }
         for (const ob of sobs) addOb(U, ob);
+        {   // перекрёстки: зебры и светофоры
+          const zebra = [], tl = [];
+          for (let kx = Math.ceil(xa / UG); kx * UG < xb; kx++) for (let ky = Math.ceil(ya / UG); ky * UG < yb; ky++) {
+            const ix = kx * UG, iy = ky * UG, h = terrainH(ix, iy); if (!urbanAt(ix, iy, h)) continue;
+            const id = wmCountry(ix, iy), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(ix), wmLat(iy))); if (!wl) continue;
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cx = ix + dx * (RW2 + 14), cy = iy + dy * (RW2 + 14); if (!urbanAt(cx + dx * 60, cy + dy * 60, h)) continue; for (let k = -3; k <= 3; k++) zebra.push([cx + (dy ? k * 13 : 0), cy + (dx ? k * 13 : 0), dx !== 0]); }
+            if (r() < .7) for (const [sx, sy] of [[1, 1], [-1, -1]]) tl.push([ix + sx * (RW2 + 8), iy + sy * (RW2 + 8), h, Math.floor(r() * 3)]);
+          }
+          const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
+          if (zebra.length) { const im = new THREE.InstancedMesh(XG.stripe, XG.stripeM, zebra.length); zebra.forEach(([x, y, alongX], i) => { qq.setFromAxisAngle(Y, alongX ? 0 : Math.PI / 2); m4.compose(v.set(x, terrainH(x, y) + 1.9, y), qq, sc.set(1, 1, 1)); im.setMatrixAt(i, m4); }); grp.add(im); U.meshes.push(im); }
+          if (tl.length) {
+            const pole = new THREE.InstancedMesh(XG.tlPole, XG.poleM, tl.length), box = new THREE.InstancedMesh(XG.tlBox, XG.tlBoxM, tl.length), lamp = new THREE.InstancedMesh(XG.tlLamp, XG.tlLampM, tl.length);
+            tl.forEach(([x, y, h, st], i) => { qq.identity(); m4.compose(v.set(x, h - 1, y), qq, sc.set(1, 1, 1)); pole.setMatrixAt(i, m4); m4.compose(v.set(x, h + 38, y), qq, sc.set(1, 1, 1)); box.setMatrixAt(i, m4); m4.compose(v.set(x + 3.6, h + 44 - st * 6, y), qq, sc.set(1, 1, 1)); lamp.setMatrixAt(i, m4); lamp.setColorAt(i, col.set(['#ff1744', '#ffd600', '#00e676'][st])); });
+            pole.castShadow = true; grp.add(pole, box, lamp); U.meshes.push(pole, box, lamp);
+          }
+        }
         if (lamps.length) {                                           // фонари вдоль улиц
           const poles = new THREE.InstancedMesh(XG.pole, XG.poleM, lamps.length), heads = new THREE.InstancedMesh(XG.head, NIGHT.headMat || XG.poleM, lamps.length), m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
           lamps.forEach(([x, y, h, sd2, vert], i) => { m4.compose(v.set(x, h - 2, y), qq, sc); poles.setMatrixAt(i, m4); m4.compose(v.set(vert ? x - sd2 * 9 : x, h + 50, vert ? y : y - sd2 * 9), qq, sc); heads.setMatrixAt(i, m4); });
@@ -11763,9 +11779,20 @@ vec3 cwarp( vec3 p ) {
       function addOb(U, ob) { U.obs.push(ob); for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const key = wmObsKey(kx2, ky2); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); } }
       const XG = { trunk: new THREE.CylinderGeometry(1.4, 2.2, 16, 6).translate(0, 8, 0), pine: new THREE.ConeGeometry(10, 30, 7).translate(0, 10, 0), leaf: new THREE.IcosahedronGeometry(13, 0), palm: new THREE.ConeGeometry(17, 5, 7),
         pool: new THREE.BoxGeometry(70, 1.5, 36), pole: new THREE.CylinderGeometry(1.1, 1.6, 52, 6).translate(0, 26, 0), head: new THREE.BoxGeometry(12, 2.5, 6), carBody: new THREE.BoxGeometry(21, 9, 44).translate(0, 7, 0), carCab: new THREE.BoxGeometry(18, 8, 22).translate(0, 15.5, 2),
-        poleM: new THREE.MeshStandardMaterial({ color: '#4a4e54', metalness: .5, roughness: .5 }), trunkM: new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 1 }), pineM: new THREE.MeshStandardMaterial({ color: '#2f5d3a', flatShading: true }), leafM: new THREE.MeshStandardMaterial({ color: '#4f8a36', flatShading: true }),
+        poleM: new THREE.MeshStandardMaterial({ color: '#4a4e54', metalness: .5, roughness: .5 }),
+        stripe: new THREE.BoxGeometry(30, .6, 7), stripeM: new THREE.MeshStandardMaterial({ color: '#f5f5f5', roughness: .9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+        tlPole: new THREE.CylinderGeometry(1, 1.3, 40, 6).translate(0, 20, 0), tlBox: new THREE.BoxGeometry(6, 18, 6).translate(0, 9, 0), tlBoxM: new THREE.MeshStandardMaterial({ color: '#263238' }),
+        tlLamp: new THREE.SphereGeometry(2.2, 8, 6), tlLampM: new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: .9 }), trunkM: new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 1 }), pineM: new THREE.MeshStandardMaterial({ color: '#2f5d3a', flatShading: true }), leafM: new THREE.MeshStandardMaterial({ color: '#4f8a36', flatShading: true }),
         palmM: new THREE.MeshStandardMaterial({ color: '#3f9a3a', flatShading: true }), poolM: new THREE.MeshStandardMaterial({ color: '#29b6f6', roughness: .1, metalness: .2 }) };
       for (const g of Object.values(XG)) if (g.isBufferGeometry) SHARED.add(g);
+      function makeBus(l) {                                          // автобус: в США — жёлтый школьный, у других — городской
+        const m0 = l.P[l.P.length >> 1], id = wmCountry(m0[0], m0[1]), nm = id ? WM.names[id - 1] : '', root = new THREE.Group();
+        const c = nm === 'United States of America' || nm === 'Canada' ? '#fbc02d' : WM_SNOWY.has(nm) ? '#e53935' : l.wl === 0 ? pk(Math.random, ['#43a047', '#fb8c00', '#8e24aa']) : pk(Math.random, ['#1e88e5', '#e53935', '#fafafa']);
+        const add = (g, col, x, y, z) => { const o = new THREE.Mesh(g, Mt(col)); o.position.set(x, y, z); o.castShadow = true; root.add(o); };
+        add(new THREE.BoxGeometry(96, 26, 24), c, 0, 17, 0); add(new THREE.BoxGeometry(80, 9, 24.5), '#37474f', 2, 22, 0); add(new THREE.BoxGeometry(2, 12, 20), '#37474f', 48, 19, 0);
+        for (const x of [-30, 30]) for (const z of [-12, 12]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 4, 12), Mt('#212121')); w.rotation.x = Math.PI / 2; w.position.set(x, 5, z); root.add(w); }
+        return { root };
+      }
       const dropCars = U => { if (!U.cars) return; for (const c of U.cars) { U.grp.remove(c.m.root); c.m.root.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); }); } for (const w of U.walk || []) U.grp.remove(w.p.root); U.cars = null; U.walk = null; };
       window.__urbanFree = U => {
         if (!U) return; dropCars(U);
@@ -11787,7 +11814,7 @@ vec3 cwarp( vec3 p ) {
             U.cars = [];
             const lines = U.lines.filter(l => l.P.length > 10);
             for (let k = 0; k < Math.min(6, lines.length * 2); k++) {
-              const l = lines[k % lines.length], spec = pk(Math.random, UC[l.wl]), m = buildVehicle(spec); if (m.driver) m.driver.visible = true;
+              const l = lines[k % lines.length], isBus = k % 5 === 4, spec = pk(Math.random, UC[l.wl]), m = isBus ? makeBus(l) : buildVehicle(spec); if (m.driver) m.driver.visible = true;
               U.grp.add(m.root); U.cars.push({ m, l, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, v: (l.wl === 2 ? 2.6 : l.wl ? 2 : 1.4) * (.8 + Math.random() * .4) });
             }
             U.walk = [];                                               // пешеходы на тротуарах — одеты по погоде и по стране
