@@ -4582,7 +4582,7 @@ vec3 cwarp( vec3 p ) {
         }
       }
     }
-    window.__abuseCollect?.(); window.__tokenCollect?.();
+    window.__abuseCollect?.(); window.__tokenCollect?.(); window.__wcoinCollect?.();
 
   }
 
@@ -11246,6 +11246,7 @@ vec3 cwarp( vec3 p ) {
     bctx.setTransform(s, 0, 0, s, px / 2 - bmView.cx * s, px / 2 - bmView.cy * s);
     bctx.imageSmoothingQuality = 'high';
     bctx.drawImage(worldCanvas(bmStyle === 'sat'), GX0, GY0, GX1 - GX0, GY1 - GY0);   // весь мир
+    { const hw = px / 2 / s; window.__wmDetail?.(bctx, s, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw); }   // улицы и дома стран при приближении
     bctx.drawImage(bmStyle === 'sat' ? realMap : roadMap, F0, F0, FS, FS);
     mapOverlay(bctx, s, true, time);
     // компас и масштаб
@@ -12020,7 +12021,67 @@ vec3 cwarp( vec3 p ) {
       }
       const URB = new Map();
       window.__dbgURB = () => [...URB.values()];
-      window.__urbMap = (g, s) => { g.strokeStyle = '#6f757c'; g.lineWidth = Math.max(110, 1.5 / s); g.lineCap = 'butt'; g.beginPath(); for (const U of URB.values()) for (const l of U.lines) { const P = l.P; g.moveTo(P[0][0], P[0][1]); g.lineTo(P[P.length - 1][0], P[P.length - 1][1]); } g.stroke(); };
+      // ---------- большая карта: приближаешь страну — видно улицы, кварталы, дома, парки и военные базы, как в нашем городе ----------
+      const MT = new Map(), MTH = new Map(), MTS = UG * 8;
+      const hsh = (a, b, c = 0) => { let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+      function mapTile(ti, tj, MTPX) {
+        const c = document.createElement('canvas'); c.width = c.height = MTPX; const g = c.getContext('2d'), k = MTPX / MTS, x0 = ti * MTS, y0 = tj * MTS;
+        g.scale(k, k); g.translate(-x0, -y0);
+        const N = MTS / UG, U0 = Math.round(x0 / UG), V0 = Math.round(y0 / UG), urb = new Map(), wl = new Map();
+        const isU = (a, b) => { const key = a + ',' + b; if (!urb.has(key)) { const x = (a + .5) * UG, y = (b + .5) * UG; urb.set(key, urbanAt(x, y, terrainH(x, y))); } return urb.get(key); };
+        const wOf = (a, b) => { const key = a + ',' + b; if (!wl.has(key)) { const x = (a + .5) * UG, y = (b + .5) * UG, id = wmCountry(x, y), nm = id ? WM.names[id - 1] : ''; wl.set(key, wmWealth(nm, wmRegion(nm, wmLon(x), wmLat(y)))); } return wl.get(key); };
+        // кварталы: дворы, дома, парки
+        for (let a = U0; a < U0 + N; a++) for (let b = V0; b < V0 + N; b++) {
+          if (!isU(a, b)) continue;
+          const bx = a * UG, by = b * UG, w = wOf(a, b), park = hsh(a, b) < .07;
+          g.fillStyle = park ? '#6cc25f' : w === 2 ? '#c3cad6' : w === 1 ? '#b6da9d' : '#c9b98f'; g.fillRect(bx + RW2, by + RW2, UG - 2 * RW2, UG - 2 * RW2);
+          if (park) { g.fillStyle = '#3f8f3a'; for (let q = 0; q < 9; q++) { g.beginPath(); g.arc(bx + 150 + hsh(a, b, q) * 420, by + 150 + hsh(b, a, q) * 420, 34, 0, 7); g.fill(); } continue; }
+          for (const [qx, qy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+            const cx = bx + UG / 2 + qx * UG / 4, cy = by + UG / 2 + qy * UG / 4, r1 = hsh(a * 4 + qx, b * 4 + qy), sz = (w === 2 ? 170 : w ? 130 : 100) + r1 * 60;
+            g.fillStyle = w === 2 ? (r1 < .5 ? '#5d6670' : '#6d7782') : ['#8d6e63', '#a1887f', '#90a4ae', '#bcaaa4'][Math.floor(r1 * 4)];
+            g.fillRect(cx - sz / 2, cy - sz / 2, sz, sz * (.75 + hsh(qy, a, b) * .25));
+            g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(cx - sz / 2, cy - sz / 2, sz, 14);
+          }
+        }
+        // улицы: асфальт, тротуары и жёлтая линия
+        const seg = (x1, y1, x2, y2, vert) => {
+          g.fillStyle = '#c4c0b8'; if (vert) g.fillRect(x1 - RW2 - 22, y1, 2 * (RW2 + 22), y2 - y1); else g.fillRect(x1, y1 - RW2 - 22, x2 - x1, 2 * (RW2 + 22));
+          g.fillStyle = '#5d636b'; if (vert) g.fillRect(x1 - RW2, y1 - RW2, 2 * RW2, y2 - y1 + 2 * RW2); else g.fillRect(x1 - RW2, y1 - RW2, x2 - x1 + 2 * RW2, 2 * RW2);
+        };
+        const lines = [];
+        for (let a = U0; a <= U0 + N; a++) for (let b = V0; b < V0 + N; b++) if (isU(a - 1, b) || isU(a, b)) { const x = a * UG, mid = (b + .5) * UG; if (urbanAt(x, mid, terrainH(x, mid))) { seg(x, b * UG, x, (b + 1) * UG, true); lines.push([x, b * UG, x, (b + 1) * UG]); } }
+        for (let b = V0; b <= V0 + N; b++) for (let a = U0; a < U0 + N; a++) if (isU(a, b - 1) || isU(a, b)) { const y = b * UG, mid = (a + .5) * UG; if (urbanAt(mid, y, terrainH(mid, y))) { seg(a * UG, y, (a + 1) * UG, y, false); lines.push([a * UG, y, (a + 1) * UG, y]); } }
+        g.strokeStyle = '#f2c94c'; g.lineWidth = 8; g.beginPath(); for (const [p1, q1, p2, q2] of lines) { g.moveTo(p1, q1); g.lineTo(p2, q2); } g.stroke();
+        // знаменитые города: площадь в центре
+        for (const C of WM_CITIES) { if (C.x < x0 - 1700 || C.x > x0 + MTS + 1700 || C.y < y0 - 1700 || C.y > y0 + MTS + 1700) continue; g.fillStyle = '#b8c4b0'; g.fillRect(C.x - 1700, C.y - 1700, 3400, 3400); for (let q = 0; q < 16; q++) { const a2 = q / 16 * Math.PI * 2; g.fillStyle = q % 3 ? '#8d96a0' : '#a1887f'; g.fillRect(C.x + Math.cos(a2) * 1480 - 90, C.y + Math.sin(a2) * 1480 - 90, 180, 180); } g.fillStyle = '#d7ccc8'; g.beginPath(); g.arc(C.x, C.y, 1250, 0, 7); g.fill(); g.strokeStyle = '#5d636b'; g.lineWidth = 140; g.beginPath(); g.arc(C.x, C.y, 900, 0, 7); g.stroke(); for (let q = 0; q < 4; q++) { g.beginPath(); g.moveTo(C.x, C.y); g.lineTo(C.x + Math.cos(q * Math.PI / 2) * 1300, C.y + Math.sin(q * Math.PI / 2) * 1300); g.stroke(); } g.fillStyle = '#ffd54f'; g.beginPath(); g.arc(C.x, C.y, 160, 0, 7); g.fill(); }
+        // военные базы: забор, полоса, ангары, площадка с техникой
+        for (const B of WM_BASES) {
+          if (B.x + B.R < x0 || B.x - B.R > x0 + MTS || B.y + B.R < y0 || B.y - B.R > y0 + MTS) continue;
+          const R = B.R; g.fillStyle = '#9ea38c'; g.fillRect(B.x - R, B.y - R, 2 * R, 2 * R);
+          g.strokeStyle = '#4e342e'; g.lineWidth = 24; g.strokeRect(B.x - R, B.y - R, 2 * R, 2 * R);
+          g.fillStyle = '#3c4247'; g.fillRect(B.x - R + 140, B.y - R * .55 - 60, 2 * R - 280, 120); g.fillStyle = '#fafafa'; for (let x = B.x - R + 200; x < B.x + R - 200; x += 200) g.fillRect(x, B.y - R * .55 - 4, 100, 8);
+          g.fillStyle = '#5d6166'; g.fillRect(B.x - R + 140, B.y - R * .55 + 65, 2 * R - 280, 170);
+          g.fillStyle = '#78909c'; for (let q = 0; q < 1 + B.tier; q++) g.fillRect(B.x - R + 160 + q * ((2 * R - 520) / Math.max(1, B.tier)), B.y - R * .05 - 60, 200, 120);
+          g.fillStyle = '#c8b88a'; for (let q = 0; q < 1 + B.tier; q++) g.fillRect(B.x - R * .55 + q * 190 - 80, B.y + R * .32 - 35, 160, 70);
+          g.fillStyle = '#4b5320'; for (let q = 0; q < 1 + B.tier * 2; q++) g.fillRect(B.x - R * .75 + q * 80 - 17, B.y + R * .62 - 28, 34, 56);
+        }
+        return c;
+      }
+      window.__wmDetail = (g, s, vx0, vy0, vx1, vy1) => {
+        if (s * MTS < 90) return;                                     // издалека — только страны; приблизил — видно город
+        const i0 = Math.floor(vx0 / MTS), i1 = Math.floor(vx1 / MTS), j0 = Math.floor(vy0 / MTS), j1 = Math.floor(vy1 / MTS);
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > 90) return;
+        let made = 0; g.imageSmoothingEnabled = true;
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const x = i * MTS, y = j * MTS; if (x + MTS < GX0 || x > GX1 || y + MTS < GY0 || y > GY1) continue;
+          if (oldW(x + MTS / 2, y + MTS / 2) > .9 && oldW(x, y) > .9 && oldW(x + MTS, y + MTS) > .9) continue;   // наш остров рисуется своей картой
+          const hi = s * MTS > 900, M = hi ? MTH : MT, key = i * 100003 + j; let c = M.get(key);   // близко — чёткая картинка
+          if (!c && hi) c = MT.get(key);                              // пока рисуется чёткая — показываем обычную
+          if (!M.get(key)) { if (made < 2) { const c2 = mapTile(i, j, hi ? 1280 : 384); made++; M.set(key, c2); c = c2; if (M.size > (hi ? 16 : 260)) M.delete(M.keys().next().value); } else if (!c) continue; }
+          g.drawImage(c, x, y, MTS, MTS);
+        }
+      };
+      window.__urbMap = (g, s) => { g.strokeStyle = '#6f757c'; g.lineWidth = Math.max(110, 1.5 / s); g.lineCap = 'butt'; g.beginPath(); for (const U of URB.values()) for (const l of U.lines) { const P = l.P; g.moveTo(P[0][0], P[0][1]); g.lineTo(P[P.length - 1][0], P[P.length - 1][1]); } g.stroke();  for (const U of URB.values()) for (const c of U.coins || []) if (!c.taken) { g.fillStyle = '#ffd54f'; g.strokeStyle = '#7a5600'; g.lineWidth = 1.5 / s; g.beginPath(); g.arc(c.x, c.y, Math.max(16, 4 / s), 0, 7); g.fill(); g.stroke(); } };
       window.__urbanChunk = (ci, cj, x0, y0, CH, grp) => {
         const xa = x0 - CH / 2, xb = x0 + CH / 2, ya = y0 - CH / 2, yb = y0 + CH / 2;
         let sd = ((ci + 7919) * 104729 ^ (cj + 3571) * 7919) >>> 0 || 1; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
@@ -12214,6 +12275,16 @@ vec3 cwarp( vec3 p ) {
             addOb(U, vert ? { x: x - 11, y: y - 22, w: 22, h: 44, top: h + 22, bot: h - 20 } : { x: x - 22, y: y - 11, w: 44, h: 22, top: h + 22, bot: h - 20 }); });
           body.castShadow = cab.castShadow = true; grp.add(body, cab, roof, tail, whl); U.meshes.push(body, cab, roof, tail, whl);
         }
+        {   // монеты на улицах, как в нашем городе: бронзовые, серебряные, золотые; золотые — над трамплинами
+          if (!save.wcoins || typeof save.wcoins !== 'object') save.wcoins = {};
+          const now = Date.now(), L = U.lines.filter(l => l.P.length > 6); U.coins = [];
+          const put = (k, x, y, z, ti) => { const key = ci + '_' + cj + '_' + k; if (save.wcoins[key] && now - save.wcoins[key] < WCOIN_BACK) return; const ty = COIN_TYPES[ti]; const m = new THREE.Mesh(coinGeo, ty.mat); m.scale.setScalar(ty.scale); m.castShadow = true; m.position.set(x, z, y); grp.add(m); U.coins.push({ key, x, y, z, type: ty, mesh: m, ph: r() * 6, taken: false }); };
+          for (let k = 0; k < Math.min(7, L.length * 2); k++) {
+            const l = L[Math.floor(r() * L.length)], i = 1 + Math.floor(r() * (l.P.length - 2)), q = l.P[i], sd = r() < .5 ? 1 : -1, rr = r();
+            put(k, l.vert ? q[0] + sd * 18 : q[0], l.vert ? q[1] : q[1] + sd * 18, q[2] + 14, rr < .6 ? 0 : rr < .9 ? 1 : 2);
+          }
+          U.ramps.forEach((R2, k) => { const dd = R2.L / 2 + 110 + R2.H; put(100 + k, R2.cx + R2.ux * dd, R2.cy + R2.uy * dd, R2.base + R2.H + 26, 2); });
+        }
         URB.set(ci * 100003 + cj, U); return U;
       };
       const curbTx = (() => { const c = document.createElement('canvas'); c.width = 8; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#e53935'; g.fillRect(0, 0, 8, 32); g.fillStyle = '#fafafa'; g.fillRect(0, 32, 8, 32); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 4); return t; })();
@@ -12270,6 +12341,22 @@ vec3 cwarp( vec3 p ) {
       const SHOWCARS = () => CARS.filter(c => !c.kind && !isAirSpec(c) && !isBoatSpec(c)).sort((a, b) => (b.secret ? 1e9 : b.price) - (a.secret ? 1e9 : a.price)).slice(0, 14);
       const dropCars = U => { for (const o of U.extraCars || []) { U.grp.remove(o.m.root); o.m.root.traverse(q => { if (q.geometry && !SHARED.has(q.geometry)) q.geometry.dispose(); }); } U.extraCars = null; if (!U.cars) return; for (const c of U.cars) { U.grp.remove(c.m.root); c.m.root.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); }); } for (const w of U.walk || []) U.grp.remove(w.p.root); U.cars = null; U.walk = null; };
       // машины с улиц стран можно угнать, как в нашем городе
+      const WCOIN_BACK = 30 * 60 * 1000;                             // собранная монета в стране появится снова через 30 минут
+      window.__wcoinCollect = () => {
+        const now = Date.now();
+        for (const U of URB.values()) for (const c of U.coins || []) {
+          if (c.taken || Math.abs(c.x - car.x) > 40 || Math.abs(c.y - car.y) > 40) continue;
+          if (Math.hypot(c.x - car.x, c.y - car.y) < 36 && Math.abs((car.z || 0) + 10 - c.z) < 34) {
+            c.taken = true; c.mesh.visible = false; save.wcoins[c.key] = now;
+            save.money += c.type.value; save.coinsTotal = (save.coinsTotal || 0) + 1;
+            if (save.coinsTotal % 150 === 0) { save.money += 500000; setTimeout(() => { popMoney('+500 000 €', '#7CFFB2'); showMsg(t('coinJackpot', { n: save.coinsTotal }), 5000); }, 700); }
+            for (const k in save.wcoins) if (now - save.wcoins[k] > WCOIN_BACK) delete save.wcoins[k];   // старые записи не копим
+            persist(); popMoney('+' + c.type.value + ' €', c.type.fx);
+            for (let i = 0; i < 16; i++) { const a = Math.random() * 6.28, v = 40 + Math.random() * 100; emit(c.x, c.z, c.y, c.type.fx, 2.5, .6, Math.cos(a) * v, 40 + Math.random() * 60, Math.sin(a) * v, 0, 1); }
+          }
+        }
+      };
+      window.__wcoinList = () => { const o = []; for (const U of URB.values()) for (const c of U.coins || []) if (!c.taken) o.push(c); return o; };
       window.__urbanFree = U => {
         if (!U) return; dropCars(U);
         for (const l of U.lines) { l.dead = true; wIdxDel(l); }
@@ -12343,6 +12430,7 @@ vec3 cwarp( vec3 p ) {
       }
       function wtFrame(dt) {
         if (!inWM(car.x, car.y)) { while (WT.length) putModel(WT.pop()); return; }
+        { const tm = performance.now(); for (const U of URB.values()) for (const c of U.coins || []) if (!c.taken && Math.abs(c.x - car.x) < 2500 && Math.abs(c.y - car.y) < 2500) c.mesh.rotation.y = tm / 400 + c.ph; }
         // светофоры: переключаем лампы, когда меняется фаза
         const lk = lightSt(0) * 3 + lightSt(1);
         if (lk !== lightKey) {
