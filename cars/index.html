@@ -11824,7 +11824,7 @@ vec3 cwarp( vec3 p ) {
         }
         for (const [i, B] of [...RB.entries(), [3, DB], [4, SWB]]) { if (!B.idx.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2)); g.setIndex(B.idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, i === 4 ? SWM : i === 3 ? DM : RM[i]); m.receiveShadow = true; grp.add(m); U.meshes.push(m); }
         // кварталы
-        const parts = [], extras = [], acc = mergeAcc(), labels = [], sobs = [];
+        const parts = [], extras = [], acc = mergeAcc(), labels = [], sobs = [], plates = [];
         let pois = 0, specials = 0;
         for (let kx = Math.floor(xa / UG); kx * UG < xb; kx++) for (let ky = Math.floor(ya / UG); ky * UG < yb; ky++) {
           const bx = (kx + .5) * UG, by = (ky + .5) * UG; if (bx < xa || bx >= xb || by < ya || by >= yb) continue;
@@ -11875,6 +11875,7 @@ vec3 cwarp( vec3 p ) {
           for (const [lx, ly] of [[-UG / 4, -UG / 4], [UG / 4, -UG / 4], [-UG / 4, UG / 4], [UG / 4, UG / 4]]) {
             if ((region === 'africa' || region === 'india') && r() < .18) { for (let m2 = 0; m2 < 6; m2++) extras.push(['stall', bx + lx + (m2 % 3 - 1) * 70, by + ly + (m2 < 3 ? -40 : 40), pk(r, ['#e53935', '#fdd835', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa'])]); continue; }   // рынок
             const lp = lotParts(region, wl, r);
+            if (wl && r() < .75) plates.push([bx + Math.sign(lx) * 133, by + Math.sign(ly) * 133, wl === 2 ? pk(r, ['#d6d0c4', '#c9c3b6', '#b8bfb0']) : pk(r, ['#b9b4aa', '#aaa59a', '#c2b8a3'])]);   // двор: плитка или асфальт
             for (const q of lp) parts.push([bx + lx + q[0] * .82, by + ly + q[1] * .82, q[2] * .82, q[3] * .82, q[4], q[5], q[6]]);
             if (wl === 2 && lp.length === 4 && lp[0][6] === 2 && r() < .6) extras.push(['pool', bx + lx, by + ly]);   // у богатых — бассейн во дворе
           }
@@ -11894,9 +11895,26 @@ vec3 cwarp( vec3 p ) {
             });
             im.castShadow = im.receiveShadow = true; grp.add(im); U.meshes.push(im);
           }
+          // на плоских крышах — кондиционеры, будки лифтов, антенны, баки
+          const roofs = [];
+          for (const [x, y, w, d, h, c, kind] of parts) {
+            if (kind === 2 || kind === 3 || kind === 4 || h < 34) continue;
+            const gz = Math.min(terrainH(x - w / 2, y - d / 2), terrainH(x + w / 2, y + d / 2), terrainH(x, y)) - 4, top = gz + h + 7;
+            const n = 1 + Math.floor(r() * (h > 120 ? 4 : 3));
+            for (let k = 0; k < n; k++) { const s2 = 6 + r() * 10; roofs.push([x + (r() - .5) * (w - s2 - 6), top, y + (r() - .5) * (d - s2 - 6), s2, 4 + r() * 6, s2 * (.6 + r() * .6), pk(r, ['#9e9e9e', '#bdbdbd', '#78909c', '#8d8d8d'])]); }
+            if (h > 90 && r() < .6) roofs.push([x + w * .2, top, y - d * .2, 18, 16, 18, '#607d8b']);        // будка лифта
+            if (h > 140 && r() < .7) roofs.push([x - w * .25, top, y + d * .25, 1.4, 40 + r() * 30, 1.4, '#cfd8dc']);   // антенна
+          }
+          if (roofs.length) { const im = new THREE.InstancedMesh(UBOX, UMAT, roofs.length); roofs.forEach(([x, y0, z, w, h, d, c], i) => { m4.compose(v.set(x, y0, z), qq, sc.set(w, h, d)); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(c)); }); im.castShadow = true; grp.add(im); U.meshes.push(im); }
           // крыши — потемнее, чтобы дома не были «коробками»
           const flat = parts.filter(p => p[6] === 0 || p[6] === 1 || p[6] === 2);
           if (flat.length) { const im = new THREE.InstancedMesh(UBOX, UMAT, flat.length); flat.forEach(([x, y, w, d, h, c, kind], i) => { const gz = Math.min(terrainH(x - w / 2, y - d / 2), terrainH(x + w / 2, y + d / 2), terrainH(x, y)) - 4; m4.compose(v.set(x, gz + h + 4, y), qq, sc.set(w * (kind === 2 ? 1.12 : 1.02), kind === 2 ? 7 : 3, d * (kind === 2 ? 1.12 : 1.02))); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(kind === 2 ? pk(r, ['#8d3b2c', '#5d4037', '#455a64', '#6b4a3a']) : '#6f6a62')); }); im.castShadow = true; grp.add(im); U.meshes.push(im); }
+        }
+        if (plates.length) {                                          // дворы: плитка вокруг домов, бордюр
+          const m4 = new THREE.Matrix4(), col = new THREE.Color(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), S2 = 250;
+          const im = new THREE.InstancedMesh(UBOX, UMAT, plates.length);
+          plates.forEach(([x, y, c], i) => { const g0 = Math.min(terrainH(x - S2 / 2, y - S2 / 2), terrainH(x + S2 / 2, y + S2 / 2), terrainH(x, y), terrainH(x - S2 / 2, y + S2 / 2), terrainH(x + S2 / 2, y - S2 / 2)); m4.compose(v.set(x, g0 - 3, y), qq, sc.set(S2, 5.2, S2)); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(c)); });
+          im.receiveShadow = true; grp.add(im); U.meshes.push(im);
         }
         if (extras.length) {                                          // деревья, бассейны, рынки — пачками
           const m4 = new THREE.Matrix4(), col = new THREE.Color(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
@@ -11962,10 +11980,12 @@ vec3 cwarp( vec3 p ) {
           poles.castShadow = true; grp.add(poles, heads); U.meshes.push(poles, heads);
         }
         if (parked.length) {                                          // машины у обочины
-          const body = new THREE.InstancedMesh(XG.carBody, UMAT, parked.length), cab = new THREE.InstancedMesh(XG.carCab, UMAT, parked.length), m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
-          parked.forEach(([x, y, h, vert, c], i) => { qq.setFromAxisAngle(Y, vert ? 0 : Math.PI / 2); m4.compose(v.set(x, h + 1.4, y), qq, sc); body.setMatrixAt(i, m4); cab.setMatrixAt(i, m4); body.setColorAt(i, col.set(c)); cab.setColorAt(i, col.set(c).multiplyScalar(.8));
+          const N = parked.length, body = new THREE.InstancedMesh(XG.pcBody, XG.pcPaint, N), cab = new THREE.InstancedMesh(XG.pcGlass, XG.pcGlassM, N), roof = new THREE.InstancedMesh(XG.pcRoof, XG.pcPaint, N), tail = new THREE.InstancedMesh(XG.pcLight, XG.pcTail, N), whl = new THREE.InstancedMesh(XG.pcWheel, XG.pcTyre, N * 4);
+          const m4 = new THREE.Matrix4(), w4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
+          parked.forEach(([x, y, h, vert, c], i) => { qq.setFromAxisAngle(Y, (vert ? 0 : Math.PI / 2) + (i % 2 ? Math.PI : 0)); m4.compose(v.set(x, h + 1.4, y), qq, sc); body.setMatrixAt(i, m4); cab.setMatrixAt(i, m4); roof.setMatrixAt(i, m4); tail.setMatrixAt(i, m4); body.setColorAt(i, col.set(c)); roof.setColorAt(i, col.set(c));
+            [[-10.6, 14.5], [10.6, 14.5], [-10.6, -14.5], [10.6, -14.5]].forEach(([wx, wz], k) => { w4.makeTranslation(wx, 4.6, wz); whl.setMatrixAt(i * 4 + k, w4.premultiply(m4)); });
             addOb(U, vert ? { x: x - 11, y: y - 22, w: 22, h: 44, top: h + 22, bot: h - 20 } : { x: x - 22, y: y - 11, w: 44, h: 22, top: h + 22, bot: h - 20 }); });
-          body.castShadow = true; grp.add(body, cab); U.meshes.push(body, cab);
+          body.castShadow = cab.castShadow = true; grp.add(body, cab, roof, tail, whl); U.meshes.push(body, cab, roof, tail, whl);
         }
         URB.set(ci * 100003 + cj, U); return U;
       };
@@ -11991,6 +12011,18 @@ vec3 cwarp( vec3 p ) {
         tlPole: new THREE.CylinderGeometry(1, 1.3, 40, 6).translate(0, 20, 0), tlBox: new THREE.BoxGeometry(6, 18, 6).translate(0, 9, 0), tlBoxM: new THREE.MeshStandardMaterial({ color: '#263238' }),
         tlLamp: new THREE.SphereGeometry(2.2, 8, 6), tlLampM: new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: .9 }), trunkM: new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 1 }), pineM: new THREE.MeshStandardMaterial({ color: '#2f5d3a', flatShading: true }), leafM: new THREE.MeshStandardMaterial({ color: '#4f8a36', flatShading: true }),
         palmM: new THREE.MeshStandardMaterial({ color: '#3f9a3a', flatShading: true }), sakuraM: new THREE.MeshStandardMaterial({ color: '#f8bbd0', flatShading: true }), mapleM: new THREE.MeshStandardMaterial({ color: '#e65100', flatShading: true }), poolM: new THREE.MeshStandardMaterial({ color: '#29b6f6', roughness: .1, metalness: .2 }) };
+      {
+        const prof = (pts, w) => { const sh = new THREE.Shape(); pts.forEach(([a, b], i) => i ? sh.lineTo(a, b) : sh.moveTo(a, b)); const g = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: true, bevelThickness: .8, bevelSize: .8, bevelSegments: 1 }); g.translate(0, 0, -w / 2); g.rotateY(Math.PI / 2); return g; };
+        XG.pcBody = prof([[-23, 3.5], [23, 3.5], [23.5, 9.5], [20, 13], [-21, 13.5], [-23.5, 10]], 20);
+        XG.pcGlass = prof([[-14, 13], [9, 13], [3, 20.5], [-10, 20.5]], 17.5);
+        XG.pcRoof = new THREE.BoxGeometry(16.5, 1.4, 12).translate(0, 21, 3.5);
+        XG.pcWheel = new THREE.CylinderGeometry(4.6, 4.6, 3.4, 12).rotateZ(Math.PI / 2);
+        XG.pcLight = new THREE.BoxGeometry(16, 2.2, 1).translate(0, 9, -23.6);
+        XG.pcPaint = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .32, metalness: .55, envMap: scene.userData.env || null, envMapIntensity: .9 });
+        XG.pcGlassM = new THREE.MeshStandardMaterial({ color: '#1d2a36', roughness: .08, metalness: .8, envMap: scene.userData.env || null });
+        XG.pcTyre = new THREE.MeshStandardMaterial({ color: '#1b1b1b', roughness: .9 });
+        XG.pcTail = new THREE.MeshStandardMaterial({ color: '#b71c1c', emissive: '#5a0000', roughness: .4 });
+      }
       for (const g of Object.values(XG)) if (g.isBufferGeometry) SHARED.add(g);
       function makeBus(l) {                                          // автобус: в США — жёлтый школьный, у других — городской
         const m0 = l.P[l.P.length >> 1], id = wmCountry(m0[0], m0[1]), nm = id ? WM.names[id - 1] : '', root = new THREE.Group();
