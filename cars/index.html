@@ -9637,6 +9637,70 @@ vec3 cwarp( vec3 p ) {
       else { const c = [0, 0, 0]; for (const [k, al] of pv.alive) if (al) c[teamOf(k)]++; pvPill.textContent = t('pvHud3', { c: TEAMS[teamOf(me)], h: Math.round(pv.hp), t: TEAMS.map((e, i) => e + c[i]).join(' ') }); }
     }
   }, 250);
+  // ================== Админ-абьюз только на островах: период 1 — наш + Таинственный остров, периоды 2 и 3 — зона со стеной ==================
+  Object.entries({
+    ru: { znIsle: '🏝 Админ-абьюз идёт на острове — тебя перенесло домой!', znLeave: '🧱 Во время админ-абьюза с острова не уйти!', znWall: '🧱 Стена зоны! Дальше нельзя.',
+      zn2: '🧱 Зона стала маленькой — стены вокруг центра города. Найди врагов!', zn3: '🧱 Зона стала больше — стены отодвинулись. Командный бой!', znIn: '🧱 Тебя перенесло внутрь зоны' },
+    en: { znIsle: '🏝 Admin abuse is on the island — you were moved home!', znLeave: '🧱 You cannot leave the island during admin abuse!', znWall: '🧱 Zone wall! You cannot go further.',
+      zn2: '🧱 The zone is small now — walls around the city center. Find your enemies!', zn3: '🧱 The zone got bigger — the walls moved out. Team fight!', znIn: '🧱 You were moved inside the zone' },
+    uk: { znIsle: '🏝 Адмін-абʼюз іде на острові — тебе перенесло додому!', znLeave: '🧱 Під час адмін-абʼюзу з острова не піти!', znWall: '🧱 Стіна зони! Далі не можна.',
+      zn2: '🧱 Зона стала маленькою — стіни навколо центру міста. Знайди ворогів!', zn3: '🧱 Зона стала більшою — стіни відсунулися. Командний бій!', znIn: '🧱 Тебе перенесло всередину зони' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  const ZONE_C = [WORLD / 2, WORLD / 2], ZONE_R = [0, 0, 1000, 1900];      // период 2 — маленькая арена, период 3 — побольше
+  const zoneTex = (() => {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 256, 0, 0); gr.addColorStop(0, 'rgba(255,40,40,.85)'); gr.addColorStop(.35, 'rgba(255,80,40,.45)'); gr.addColorStop(1, 'rgba(255,80,40,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    g.globalAlpha = .35; g.fillStyle = '#ffd54f'; for (let i = -4; i < 8; i++) { g.beginPath(); g.moveTo(i * 48, 256); g.lineTo(i * 48 + 24, 256); g.lineTo(i * 48 + 120, 150); g.lineTo(i * 48 + 96, 150); g.fill(); }
+    const tx = new THREE.CanvasTexture(c); tx.wrapS = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; return tx;
+  })();
+  const zoneMat = new THREE.MeshBasicMaterial({ map: zoneTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false });
+  const zoneWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1600, 128, 1, true), zoneMat);
+  zoneWall.position.set(ZONE_C[0], 750, ZONE_C[1]); zoneWall.visible = false; zoneWall.renderOrder = 3; scene.add(zoneWall);
+  const damWall = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1600), zoneMat);   // стена на дамбе: на материк во время абьюза не уехать
+  damWall.rotation.y = Math.PI / 2; damWall.position.set(WORLD + 6150, 750, -900); damWall.visible = false; scene.add(damWall);
+  const zn = { last: null, msgT: 0, ph: 0, t0: performance.now() };
+  window.__zone = () => pv.bid && pv.phase >= 2 ? { x: ZONE_C[0], y: ZONE_C[1], r: ZONE_R[pv.phase] } : null;
+  function zoneSpot(R) {                                          // перекрёсток внутри зоны — там точно дорога, а не дом
+    const L = []; for (let i = 0; i <= NB; i++) for (let j = 0; j <= NB; j++) { const x = nodeC(i), y = nodeC(j); if (Math.hypot(x - ZONE_C[0], y - ZONE_C[1]) < R * .75) L.push([x, y]); }
+    return L.length ? L[Math.floor(Math.random() * L.length)] : ZONE_C;
+  }
+  function zoneMove(x, y) {
+    if (!car.onFoot) Object.assign(vstate, { x, y, z: 0 });
+    Object.assign(car, { x, y, z: 0, vx: 0, vy: 0, vz: 0, air: false, ramp: null });
+    if (car.fly) { car.fly.spd = 0; car.fly.vz = 0; }
+  }
+  const zoneMsg = k => { if (performance.now() > zn.msgT) { zn.msgT = performance.now() + 2500; showMsg(t(k), 2400); } };
+  window.__zoneFrame = () => {
+    const on = !!pv.bid, ph = on ? pv.phase : 0, me = myKey(), alive = !!pv.alive.get(me);
+    zoneWall.visible = on && ph >= 2; damWall.visible = on && ph === 1;
+    if (zoneWall.visible) { zoneWall.scale.set(ZONE_R[ph], 1, ZONE_R[ph]); zoneTex.offset.x = (performance.now() / 9000) % 1; }
+    if (ph !== zn.ph) {                                              // начался новый период
+      zn.ph = ph;
+      if (ph === 1 && inWM(car.x, car.y)) { goHome(); setTimeout(() => showMsg(t('znIsle'), 4000), 6500); }
+      if (ph >= 2) {
+        setTimeout(() => showMsg(t(ph === 2 ? 'zn2' : 'zn3'), 4500), 6500);
+        if (alive && Math.hypot(car.x - ZONE_C[0], car.y - ZONE_C[1]) > ZONE_R[ph] - 30) { const p = zoneSpot(ZONE_R[ph]); zoneMove(p[0], p[1]); }
+      }
+      zn.last = null;
+    }
+    if (!on || !ph) return;
+    if (ph === 1) {                                                  // период 1: только наш остров и Таинственный остров
+      if (!inWM(car.x, car.y)) { zn.last = [car.x, car.y]; return; }
+      if (zn.last && Math.hypot(car.x - zn.last[0], car.y - zn.last[1]) < 600) { car.x = zn.last[0]; car.y = zn.last[1]; car.vx *= -.3; car.vy *= -.3; if (!car.onFoot) { vstate.x = car.x; vstate.y = car.y; } zoneMsg('znLeave'); }
+      else { goHome(); zoneMsg('znIsle'); }
+      return;
+    }
+    if (!alive) return;                                              // выбывшие смотрят, им можно куда угодно
+    const R = ZONE_R[ph] - 14, dx = car.x - ZONE_C[0], dy = car.y - ZONE_C[1], d = Math.hypot(dx, dy);
+    if (d > R + 400) { const p = zoneSpot(ZONE_R[ph]); zoneMove(p[0], p[1]); zoneMsg('znIn'); return; }   // телепорт/гибель снаружи — сразу внутрь
+    if (d > R) {
+      const nx = dx / d, ny = dy / d, vn = car.vx * nx + car.vy * ny;
+      car.x = ZONE_C[0] + nx * R; car.y = ZONE_C[1] + ny * R; if (vn > 0) { car.vx -= nx * vn * 1.4; car.vy -= ny * vn * 1.4; }
+      if (!car.onFoot) { vstate.x = car.x; vstate.y = car.y; }
+      zoneMsg('znWall');
+    }
+  };
   // ================== Автоматический админ-абьюз (ВЫКЛЮЧЕН — админ-абьюз начинает только Степан) ==================
   // У всех игроков монеты лежат в одних и тех же местах: случайность берётся из даты, Степан для запуска не нужен.
   Object.entries({
@@ -11061,6 +11125,7 @@ vec3 cwarp( vec3 p ) {
       g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; g.lineTo(m.at[0] + Math.cos(a) * rr, m.at[1] + Math.sin(a) * rr); } g.closePath(); g.fill(); g.stroke();
       if (full) mapLabel(g, s, m.name, m.at[0], m.at[1] - 22 / s, 12, '#ffe082');
     }
+    { const Z = window.__zone?.(); if (Z) { g.save(); g.strokeStyle = '#ff1744'; g.lineWidth = (full ? 4 : 3) / s; g.setLineDash([14 / s, 8 / s]); g.beginPath(); g.arc(Z.x, Z.y, Z.r, 0, 7); g.stroke(); g.restore(); } }   // граница зоны админ-абьюза
     // магазины: цветные значки с картинкой
     {
       const r = (full ? 11 : 9) / s;
@@ -11408,7 +11473,7 @@ vec3 cwarp( vec3 p ) {
     for (const pv of player.pivots) if (pv.position.x > 0) pv.rotation.y = -car.steer * .5;
     player.tailMat.emissiveIntensity = (keys.down || keys.brake) ? 2.5 : .3;
 
-    window.__abuseFrame?.(t); window.__tokenFrame?.(t);
+    window.__abuseFrame?.(t); window.__tokenFrame?.(t); window.__zoneFrame?.();
     for (const c of coins) if (!c.taken) {
       c.mesh.rotation.y = t / 400 + c.ph;
       c.mesh.position.y = c.z + Math.sin(t / 300 + c.ph) * 2.5;
