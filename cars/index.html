@@ -11661,13 +11661,23 @@ vec3 cwarp( vec3 p ) {
     for (const A of ACTS) buildAct(A);
     // ================== Кварталы по всей стране: дома как в регионе, машины по богатству, футбол, баскетбол, бургерные ==================
     {
-      const UG = 720, RW2 = 48;                                       // шаг улиц и половина ширины улицы (плотнее, как в настоящем городе)
+      const UG = 720, RW2 = 72;                                       // шаг улиц и половина ширины улицы (плотнее, как в настоящем городе)
       const UC = (() => { const L = CARS.filter(c => !c.hidden && !c.secret && !c.kind && !c.nat && !c.f1 && !isAirSpec(c) && !isBoatSpec(c)).sort((a, b) => a.price - b.price), n = L.length; return [L.slice(0, Math.max(2, Math.ceil(n / 3))), L.slice(Math.floor(n / 3), Math.ceil(2 * n / 3)), L.slice(Math.floor(2 * n / 3))]; })();
       const roadTx = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 256); for (let i = 0; i < 900; i++) { g.fillStyle = ['#e8e8e8', '#d6d6d6', '#f2f2f2'][i % 3]; g.fillRect(Math.random() * 64, Math.random() * 256, 2, 2); } g.fillStyle = '#ffffff'; g.fillRect(4, 0, 3, 256); g.fillRect(57, 0, 3, 256); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
+      const roadTx4 = (() => {                                       // асфальт как в нашем городе: 4 полосы, двойная жёлтая посередине, белые пунктиры и края
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
+        g.fillStyle = '#4a4c52'; g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 6000; i++) { g.fillStyle = ['#3f4146', '#55575d', '#5e6066', '#46484d'][i % 4]; g.fillRect(Math.random() * 256, Math.random() * 256, 1.6, 1.6); }
+        for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(30,30,32,.25)'; g.beginPath(); g.ellipse(Math.random() * 256, Math.random() * 256, 6 + Math.random() * 18, 3 + Math.random() * 8, Math.random() * 3, 0, 7); g.fill(); }   // пятна и заплатки
+        g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(6, 0, 4, 256); g.fillRect(246, 0, 4, 256);
+        g.fillStyle = '#f2c94c'; g.fillRect(121, 0, 4, 256); g.fillRect(131, 0, 4, 256);
+        g.fillStyle = 'rgba(255,255,255,.85)'; for (const x of [62, 190]) g.fillRect(x, 0, 4, 128);
+        const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+      })();
       const dashTx = (() => { const c = document.createElement('canvas'); c.width = 16; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#ffd54f'; g.fillRect(4, 0, 8, 34); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
       const RM = [new THREE.MeshStandardMaterial({ map: roadTx, color: '#9c8566', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),   // грунтовка — в бедных странах
-        new THREE.MeshStandardMaterial({ map: roadTx, color: '#55585d', roughness: .95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-        new THREE.MeshStandardMaterial({ map: roadTx, color: '#4a4d52', roughness: .9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })];
+        new THREE.MeshStandardMaterial({ map: roadTx4, color: '#ffffff', roughness: .92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+        new THREE.MeshStandardMaterial({ map: roadTx4, color: '#f0f0f0', roughness: .85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })];
       const SWM = new THREE.MeshStandardMaterial({ color: '#b9b6ae', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });   // тротуары
       const DM = new THREE.MeshBasicMaterial({ map: dashTx, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
       const UBOX = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), UDOME = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -11799,7 +11809,7 @@ vec3 cwarp( vec3 p ) {
         const ribbon = (B, P, w, yOff) => { const base = B.pos.length / 3; let acc = 0; for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); B.pos.push(P[i][0] + nx * w / 2, P[i][2] + yOff, P[i][1] + ny * w / 2, P[i][0] - nx * w / 2, P[i][2] + yOff, P[i][1] - ny * w / 2); B.uv.push(0, acc / 120, 1, acc / 120); if (i) { const k = base + i * 2; B.idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } } };
         for (const vert of [true, false]) for (let k = Math.ceil((vert ? xa : ya) / UG); k * UG < (vert ? xb : yb); k++) {
           const c = k * UG; let run = [];
-          const flush = () => { if (run.length > 6) { const m = run[run.length >> 1], id = wmCountry(m[0], m[1]), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(m[0]), wmLat(m[1]))); ribbon(RB[wl], run, RW2 * 2, 1.4); if (wl) ribbon(DB, run, 3, 1.6); if (wl) ribbon(SWB, run, RW2 * 2 + 44, 1.1); U.lines.push({ P: run, wl });
+          const flush = () => { if (run.length > 6) { const m = run[run.length >> 1], id = wmCountry(m[0], m[1]), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(m[0]), wmLat(m[1]))); ribbon(RB[wl], run, RW2 * 2, 1.4); if (wl) ribbon(SWB, run, RW2 * 2 + 44, 1.1); const ln = { P: run, wl, vert, c, U }; U.lines.push(ln); wIdxAdd(ln);
             if (run.length > 30 && U.ramps.length < 3 && r() < .35) {   // трамплин посреди улицы
               const i = 8 + Math.floor(r() * (run.length - 16)), a = run[i - 1], b = run[i + 1], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dir = r() < .5 ? 1 : -1;
               addRamp(U, grp, run[i][0], run[i][1], run[i][2], (b[0] - a[0]) / L2 * dir, (b[1] - a[1]) / L2 * dir, 110, 34, 70);
@@ -11935,15 +11945,15 @@ vec3 cwarp( vec3 p ) {
           for (let kx = Math.ceil(xa / UG); kx * UG < xb; kx++) for (let ky = Math.ceil(ya / UG); ky * UG < yb; ky++) {
             const ix = kx * UG, iy = ky * UG, h = terrainH(ix, iy); if (!urbanAt(ix, iy, h)) continue;
             const id = wmCountry(ix, iy), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(ix), wmLat(iy))); if (!wl) continue;
-            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cx = ix + dx * (RW2 + 14), cy = iy + dy * (RW2 + 14); if (!urbanAt(cx + dx * 60, cy + dy * 60, h)) continue; for (let k = -3; k <= 3; k++) zebra.push([cx + (dy ? k * 13 : 0), cy + (dx ? k * 13 : 0), dx !== 0]); }
-            if (r() < .7) for (const [sx, sy] of [[1, 1], [-1, -1]]) tl.push([ix + sx * (RW2 + 8), iy + sy * (RW2 + 8), h, Math.floor(r() * 3)]);
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cx = ix + dx * (RW2 + 14), cy = iy + dy * (RW2 + 14); if (!urbanAt(cx + dx * 60, cy + dy * 60, h)) continue; for (let k = -5; k <= 5; k++) zebra.push([cx + (dy ? k * 13 : 0), cy + (dx ? k * 13 : 0), dx !== 0]); }
+            for (const [sx, sy] of [[1, 1], [-1, -1]]) tl.push([ix + sx * (RW2 + 8), iy + sy * (RW2 + 8), h, lightSt(sx > 0 ? 1 : 0), sx > 0 ? 1 : 0]);
           }
           const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
           if (zebra.length) { const im = new THREE.InstancedMesh(XG.stripe, XG.stripeM, zebra.length); zebra.forEach(([x, y, alongX], i) => { qq.setFromAxisAngle(Y, alongX ? 0 : Math.PI / 2); m4.compose(v.set(x, terrainH(x, y) + 1.9, y), qq, sc.set(1, 1, 1)); im.setMatrixAt(i, m4); }); grp.add(im); U.meshes.push(im); }
           if (tl.length) {
             const pole = new THREE.InstancedMesh(XG.tlPole, XG.poleM, tl.length), box = new THREE.InstancedMesh(XG.tlBox, XG.tlBoxM, tl.length), lamp = new THREE.InstancedMesh(XG.tlLamp, XG.tlLampM, tl.length);
             tl.forEach(([x, y, h, st], i) => { qq.identity(); m4.compose(v.set(x, h - 1, y), qq, sc.set(1, 1, 1)); pole.setMatrixAt(i, m4); m4.compose(v.set(x, h + 38, y), qq, sc.set(1, 1, 1)); box.setMatrixAt(i, m4); m4.compose(v.set(x + 3.6, h + 44 - st * 6, y), qq, sc.set(1, 1, 1)); lamp.setMatrixAt(i, m4); lamp.setColorAt(i, col.set(['#ff1744', '#ffd600', '#00e676'][st])); });
-            pole.castShadow = true; grp.add(pole, box, lamp); U.meshes.push(pole, box, lamp);
+            pole.castShadow = true; grp.add(pole, box, lamp); U.meshes.push(pole, box, lamp); U.tl = { lamp, tl };
           }
         }
         if (lamps.length) {                                           // фонари вдоль улиц
@@ -12001,15 +12011,9 @@ vec3 cwarp( vec3 p ) {
       const SHOWCARS = () => CARS.filter(c => !c.kind && !isAirSpec(c) && !isBoatSpec(c)).sort((a, b) => (b.secret ? 1e9 : b.price) - (a.secret ? 1e9 : a.price)).slice(0, 14);
       const dropCars = U => { for (const o of U.extraCars || []) { U.grp.remove(o.m.root); o.m.root.traverse(q => { if (q.geometry && !SHARED.has(q.geometry)) q.geometry.dispose(); }); } U.extraCars = null; if (!U.cars) return; for (const c of U.cars) { U.grp.remove(c.m.root); c.m.root.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); }); } for (const w of U.walk || []) U.grp.remove(w.p.root); U.cars = null; U.walk = null; };
       // машины с улиц стран можно угнать, как в нашем городе
-      window.__wtCars = () => { const out = []; for (const U of URB.values()) for (const c of U.cars || []) if (c.spec) { const p = c.m.root.position; out.push({ c, U, x: p.x, y: p.z, z: p.y - 1.4 }); } return out; };
-      window.__wtTake = o => {
-        const { c, U } = o, i = U.cars.indexOf(c); if (i < 0) return null;
-        U.cars.splice(i, 1); U.grp.remove(c.m.root); scene.add(c.m.root);
-        const sp = c.spec.nat ? c.spec : { ...c.spec, id: c.police ? 'stolen-police' : 'stolen-car', hidden: true, name: c.police ? t('stolenPolice') : t('stolenCar'), desc: '' };
-        return { sp, m: c.m, angle: -c.m.root.rotation.y, police: c.police };
-      };
       window.__urbanFree = U => {
         if (!U) return; dropCars(U);
+        for (const l of U.lines) { l.dead = true; wIdxDel(l); }
         for (const S of U.shops || []) { const i = SHOPS.indexOf(S); if (i >= 0) SHOPS.splice(i, 1); }
         for (const sm of U.smk || []) { const i = shopMarkers.indexOf(sm); if (i >= 0) shopMarkers.splice(i, 1); sm.ico.material.dispose(); sm.blip.material.dispose(); }
         for (const ob of U.obs) for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const LL = WMOBS.get(wmObsKey(kx2, ky2)); if (LL) { const i = LL.indexOf(ob); if (i >= 0) LL.splice(i, 1); } }
@@ -12019,8 +12023,132 @@ vec3 cwarp( vec3 p ) {
         for (const R2 of U.ramps || []) { const i = RAMPS.indexOf(R2); if (i >= 0) RAMPS.splice(i, 1); }
         URB.delete(U.ci * 100003 + U.cj);
       };
+      // ---------- движение в странах: машины ездят по полосам, поворачивают на перекрёстках, стоят на красный, объезжают тебя ----------
+      const WIDX = new Map();                                        // улицы по оси: 'v:x' / 'h:y' → куски улицы в разных чанках
+      function wIdxAdd(l) { const k = (l.vert ? 'v' : 'h') + l.c; if (!WIDX.has(k)) WIDX.set(k, []); WIDX.get(k).push(l); }
+      function wIdxDel(l) { const L = WIDX.get((l.vert ? 'v' : 'h') + l.c); if (L) { const i = L.indexOf(l); if (i >= 0) L.splice(i, 1); } }
+      function lightSt(axis) {                                       // 0 — красный, 1 — жёлтый, 2 — зелёный; оси светофора переключаются по очереди
+        const T = (performance.now() / 1000) % 16;
+        if (axis) return T < 6.5 ? 2 : T < 8 ? 1 : 0;
+        return T >= 8 && T < 14.5 ? 2 : T >= 14.5 ? 1 : 0;
+      }
+      let lightKey = -1;
+      const WT = [], WT_N = IS_TOUCH ? 20 : 34, MODELS = new Map();
+      const along = (l, i) => l.vert ? l.P[i][1] : l.P[i][0];
+      const TUKC = ['India', 'Thailand', 'Bangladesh', 'Pakistan', 'Indonesia', 'Cambodia', 'Sri Lanka'];
+      function getModel(key, make) { const L = MODELS.get(key); if (L && L.length) return L.pop(); return make(); }
+      function putModel(c) { scene.remove(c.m.root); if (!MODELS.has(c.key)) MODELS.set(c.key, []); const L = MODELS.get(c.key); if (L.length < 4) L.push(c.m); }
+      function spawnCar(l, i, road) {
+        const m0 = l.P[i], cid = wmCountry(m0[0], m0[1]), cnm = cid ? WM.names[cid - 1] : '', wl = l.wl ?? 1, r = Math.random();
+        const NAT = CARS.filter(c => c.nat === cnm);
+        let kind = 'car', spec = NAT.length && Math.random() < .6 ? pk(Math.random, NAT) : pk(Math.random, UC[wl]);
+        if (!road && r < .08) kind = 'bus'; else if (!road && TUKC.includes(cnm) && r < .3) kind = 'tuk'; else if (wl && r < .2) kind = 'taxi'; else if (wl && r < .27) kind = 'police'; else if (road && r < .45) kind = 'truck';
+        if (kind === 'taxi') spec = { ...UC[1][0], color: cnm === 'United Kingdom' ? '#212121' : '#fdd835' };
+        if (kind === 'police') spec = { ...UC[1][0], color: '#fafafa' };
+        if (kind === 'truck') spec = { ...CARS.find(c => c.id === 'bronevik'), color: pk(Math.random, ['#eceff1', '#1565c0', '#c62828', '#2e7d32', '#f9a825']), name: '' };
+        const key = kind === 'bus' ? 'bus:' + cnm : kind === 'tuk' ? 'tuk' : kind + ':' + spec.id + ':' + spec.color;
+        const m = getModel(key, () => {
+          const m = kind === 'bus' ? makeBus(l) : kind === 'tuk' ? makeTuk() : buildVehicle(spec);
+          if (kind === 'police') { const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 18), Mt('#e53935')); bar.position.set(-2, 24, -5); m.root.add(bar); const bar2 = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#1e88e5')); bar2.position.set(-2, 24.2, 5); m.root.add(bar2); }
+          if (kind === 'taxi') { const sg = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 10), Mt('#fff59d')); sg.position.set(-2, 24, 0); m.root.add(sg); }
+          if (m.driver) m.driver.visible = true; return m;
+        });
+        scene.add(m.root);
+        const vmax = road ? 4.2 + Math.random() * 1.2 : (wl === 2 ? 2.6 : wl ? 2.3 : 1.6) * (.85 + Math.random() * .3);
+        const c = { m, key, l, road, s: i + Math.random() * .5, dir: Math.random() < .5 ? 1 : -1, v: vmax * .6, vmax: kind === 'bus' ? vmax * .75 : vmax, spec: kind === 'bus' || kind === 'tuk' ? null : spec, police: kind === 'police', kind, crash: 0, x: m0[0], y: m0[1], h: m0[2], ang: 0, lane: road ? 30 : (Math.random() < .7 ? 18 : 54) };
+        if (c.lane === 54 && kind !== 'bus') c.lane = 18;               // крайняя полоса занята стоящими машинами
+        WT.push(c); return c;
+      }
+      function candLines() {                                          // улицы и трассы рядом с тобой
+        const out = [];
+        for (const U of URB.values()) { if (Math.abs(U.ci * U.CH + F0 + U.CH / 2 - car.x) > U.CH * 1.2 || Math.abs(U.cj * U.CH + F0 + U.CH / 2 - car.y) > U.CH * 1.2) continue; for (const l of U.lines) if (l.P.length > 6) out.push([l, false]); }
+        for (const P of window.__ROADS || []) { const n = P.length; for (let i = 0; i < n; i += 25) if (Math.abs(P[i][0] - car.x) < 1600 && Math.abs(P[i][1] - car.y) < 1600) { out.push([P.__l || (P.__l = { P, wl: 1, road: true }), true]); break; } }
+        return out;
+      }
+      function nextLine(c) {                                         // доехал до конца куска улицы: продолжение в соседнем чанке, поворот или разворот
+        const l = c.l, end = c.dir > 0 ? l.P[l.P.length - 1] : l.P[0];
+        if (!c.road) for (const l2 of WIDX.get((l.vert ? 'v' : 'h') + l.c) || []) {
+          if (l2 === l || l2.dead) continue;
+          const a = l2.P[0], b = l2.P[l2.P.length - 1];
+          if (Math.hypot(a[0] - end[0], a[1] - end[1]) < 130) { c.l = l2; c.s = 0; c.dir = 1; return true; }
+          if (Math.hypot(b[0] - end[0], b[1] - end[1]) < 130) { c.l = l2; c.s = l2.P.length - 1.001; c.dir = -1; return true; }
+        }
+        c.dir = -c.dir; return false;
+      }
+      function tryTurn(c, cross) {                                   // на перекрёстке: прямо (чаще) или поворот на поперечную улицу
+        const l = c.l; if (c.road || Math.random() < .6) return;
+        for (const l2 of WIDX.get((l.vert ? 'h' : 'v') + cross) || []) {
+          if (l2.dead) continue;
+          const a0 = along(l2, 0), si = (l.c - a0) / 60; if (si < 1 || si > l2.P.length - 2) continue;
+          c.l = l2; c.s = si; c.dir = Math.random() < .5 ? 1 : -1; return;
+        }
+      }
+      function wtFrame(dt) {
+        if (!inWM(car.x, car.y)) { while (WT.length) putModel(WT.pop()); return; }
+        // светофоры: переключаем лампы, когда меняется фаза
+        const lk = lightSt(0) * 3 + lightSt(1);
+        if (lk !== lightKey) {
+          lightKey = lk; const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
+          for (const U of URB.values()) if (U.tl) { const { lamp, tl } = U.tl; tl.forEach(([x, y, h, , ax], i) => { const st = lightSt(ax); m4.compose(v.set(x + 3.6, h + 44 - st * 6, y), q, sc); lamp.setMatrixAt(i, m4); lamp.setColorAt(i, col.set(['#ff1744', '#ffd600', '#00e676'][st])); }); lamp.instanceMatrix.needsUpdate = true; if (lamp.instanceColor) lamp.instanceColor.needsUpdate = true; }
+        }
+        // убираем далёкие, добавляем новые рядом (не больше двух за кадр)
+        for (let k = WT.length - 1; k >= 0; k--) { const c = WT[k]; if (c.l.dead || Math.hypot(c.x - car.x, c.y - car.y) > 2100) { putModel(c); WT.splice(k, 1); } }
+        if (WT.length < WT_N) {
+          const C = candLines();
+          for (let t = 0, made = 0; t < 14 && made < 2 && C.length && WT.length < WT_N; t++) {
+            const [l, road] = C[Math.floor(Math.random() * C.length)], i = 1 + Math.floor(Math.random() * (l.P.length - 3)), p = l.P[i], d = Math.hypot(p[0] - car.x, p[1] - car.y);
+            if (d < 260 || d > 1700 || WT.some(o => Math.hypot(o.x - p[0], o.y - p[1]) < 90)) continue;
+            spawnCar(l, i, road); made++;
+          }
+        }
+        const sp = Math.hypot(car.vx, car.vy);
+        for (const c of WT) {
+          const P = c.l.P;
+          if (c.crash > 0) { c.crash -= dt; c.v = 0; continue; }
+          // что впереди: ты, другая машина, красный свет
+          const hx = Math.cos(c.ang), hy = Math.sin(c.ang);
+          let want = c.vmax;
+          const ahead = (x, y, gap, wide) => { const dx = x - c.x, dy = y - c.y, f = dx * hx + dy * hy, sd = Math.abs(-dx * hy + dy * hx); return f > 0 && f < gap && sd < wide; };
+          if (ahead(car.x, car.y, 110, car.onFoot ? 34 : 40) && Math.abs((car.z || 0) - c.h) < 30) want = 0;
+          for (const o of WT) if (o !== c && ahead(o.x, o.y, 85, 16)) { want = 0; break; }
+          if (!c.road && c.l.wl) {
+            const a = c.l.vert ? c.y : c.x, nx = c.dir > 0 ? Math.ceil(a / UG) * UG : Math.floor(a / UG) * UG, dist = Math.abs(nx - a);
+            if (dist > RW2 + 6 && dist < RW2 + 70 && lightSt(c.l.vert ? 1 : 0) < 2) want = 0;   // стоп-линия перед перекрёстком
+          }
+          c.v += Math.max(-6 * dt, Math.min(2.2 * dt, want - c.v)); if (c.v < 0) c.v = 0;
+          const a0 = c.l.vert ? c.y : c.x;
+          c.s += c.dir * c.v * dt;
+          if (c.s >= P.length - 1.001 || c.s <= 0) { c.s = Math.max(0, Math.min(P.length - 1.001, c.s)); nextLine(c); }
+          const L2 = c.l.P, i = Math.floor(c.s), f = c.s - i, a = L2[i], b = L2[Math.min(L2.length - 1, i + 1)];
+          const x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, h = a[2] + (b[2] - a[2]) * f;
+          if (!c.road && c.l === c.lPrev) { const a1 = c.l.vert ? y : x; const k0 = Math.floor(a0 / UG), k1 = Math.floor(a1 / UG); if (k0 !== k1) tryTurn(c, Math.max(k0, k1) * UG); }
+          c.lPrev = c.l;
+          const tang = Math.atan2((b[1] - a[1]) * c.dir, (b[0] - a[0]) * c.dir);
+          c.ang += angDiff(tang, c.ang) * Math.min(1, dt * 6);
+          const px = x + Math.sin(tang) * c.lane, py = y - Math.cos(tang) * c.lane;
+          c.x += (px - c.x) * Math.min(1, dt * 5); c.y += (py - c.y) * Math.min(1, dt * 5); c.h = h;
+          if (Math.hypot(px - c.x, py - c.y) > 200) { c.x = px; c.y = py; }
+          c.m.root.position.set(c.x, h + 1.4, c.y); c.m.root.rotation.y = -c.ang;
+          // авария: врезался в машину на скорости
+          if (!car.onFoot && sp > 70 && Math.hypot(car.x - c.x, car.y - c.y) < 26 && Math.abs((car.z || 0) - h) < 20) {
+            const nx = (car.x - c.x), ny = (car.y - c.y), nl = Math.hypot(nx, ny) || 1;
+            car.vx = nx / nl * sp * .35; car.vy = ny / nl * sp * .35; c.crash = 4; shake = Math.max(shake, 4);
+            for (let k = 0; k < 14; k++) emit(c.x, h + 10, c.y, k % 2 ? '#ffd54f' : '#9e9e9e', 2.5, .5, (Math.random() - .5) * 120, Math.random() * 80, (Math.random() - .5) * 120, 30, 1);
+            if (c.police) addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, wanted + 1)] - heat));
+          }
+        }
+      }
+      window.__wtCars = () => WT.filter(c => c.spec && c.v < 1.2).map(c => ({ c, x: c.x, y: c.y, z: c.h }));
+      window.__wtList = () => WT;
+      window.__wtTake = o => {
+        const c = o.c, i = WT.indexOf(c); if (i < 0) return null;
+        WT.splice(i, 1);
+        const sp = c.spec.nat ? c.spec : { ...c.spec, id: c.police ? 'stolen-police' : 'stolen-car', hidden: true, name: c.police ? t('stolenPolice') : t('stolenCar'), desc: '' };
+        return { sp, m: c.m, angle: c.ang, police: c.police };
+      };
       // машины на улицах: богатые страны — дорогие, бедные — дешёвые; ездят только рядом с тобой
       window.__urbanTraffic = dt => {
+        wtFrame(dt);
         let pc = null;
         for (const U of URB.values()) { pc = pc || [Math.floor((car.x - F0) / U.CH), Math.floor((car.y - F0) / U.CH)]; break; }
         if (!pc) return;
@@ -12030,17 +12158,6 @@ vec3 cwarp( vec3 p ) {
           if (!U.cars) {
             U.cars = [];
             const lines = U.lines.filter(l => l.P.length > 10);
-            for (let k = 0; k < Math.min(6, lines.length * 2); k++) {
-              const l = lines[k % lines.length], m0 = l.P[l.P.length >> 1], cid = wmCountry(m0[0], m0[1]), cnm = cid ? WM.names[cid - 1] : '', isBus = k % 5 === 4;
-              const tuk = ['India', 'Thailand', 'Bangladesh', 'Pakistan', 'Indonesia', 'Cambodia', 'Sri Lanka'].includes(cnm) && k % 3 === 1;
-              const NAT = CARS.filter(c => c.nat === cnm), spec = NAT.length && Math.random() < .6 ? pk(Math.random, NAT) : pk(Math.random, UC[l.wl]), taxi = k % 6 === 5 && l.wl, police = k % 7 === 6 && l.wl;
-              const m = isBus ? makeBus(l) : tuk ? makeTuk() : buildVehicle(taxi ? { ...UC[1][0], color: cnm === 'United Kingdom' ? '#212121' : '#fdd835' } : police ? { ...UC[1][0], color: '#fafafa' } : spec);
-              if (police) { const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 18), Mt('#e53935')); bar.position.set(-2, 24, -5); m.root.add(bar); const bar2 = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#1e88e5')); bar2.position.set(-2, 24.2, 5); m.root.add(bar2); }
-              if (taxi) { const sg = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 10), Mt('#fff59d')); sg.position.set(-2, 24, 0); m.root.add(sg); }
-              if (m.driver) m.driver.visible = true;
-              const sp2 = isBus || tuk ? null : taxi ? { ...UC[1][0], color: cnm === 'United Kingdom' ? '#212121' : '#fdd835' } : police ? { ...UC[1][0], color: '#fafafa' } : spec;
-              U.grp.add(m.root); U.cars.push({ m, l, spec: sp2, police, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, v: (l.wl === 2 ? 2.6 : l.wl ? 2 : 1.4) * (.8 + Math.random() * .4) });
-            }
             U.walk = [];                                               // пешеходы на тротуарах — одеты по погоде и по стране
             for (let k = 0; k < Math.min(8, lines.length * 3); k++) {
               const l = lines[(k * 7) % lines.length], m0 = l.P[l.P.length >> 1], id = wmCountry(m0[0], m0[1]), nm = id ? WM.names[id - 1] : '', reg = wmRegion(nm, wmLon(m0[0]), wmLat(m0[1])), cold = WM_SNOWY.has(nm);
@@ -12091,7 +12208,7 @@ vec3 cwarp( vec3 p ) {
             }
             const P = w.l.P; w.s += w.dir * .5 * dt; if (w.s >= P.length - 1.001) { w.s = P.length - 1.001; w.dir = -1; } if (w.s <= 0) { w.s = 0; w.dir = 1; }
             const i = Math.floor(w.s), f = w.s - i, a = P[i], b = P[i + 1], ang = Math.atan2((b[1] - a[1]) * w.dir, (b[0] - a[0]) * w.dir), nx = -(b[1] - a[1]), ny = b[0] - a[0], L = Math.hypot(nx, ny) || 1;
-            const x = a[0] + (b[0] - a[0]) * f + nx / L * 72 * w.side, y = a[1] + (b[1] - a[1]) * f + ny / L * 72 * w.side;
+            const x = a[0] + (b[0] - a[0]) * f + nx / L * (RW2 + 13) * w.side, y = a[1] + (b[1] - a[1]) * f + ny / L * (RW2 + 13) * w.side;
             w.p.root.position.set(x, terrainH(x, y), y); w.p.root.rotation.y = -ang; w.ph += dt * 7;
             const sw = Math.sin(w.ph) * .6; w.p.limbs[0].rotation.z = sw; w.p.limbs[1].rotation.z = -sw; w.p.limbs[2].rotation.z = -sw * .8; w.p.limbs[3].rotation.z = sw * .8;
           }
