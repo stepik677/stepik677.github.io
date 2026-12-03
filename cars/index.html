@@ -1404,7 +1404,31 @@ vec3 cwarp( vec3 p ) {
   const WMGRID = (() => { const g = new Uint8Array(WM.NX * WM.NY); WM.rows.split('|').forEach((row, j) => { let i = 0; for (const run of row.split(',')) { const [a, b] = run.split('.'); const id = parseInt(a, 36), n = parseInt(b, 36); g.fill(id, j * WM.NX + i, j * WM.NX + i + n); i += n; } }); return g; })();
   const wmLon = x => SPB[1] + (x - WM_AX) / WMDEG, wmLat = y => SPB[0] - (y - WM_AY) / WMDEG;
   const wmX = lon => WM_AX + (lon - SPB[1]) * WMDEG, wmY = lat => WM_AY + (SPB[0] - lat) * WMDEG;
-  const GX0 = wmX(-180), GX1 = wmX(180), GY0 = wmY(WM.LAT0), GY1 = wmY(WM.LAT1);   // границы всего мира
+  // ---------- НОВЫЙ ГОРОД вместо стран: огромный материк за дамбой, разделён на районы ----------
+  const NC = { x0: WORLD + 6600, x1: WORLD + 6600 + 64000, y0: -30000, y1: 34000 };
+  const GX0 = -20000, GX1 = NC.x1 + 7000, GY0 = NC.y0 - 7000, GY1 = NC.y1 + 7000;   // границы всего мира
+  function ncLand(x, y) {                                           // 0 — море, 1 — суша; берег неровный, с бухтами
+    const wob = 900 * Math.sin(y * .00031 + 1.3) + 600 * Math.sin(x * .00027 + .4) + 400 * Math.sin((x + y) * .0009);
+    const d = Math.min(x - NC.x0, NC.x1 - x, y - NC.y0, NC.y1 - y) + wob + (Math.abs(y + 900) < 2600 && x < NC.x0 + 3000 ? 2600 : 0);   // у дамбы — суша
+    let dd = d;
+    { const q = Math.max(Math.abs(x - SEC_CX), Math.abs(y - SEC_CY)) - (SEC_R + 3800); if (q < dd) dd = Math.min(dd, q); }   // вокруг Таинственного острова — море
+    for (const I of ISLES) { const q = Math.hypot(x - I.x, y - I.y) - (I.r * 1.3 + 2600); if (q < dd) dd = q; }             // и вокруг маленьких островов
+    return Math.max(0, Math.min(1, .5 + dd / 900));
+  }
+  // районы: у каждого свой стиль домов, богатство и машины
+  const DISTRICT_TYPES = [
+    ['Даунтаун', '🏙', 'west', 2], ['Деловой квартал', '🏦', 'west', 2], ['Спальный район', '🏢', 'east', 1], ['Пригород', '🏡', 'west', 1],
+    ['Промзона', '🏭', 'east', 1], ['Гетто', '⚠️', 'africa', 0], ['Чайнатаун', '🏮', 'asia', 1], ['Маленькая Индия', '🛕', 'india', 0],
+    ['Восточный базар', '🕌', 'arab', 1], ['Латинский квартал', '💃', 'latam', 1], ['Старый город', '⛪', 'east', 1], ['Портовый район', '⚓', 'east', 0],
+    ['Холмы миллионеров', '💎', 'west', 2], ['Студенческий городок', '🎓', 'west', 1], ['Рабочий посёлок', '🔧', 'east', 0], ['Японский квартал', '⛩', 'asia', 2]];
+  const DISTRICTS = (() => {
+    const L = [], N = 4, cw = (NC.x1 - NC.x0) / N, chh = (NC.y1 - NC.y0) / N; let sd = 12345; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+    const order = [0, 1, 12, 15, 2, 3, 6, 9, 4, 10, 13, 8, 5, 7, 11, 14];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = order[(j * N + i) % order.length]; const [name, ico, region, wl] = DISTRICT_TYPES[k];
+      L.push({ name, ico, region, wl, x: NC.x0 + (i + .25 + rnd() * .5) * cw, y: NC.y0 + (j + .25 + rnd() * .5) * chh }); }
+    for (const D of L) for (let k = 0; k < 40 && ncLand(D.x, D.y) < .6; k++) { D.x += ((NC.x0 + NC.x1) / 2 - D.x) * .08; D.y += ((NC.y0 + NC.y1) / 2 - D.y) * .08; }   // метка района — на суше
+    return L; })();
+  const districtAt = (x, y) => { let b = DISTRICTS[0], bd = 1e18; for (const D of DISTRICTS) { const d = (D.x - x) ** 2 + (D.y - y) ** 2; if (d < bd) { bd = d; b = D; } } return b; };
   function oldW(x, y) {                                            // 1 — здесь наш старый остров (Санкт-Петербург), 0 — карта мира
     const d = Math.max(-15500 - x, x - (WORLD + 5500), -10000 - y, y - (WORLD + 5650));
     let w = d <= 0 ? 1 : d >= 1500 ? 0 : 1 - sstep(0, 1500, d);
@@ -1414,15 +1438,15 @@ vec3 cwarp( vec3 p ) {
   }
   const inWM = (x, y) => oldW(x, y) < .5;
   function wmCell(i, j) { if (j < 0 || j >= WM.NY) return 0; i = ((i % WM.NX) + WM.NX) % WM.NX; return WMGRID[j * WM.NX + i]; }
-  const wmCountry = (x, y) => wmCell(Math.floor((wmLon(x) + 180) / WM.RES), Math.floor((WM.LAT0 - wmLat(y)) / WM.RES));
-  function wmLand(x, y) {                                         // 0 — море, 1 — суша (плавно между клетками)
+  WM.names = ['Новый город'];
+  const wmCountry = (x, y) => ncLand(x, y) > .5 ? 1 : 0;
+  function wmLand(x, y) { return ncLand(x, y); }
+  function wmLandOld(x, y) {
     const fx = (wmLon(x) + 180) / WM.RES - .5, fy = (WM.LAT0 - wmLat(y)) / WM.RES - .5, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
     const c = (a, b) => wmCell(a, b) ? 1 : 0;
     return (c(i, j) * (1 - u) + c(i + 1, j) * u) * (1 - v) + (c(i, j + 1) * (1 - u) + c(i + 1, j + 1) * u) * v;
   }
-  const WM_MOUNTS = [[74, 35, 95, 28, 420, 2.2], [80, 33, 98, 33, 240, 4], [-78, 8, -75, -15, 300, 1.5], [-75, -15, -70, -35, 340, 1.5], [-70, -35, -72, -52, 220, 1.3],
-    [-105, 35, -115, 48, 250, 2.5], [-115, 48, -132, 60, 230, 2.5], [6, 45.5, 15, 47, 220, 1], [40, 43.5, 48, 41.5, 200, .9], [59, 50, 61, 68, 110, 1.2], [-8, 31, 8, 35, 140, 1.2],
-    [38, 9, 39, 13, 150, 2.5], [45, 35, 56, 28, 140, 1.3], [70, 42, 88, 43, 220, 1.6], [146, -38, 152, -26, 110, 1.4], [8, 60, 18, 68, 140, 1.4], [-84, 34, -72, 43, 45, 1.3]];
+  const WM_MOUNTS = [];
   let WM_CITIES = [], WM_BASES = [];                               // WM_BASES — военные базы сильных армий                                              // заполняется ниже (нужны для ровных площадок под города)
   function worldH(x, y) {
     const m = wmLand(x, y);
@@ -1441,12 +1465,14 @@ vec3 cwarp( vec3 p ) {
     return h;
   }
   const WM_SNOWY = new Set(['Russia', 'Canada', 'Greenland', 'Iceland', 'Norway', 'Sweden', 'Finland', 'Antarctica']);
-  const WM_DESERT = [[-17, 15, 35, 31], [35, 14, 58, 31], [118, -31, 144, -19], [92, 38, 115, 46], [-118, 30, -108, 37], [54, 24, 70, 40], [12, -28, 22, -17], [-72, -27, -68, -18]];
+  const WM_DESERT = [];
   // ---------- страны: регион (какие дома) и богатство (какие машины) ----------
   const WM_RICH = new Set(['United States of America', 'Canada', 'United Kingdom', 'France', 'Germany', 'Italy', 'Spain', 'Portugal', 'Netherlands', 'Belgium', 'Luxembourg', 'Switzerland', 'Austria', 'Denmark', 'Norway', 'Sweden', 'Finland', 'Iceland', 'Ireland', 'Japan', 'South Korea', 'Australia', 'New Zealand', 'Israel', 'United Arab Emirates', 'Qatar', 'Kuwait', 'Saudi Arabia', 'Bahrain', 'Taiwan', 'Brunei', 'Oman']);
   const WM_POOR = new Set(['Afghanistan', 'Yemen', 'Haiti', 'Nepal', 'Bangladesh', 'Myanmar', 'Pakistan', 'Cambodia', 'Laos', 'Papua New Guinea', 'Tajikistan', 'Kyrgyzstan', 'North Korea', 'Bolivia', 'Honduras', 'Nicaragua', 'Guatemala', 'Syria', 'Iraq', 'Sudan', 'S. Sudan', 'Somalia', 'Mongolia']);
   const WM_AFRICA_OK = new Set(['South Africa', 'Botswana', 'Namibia', 'Gabon', 'Egypt', 'Morocco', 'Algeria', 'Tunisia', 'Libya']);
+  let _lastD = null;
   function wmRegion(nm, lon, lat) {
+    _lastD = districtAt(wmX(lon), wmY(lat)); return _lastD.region;
     if (['Russia', 'Ukraine', 'Belarus', 'Kazakhstan', 'Uzbekistan', 'Turkmenistan', 'Kyrgyzstan', 'Tajikistan', 'Moldova', 'Georgia', 'Armenia', 'Azerbaijan', 'Mongolia', 'Poland', 'Romania', 'Bulgaria', 'Serbia', 'Hungary', 'Slovakia', 'Czechia', 'Lithuania', 'Latvia', 'Estonia', 'Bosnia and Herz.', 'Macedonia', 'Albania', 'Montenegro', 'Croatia', 'Slovenia', 'Kosovo'].includes(nm)) return 'east';
     if (['India', 'Pakistan', 'Bangladesh', 'Nepal', 'Sri Lanka', 'Bhutan'].includes(nm)) return 'india';
     if (lon < -30) return lat > 33 || nm === 'United States of America' || nm === 'Canada' ? 'west' : 'latam';
@@ -1456,10 +1482,10 @@ vec3 cwarp( vec3 p ) {
     if (lon > 63) return 'asia';
     return 'west';
   }
-  function wmWealth(nm, region) { if (WM_RICH.has(nm)) return 2; if (WM_POOR.has(nm) || region === 'africa') return 0; return 1; }
+  function wmWealth(nm, region) { if (_lastD) return _lastD.wl; if (WM_RICH.has(nm)) return 2; if (WM_POOR.has(nm) || region === 'africa') return 0; return 1; }
   function urbanAt(x, y, h) {                                       // здесь стоят кварталы (вся суша страны, кроме гор, тундры и наших старых мест)
     if (h < 8 || h > 650 || oldW(x, y) > .25) return false;
-    const lat = wmLat(y); if (lat > 68 || lat < -48) return false;
+    const lat = wmLat(y);
     for (const B of WM_BASES) if (Math.abs(B.x - x) < B.R + 450 && Math.abs(B.y - y) < B.R + 450) return false;   // военная база
     for (const C of WM_CITIES) if (Math.abs(C.x - x) < 1700 && Math.abs(C.y - y) < 1700) return false;   // у знаменитых городов свой центр
     if (window.__roadNear?.(x, y)) return false;                   // междугородние дороги не застраиваем
@@ -1470,7 +1496,7 @@ vec3 cwarp( vec3 p ) {
   function worldTint(x, y, h, n) {                                 // цвет земли материка: снег, пустыня, зелень разных оттенков и границы стран
     const id = wmCountry(x, y), lat = wmLat(y), lon = wmLon(x), nm = id ? WM.names[id - 1] : '';
     if (h < 7) return '#e3cf98';                                   // пляж
-    if (WM_SNOWY.has(nm) || lat > 62 || lat < -50 || h > 260) return n > .5 ? '#f4f6f8' : '#e6ebef';
+    if (h > 260) return n > .5 ? '#f4f6f8' : '#e6ebef';
     const b = wmCountry(x + 70, y), b2 = wmCountry(x, y + 70);
     if (id && ((b && b !== id) || (b2 && b2 !== id))) return '#8a7f63';   // граница страны
     if (WM_DESERT.some(([a, c, e, f]) => lon > a && lon < e && lat > c && lat < f)) return n > .5 ? '#dcc38a' : '#cfb47b';
@@ -1479,38 +1505,7 @@ vec3 cwarp( vec3 p ) {
   }
 
   // страны и их главные города: [флаг, название, тема жителей, [[город, широта, долгота, достопримечательность, модель], …]]
-  const WM_COUNTRIES = [
-    ['🇷🇺', 'Россия', 'snow', [['Москва', 55.75, 37.62, 'Собор Василия Блаженного', 'onion'], ['Новосибирск', 55.03, 82.92, 'Новосибирский оперный театр', 'domeGrey'], ['Казань', 55.79, 49.12, 'Мечеть Кул-Шариф', 'mosqueBlue']]],
-    ['🇺🇸', 'США', 'burger', [['Нью-Йорк', 40.71, -74.01, 'Статуя Свободы', 'liberty'], ['Лос-Анджелес', 34.05, -118.24, 'Надпись «Hollywood»', 'hollywood'], ['Сан-Франциско', 37.77, -122.42, 'Мост Золотые Ворота', 'goldenGate'], ['Вашингтон', 38.90, -77.04, 'Капитолий', 'capitol']]],
-    ['🇨🇦', 'Канада', 'hockey', [['Торонто', 43.65, -79.38, 'Си-Эн Тауэр', 'cnTower'], ['Монреаль', 45.50, -73.57, 'Собор Нотр-Дам', 'spiresBlue'], ['Ванкувер', 49.28, -123.12, 'Канада-плейс', 'opera']]],
-    ['🇲🇽', 'Мексика', 'dance', [['Мехико', 19.43, -99.13, 'Ангел Независимости', 'angel'], ['Гвадалахара', 20.67, -103.35, 'Кафедральный собор', 'spiresYellow']]],
-    ['🇧🇷', 'Бразилия', 'football', [['Рио-де-Жанейро', -22.91, -43.17, 'Статуя Христа-Искупителя', 'christ'], ['Сан-Паулу', -23.55, -46.63, 'Собор Се', 'spiresGrey'], ['Бразилиа', -15.79, -47.88, 'Кафедральный собор Бразилиа', 'crown']]],
-    ['🇦🇷', 'Аргентина', 'dance', [['Буэнос-Айрес', -34.60, -58.38, 'Обелиск', 'obelisk'], ['Кордова', -31.42, -64.18, 'Кафедральный собор', 'spiresYellow']]],
-    ['🇵🇪', 'Перу', 'llama', [['Лима', -12.05, -77.04, 'Кафедральный собор Лимы', 'spiresYellow'], ['Куско', -13.53, -71.97, 'Ворота к Мачу-Пикчу', 'machu']]],
-    ['🇬🇧', 'Великобритания', 'tea', [['Лондон', 51.51, -0.13, 'Биг-Бен', 'bigben'], ['Эдинбург', 55.95, -3.19, 'Эдинбургский замок', 'castleGrey']]],
-    ['🇫🇷', 'Франция', 'baguette', [['Париж', 48.86, 2.35, 'Эйфелева башня', 'eiffel'], ['Марсель', 43.30, 5.37, 'Нотр-Дам-де-ла-Гард', 'spiresGrey']]],
-    ['🇩🇪', 'Германия', 'pretzel', [['Берлин', 52.52, 13.40, 'Бранденбургские ворота', 'brandenburg'], ['Мюнхен', 48.14, 11.58, 'Новая ратуша', 'clockGrey']]],
-    ['🇪🇸', 'Испания', 'dance', [['Мадрид', 40.42, -3.70, 'Королевский дворец', 'palaceWhite'], ['Барселона', 41.39, 2.17, 'Саграда Фамилия', 'sagrada']]],
-    ['🇮🇹', 'Италия', 'pizza', [['Рим', 41.90, 12.50, 'Колизей', 'colosseum'], ['Милан', 45.46, 9.19, 'Миланский собор', 'spiresWhite']]],
-    ['🇬🇷', 'Греция', 'dance', [['Афины', 37.98, 23.73, 'Парфенон', 'parthenon'], ['Салоники', 40.64, 22.94, 'Белая башня', 'whiteTower']]],
-    ['🇹🇷', 'Турция', 'simit', [['Стамбул', 41.01, 28.98, 'Айя-София', 'ayasofia'], ['Анкара', 39.93, 32.86, 'Аныткабир', 'parthenon']]],
-    ['🇺🇦', 'Украина', 'dance', [['Киев', 50.45, 30.52, 'Киево-Печерская лавра', 'lavra'], ['Харьков', 49.99, 36.23, 'Госпром', 'gosprom']]],
-    ['🇪🇬', 'Египет', 'camel', [['Каир', 30.04, 31.24, 'Пирамиды Гизы', 'pyramids'], ['Александрия', 31.20, 29.92, 'Цитадель Кайтбей', 'castleSand']]],
-    ['🇿🇦', 'ЮАР', 'zebra', [['Кейптаун', -33.92, 18.42, 'Столовая гора', 'tableMountain'], ['Йоханнесбург', -26.20, 28.05, 'Башня Хиллброу', 'needleGrey']]],
-    ['🇰🇪', 'Кения', 'run', [['Найроби', -1.29, 36.82, 'Национальный парк Найроби', 'savanna'], ['Момбаса', -4.04, 39.67, 'Форт Иисуса', 'castleSand']]],
-    ['🇳🇬', 'Нигерия', 'football', [['Лагос', 6.52, 3.38, 'Национальный театр', 'domeGrey'], ['Абуджа', 9.08, 7.40, 'Национальная мечеть', 'mosqueGold']]],
-    ['🇸🇦', 'Саудовская Аравия', 'camel', [['Эр-Рияд', 24.71, 46.68, 'Кингдом-центр', 'kingdom'], ['Джидда', 21.49, 39.19, 'Фонтан короля Фахда', 'fountain']]],
-    ['🇦🇪', 'ОАЭ', 'falcon', [['Дубай', 25.20, 55.27, 'Бурдж-Халифа', 'burj'], ['Абу-Даби', 24.45, 54.38, 'Мечеть шейха Зайда', 'mosqueWhite']]],
-    ['🇮🇳', 'Индия', 'cricket', [['Дели', 28.61, 77.21, 'Ворота Индии', 'indiaGate'], ['Мумбаи', 19.08, 72.88, 'Вокзал Чхатрапати-Шиваджи', 'palaceSand'], ['Агра', 27.18, 78.04, 'Тадж-Махал', 'taj'], ['Бангалор', 12.97, 77.59, 'Бангалорский дворец', 'castleGrey']]],
-    ['🇨🇳', 'Китай', 'taichi', [['Пекин', 39.90, 116.40, 'Запретный город', 'forbidden'], ['Шанхай', 31.23, 121.47, 'Телебашня «Восточная жемчужина»', 'pearl'], ['Сиань', 34.34, 108.94, 'Терракотовая армия', 'terracotta'], ['Гуанчжоу', 23.13, 113.26, 'Телебашня «Кантон»', 'canton']]],
-    ['🇯🇵', 'Япония', 'yoga', [['Токио', 35.68, 139.69, 'Токийская башня', 'tokyoTower'], ['Киото', 35.01, 135.77, 'Кинкаку-дзи (Золотой павильон)', 'kinkaku'], ['Осака', 34.69, 135.50, 'Осакский замок', 'osaka']]],
-    ['🇰🇷', 'Южная Корея', 'dance', [['Сеул', 37.57, 126.98, 'Башня N Сеул', 'needleWhite'], ['Пусан', 35.18, 129.08, 'Храм Хэдон Ёнгунса', 'kinkaku']]],
-    ['🇹🇭', 'Таиланд', 'elephant', [['Бангкок', 13.76, 100.50, 'Ват Арун', 'watArun'], ['Пхукет', 7.88, 98.39, 'Большой Будда', 'buddha']]],
-    ['🇮🇩', 'Индонезия', 'football', [['Джакарта', -6.21, 106.85, 'Монумент Монас', 'monas'], ['Денпасар (Бали)', -8.65, 115.22, 'Храм Танах Лот', 'kinkaku']]],
-    ['🇰🇿', 'Казахстан', 'horse', [['Астана', 51.17, 71.45, 'Байтерек', 'baiterek'], ['Алматы', 43.24, 76.89, 'Каток Медеу', 'medeu']]],
-    ['🇦🇺', 'Австралия', 'snakes', [['Сидней', -33.87, 151.21, 'Сиднейский оперный театр', 'opera'], ['Мельбурн', -37.81, 144.96, 'Вокзал Флиндерс-стрит', 'palaceSand'], ['Перт', -31.95, 115.86, 'Кингс-парк', 'savanna']]],
-    ['🇳🇿', 'Новая Зеландия', 'sheep', [['Окленд', -36.85, 174.76, 'Скай-Тауэр', 'needleGrey'], ['Веллингтон', -41.29, 174.78, 'Канатная дорога', 'cable']]],
-  ];
+  const WM_COUNTRIES = [];                                           // страны удалены — теперь вместо них новый город
   WM_CITIES = WM_COUNTRIES.flatMap(([flag, cn, theme, list]) => list.map(([name, lat, lon, lm, model]) => ({ flag, cn, theme, name, lat, lon, lm, model, x: wmX(lon), y: wmY(lat) })));
   { const tmp = WM_CITIES; WM_CITIES = [];                         // соседние города раздвигаем, чтобы не налезали друг на друга
     for (let it = 0; it < 300; it++) for (let a = 0; a < tmp.length; a++) for (let b = a + 1; b < tmp.length; b++) {
@@ -4931,6 +4926,7 @@ vec3 cwarp( vec3 p ) {
     if (ok) {
       let reward = 0; const names = [];
       const inPark = inSkatePark(car.x, car.y);
+      window.__tricks = (window.__tricks || 0) + flips + rolls + (!flips && !rolls && car.airT > .45 ? 1 : 0);
       if (flips) { reward += flips * 300; names.push((flips > 1 ? flips + '× ' : '') + (trick.pitchT < 0 ? t('flip') : t('backflip'))); }
       if (rolls) { reward += rolls * 200; names.push((rolls > 1 ? rolls + '× ' : '') + t('roll')); }
       if (!flips && !rolls && car.airT > .45) { reward = 50; names.push(t('jump')); }
@@ -11478,7 +11474,12 @@ vec3 cwarp( vec3 p ) {
     laser:   { ...WEAPONS.sniper, ico: '⚡', key: 'wpLaser', secret: true, price: 60000, ammoPrice: 1000, pack: 40, cd: .3, dmg: 40, col: '#00bcd4', stars: 4 },
     thunder: { ...WEAPONS.rocket, ico: '💣', key: 'wpThunder', secret: true, price: 90000, ammoPrice: 3000, pack: 8, cd: .55, col: '#b71c1c', stars: 5 },
   });
-  const WPN_ORDER = ['pistol', 'smg', 'shotgun', 'ak47', 'sniper', 'rocket', 'goldak', 'minigun', 'laser', 'thunder'];
+  Object.assign(WEAPONS, {
+    goldpistol: { ...WEAPONS.pistol, ico: '✨', key: 'wpGoldPistol', secret: true, price: 15000, ammoPrice: 300, dmg: 16, col: '#d4af37', stars: 2 },
+    revolver: { ...WEAPONS.pistol, ico: '🤠', key: 'wpRevolver', secret: true, price: 18000, ammoPrice: 350, pack: 18, cd: .55, dmg: 26, push: 220, range: 600, col: '#5d4037', stars: 2 },
+  });
+  Object.entries({ ru: { wpGoldPistol: 'Золотой пистолет', wpRevolver: 'Револьвер «Шериф»' }, en: { wpGoldPistol: 'Golden pistol', wpRevolver: 'Revolver “Sheriff”' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  const WPN_ORDER = ['pistol', 'goldpistol', 'revolver', 'smg', 'shotgun', 'ak47', 'sniper', 'rocket', 'goldak', 'minigun', 'laser', 'thunder'];
   const wpnSeen = id => !WEAPONS[id].secret || save.weapons.owned.includes(id);   // секретное видно, только когда нашёл
   for (const id of WPN_ORDER) { WEAPONS[id].price *= 2; WEAPONS[id].ammoPrice *= 2; }   // оружие тоже дороже
   // картинки оружия (вид сбоку) для магазина
@@ -12145,13 +12146,13 @@ vec3 cwarp( vec3 p ) {
   const WCAN = {};
   function worldCanvas(sat) {                                       // картинка всего мира: страны, снег, пустыни, границы
     const key = sat ? 's' : 'r'; if (WCAN[key]) return WCAN[key];
-    const c = document.createElement('canvas'); c.width = WM.NX; c.height = WM.NY; const g = c.getContext('2d'), im = g.createImageData(WM.NX, WM.NY), col = new THREE.Color();
-    for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) {
-      const id = WMGRID[j * WM.NX + i], x = GX0 + (i + .5) * WM.RES * WMDEG, y = GY0 + (j + .5) * WM.RES * WMDEG; let hex;
-      if (!id) hex = sat ? '#1d6a99' : '#1f3d57';
-      else { const border = (i + 1 < WM.NX && WMGRID[j * WM.NX + i + 1] && WMGRID[j * WM.NX + i + 1] !== id) || (j + 1 < WM.NY && WMGRID[(j + 1) * WM.NX + i] && WMGRID[(j + 1) * WM.NX + i] !== id);
-        hex = border ? (sat ? '#5d5440' : '#8a8f96') : worldTint(x, y, 30, .7); if (!sat && !border) { col.set(hex).multiplyScalar(.55); hex = '#' + col.getHexString(); } }
-      col.set(hex); const k = (j * WM.NX + i) * 4; im.data[k] = col.r * 255; im.data[k + 1] = col.g * 255; im.data[k + 2] = col.b * 255; im.data[k + 3] = 255;
+    const NXc = 640, NYc = Math.round(NXc * (GY1 - GY0) / (GX1 - GX0)), c = document.createElement('canvas'); c.width = NXc; c.height = NYc; const g = c.getContext('2d'), im = g.createImageData(NXc, NYc), col = new THREE.Color();
+    for (let j = 0; j < NYc; j++) for (let i = 0; i < NXc; i++) {
+      const x = GX0 + (i + .5) / NXc * (GX1 - GX0), y = GY0 + (j + .5) / NYc * (GY1 - GY0), m = ncLand(x, y); let hex;
+      if (m < .5) hex = sat ? '#1d6a99' : '#1f3d57';
+      else { const D = districtAt(x, y), dx = (GX1 - GX0) / NXc, edge = districtAt(x + dx, y) !== D || districtAt(x, y + dx) !== D;
+        hex = edge ? (sat ? '#5d5440' : '#8a8f96') : D.wl === 2 ? '#9aa3ad' : D.wl ? '#8fa37f' : '#a8977a'; if (!sat && !edge) { col.set(hex).multiplyScalar(.6); hex = '#' + col.getHexString(); } }
+      col.set(hex); const k = (j * NXc + i) * 4; im.data[k] = col.r * 255; im.data[k + 1] = col.g * 255; im.data[k + 2] = col.b * 255; im.data[k + 3] = 255;
     }
     g.putImageData(im, 0, 0); WCAN[key] = c; return c;
   }
@@ -13602,9 +13603,10 @@ vec3 cwarp( vec3 p ) {
       function putModel(c) { scene.remove(c.m.root); if (!MODELS.has(c.key)) MODELS.set(c.key, []); const L = MODELS.get(c.key); if (L.length < 4) L.push(c.m); }
       function spawnCar(l, i, road) {
         const m0 = l.P[i], cid = wmCountry(m0[0], m0[1]), cnm = cid ? WM.names[cid - 1] : '', wl = l.wl ?? 1, r = Math.random();
-        const NAT = CARS.filter(c => c.nat === cnm);
-        let kind = 'car', spec = NAT.length && Math.random() < .6 ? pk(Math.random, NAT) : pk(Math.random, UC[wl]);
-        if (!road && r < .08) kind = 'bus'; else if (!road && TUKC.includes(cnm) && r < .3) kind = 'tuk'; else if (wl && r < .2) kind = 'taxi'; else if (wl && r < .27) kind = 'police'; else if (road && r < .45) kind = 'truck';
+        const DS = window.__districtAt(m0[0], m0[1]), natC = { asia: ['Japan', 'China'], latam: ['Argentina', 'Brazil'], west: ['United States of America', 'Germany', 'United Kingdom', 'Italy', 'France', 'Australia'], east: ['Russia'], india: ['India'], arab: [], africa: [] }[DS.region] || [];
+        const NAT = CARS.filter(c => natC.includes(c.nat));                // машины по району: в Чайнатауне — японские и китайские и т. д.
+        let kind = 'car', spec = NAT.length && Math.random() < .45 ? pk(Math.random, NAT) : pk(Math.random, UC[wl]);
+        if (!road && r < .08) kind = 'bus'; else if (!road && DS.region === 'india' && r < .3) kind = 'tuk'; else if (wl && r < .2) kind = 'taxi'; else if (wl && r < .27) kind = 'police'; else if (road && r < .45) kind = 'truck';
         if (kind === 'taxi') spec = { ...UC[1][0], color: cnm === 'United Kingdom' ? '#212121' : '#fdd835' };
         if (kind === 'police') spec = { ...UC[1][0], color: '#fafafa' };
         if (kind === 'truck') spec = { ...CARS.find(c => c.id === 'bronevik'), color: pk(Math.random, ['#eceff1', '#1565c0', '#c62828', '#2e7d32', '#f9a825']), name: '' };
@@ -13918,7 +13920,7 @@ vec3 cwarp( vec3 p ) {
       window.__basesFrame?.(dt);
       if (!inWM(car.x, car.y)) return;
       const id = wmCountry(car.x, car.y), nm = id ? WM.names[id - 1] : '';
-      if (WM_SNOWY.has(nm) || wmLat(car.y) > 60) { snowT -= dt; if (snowT <= 0) { snowT = .03; for (let k = 0; k < 4; k++) emit(car.x + (Math.random() - .5) * 700, (car.z || 0) + 120 + Math.random() * 80, car.y + (Math.random() - .5) * 700, '#ffffff', 1.6, 3, (Math.random() - .5) * 10, -45, (Math.random() - .5) * 10, 0, .9); } }   // идёт снег
+      if (false) { snowT -= dt; if (snowT <= 0) { snowT = .03; for (let k = 0; k < 4; k++) emit(car.x + (Math.random() - .5) * 700, (car.z || 0) + 120 + Math.random() * 80, car.y + (Math.random() - .5) * 700, '#ffffff', 1.6, 3, (Math.random() - .5) * 10, -45, (Math.random() - .5) * 10, 0, .9); } }   // идёт снег
       for (const A of ACTS) {
         if (Math.abs(A.x - car.x) > 2600 || Math.abs(A.y - car.y) > 2600) continue;
         A.t += dt; const t = A.t, z = A.C.h, k = A.kind;
@@ -13976,9 +13978,9 @@ vec3 cwarp( vec3 p ) {
         }
       }
       {   // дорога из Санкт-Петербурга (наш остров, от аэропорта) по насыпи — в Москву
-        const M = WM_CITIES.find(c => c.name === 'Москва'), P = [];
-        for (let x = WORLD + 700; x <= 24500; x += 60) P.push([x, -900, terrainH(x, -900)]);
-        const d = Math.hypot(M.x - 24500, M.y + 900);
+        const M = WM_CITIES.find(c => c.name === 'Москва') || { x: NC.x0 + 4000, y: -900 }, P = [];
+        for (let x = WORLD + 700; x <= Math.min(24500, M.x - 200); x += 60) P.push([x, -900, terrainH(x, -900)]);
+        const d = Math.max(60, Math.hypot(M.x - 24500, M.y + 900));
         for (let u = 60 / d; u <= 1.0001; u += 60 / d) { const e = 4 * u * (1 - u), x = 24500 + (M.x - 24500) * u - (M.y + 900) / d * 300 * e * Math.sin(u * 9), y = -900 + (M.y + 900) * u + (M.x - 24500) / d * 300 * e * Math.sin(u * 9); P.push([x, y, terrainH(x, y)]); }
         ROADS.push(P); ribbon(P, 110, roadM, 260, 1.6);
         for (const [x, y] of P) { const k2 = rKey(x, y); if (!RGRID.has(k2)) RGRID.set(k2, []); RGRID.get(k2).push(x, y); }
@@ -13988,23 +13990,27 @@ vec3 cwarp( vec3 p ) {
     // ---------- надписи на большой карте ----------
     let CENT = null;
     window.__worldLabels = (g, s, mapLabelFn) => {
-      if (!CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
-      for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
+      for (const D of DISTRICTS) mapLabelFn(g, s, D.ico + ' ' + D.name, D.x, D.y, 15, D.wl === 2 ? '#fff8e1' : D.wl ? '#e8f5d0' : '#ffccbc');
+      mapLabelFn(g, s, '🏙 НОВЫЙ ГОРОД', (NC.x0 + NC.x1) / 2, NC.y0 + 2500, 26, '#ffffff');
+      if (false && !CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
+      if (CENT) for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
       for (const C of WM_CITIES) mapLabelFn(g, s, '● ' + C.name, C.x, C.y, 11, '#ffe082');
       for (const B of WM_BASES) mapLabelFn(g, s, '🪖 ' + t('wbName'), B.x, B.y, 10, '#ef9a9a');
-      mapLabelFn(g, s, '🇷🇺 Санкт-Петербург (наш город)', WORLD / 2, -1400, 15, '#fff8e1');
+      mapLabelFn(g, s, '🏝 Старый город (наш остров)', WORLD / 2, -1400, 15, '#fff8e1');
       g.strokeStyle = 'rgba(255,224,130,.7)'; g.lineWidth = Math.max(110, 2.5 / s); g.lineCap = 'round'; g.lineJoin = 'round';
       for (const P of ROADS) { g.beginPath(); P.forEach(([x, y], i) => i % 6 === 0 || i === P.length - 1 ? (i ? g.lineTo(x, y) : g.moveTo(x, y)) : 0); g.stroke(); }
     };
     // сообщение при въезде в страну
     let lastCountry = null, lcT = 0;
     const RU_NAMES = Object.fromEntries(WM_COUNTRIES.map(([f, cn, , list]) => [WM.names[wmCountry(wmX(list[0][2]), wmY(list[0][1])) - 1], f + ' ' + cn]));
+    Object.entries({ ru: { ncDistrict: 'Район: {n}' }, en: { ncDistrict: 'District: {n}' }, uk: { ncDistrict: 'Район: {n}' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+    window.__districtAt = districtAt;
     window.__worldCountryMsg = dt => {
       lcT -= dt; if (lcT > 0) return; lcT = .5;
       if (!inWM(car.x, car.y)) { lastCountry = null; return; }
       const id = wmCountry(car.x, car.y); if (!id) return;
-      const nm = WM.names[id - 1]; if (nm === lastCountry) return; lastCountry = nm;
-      showMsg((RU_NAMES[nm] || '🌍 ' + nm), 2500);
+      const D = districtAt(car.x, car.y), nm = D.name; if (nm === lastCountry) return; lastCountry = nm;
+      showMsg(D.ico + ' ' + t('ncDistrict', { n: nm }), 2500);
     };
   }
   // ---- тайные гаражи по всей карте: в каждом секретное оружие или секретная машина ----
@@ -14234,6 +14240,130 @@ vec3 cwarp( vec3 p ) {
   const CPS_DESERT = sampleCps(DESERT_PTS, 9, 0, .9), CPS_VILLAGE = sampleCps(VILLAGE_PTS, 9, 0, .85), CPS_MOUNT = sampleCps(MR_PTS, 8, .05, 1), CPS_COAST = sampleCps(COAST_PTS, 10, 0, 1);
   const raceTime = P => Math.round(pathLen(P) / 230 + 25);
   const WC_C = [(WC.x0 + WC.x1) / 2, (WC.y0 + WC.y1) / 2];
+  // ================== Квесты-цепочки: дом с редким оружием → верёвки → инструмент → вскрыть → секретный гараж с громилами ==================
+  const QM = { wood: new THREE.MeshStandardMaterial({ color: '#795548', roughness: .9 }), leaf: new THREE.MeshStandardMaterial({ color: '#4f8a36', roughness: .9, flatShading: true }),
+    wall: new THREE.MeshStandardMaterial({ color: '#d7ccc8', roughness: .9 }), roof: new THREE.MeshStandardMaterial({ color: '#6d4c41', roughness: .8 }), rope: new THREE.MeshStandardMaterial({ color: '#d7b98a', roughness: 1 }),
+    sofa: new THREE.MeshStandardMaterial({ color: '#7b1fa2', roughness: .9 }), metal: new THREE.MeshStandardMaterial({ color: '#90a4ae', metalness: .7, roughness: .35 }), dark: new THREE.MeshStandardMaterial({ color: '#263238', roughness: .7 }),
+    gold: new THREE.MeshStandardMaterial({ color: '#ffd54f', emissive: '#8a6a00', emissiveIntensity: .6, metalness: .9, roughness: .2 }), glow: new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false }),
+    gate: new THREE.MeshStandardMaterial({ color: '#455a64', metalness: .6, roughness: .5 }), white: new THREE.MeshStandardMaterial({ color: '#eceff1', roughness: .6 }) };
+  const QPROP = {                                                            // что висит на дереве и чем его вскрывать
+    sofa: { name: 'qSofa', tool: 'qSaw', toolIco: '🪚', build: (G) => { qb(G, 44, 9, 20, QM.sofa, 0, 0, 0); qb(G, 44, 16, 5, QM.sofa, 0, 10, -8); qb(G, 5, 12, 20, QM.sofa, -22, 4, 0); qb(G, 5, 12, 20, QM.sofa, 22, 4, 0); } },
+    piano: { name: 'qPiano', tool: 'qCrowbar', toolIco: '🔧', build: (G) => { qb(G, 40, 26, 18, QM.dark, 0, 4, 0); qb(G, 40, 3, 8, QM.white, 0, 17, 10); qb(G, 4, 8, 4, QM.dark, -17, -6, 0); qb(G, 4, 8, 4, QM.dark, 17, -6, 0); } },
+    fridge: { name: 'qFridge', tool: 'qDrill', toolIco: '🔩', build: (G) => { qb(G, 22, 40, 20, QM.white, 0, 10, 0); qb(G, 1, 14, 2, QM.metal, 11.5, 18, 6); qb(G, 22, .6, 20, QM.dark, 0, 16, .2); } },
+    safe: { name: 'qSafe', tool: 'qTorch', toolIco: '🔥', build: (G) => { qb(G, 24, 24, 22, QM.gate, 0, 2, 0); const d = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 2, 14).rotateX(Math.PI / 2), QM.metal); d.position.set(0, 3, 12); G.add(d); } },
+  };
+  function qb(par, w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; par.add(o); return o; }
+  const qGround = (x, y) => inCity(x, y) ? 0 : Math.max(0, terrainH(x, y));
+  function qSpot(x, y, rad = 80) {                                           // свободное ровное место рядом: без домов и не в воде
+    for (let r = 0; r < 1600; r += 60) for (let k = 0; k < (r ? 12 : 1); k++) {
+      const a = k / 12 * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r, h = qGround(px, py); let ok = h > SEA + 3 || inCity(px, py);
+      for (let q = 0; q < 9 && ok; q++) { const qx = px + ((q % 3) - 1) * rad, qy = py + (Math.floor(q / 3) - 1) * rad; if (solidAtZ(qx, qy, h + 5) || Math.abs(qGround(qx, qy) - h) > 25) ok = false; }
+      if (ok) return [px, py];
+    }
+    return [x, y];
+  }
+  function qAddObs(o) { outerObs.push(o); (M.qObs = M.qObs || []).push(o); return o; }
+  function qGroup(x, y) { const g = new THREE.Group(); g.position.set(x, qGround(x, y), y); scene.add(g); (M.qProps = M.qProps || []).push(g); return g; }
+  function qItem(g, ico, y = 14) {                                          // предмет, который можно подобрать: светится и подпрыгивает
+    const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.font = '96px "Segoe UI Emoji","Apple Color Emoji",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(ico, 64, 70);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false })); sp.scale.set(16, 16, 1); sp.position.y = y; g.add(sp);
+    const gl = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 40, 16, 1, true), QM.glow); gl.position.y = y; g.add(gl); return { sp, gl };
+  }
+  // ---- шаги ----
+  const QSTEP = {
+    house(st) {                                                             // дом: зайди внутрь и возьми редкое оружие со стола
+      const [x, y] = M.q.house, g = qGroup(x, y), z = g.position.y, W = 110, D = 90, H = 46;
+      const wall = (wx, wy, ww, wd) => { qb(g, ww, H, wd, QM.wall, wx, H / 2, wy); qAddObs({ x: x + wx - ww / 2, y: y + wy - wd / 2, w: ww, h: wd, top: z + H, bot: z - 10, tall: true }); };
+      wall(0, -D / 2, W, 5); wall(-W / 2, 0, 5, D); wall(W / 2, 0, 5, D); wall(-W / 4 - 9, D / 2, W / 2 - 18, 5); wall(W / 4 + 9, D / 2, W / 2 - 18, 5);   // спереди — дверной проём
+      const rf = qb(g, W + 10, 6, D + 10, QM.roof, 0, H + 3, 0); rf.rotation.z = .04;
+      qb(g, 30, 10, 18, QM.wood, 0, 5, -20); M.q.item = qItem(g, st.ico || '🔫', 18); M.q.itemAt = [x, y - 20];
+    },
+    ropes(st) {                                                             // дерево: на верёвках висит вещь, верёвки надо отстрелить
+      const [x, y] = M.q.tree, g = qGroup(x, y), P = QPROP[M.def.prop];
+      const tr = qb(g, 9, 130, 9, QM.wood, 0, 65, 0); tr.geometry = new THREE.CylinderGeometry(5, 8, 130, 8);
+      for (const [fx, fy, fz, r] of [[0, 140, 0, 40], [26, 124, 12, 28], [-24, 126, -10, 26]]) { const f = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), QM.leaf); f.position.set(fx, fy, fz); f.castShadow = true; g.add(f); }
+      qb(g, 90, 6, 6, QM.wood, 45, 110, 0);
+      const obj = new THREE.Group(); obj.position.set(70, 62, 0); g.add(obj); P.build(obj); M.q.obj = obj; M.q.objX = x + 70; M.q.objY = y;
+      M.q.ropes = [];
+      for (const ox of [-14, 0, 14]) {                                       // каждая верёвка — мишень: попади, и она лопнет
+        const rg = new THREE.Group(); rg.position.set(x + 70 + ox, g.position.y + 80, y); scene.add(rg); M.qProps.push(rg);
+        const rm = new THREE.Mesh(new THREE.CylinderGeometry(.7, .7, 34, 6), QM.rope); rm.position.y = 13; rg.add(rm);
+        const so = { x: x + 70 + ox, y, z: g.position.y + 80, p: { root: rg, limbs: [] }, cd: 99, ground: false, hx: x, hy: y, tx: x, ty: y, ph: 0, down: 0, gang: true, active: false, hp: 1, boss: false, rope: true };
+        soldiers.push(so); M.gang.push(so); M.q.ropes.push(so);
+      }
+    },
+    pickup(st) { const g = qGroup(M.q.objX + 18, M.q.objY + 14); M.q.tool = qItem(g, QPROP[M.def.prop].toolIco, 8); M.q.toolAt = [M.q.objX + 18, M.q.objY + 14]; },
+    act(st) { M.q.actAt = st.ref === 'garage' ? M.q.door : [M.q.objX, M.q.objY]; M.hold = 0; },
+    garage(st) {                                                            // секретный гараж с запертыми воротами
+      const [x, y] = M.q.gar, g = qGroup(x, y), z = g.position.y, W = 120, D = 100, H = 50;
+      const wall = (wx, wy, ww, wd) => { qb(g, ww, H, wd, QM.gate, wx, H / 2, wy); qAddObs({ x: x + wx - ww / 2, y: y + wy - wd / 2, w: ww, h: wd, top: z + H, bot: z - 10, tall: true }); };
+      wall(0, -D / 2, W, 6); wall(-W / 2, 0, 6, D); wall(W / 2, 0, 6, D); qb(g, W + 8, 6, D + 8, QM.dark, 0, H + 3, 0);
+      M.q.gate = qb(g, W - 8, H - 4, 3, QM.metal, 0, (H - 4) / 2, D / 2); M.q.gateObs = qAddObs({ x: x - W / 2, y: y + D / 2 - 3, w: W, h: 6, top: z + H, bot: z - 10, tall: true });
+      M.q.door = [x, y + D / 2 + 26]; M.q.inside = [x, y - 18];
+      const lab = label('🔒 ' + t('qGarage'), '#ffe082'); lab.scale.set(220, 28, 1); lab.position.set(0, H + 26, D / 2); g.add(lab);
+      M.q.loot = qItem(g, WEAPONS[M.def.weapon].ico, 14); M.q.loot.sp.parent.position && 0;
+      M.q.lootG = g; M.q.loot.sp.position.set(0, 14, -18); M.q.loot.gl.position.set(0, 14, -18);
+    },
+    bosses(st) { const [x, y] = M.q.inside; for (let k = 0; k < (st.n || 2); k++) { const b = gangMember(x + (k ? 26 : -26), y + 10, { boss: true, hp: st.hp || 16, active: true }); b.p.root.scale.setScalar(1.6); } },
+    lose(st) { addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, st.stars || 3)] - heat)); M.loseT = 2; },
+    tricks(st) { M.tr0 = window.__tricks || 0; },
+  };
+  function qDone(st, dt) {                                                  // выполнен ли шаг квеста
+    const near = (p, r) => p && Math.hypot(car.x - p[0], car.y - p[1]) < r;
+    if (st.k === 'house') { if (car.onFoot && near(M.q.itemAt, 22)) { M.q.item.sp.visible = M.q.item.gl.visible = false;
+        if (!save.weapons.owned.includes(st.weapon)) save.weapons.owned.push(st.weapon); save.weapons.ammo[st.weapon] = (save.weapons.ammo[st.weapon] || 0) + (st.ammo || 30); save.weapons.cur = st.weapon; persist(); window.__updateWpnPill?.();
+        showMsg(WEAPONS[st.weapon].ico + ' ' + t('wpGot', { w: t(WEAPONS[st.weapon].key) }), 3000); return true; } dest = M.q.itemAt; return false; }
+    if (st.k === 'ropes') { const left = M.q.ropes.filter(r => !(r.down > 0)).length; M.ropesLeft = left; if (!left) { M.q.fall = 1; return true; } dest = [M.q.objX, M.q.objY]; return false; }
+    if (st.k === 'pickup') { if (car.onFoot && near(M.q.toolAt, 22)) { M.q.tool.sp.visible = M.q.tool.gl.visible = false; showMsg(QPROP[M.def.prop].toolIco + ' ' + t('qGotTool', { n: t(QPROP[M.def.prop].tool) }), 2500); return true; } dest = M.q.toolAt; return false; }
+    if (st.k === 'act') {
+      const p = M.q.actAt; dest = p;
+      if (car.onFoot && near(p, st.ref === 'garage' ? 40 : 34)) { M.hold += dt; if (Math.random() < dt * 25) emit(p[0], qGround(p[0], p[1]) + 12, p[1], st.ref === 'garage' ? '#ffab40' : '#fff59d', 2, .4, (Math.random() - .5) * 90, 40 + Math.random() * 50, (Math.random() - .5) * 90, 0, 1);
+        if (M.q.actMsgT === undefined || M.q.actMsgT < performance.now()) { M.q.actMsgT = performance.now() + 600; showMsg(t(st.verb, { p: Math.min(100, Math.round(M.hold / st.sec * 100)) }), 800); } }
+      if (M.hold >= st.sec) {
+        if (st.ref === 'garage') { M.q.gate.visible = false; M.q.gateObs.w = M.q.gateObs.h = 0; showMsg(t('qGateOpen'), 3000); }
+        else { M.q.obj.visible = false; for (let k = 0; k < 30; k++) emit(M.q.objX, qGround(M.q.objX, M.q.objY) + 8, M.q.objY, k % 2 ? '#bdbdbd' : '#8d6e63', 4, .8, (Math.random() - .5) * 160, 40 + Math.random() * 80, (Math.random() - .5) * 160, 10, .8); showMsg(t('qFoundKey'), 3500); }
+        return true; }
+      return false;
+    }
+    if (st.k === 'garage') { dest = M.q.door; return near(M.q.door, 120); }
+    if (st.k === 'bosses') { const alive = M.gang.filter(so => !so.rope && !(so.down > 0)); if (alive.length) dest = [alive[0].x, alive[0].y]; return !alive.length; }
+    if (st.k === 'take') { dest = M.q.inside; if (car.onFoot && near(M.q.inside, 24)) { M.q.loot.sp.visible = M.q.loot.gl.visible = false; return true; } return false; }
+    if (st.k === 'lose') { M.loseT -= dt; dest = null; return M.loseT < 0 && wanted === 0; }
+    if (st.k === 'tricks') { M.trN = (window.__tricks || 0) - M.tr0; return M.trN >= st.n; }
+    return false;
+  }
+  function qFrame(dt) {                                                     // анимации квеста: падение вещи с дерева, предметы подпрыгивают
+    if (!M || !M.q) return;
+    const tm = performance.now() / 1000;
+    for (const it of [M.q.item, M.q.tool, M.q.loot]) if (it && it.sp.visible) it.sp.position.y = (it === M.q.tool ? 8 : 14) + Math.sin(tm * 3) * 2.5;
+    if (M.q.fall && M.q.obj && M.q.obj.position.y > 8) { M.q.obj.position.y = Math.max(8, M.q.obj.position.y - dt * 140); M.q.obj.rotation.z = Math.min(.35, M.q.obj.rotation.z + dt); if (M.q.obj.position.y <= 8) { shake = Math.max(shake, 3); for (let k = 0; k < 20; k++) emit(M.q.objX, qGround(M.q.objX, M.q.objY) + 4, M.q.objY, '#a1887f', 5, .8, (Math.random() - .5) * 140, 30 + Math.random() * 40, (Math.random() - .5) * 140, 25, .7); } }
+  }
+  function qCleanup() {
+    if (!M || (!M.qProps && !M.qObs)) return;
+    for (const g of M.qProps || []) scene.remove(g);
+    for (const o of M.qObs || []) { const i = outerObs.indexOf(o); if (i >= 0) outerObs.splice(i, 1); }
+    M.qProps = M.qObs = null;
+  }
+  Object.entries({
+    ru: { qGarage: 'СЕКРЕТНЫЙ ГАРАЖ', qSofa: 'диван', qPiano: 'пианино', qFridge: 'холодильник', qSafe: 'сейф', qSaw: 'пила', qCrowbar: 'лом', qDrill: 'дрель', qTorch: 'газовый резак',
+      qGotTool: 'Подобрал: {n}!', qSawing: '🪚 Пилишь… {p}%', qPrying: '🔧 Вскрываешь ломом… {p}%', qDrilling: '🔩 Сверлишь… {p}%', qBurning: '🔥 Режешь резаком… {p}%', qOpening: '🔓 Вскрываешь ворота гаража… {p}%',
+      qFoundKey: '🔑 Внутри был ключ-карта от секретного гаража! Едем туда.', qGateOpen: '🚪 Ворота открыты… внутри кто-то есть!',
+      oQHouse: 'Зайди в дом и возьми оружие со стола', oQRopes: 'Отстрели верёвки: осталось {r}', oQPickup: 'Подбери инструмент у упавшей вещи', oQAct: 'Вскрой вещь — стой рядом', oQGarage: 'Езжай к секретному гаражу', oQGate: 'Вскрой ворота гаража — стой у ворот',
+      oQBosses: 'Победи громил: осталось {n}', oQTake: 'Забери секретное оружие в гараже', oQLose: 'Уйди от погони!', oQTricks: 'Сделай трюки на трамплинах: {i} / {c}' },
+    en: { qGarage: 'SECRET GARAGE', qSofa: 'sofa', qPiano: 'piano', qFridge: 'fridge', qSafe: 'safe', qSaw: 'saw', qCrowbar: 'crowbar', qDrill: 'drill', qTorch: 'gas torch',
+      qGotTool: 'Picked up: {n}!', qSawing: '🪚 Sawing… {p}%', qPrying: '🔧 Prying it open… {p}%', qDrilling: '🔩 Drilling… {p}%', qBurning: '🔥 Cutting with the torch… {p}%', qOpening: '🔓 Breaking the garage gate… {p}%',
+      qFoundKey: '🔑 There was a key card to the secret garage inside! Drive there.', qGateOpen: '🚪 The gate is open… someone is inside!',
+      oQHouse: 'Enter the house and take the weapon from the table', oQRopes: 'Shoot the ropes: {r} left', oQPickup: 'Pick up the tool by the fallen object', oQAct: 'Break it open — stay close', oQGarage: 'Drive to the secret garage', oQGate: 'Break the garage gate — stay by it',
+      oQBosses: 'Beat the thugs: {n} left', oQTake: 'Take the secret weapon in the garage', oQLose: 'Lose the police!', oQTricks: 'Do ramp tricks: {i} / {c}' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  QSTEP.take = () => {};
+  const qSteps = (weapon, ico, verb) => [
+    { k: 'house', weapon, ammo: 36, ico, say: 'qs1', obj: 'oQHouse' }, { k: 'ropes', say: 'qs2', obj: 'oQRopes' }, { k: 'pickup', say: 'qs3', obj: 'oQPickup' },
+    { k: 'act', verb, sec: 6, say: 'qs4', obj: 'oQAct' }, { k: 'garage', time: 260, say: 'qs5', obj: 'oQGarage' }, { k: 'act', ref: 'garage', verb: 'qOpening', sec: 5, stars: 2, say: 'qs6', obj: 'oQGate' },
+    { k: 'bosses', n: 2, hp: 18, say: 'qs7', obj: 'oQBosses' }, { k: 'take', say: 'qs8', obj: 'oQTake' }];
+  const gridPt = (x, y) => [Math.round(x / 720) * 720, Math.round(y / 720) * 720];   // перекрёсток улиц нового города
+  const NCP = name => { const D = DISTRICTS.find(q => q.name === name) || DISTRICTS[0]; return gridPt(D.x, D.y); };
+  const NC_GATE = gridPt(NC.x0 + 2200, -900);
   const MISSIONS = [
     { id: 'race', key: 'm1', reward: 'begemot', at: [nodeC(2), nodeC(1)] },
     { id: 'gang', key: 'm2', reward: 'klin', at: [nodeC(8), nodeC(3)] },
@@ -14275,7 +14405,56 @@ vec3 cwarp( vec3 p ) {
       { k: 'cps', cps: sampleCps(DESERT_PTS, 10, 0, .95), time: 200, stars: 3, say: 'sK2', obj: 'oK2' },
       { k: 'cps', cps: sampleCps(MR_PTS, 10, 0, 1), time: 170, say: 'sK3', obj: 'oK3' },
       { k: 'fight', at: [MX + 300, MY], n: 10, boss: 14, say: 'sK4', obj: 'oK4' } ] },
+    // --- квесты-цепочки: дом → верёвки → инструмент → вскрыть → секретный гараж с громилами ---
+    { id: 'q_sofa', type: 'story', key: 'qtSofa', prop: 'sofa', money: 150000, weapon: 'laser', ammo: 40, at: [nodeC(4), nodeC(1)],
+      qs: { house: [VILLAGE_C[0] - 500, VILLAGE_C[1] + 300], tree: [DESERT_C[0] - 700, DESERT_C[1] + 500], gar: [GIANT.x + 1600, GIANT.y + 700] }, steps: qSteps('goldpistol', '✨', 'qSawing') },
+    { id: 'q_piano', type: 'story', key: 'qtPiano', prop: 'piano', money: 170000, weapon: 'thunder', ammo: 10, at: [nodeC(7), nodeC(4)],
+      qs: { house: [DESERT_C[0] + 800, DESERT_C[1] - 600], tree: [VILLAGE_C[0] + 900, VILLAGE_C[1] - 700], gar: [PORT.x0 + 600, PORT.y0 - 700] }, steps: qSteps('revolver', '🤠', 'qPrying') },
+    { id: 'q_fridge', type: 'story', key: 'qtFridge', prop: 'fridge', money: 160000, weapon: 'goldak', ammo: 180, at: [nodeC(1), nodeC(7)],
+      qs: { house: [GIANT.x - 900, GIANT.y + 1200], tree: [WC_C[0] + 700, WC_C[1] + 900], gar: [DESERT_C[0] + 1500, DESERT_C[1] + 800] }, steps: qSteps('goldpistol', '✨', 'qDrilling') },
+    { id: 'q_safe', type: 'story', key: 'qtSafe', prop: 'safe', money: 200000, weapon: 'minigun', ammo: 400, at: [nodeC(8), nodeC(11)],
+      qs: { house: [PORT.x0 + 1200, PORT.y0 - 500], tree: [GIANT.x + 600, GIANT.y - 900], gar: [VILLAGE_C[0] - 1200, VILLAGE_C[1] - 900] }, steps: qSteps('revolver', '🤠', 'qBurning') },
+    // --- новый город: гонки, охота за посылками, побег, трюки, охота на бандита ---
+    { id: 'nc_race1', type: 'race', key: 'ncR1', money: 60000, cps: [NC_GATE, NCP('Даунтаун'), NCP('Деловой квартал'), NCP('Пригород'), NCP('Спальный район'), NC_GATE], time: 0, at: NC_GATE },
+    { id: 'nc_race2', type: 'race', key: 'ncR2', money: 150000, cps: [gridPt(NC_GATE[0] + 720, NC_GATE[1]), ...['Спальный район', 'Чайнатаун', 'Латинский квартал', 'Японский квартал', 'Холмы миллионеров', 'Деловой квартал', 'Даунтаун', 'Промзона', 'Старый город', 'Студенческий городок', 'Восточный базар', 'Портовый район', 'Рабочий посёлок', 'Маленькая Индия', 'Гетто'].map(NCP), gridPt(NC_GATE[0] + 720, NC_GATE[1])], time: 0, at: gridPt(NC_GATE[0] + 720, NC_GATE[1]) },
+    { id: 'nc_hunt', type: 'story', key: 'ncHunt', money: 90000, at: gridPt(NC_GATE[0] + 1440, NC_GATE[1]), steps: [
+      { k: 'cps', cps: [gridPt(NC_GATE[0] + 1440, NC_GATE[1]), ...['Пригород', 'Чайнатаун', 'Старый город', 'Промзона', 'Даунтаун', 'Холмы миллионеров', 'Студенческий городок', 'Спальный район'].map(n => { const [x, y] = NCP(n); return [x + 720, y - 720]; })], time: 420, say: 'ncH1', obj: 'oNcH1' } ] },
+    { id: 'nc_escape', type: 'story', key: 'ncEsc', money: 120000, at: gridPt(NC_GATE[0], NC_GATE[1] + 1440), steps: [
+      { k: 'goto', at: NCP('Деловой квартал'), say: 'ncE1', obj: 'oNcE1' },
+      { k: 'hold', at: NCP('Деловой квартал'), r: 320, sec: 25, stars: 3, say: 'ncE2', obj: 'oNcE2' },
+      { k: 'lose', stars: 4, time: 180, say: 'ncE3', obj: 'oQLose' },
+      { k: 'goto', at: NCP('Пригород'), time: 200, say: 'ncE4', obj: 'oNcE4' } ] },
+    { id: 'nc_stunt', type: 'story', key: 'ncStunt', money: 50000, at: gridPt(NC_GATE[0], NC_GATE[1] - 1440), steps: [
+      { k: 'tricks', n: 6, say: 'ncS1', obj: 'oQTricks' } ] },
+    { id: 'nc_gang', type: 'story', key: 'ncGang', money: 140000, weapon: 'revolver', ammo: 36, at: gridPt(NC_GATE[0] + 1440, NC_GATE[1] + 1440), steps: [
+      { k: 'goto', at: NCP('Гетто'), time: 240, say: 'ncG1', obj: 'oNcG1' },
+      { k: 'fight', at: NCP('Гетто'), n: 10, boss: 16, say: 'ncG2', obj: 'oB4' },
+      { k: 'lose', stars: 3, time: 150, say: 'ncG3', obj: 'oQLose' },
+      { k: 'goto', at: NC_GATE, time: 200, say: 'ncG4', obj: 'oNcG4' } ] },
   ];
+  for (const m of MISSIONS) if (m.type === 'race' && !m.time) m.time = raceTime(m.cps) + 20;
+  Object.entries({
+    ru: { qtSofa: '🛋 Квест: Диван на дереве', qtPiano: '🎹 Квест: Пианино на верёвках', qtFridge: '🧊 Квест: Холодильник на дереве', qtSafe: '🔐 Квест: Сейф на дереве',
+      qs1: '📞 Незнакомец: «Ключ от секретного гаража спрятан. Но сначала нужна пушка — она в доме, на столе. Зайди внутрь.»', qs2: '📞 «Видишь дерево? Вещь висит на верёвках. Отстрели их все!»',
+      qs3: '📞 «Упала! Рядом лежит инструмент — подбери.»', qs4: '📞 «Вскрывай! Внутри ключ-карта. Стой рядом, пока не откроется.»', qs5: '📞 «Карта у тебя. Секретный гараж отмечен на карте — гони туда!»',
+      qs6: '📞 «Ворота заперты. Вскрывай — но шум услышат…»', qs7: '📞 «Осторожно! Внутри два здоровенных громилы — они ждали тебя!»', qs8: '📞 «Чисто. Секретное оружие — твоё. Забирай!»',
+      ncR1: '🏁 Гонка: через центр Нового города', ncR2: '🏁 Гонка: Большое кольцо — все районы', ncHunt: '📦 Охота за посылками', ncEsc: '🚨 История: Побег из Делового квартала', ncStunt: '🤸 Трюкач Нового города', ncGang: '🎯 Охота на главаря гетто',
+      ncH1: '📞 «По районам раскиданы 8 посылок. Собери все, пока не кончилось время!»', oNcH1: 'Собери посылки: {i} / {c}',
+      ncE1: '📞 «В Деловом квартале — инкассаторы. Езжай туда.»', oNcE1: 'Езжай в Деловой квартал', ncE2: '📞 «Держи район, пока мы забираем деньги! Полиция уже едет!»', oNcE2: 'Держись в районе: {s} с',
+      ncE3: '📞 «Деньги у нас! Теперь уйди от погони!»', ncE4: '📞 «Чисто. Встречаемся в Пригороде.»', oNcE4: 'Езжай в Пригород',
+      ncS1: '📞 «Покажи класс: 6 трюков на трамплинах — сальто, бочки, прыжки!»',
+      ncG1: '📞 «Главарь гетто обижает весь район. Езжай туда.»', oNcG1: 'Езжай в Гетто', ncG2: '📞 «Вот они! Разберись с бандой и главарём!»', ncG3: '📞 «Полиция всё видела — сбрось хвост!»', ncG4: '📞 «Возвращайся к дамбе. Ты герой Нового города!»', oNcG4: 'Вернись к въезду в город' },
+    en: { qtSofa: '🛋 Quest: Sofa in a tree', qtPiano: '🎹 Quest: Piano on ropes', qtFridge: '🧊 Quest: Fridge in a tree', qtSafe: '🔐 Quest: Safe in a tree',
+      qs1: '📞 Stranger: “The key to the secret garage is hidden. First you need a gun — it is on the table in that house. Go inside.”', qs2: '📞 “See the tree? Something hangs on ropes. Shoot them all!”',
+      qs3: '📞 “It fell! There is a tool next to it — pick it up.”', qs4: '📞 “Break it open! The key card is inside. Stay close until it opens.”', qs5: '📞 “You have the card. The secret garage is on the map — go!”',
+      qs6: '📞 “The gate is locked. Break it — but they will hear…”', qs7: '📞 “Careful! Two huge thugs are inside — they were waiting for you!”', qs8: '📞 “Clear. The secret weapon is yours. Take it!”',
+      ncR1: '🏁 Race: through New City downtown', ncR2: '🏁 Race: the Big Ring — all districts', ncHunt: '📦 Package hunt', ncEsc: '🚨 Story: Escape from the Business district', ncStunt: '🤸 New City stuntman', ncGang: '🎯 Hunt for the ghetto boss',
+      ncH1: '📞 “8 packages are scattered across the districts. Collect them all before time runs out!”', oNcH1: 'Collect packages: {i} / {c}',
+      ncE1: '📞 “Armored trucks in the Business district. Go there.”', oNcE1: 'Drive to the Business district', ncE2: '📞 “Hold the area while we grab the cash! The police are coming!”', oNcE2: 'Hold the area: {s} s',
+      ncE3: '📞 “We have the money! Now lose the police!”', ncE4: '📞 “Clear. Meet us in the Suburbs.”', oNcE4: 'Drive to the Suburbs',
+      ncS1: '📞 “Show off: 6 ramp tricks — flips, rolls, jumps!”',
+      ncG1: '📞 “The ghetto boss terrorizes the district. Go there.”', oNcG1: 'Drive to the Ghetto', ncG2: '📞 “There they are! Deal with the gang and the boss!”', ncG3: '📞 “The police saw everything — lose them!”', ncG4: '📞 “Come back to the dam. You are the hero of New City!”', oNcG4: 'Return to the city entrance' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   Object.entries({ ru: {"sBank": "💰 История: Ограбление века", "sRescue": "🚑 История: Спасти Армина", "sKing": "👑 История: Король дорог", "sB1": "📞 Босс: «Сегодня берём главный банк. Подъезжай к банку в центре — ребята уже на месте.»", "sB2": "🚨 Сигнализация! Полиция уже едет! Держись у банка, пока ребята грузят деньги!", "sB3": "📞 Босс: «Деньги у тебя! Гони в пустыню, к нашему укрытию. Копы висят на хвосте — не дай себя поймать!»", "sB4": "😱 Это ловушка! Напарник предал тебя и привёл банду. Отбейся — и деньги останутся твоими!", "sB5": "📞 Босс: «Ты жив?! Срочно вези деньги в порт, корабль уходит через четыре минуты!»", "oB1": "Подъезжай к банку в центре", "oB2": "Держись у банка: ещё {s} с", "oB3": "Уходи от полиции в укрытие в пустыне", "oB4": "Предатели! Осталось врагов: {n}", "oB5": "Вези деньги в порт, пока не ушёл корабль", "sR1": "📞 Незнакомец: «Твоего друга Армина похитили. Хочешь знать, где он? Приезжай на северо-восток города.»", "sR2": "📞 Незнакомец: «Его держат в старой деревне у озера. Торопись — у тебя мало времени!»", "sR3": "🔥 Банда охраняет Армина. Их много, а у главаря бронежилет. Действуй!", "sR4": "🩸 Армин ранен! Вези его в больницу в городе — и побыстрее, за вами погоня!", "sR5": "🏥 Армина забрали врачи, но банда приехала добить его! Держи оборону у больницы!", "oR1": "Встреться с незнакомцем", "oR2": "Гони в деревню у озера", "oR3": "Освободи Армина: врагов осталось {n}", "oR4": "Вези Армина в больницу", "oR5": "Защищай больницу: ещё {s} с", "sK1": "🏁 Гонщик Кинан: «Хочешь стать Королём дорог? Проедь всё побережье быстрее меня!»", "sK2": "😠 Кинан: «Ты обогнал меня?! Я позвонил копам — посмотрим, как ты проедешь пустыню!»", "sK3": "⛰ Последний этап: серпантин на гору Орлиную. Не сорвись с обрыва!", "sK4": "👑 На вершине тебя ждёт банда Кинана. Победи — и ты Король дорог!", "oK1": "Гонка по побережью: {i} / {c}", "oK2": "Гонка через пустыню: {i} / {c}", "oK3": "Серпантин на гору: {i} / {c}", "oK4": "Банда Кинана: осталось {n}"}, en: {"sBank": "💰 Story: Heist of the Century", "sRescue": "🚑 Story: Save Armin", "sKing": "👑 Story: King of the Road", "sB1": "📞 Boss: “Today we hit the main bank. Drive to the bank downtown — the crew is already there.”", "sB2": "🚨 Alarm! The police are coming! Hold position at the bank while the crew loads the money!", "sB3": "📞 Boss: “You have the money! Race to our hideout in the desert. Cops are on your tail — don’t get caught!”", "sB4": "😱 It’s a trap! Your partner betrayed you and brought a gang. Fight them off and the money is yours!", "sB5": "📞 Boss: “You’re alive?! Take the money to the port right now, the ship leaves in four minutes!”", "oB1": "Drive to the bank downtown", "oB2": "Hold at the bank: {s} s left", "oB3": "Escape the police to the desert hideout", "oB4": "Traitors! Enemies left: {n}", "oB5": "Get the money to the port before the ship leaves", "sR1": "📞 Stranger: “Your friend Armin was kidnapped. Want to know where he is? Come to the north-east of the city.”", "sR2": "📞 Stranger: “They hold him in the old village by the lake. Hurry — you don’t have much time!”", "sR3": "🔥 A gang guards Armin. There are many, and the boss wears body armor. Go!", "sR4": "🩸 Armin is wounded! Drive him to the hospital in the city — fast, you are being chased!", "sR5": "🏥 The doctors took Armin, but the gang came to finish him! Defend the hospital!", "oR1": "Meet the stranger", "oR2": "Race to the lake village", "oR3": "Free Armin: enemies left {n}", "oR4": "Drive Armin to the hospital", "oR5": "Defend the hospital: {s} s left", "sK1": "🏁 Racer Keenan: “Want to be King of the Road? Drive the whole coast faster than me!”", "sK2": "😠 Keenan: “You beat me?! I called the cops — let’s see you cross the desert!”", "sK3": "⛰ Final stage: the serpentine up Eagle Mountain. Don’t fall off the cliff!", "sK4": "👑 Keenan’s gang is waiting at the top. Win and you are King of the Road!", "oK1": "Coast race: {i} / {c}", "oK2": "Desert race: {i} / {c}", "oK3": "Mountain serpentine: {i} / {c}", "oK4": "Keenan’s gang: {n} left"} }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });   // тексты больших историй
   const mType = m => m.type || m.id;
   const mTitle = m => m.type === 'find' || m.type === 'heist' ? t(m.key, { w: gItemName(GARAGES[m.gi]) }) : t(m.key);
@@ -14368,6 +14547,7 @@ vec3 cwarp( vec3 p ) {
   }
   function cleanupMission() {
     if (!M) return;
+    qCleanup();
     for (const so of M.gang) { scene.remove(so.p.root); const k = soldiers.indexOf(so); if (k >= 0) soldiers.splice(k, 1); }
     if (M.H) { window.__sit = null; resetHeist(M.H); }
     for (let i = parkedVeh.length - 1; i >= 0; i--) if (parkedVeh[i].zone === 'mission') { scene.remove(parkedVeh[i].model.root); parkedVeh.splice(i, 1); }
@@ -14425,7 +14605,9 @@ vec3 cwarp( vec3 p ) {
     M.hold = 0; M.cp = 1; cpRing.visible = false;
     M.time = st.time || 0;
     if (st.stars) addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, st.stars)] - heat));
-    dest = st.k === 'cps' ? st.cps[1] : st.at;
+    dest = st.k === 'cps' ? st.cps[1] : st.at || null;
+    if (M.si === 0 && M.def.qs) { const Q = M.def.qs; M.q = { house: qSpot(...Q.house), tree: qSpot(...Q.tree, 110), gar: qSpot(...Q.gar, 110) }; }
+    if (QSTEP[st.k]) QSTEP[st.k](st);
     if (st.k === 'fight') { ringAround(st.at[0], st.at[1], st.n, 220, 520, { active: true }); if (st.boss) gangMember(st.at[0] + 260, st.at[1], { boss: true, hp: st.boss, active: true }); }
     if (st.gang) M.spawnT = 2;
     setTimeout(() => showMsg(t(st.say), 7500), M.si ? 600 : 2600);
@@ -14434,9 +14616,10 @@ vec3 cwarp( vec3 p ) {
   }
   function updateStory(dt, time) {
     const st = M.def.steps[M.si];
-    for (const so of M.gang) { if (so.down > 0) { so.down = 999; continue; } so.active = true; if (so.ground && !car.onFoot && Math.hypot(car.vx, car.vy) > 60 && Math.hypot(car.x - so.x, car.y - so.y) < 26) hitGang(so, 99); }
+    for (const so of M.gang) { if (so.rope) continue; if (so.down > 0) { so.down = 999; continue; } so.active = true; if (so.ground && !car.onFoot && Math.hypot(car.vx, car.vy) > 60 && Math.hypot(car.x - so.x, car.y - so.y) < 26) hitGang(so, 99); }
     let done = false;
-    if (st.k === 'goto') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 170;
+    if (QSTEP[st.k]) done = qDone(st, dt);
+    else if (st.k === 'goto') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 170;
     else if (st.k === 'hold') {
       const dd = Math.hypot(car.x - st.at[0], car.y - st.at[1]);
       if (dd < st.r) M.hold += dt; else if (dd > st.r * 3) { failMission(t('mLeft')); return false; }
@@ -14461,7 +14644,7 @@ vec3 cwarp( vec3 p ) {
     if (d === 'race') obj = t('mRace', { i: M.cp - 1, n: M.cps.length - 1 });
     else if (d === 'find') obj = M.near ? t('mFindNear') : t('mFindGo', { p: t(M.G.where) });
     else if (d === 'heist') obj = heistObj();
-    else if (d === 'story') { const st = M.def.steps[M.si]; obj = '(' + (M.si + 1) + '/' + M.def.steps.length + ') ' + t(st.obj, { n: M.gang.filter(so => !(so.down > 0)).length, s: Math.max(0, Math.ceil((st.sec || 0) - (M.hold || 0))), i: (M.cp || 0), c: st.cps ? st.cps.length - 1 : 0 }); }
+    else if (d === 'story') { const st = M.def.steps[M.si]; obj = '(' + (M.si + 1) + '/' + M.def.steps.length + ') ' + t(st.obj, { n: M.gang.filter(so => !(so.down > 0)).length, s: Math.max(0, Math.ceil((st.sec || 0) - (M.hold || 0))), i: st.k === 'tricks' ? (M.trN || 0) : (M.cp || 0), c: st.cps ? st.cps.length - 1 : st.n || 0, r: M.ropesLeft ?? 3 }); }
     else if (d === 'gang') { const left = M.gang.filter(so => !(so.down > 0)).length; obj = M.stage ? t('mGang', { n: left }) : t('mGangGo'); }
     else if (d === 'armor') obj = M.stage ? t('mArmorHome') : t('mArmorGo');
     else if (d === 'war') obj = M.wave ? t('mWave', { w: M.wave, n: M.gang.filter(so => !(so.down > 0)).length }) : t('mGoFight');
@@ -14527,7 +14710,7 @@ vec3 cwarp( vec3 p ) {
       }
     }
     if (d === 'heist') { if (updateHeist(dt)) { winMission(); return; } }
-    else if (d === 'story') { if (updateStory(dt, time)) { winMission(); return; } if (!M) return; }
+    else if (d === 'story') { qFrame(dt); if (updateStory(dt, time)) { winMission(); return; } if (!M) return; }
     else if (d === 'find') {
       const G = M.G, dd = Math.hypot(car.x - G.x, car.y - G.y);
       if (!M.near && dd < 450) { M.near = true; dest = [G.rx, G.ry]; showMsg(t('mFindNearMsg'), 3500); }
