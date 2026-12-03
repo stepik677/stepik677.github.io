@@ -424,6 +424,7 @@
   <div class="pill stars" id="stars"></div>
   <div class="pill" id="clockPill" title="День / ночь (N)"><span>🌙 </span><span id="clock">20:30</span></div>
   <div class="pill" id="hpPill">❤️ <span class="hpbar"><b id="hpFill"></b></span></div>
+  <div class="pill" id="carHpPill" style="display:none">🔧 <span class="hpbar"><b id="carHpFill"></b></span></div>
   <div class="pill" id="airPill" style="display:none">🫧 <span class="hpbar"><b id="airFill" style="background:linear-gradient(90deg,#4fc3f7,#e1f5fe)"></b></span></div>
   <div class="pill" id="abusePill" style="display:none">🏴‍☠️ <span id="abuseTime">6:00</span> · <span class="coin-ico"></span><span id="abuseCnt">0/6</span></div>
   <div class="pill" id="abuseNextPill" style="display:none">🏴‍☠️ <span id="abuseNextTime">0:00:00</span> <span id="abuseNextLbl" style="opacity:.8;font-size:.85em"></span></div>
@@ -1002,6 +1003,15 @@
     es: ['🚓 ¡Detenido! Multa −{p}', '🚓 ¡Detenido!', '🔥 ¡Derrape! +{p}', '🔥 DERRAPE', '😎 ¡Despistaste a la policía! +{p}', '🔥 Derrape: a velocidad, gira y mantén Espacio (freno de mano) — o gira fuerte con gas'],
     zh: ['🚓 被逮捕了！罚款 −{p}', '🚓 被逮捕了！', '🔥 漂移！+{p}', '🔥 漂移', '😎 甩掉警察了！+{p}', '🔥 漂移：高速时转向并按住空格（手刹）——或踩油门猛打方向'],
   }).forEach(([k, v]) => { [I18N[k].busted, I18N[k].busted0, I18N[k].drift, I18N[k].driftLive, I18N[k].escapedStars, I18N[k].driftHelp] = v; });
+  Object.entries({   // повреждения машины: carHurt, carFire, carBoom, carWreck, repair, repairDone
+    ru: ['⚠️ Машина сильно повреждена — почини в тюнинг-ателье 🔧', '🔥 Машина горит — выпрыгивай!', '💥 Машина взорвалась! Новую возьми в гараже', '🚫 Машина сгорела — возьми новую в гараже', 'Ремонт', '🔧 Машина как новая!'],
+    en: ['⚠️ Your car is badly damaged — repair it at the tuning shop 🔧', '🔥 Your car is on fire — get out!', '💥 Your car exploded! Get a new one in the garage', '🚫 This car is burnt out — get a new one in the garage', 'Repair', '🔧 Good as new!'],
+    uk: ['⚠️ Машина сильно пошкоджена — полагодь у тюнінг-ательє 🔧', '🔥 Машина горить — вистрибуй!', '💥 Машина вибухнула! Нову візьми в гаражі', '🚫 Машина згоріла — візьми нову в гаражі', 'Ремонт', '🔧 Машина як нова!'],
+    de: ['⚠️ Dein Auto ist schwer beschädigt — repariere es im Tuning-Shop 🔧', '🔥 Dein Auto brennt — steig aus!', '💥 Dein Auto ist explodiert! Hol dir ein neues in der Garage', '🚫 Das Auto ist ausgebrannt — hol dir ein neues in der Garage', 'Reparatur', '🔧 Wie neu!'],
+    fr: ['⚠️ Ta voiture est très abîmée — répare-la à l’atelier de tuning 🔧', '🔥 Ta voiture prend feu — sors vite !', '💥 Ta voiture a explosé ! Prends-en une neuve au garage', '🚫 Cette voiture a brûlé — prends-en une neuve au garage', 'Réparation', '🔧 Comme neuve !'],
+    es: ['⚠️ Tu coche está muy dañado — repáralo en el taller de tuning 🔧', '🔥 ¡Tu coche está ardiendo — sal!', '💥 ¡Tu coche explotó! Coge uno nuevo en el garaje', '🚫 Este coche se quemó — coge uno nuevo en el garaje', 'Reparación', '🔧 ¡Como nuevo!'],
+    zh: ['⚠️ 车辆严重损坏——去改装店修理 🔧', '🔥 车着火了——快下车！', '💥 车爆炸了！去车库换一辆新车', '🚫 这辆车烧毁了——去车库换一辆新车', '修理', '🔧 焕然一新！'],
+  }).forEach(([k, v]) => { [I18N[k].carHurt, I18N[k].carFire, I18N[k].carBoom, I18N[k].carWreck, I18N[k].repair, I18N[k].repairDone] = v; });
   for (const k in FOOT_MAP_TEXT) ['helpExtra', 'enter', 'mapTitle', 'mapClear', 'arrived', 'destSet'].forEach((key, i) => { I18N[k][key] = FOOT_MAP_TEXT[k][i]; });
   Object.entries({ ru: '🚨 Ещё полиция!', en: '🚨 More police!', uk: '🚨 Ще поліція!', de: '🚨 Noch mehr Polizei!', fr: '🚨 Encore la police !', es: '🚨 ¡Más policía!', zh: '🚨 更多警察来了！' })
     .forEach(([k, v]) => { I18N[k].moreCops = v; });
@@ -4776,6 +4786,7 @@ vec3 cwarp( vec3 p ) {
   function newGame() {
     if (typeof chase !== 'undefined' && chase.active) endChase();
     if (car.onFoot) { car.onFoot = false; foot.root.visible = false; footBlob.visible = false; if (player.driver) player.driver.visible = true; setOnFootClass(); }
+    if (player && (player.wreck || player.burn > 0)) setCar(save.current); else if (player && player.dmg) repairCar();   // перезапуск — машина целая
     resetCar(); spawnCoins(); collected = 0; finished = false;
     if (typeof resetFriends === 'function') resetFriends(true);
     startTime = performance.now();
@@ -4906,6 +4917,7 @@ vec3 cwarp( vec3 p ) {
     collectCoins(); shake *= .85;
   }
   function land(gh) {
+    if (car.vz < -420) hitCar((-car.vz - 420) * .06);       // жёсткое приземление с большой высоты
     car.air = false; car.z = gh; car.vz = 0;
     const ok = Math.abs(trick.pitch - trick.pitchT) < .55 && Math.abs(trick.roll - trick.rollT) < .55;
     const flips = Math.round(Math.abs(trick.pitchT) / TAU), rolls = Math.round(Math.abs(trick.rollT) / TAU);
@@ -4925,7 +4937,7 @@ vec3 cwarp( vec3 p ) {
       Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
       shake = 3;
     } else {
-      car.stun = 1.1;
+      car.stun = 1.1; hitCar(8);                            // неудачная посадка — удар кузовом
       car.vx *= .2; car.vy *= .2;
       trick.pitch = wrapA(trick.pitch); trick.roll = wrapA(trick.roll); trick.pitchT = trick.rollT = 0;
       shake = 9;
@@ -5068,9 +5080,10 @@ vec3 cwarp( vec3 p ) {
     let lat = -car.vx * fy + car.vy * fx;
 
     const offroad = isOffroad(car.x, car.y);
-    const maxSpeed = offroad ? spec.max * .5 : spec.max;
+    const perf = carPerf();                                    // разбитая машина едет медленнее, горящая — без мотора
+    const maxSpeed = (offroad ? spec.max * .5 : spec.max) * Math.max(.05, perf);
 
-    if (up) fwd += (fwd < 0 ? 520 : spec.accel * (1 - .5 * Math.max(0, fwd) / maxSpeed)) * dt;
+    if (up && perf > 0) fwd += (fwd < 0 ? 520 * perf : spec.accel * perf * (1 - .5 * Math.max(0, fwd) / maxSpeed)) * dt;
     if (down) fwd -= (fwd > 0 ? 420 : 140) * dt;
     if (!up && !down) fwd -= fwd * Math.min(1, (offroad ? 1.5 : .55) * dt);
     if (brake) fwd -= fwd * Math.min(1, (car.drifting ? .45 : 1.3) * dt);   // в заносе ручник почти не тормозит
@@ -5079,7 +5092,7 @@ vec3 cwarp( vec3 p ) {
     if (boostT > 0 && spec.rocketBoost) fwd = Math.min(spec.max * 2, fwd + 1100 * dt);   // ракетный ускоритель
 
     // Руль: плавный, на скорости поворачивает мягче, без газа сам выравнивается
-    const target = (left ? -1 : 0) + (right ? 1 : 0);
+    const target = (left ? -1 : 0) + (right ? 1 : 0) + carPull();   // кривой руль у разбитой машины
     car.steer += (target - car.steer) * Math.min(1, (target ? 5 : 9) * dt);
     const sp = Math.abs(fwd);
     const turn = car.steer * spec.turn * Math.min(1, sp / 50) * (1 - (spec.f1 ? .28 : .45) * Math.min(1, sp / 300)) * Math.sign(fwd || 1) * (brake ? 1.9 : car.drifting ? 1.35 : 1);
@@ -5119,7 +5132,7 @@ vec3 cwarp( vec3 p ) {
     climbTol = 12;
     if (!blocked) { car.x = nx; car.y = ny; }
     else {
-      const impact = Math.hypot(car.vx, car.vy);
+      const impact = Math.hypot(car.vx, car.vy), hvx = car.vx, hvy = car.vy;
       if (impact > 90) {
         if (impact > 140) shake = Math.min(6, impact / 60);
         for (let i = 0; i < 10; i++) emit(car.x + nfx * 24, 8, car.y + nfy * 24, '#ffd27a', 1.5, .35, (Math.random() - .5) * 160, Math.random() * 80, (Math.random() - .5) * 160, 0, 1);
@@ -5128,6 +5141,8 @@ vec3 cwarp( vec3 p ) {
       else if (!collides(car.x, ny, car.angle)) { car.y = ny; car.vx *= -.25; }
       else { car.vx *= -.25; car.vy *= -.25; }
       if (collides(car.x, car.y, car.angle)) car.angle -= turn * dt;
+      const hitN = Math.hypot(car.vx - hvx, car.vy - hvy) / 1.25;   // скорость удара в стену (скольжение вдоль стены не считается)
+      hitCar(Math.max(0, hitN - 110) * .15);
     }
 
     // трамплины: высота земли под машиной, взлёт с верхнего края
@@ -5899,6 +5914,7 @@ vec3 cwarp( vec3 p ) {
           damageCar(o, Math.max(0, J - 150) * .6);                 // очень сильный удар — машина взрывается
           if (vn < -110) setTimeout(() => { if (traffic.includes(o)) startRoadRage(o); }, 2200);   // потом водитель выходит разбираться
         } else { car.vx -= 1.5 * vn * nx; car.vy -= 1.5 * vn * ny; o.v *= .3; }
+        if (!car.onFoot) hitCar(Math.max(0, -vn - 90) * .1);     // своя машина тоже мнётся
         if (vn < -110) {
           shake = Math.min(6, -vn / 50);
           for (let i = 0; i < 8; i++) emit(o.x + nx * 17, 8, o.y + ny * 17, '#ffd27a', 1.5, .35, (Math.random() - .5) * 160, Math.random() * 80, (Math.random() - .5) * 160, 0, 1);
@@ -6119,6 +6135,17 @@ vec3 cwarp( vec3 p ) {
   const footBlob = new THREE.Mesh(new THREE.CircleGeometry(9, 16).rotateX(-Math.PI / 2), blobMat.clone()); footBlob.visible = false; scene.add(footBlob);
   const promptEl = document.getElementById('prompt');
 
+  function exitCar() {                                        // выйти из машины (на земле) рядом с дверью
+    Object.assign(vstate, { x: car.x, y: car.y, z: car.z, angle: car.angle });
+    const lx = Math.sin(car.angle), ly = -Math.cos(car.angle);
+    let px = car.x + lx * 30, py = car.y + ly * 30;
+    if (solidAtZ(px, py, car.z)) { px = car.x - lx * 30; py = car.y - ly * 30; }
+    car.onFoot = true;
+    Object.assign(car, { x: px, y: py, vx: 0, vy: 0, steer: 0, ramp: null, stun: 0 });
+    foot.vz = 0; curFwd = 0; roll = pitch = lean = 0;
+    foot.root.visible = true; footBlob.visible = true; foot.hp = 100; foot.ko = 0; setOnFootClass();
+    if (player.driver) player.driver.visible = false;
+  }
   function toggleVehicle() {
     if (menuOpen || garageOpen || mapOpen || shopOpen || sleepT > 0) return;
     if (window.__ticketHere?.()) { window.__buyTicket(); return; }          // касса стадиона — купить билет
@@ -6139,18 +6166,11 @@ vec3 cwarp( vec3 p ) {
         if (player.driver) player.driver.visible = false;
         return;
       }
-      Object.assign(vstate, { x: car.x, y: car.y, z: car.z, angle: car.angle });
-      const lx = Math.sin(car.angle), ly = -Math.cos(car.angle);
-      let px = car.x + lx * 30, py = car.y + ly * 30;
-      if (solidAtZ(px, py, car.z)) { px = car.x - lx * 30; py = car.y - ly * 30; }
-      car.onFoot = true;
-      Object.assign(car, { x: px, y: py, vx: 0, vy: 0, steer: 0, ramp: null, stun: 0 });
-      foot.vz = 0; curFwd = 0; roll = pitch = lean = 0;
-      foot.root.visible = true; footBlob.visible = true; foot.hp = 100; foot.ko = 0; setOnFootClass();
-      if (player.driver) player.driver.visible = false;
+      exitCar();
     } else {
       { const st = nearStealable(); if (st && st.d < Math.hypot(car.x - vstate.x, car.y - vstate.y)) { doSteal(st); return; } }   // угон
       if (Math.hypot(car.x - vstate.x, car.y - vstate.y) > Math.max(60, (spec.colL || 0) / 2 + 20)) return;
+      if (player.wreck) { showMsg(t('carWreck'), 2600); return; }               // в сгоревшую машину не сесть
       car.onFoot = false;
       Object.assign(car, { x: vstate.x, y: vstate.y, z: vstate.z, angle: vstate.angle, vx: 0, vy: 0, steer: 0 });
       foot.root.visible = false; footBlob.visible = false; setOnFootClass();
@@ -10598,7 +10618,7 @@ vec3 cwarp( vec3 p ) {
     };
     loop();
   }
-  function applyPaint() { if (player && player.paint) player.paint.color.set((save.paint && save.paint[spec.id]) || spec.color); }
+  function applyPaint() { if (player && player.paint && !player.wreck) { player.paint.color.set((save.paint && save.paint[spec.id]) || spec.color); player.paint0 = null; dmgLook(); } }
   applyOutfit(); applyPaint(); applyTune(player, spec);
   function bedOf(hm) { const b = hm && hm.furn.find(f => f[5] === 'bed'); return b && [b[0] + b[2] / 2, b[1] + b[3] / 2]; }
   function nearBed() { if (!car.onFoot || !HOME) return false; const b = bedOf(HOME); return !!b && Math.hypot(car.x - b[0], car.y - b[1]) < 50 && (car.z || 0) < 20; }
@@ -10648,7 +10668,9 @@ vec3 cwarp( vec3 p ) {
       html += `<h4>🧢 ${esc(t('shCaps'))}</h4>` + CAPS.map((c, i) => item(`<div class="sw" style="background:${c}"></div>`, '', CAP_PRICE, 'cap:' + i, (save.outfit.cap || '#ffd54f') === c)).join('');
     } else {
       const cur = save.paint[spec.id], tunable = isTunable(spec);
-      html = `<h4>🎨 ${esc(t('tnPaint'))}</h4>`; document.getElementById('tprevName').textContent = '🔄 ' + carName(spec);
+      html = player.dmg > 0 && !player.wreck && !isAirSpec(spec) && !isBoatSpec(spec)        // ремонт — первым пунктом
+        ? `<h4>🔧 ${esc(t('repair'))}</h4>` + item(`<div class="ic">🔧</div>`, t('repair') + ' · ❤️' + Math.max(0, Math.round(100 - player.dmg)) + '%', repairPrice(), 'repair', false) : '';
+      html += `<h4>🎨 ${esc(t('tnPaint'))}</h4>`; document.getElementById('tprevName').textContent = '🔄 ' + carName(spec);
       html += item(`<div class="sw" style="background:${spec.color}"></div>`, t('shFactory'), 0, 'paint:-1', !cur);
       html += PAINTS.map((c, i) => item(`<div class="sw" style="background:${c}"></div>`, '', PAINT_PRICE, 'paint:' + i, cur === c)).join('');
       if (tunable) {
@@ -10666,6 +10688,10 @@ vec3 cwarp( vec3 p ) {
   shopItemsEl.addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
     const [kind, si, si2] = b.dataset.act.split(':'), i = +si;
+    if (kind === 'repair') {                                   // ремонт кузова и мотора (тушит пожар)
+      const pr = repairPrice(); if (save.money < pr) { showMsg(t('shNoMoney'), 2200); return; }
+      save.money -= pr; repairCar(); showMsg(t('repairDone'), 1800); persist(); renderShop(); return;
+    }
     if (kind === 'tune') {                                     // тюнинг: диски, шины, подвеска, спойлер, неон, тонировка, полосы
       const o = TUNE[si][+si2]; if (save.money < o.price) { showMsg(t('shNoMoney'), 2200); return; }
       save.money -= o.price; tuneOf(spec.id)[si] = o.id; applyTune(player, spec); showMsg('🔧 ' + t('shDone'), 1500); persist(); renderShop(); return;
@@ -10983,7 +11009,7 @@ vec3 cwarp( vec3 p ) {
       if (d < R) { c.v = -200; c.rev = 1.2; damageCop(c, 260 * (1 - d / R) + 40); hit = true; }   // полицейскую машину отбрасывает
     }
     const pd = Math.hypot(car.x - x, car.y - y);
-    if (pd < 90) { if (car.onFoot) hurtPlayer(35 * (1 - pd / 90) + 10, x, y); else { car.vx += (car.x - x) / (pd || 1) * 250; car.vy += (car.y - y) / (pd || 1) * 250; } }
+    if (pd < 90) { if (car.onFoot) hurtPlayer(35 * (1 - pd / 90) + 10, x, y); else { hitCar(55 * (1 - pd / 90) + 15); car.vx += (car.x - x) / (pd || 1) * 250; car.vy += (car.y - y) / (pd || 1) * 250; } }
     for (const so of soldiers) if (Math.hypot(so.x - x, so.y - y) < R && !(so.down > 0)) { so.down = 1e9; so.p.root.rotation.z = 0; hit = true; }
     if (src !== 'enemy') gunWanted(hit ? 2 : 1);
   }
@@ -11003,6 +11029,81 @@ vec3 cwarp( vec3 p ) {
     crashCar(tc, (Math.random() - .5) * 160, (Math.random() - .5) * 160, 420);
     tc.kvz = Math.max(tc.kvz || 0, 260 + Math.random() * 120); tc.rollV = tc.rollV || (Math.random() < .5 ? -1 : 1) * (5 + Math.random() * 3);
     booms.push({ x: tc.x, y: tc.y, z: tc.z || 0, t: .05 });
+  }
+  // ---------- повреждения машины игрока ----------
+  // урон живёт в самой модели (player.dmg 0…100): угнанная машина приходит со своим, из гаража — новая.
+  // 40+ — мотор слабеет, 50+ — руль тянет вбок, 45+ — дым из-под капота, 100 — пожар и через 4,5 с взрыв
+  var dmgCol = null, burning = [], smolder = [], carHpShown = -1;
+  function canDamage() { return !!player && !isAirSpec(spec) && !isBoatSpec(spec) && !isFly() && !player.wreck && !(player.burn > 0); }
+  function hitCar(dmg) {
+    if (!(dmg > 0) || !canDamage()) return;
+    dmg *= spec.tank ? .2 : spec.kind === 'moto' ? 1.25 : 1;   // танк крепкий, мотоцикл хрупкий
+    const was = player.dmg || 0;
+    player.dmg = Math.min(100, was + dmg);
+    if (player.pull === undefined) player.pull = Math.random() < .5 ? -1 : 1;
+    dmgLook();
+    for (let i = 0; i < Math.min(12, dmg / 2); i++)                // отлетают осколки
+      emit(car.x, 7, car.y, Math.random() < .5 ? '#4a4a4a' : '#b0bec5', 1.3, .7, (Math.random() - .5) * 150, 50 + Math.random() * 90, (Math.random() - .5) * 150, 0, 1);
+    if (was < 70 && player.dmg >= 70 && player.dmg < 100) showMsg(t('carHurt'), 3500);
+    if (player.dmg >= 100) { player.burn = 4.5; burning.push(player); showMsg(t('carFire'), 3500); }
+  }
+  function carPerf() {                                          // 1 — целая машина, 0 — мотор не работает
+    if (!player || isAirSpec(spec) || isBoatSpec(spec)) return 1;
+    if (player.burn > 0 || player.wreck) return 0;
+    const d = player.dmg || 0;
+    return d <= 40 ? 1 : 1 - .45 * (d - 40) / 60;
+  }
+  function carPull() { const d = (player && player.dmg) || 0; return d > 50 ? player.pull * (d - 50) / 50 * .14 : 0; }
+  function dmgLook(P = player) {                                // кузов темнеет и теряет блеск лака
+    if (!P || !P.paint || P.wreck) return;
+    if (!P.paint0) { P.paint0 = P.paint.color.clone(); P.cc0 = P.paint.clearcoat || 0; }
+    const k = Math.min(1, (P.dmg || 0) / 100);
+    P.paint.color.copy(P.paint0).lerp(dmgCol || (dmgCol = new THREE.Color('#3b3632')), k * .55);
+    if (P.cc0) P.paint.clearcoat = P.cc0 * (1 - .75 * k);
+  }
+  function repairPrice() { return Math.max(50, Math.round((player.dmg || 0) * 1.5) * 10); }
+  function repairCar() {
+    player.dmg = 0; player.burn = 0;
+    const i = burning.indexOf(player); if (i >= 0) burning.splice(i, 1);
+    dmgLook();
+  }
+  function blowPlayerCar(B, x, y, z) {
+    B.wreck = true; B.burn = 0;
+    B.root.traverse(o => { if (o.isMesh) o.material = wreckMat; else if (o.isLight) o.intensity = 0; });
+    if (B.driver) B.driver.visible = false;
+    if (B !== player) { const k = parkedVeh.findIndex(pv => pv.model === B); if (k >= 0) parkedVeh.splice(k, 1); }   // сгоревшую не угнать
+    smolder.push({ B, t: 20 });
+    explode(x, y, z, 'enemy');
+    if (B === player) showMsg(t('carBoom'), 4000);
+  }
+  function dmgTick(dt) {
+    const P = player;
+    if (P && !P.wreck && (P.dmg || 0) >= 45) {                  // дым из-под капота: сначала серый, потом чёрный
+      const V = car.onFoot ? vstate : car, k = Math.min(1, ((P.dmg || 0) - 45) / 55);
+      const hx = V.x + Math.cos(V.angle) * 15, hy = V.y + Math.sin(V.angle) * 15, z = V.z || 0;
+      if (Math.random() < (.25 + .55 * k) * Math.min(1, dt * 60))
+        emit(hx + (Math.random() - .5) * 8, z + 12, hy + (Math.random() - .5) * 8, k > .6 ? '#333333' : '#a5a5a5', 4 + 3 * k, 1 + k, (Math.random() - .5) * 12, 30 + 25 * k, (Math.random() - .5) * 12, 16 + 10 * k, .3 + .25 * k);
+    }
+    for (let i = burning.length - 1; i >= 0; i--) {
+      const B = burning[i];
+      if (!B.root.parent) { burning.splice(i, 1); continue; }   // машину убрали (взял другую в гараже)
+      const x = B.root.position.x, y = B.root.position.z, z = B.root.position.y, inside = B === player && !car.onFoot;
+      fireAt(x, y, z, 1);
+      if (Math.hypot(x - car.x, y - car.y) < fireD) { fireD = Math.hypot(x - car.x, y - car.y); fireNear = { x, y, z }; }
+      B.burn -= dt;
+      if (B.burn > 0) continue;
+      if (inside && (car.air || car.loop)) { B.burn = .05; continue; }   // взорвётся после приземления
+      burning.splice(i, 1);
+      if (inside) exitCar();                                    // взрывом выбрасывает из машины
+      blowPlayerCar(B, x, y, z);
+    }
+    for (let i = smolder.length - 1; i >= 0; i--) {             // остов ещё горит, потом дымит
+      const S = smolder[i], B = S.B; S.t -= dt;
+      if (!B.root.parent) { smolder.splice(i, 1); continue; }
+      const x = B.root.position.x, y = B.root.position.z, z = B.root.position.y, d = Math.hypot(x - car.x, y - car.y);
+      if (d < 1100) fireAt(x, y, z, Math.min(1, S.t / 10));
+      if (S.t <= 0) { smolder.splice(i, 1); if (B !== player && d > 700) scene.remove(B.root); else if (B !== player) smolder.push({ B, t: 3 }); }
+    }
   }
   function damageCop(c, dmg) {
     if (!(dmg > 0) || c.blown) return;
@@ -11057,6 +11158,7 @@ vec3 cwarp( vec3 p ) {
     if (fireNear && fireD < 700) { fireLight.position.set(fireNear.x, (fireNear.z || 0) + 22, fireNear.y); fireLight.intensity = 2.2 + Math.random() * 1.6; }
     else fireLight.intensity = 0;
     fireNear = null; fireD = Infinity;
+    dmgTick(dt);
     gun.cd -= dt; gun.wantedCd -= dt; gun.recoil = Math.max(0, gun.recoil - dt * 3); jetCd -= dt;
     const W = curW();
     if (gun.fire && W && W.auto) tryShoot();                                        // автомат стреляет, пока держишь
@@ -11752,7 +11854,12 @@ vec3 cwarp( vec3 p ) {
   }
 
   const driftEl = document.getElementById('driftMeter');
+  const carHpPill = document.getElementById('carHpPill'), carHpFill = document.getElementById('carHpFill');
   function updateVisuals(dt, t) {
+    {   // полоска целости машины: видна, только когда машина повреждена
+      const hp = !car.onFoot && player && player.dmg > 0 && !isAirSpec(spec) && !isBoatSpec(spec) ? Math.max(0, Math.round(100 - player.dmg)) : -1;
+      if (hp !== carHpShown) { carHpShown = hp; carHpPill.style.display = hp < 0 ? 'none' : ''; if (hp >= 0) carHpFill.style.width = hp + '%'; }
+    }
     hpFill.style.width = Math.max(0, Math.round(foot.hp)) + '%';
     const showDrift = drift.t > .35 && !car.onFoot;
     driftEl.classList.toggle('on', showDrift);
