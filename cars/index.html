@@ -4917,7 +4917,7 @@ vec3 cwarp( vec3 p ) {
     collectCoins(); shake *= .85;
   }
   function land(gh) {
-    if (car.vz < -420) hitCar((-car.vz - 420) * .06);       // жёсткое приземление с большой высоты
+    if (car.vz < -380) hitCar((-car.vz - 380) * .12, car.vz < -650 ? 100 : HIT_CAP);   // жёсткое приземление; загореться — только после огромной высоты
     car.air = false; car.z = gh; car.vz = 0;
     const ok = Math.abs(trick.pitch - trick.pitchT) < .55 && Math.abs(trick.roll - trick.rollT) < .55;
     const flips = Math.round(Math.abs(trick.pitchT) / TAU), rolls = Math.round(Math.abs(trick.rollT) / TAU);
@@ -4937,7 +4937,7 @@ vec3 cwarp( vec3 p ) {
       Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
       shake = 3;
     } else {
-      car.stun = 1.1; hitCar(8);                            // неудачная посадка — удар кузовом
+      car.stun = 1.1; hitCar(4, HIT_CAP);                          // неудачная посадка — удар кузовом
       car.vx *= .2; car.vy *= .2;
       trick.pitch = wrapA(trick.pitch); trick.roll = wrapA(trick.roll); trick.pitchT = trick.rollT = 0;
       shake = 9;
@@ -5142,7 +5142,7 @@ vec3 cwarp( vec3 p ) {
       else { car.vx *= -.25; car.vy *= -.25; }
       if (collides(car.x, car.y, car.angle)) car.angle -= turn * dt;
       const hitN = Math.hypot(car.vx - hvx, car.vy - hvy) / 1.25;   // скорость удара в стену (скольжение вдоль стены не считается)
-      hitCar(Math.max(0, hitN - 110) * .15);
+      if (hitN > 130) { const hs = Math.hypot(hvx, hvy) || 1; hitCar((hitN - 130) * .09, HIT_CAP, hvx / hs, hvy / hs); }   // вмятина там, куда ударился
     }
 
     // трамплины: высота земли под машиной, взлёт с верхнего края
@@ -5343,7 +5343,7 @@ vec3 cwarp( vec3 p ) {
     const k = Math.max(0, 1 - (air ? .1 : 1.3) * dt); tc.kvx *= k; tc.kvy *= k;
     tc.h += tc.spin * dt; tc.spin *= Math.max(0, 1 - (air ? .2 : 2.5) * dt);
     tc.kvz -= 520 * dt; tc.kz = Math.max(0, tc.kz + tc.kvz * dt);
-    if (tc.kz <= 0 && tc.kvz < 0) { if (tc.kvz < -330) damageCar(tc, (-tc.kvz - 330) * .4); tc.kvz = tc.kvz < -120 ? -tc.kvz * .3 : 0; }     // подпрыгивает при падении (сильно упала — повреждена)
+    if (tc.kz <= 0 && tc.kvz < 0) { if (tc.kvz < -330) damageCar(tc, (-tc.kvz - 330) * .4, tc.kvz < -650 ? 100 : HIT_CAP); tc.kvz = tc.kvz < -120 ? -tc.kvz * .3 : 0; }     // подпрыгивает при падении (сильно упала — повреждена)
     if (tc.rollV) {
       tc.roll += tc.rollV * dt;
       if (!air) { const tg = Math.round(tc.roll / (2 * Math.PI)) * 2 * Math.PI; tc.roll += (tg - tc.roll) * Math.min(1, 8 * dt); if (Math.abs(tg - tc.roll) < .03) { tc.roll = 0; tc.rollV = 0; } }
@@ -5352,7 +5352,7 @@ vec3 cwarp( vec3 p ) {
     const sp = Math.hypot(tc.kvx, tc.kvy);
     if (sp > 90) for (const o of traffic) {                // отлетевшая машина бьёт другие
       if (o === tc || o.crash > 0 || Math.abs(o.x - tc.x) > 34 || Math.abs(o.y - tc.y) > 34 || Math.hypot(o.x - tc.x, o.y - tc.y) > 32) continue;
-      crashCar(o, tc.kvx * .7, tc.kvy * .7, sp * .7); damageCar(o, Math.max(0, sp * .7 - 150) * .6); tc.kvx *= .5; tc.kvy *= .5;
+      crashCar(o, tc.kvx * .7, tc.kvy * .7, sp * .7); damageCar(o, Math.max(0, sp * .7 - 150) * .3, HIT_CAP); tc.kvx *= .5; tc.kvy *= .5;
       for (let i = 0; i < 6; i++) emit(o.x, 8, o.y, '#ffd27a', 1.5, .35, (Math.random() - .5) * 140, Math.random() * 70, (Math.random() - .5) * 140, 0, 1);
     }
     if (tc.crash <= 0 && (tc.kz > 0 || tc.rollV)) tc.crash = .1;          // сначала приземлиться
@@ -5911,16 +5911,16 @@ vec3 cwarp( vec3 p ) {
             crashCar(o, -nx * J * 1.3, -ny * J * 1.3, 320); o.kvz = Math.max(o.kvz || 0, 300 + J * .4); o.rollV = (Math.random() < .5 ? -1 : 1) * (8 + Math.random() * 3);
             car.vx += .7 * vn * nx; car.vy += .7 * vn * ny;
           } else crashCar(o, -nx * J * 1.8, -ny * J * 1.8, J * 1.4);
-          damageCar(o, Math.max(0, J - 150) * .6);                 // очень сильный удар — машина взрывается
+          damageCar(o, Math.max(0, J - 150) * .3, HIT_CAP);        // удар мнёт машину, но не поджигает (как в GTA)
           if (vn < -110) setTimeout(() => { if (traffic.includes(o)) startRoadRage(o); }, 2200);   // потом водитель выходит разбираться
         } else { car.vx -= 1.5 * vn * nx; car.vy -= 1.5 * vn * ny; o.v *= .3; }
-        if (!car.onFoot) hitCar(Math.max(0, -vn - 90) * .1);     // своя машина тоже мнётся
+        if (!car.onFoot && vn < -130) hitCar((-vn - 130) * .06, HIT_CAP, -nx, -ny);   // своя машина тоже мнётся, но от ударов не горит
         if (vn < -110) {
           shake = Math.min(6, -vn / 50);
           for (let i = 0; i < 8; i++) emit(o.x + nx * 17, 8, o.y + ny * 17, '#ffd27a', 1.5, .35, (Math.random() - .5) * 160, Math.random() * 80, (Math.random() - .5) * 160, 0, 1);
         }
       }
-      if (chase.cops.includes(o) && vn < -110 && chase.hitCd <= 0) { chase.hitCd = 3; addWanted(1); damageCop(o, Math.max(0, -vn - 150) * .6); }
+      if (chase.cops.includes(o) && vn < -110 && chase.hitCd <= 0) { chase.hitCd = 3; addWanted(1); damageCop(o, Math.max(0, -vn - 150) * .3, HIT_CAP); }
     }
   }
 
@@ -11009,7 +11009,7 @@ vec3 cwarp( vec3 p ) {
       if (d < R) { c.v = -200; c.rev = 1.2; damageCop(c, 260 * (1 - d / R) + 40); hit = true; }   // полицейскую машину отбрасывает
     }
     const pd = Math.hypot(car.x - x, car.y - y);
-    if (pd < 90) { if (car.onFoot) hurtPlayer(35 * (1 - pd / 90) + 10, x, y); else { hitCar(55 * (1 - pd / 90) + 15); car.vx += (car.x - x) / (pd || 1) * 250; car.vy += (car.y - y) / (pd || 1) * 250; } }
+    if (pd < 90) { if (car.onFoot) hurtPlayer(35 * (1 - pd / 90) + 10, x, y); else { hitCar(40 * (1 - pd / 90) + 10, HIT_CAP); car.vx += (car.x - x) / (pd || 1) * 250; car.vy += (car.y - y) / (pd || 1) * 250; } }
     for (const so of soldiers) if (Math.hypot(so.x - x, so.y - y) < R && !(so.down > 0)) { so.down = 1e9; so.p.root.rotation.z = 0; hit = true; }
     if (src !== 'enemy') gunWanted(hit ? 2 : 1);
   }
@@ -11018,9 +11018,11 @@ vec3 cwarp( vec3 p ) {
   const wrecks = [];                                          // сгоревшие полицейские машины
   const wreckMat = new THREE.MeshStandardMaterial({ color: '#1d1b1a', roughness: .95, metalness: .1 });
   const fireLight = new THREE.PointLight('#ff7a1a', 0, 260, 1.4); scene.add(fireLight);
-  function damageCar(tc, dmg) {
+  const HIT_CAP = 90;                                         // от ударов машина мнётся и дымит, но не загорается
+  function capDmg(cur, dmg, cap = 100) { return Math.min(Math.max(cur, cap), cur + dmg); }
+  function damageCar(tc, dmg, cap) {
     if (!(dmg > 0) || tc.dead > 0 || tc.remote) return;
-    tc.dmg = (tc.dmg || 0) + dmg;
+    tc.dmg = capDmg(tc.dmg || 0, dmg, cap);
     if (tc.dmg >= 100) blowCar(tc);
   }
   function blowCar(tc) {
@@ -11030,16 +11032,19 @@ vec3 cwarp( vec3 p ) {
     tc.kvz = Math.max(tc.kvz || 0, 260 + Math.random() * 120); tc.rollV = tc.rollV || (Math.random() < .5 ? -1 : 1) * (5 + Math.random() * 3);
     booms.push({ x: tc.x, y: tc.y, z: tc.z || 0, t: .05 });
   }
-  // ---------- повреждения машины игрока ----------
+  // ---------- повреждения машины игрока (как в GTA) ----------
   // урон живёт в самой модели (player.dmg 0…100): угнанная машина приходит со своим, из гаража — новая.
-  // 40+ — мотор слабеет, 50+ — руль тянет вбок, 45+ — дым из-под капота, 100 — пожар и через 4,5 с взрыв
-  var dmgCol = null, burning = [], smolder = [], carHpShown = -1;
+  // Каждый удар мнёт кузов и делает машину медленнее; от ударов урон не выше 90 — машина дымит, но не горит.
+  // Загореться (100 → пожар и через 4,5 с взрыв) можно только после падения с огромной высоты.
+  var dmgCol = null, burning = [], smolder = [], carHpShown = -1, _dv = null, _dm = null;
   function canDamage() { return !!player && !isAirSpec(spec) && !isBoatSpec(spec) && !isFly() && !player.wreck && !(player.burn > 0); }
-  function hitCar(dmg) {
+  function hitCar(dmg, cap = 100, dx, dy) {                     // dx, dy — куда летела машина при ударе (для вмятины)
     if (!(dmg > 0) || !canDamage()) return;
     dmg *= spec.tank ? .2 : spec.kind === 'moto' ? 1.25 : 1;   // танк крепкий, мотоцикл хрупкий
     const was = player.dmg || 0;
-    player.dmg = Math.min(100, was + dmg);
+    if (dx !== undefined) dentCar(player, car.x + dx * 18, car.y + dy * 18, (car.z || 0) + 7, -dx, -dy, Math.min(5, dmg * .4));
+    player.dmg = capDmg(was, dmg, cap);
+    if (player.dmg <= was) return;
     if (player.pull === undefined) player.pull = Math.random() < .5 ? -1 : 1;
     dmgLook();
     for (let i = 0; i < Math.min(12, dmg / 2); i++)                // отлетают осколки
@@ -11047,25 +11052,53 @@ vec3 cwarp( vec3 p ) {
     if (was < 70 && player.dmg >= 70 && player.dmg < 100) showMsg(t('carHurt'), 3500);
     if (player.dmg >= 100) { player.burn = 4.5; burning.push(player); showMsg(t('carFire'), 3500); }
   }
-  function carPerf() {                                          // 1 — целая машина, 0 — мотор не работает
+  function dentCar(P, ix, iy, iz, nx, ny, amt) {               // вмятина: вершины кузова у точки удара вдавливаются внутрь
+    if (!P || !P.tg || !(amt > 0)) return;
+    const skip = new Set();
+    for (const w of [...(P.wheels || []), ...(P.pivots || []), P.driver]) if (w && w.traverse) w.traverse(o => skip.add(o));
+    P.root.updateMatrixWorld(true);
+    const v = _dv || (_dv = new THREE.Vector3()), inv = _dm || (_dm = new THREE.Matrix4()), R = 15;
+    P.tg.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || skip.has(o) || !o.geometry || !o.geometry.attributes.position) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const bs = o.geometry.boundingSphere;
+      v.copy(bs.center).applyMatrix4(o.matrixWorld);
+      if (Math.hypot(v.x - ix, v.y - iz, v.z - iy) > bs.radius * o.matrixWorld.getMaxScaleOnAxis() + R) return;
+      if (!o.userData.geo0) { o.userData.geo0 = o.geometry; o.geometry = o.geometry.clone(); }   // своя копия — чтобы не помять другие машины
+      const pos = o.geometry.attributes.position; inv.copy(o.matrixWorld).invert();
+      let moved = false;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        const d = Math.hypot(v.x - ix, v.y - iz, v.z - iy);
+        if (d >= R) continue;
+        const k = 1 - d / R, push = amt * k * k;
+        v.x += nx * push; v.z += ny * push; v.y -= push * .3;
+        v.applyMatrix4(inv); pos.setXYZ(i, v.x, v.y, v.z); moved = true;
+      }
+      if (moved) { pos.needsUpdate = true; o.geometry.computeBoundingSphere(); }
+    });
+  }
+  function undent(P) {
+    if (P && P.tg) P.tg.traverse(o => { if (o.userData && o.userData.geo0) { o.geometry.dispose(); o.geometry = o.userData.geo0; delete o.userData.geo0; } });
+  }
+  function carPerf() {                                          // 1 — целая машина; каждый удар — медленнее; 0 — мотор не работает
     if (!player || isAirSpec(spec) || isBoatSpec(spec)) return 1;
     if (player.burn > 0 || player.wreck) return 0;
-    const d = player.dmg || 0;
-    return d <= 40 ? 1 : 1 - .45 * (d - 40) / 60;
+    return 1 - .5 * Math.min(100, player.dmg || 0) / 100;
   }
-  function carPull() { const d = (player && player.dmg) || 0; return d > 50 ? player.pull * (d - 50) / 50 * .14 : 0; }
+  function carPull() { const d = (player && player.dmg) || 0; return d > 40 ? player.pull * (d - 40) / 60 * .14 : 0; }
   function dmgLook(P = player) {                                // кузов темнеет и теряет блеск лака
     if (!P || !P.paint || P.wreck) return;
     if (!P.paint0) { P.paint0 = P.paint.color.clone(); P.cc0 = P.paint.clearcoat || 0; }
     const k = Math.min(1, (P.dmg || 0) / 100);
-    P.paint.color.copy(P.paint0).lerp(dmgCol || (dmgCol = new THREE.Color('#3b3632')), k * .55);
+    P.paint.color.copy(P.paint0).lerp(dmgCol || (dmgCol = new THREE.Color('#3b3632')), k * .45);
     if (P.cc0) P.paint.clearcoat = P.cc0 * (1 - .75 * k);
   }
   function repairPrice() { return Math.max(50, Math.round((player.dmg || 0) * 1.5) * 10); }
   function repairCar() {
     player.dmg = 0; player.burn = 0;
     const i = burning.indexOf(player); if (i >= 0) burning.splice(i, 1);
-    dmgLook();
+    undent(player); dmgLook();
   }
   function blowPlayerCar(B, x, y, z) {
     B.wreck = true; B.burn = 0;
@@ -11078,8 +11111,8 @@ vec3 cwarp( vec3 p ) {
   }
   function dmgTick(dt) {
     const P = player;
-    if (P && !P.wreck && (P.dmg || 0) >= 45) {                  // дым из-под капота: сначала серый, потом чёрный
-      const V = car.onFoot ? vstate : car, k = Math.min(1, ((P.dmg || 0) - 45) / 55);
+    if (P && !P.wreck && (P.dmg || 0) >= 50) {                  // дым из-под капота: сначала серый, потом чёрный
+      const V = car.onFoot ? vstate : car, k = Math.min(1, ((P.dmg || 0) - 50) / 40);
       const hx = V.x + Math.cos(V.angle) * 15, hy = V.y + Math.sin(V.angle) * 15, z = V.z || 0;
       if (Math.random() < (.25 + .55 * k) * Math.min(1, dt * 60))
         emit(hx + (Math.random() - .5) * 8, z + 12, hy + (Math.random() - .5) * 8, k > .6 ? '#333333' : '#a5a5a5', 4 + 3 * k, 1 + k, (Math.random() - .5) * 12, 30 + 25 * k, (Math.random() - .5) * 12, 16 + 10 * k, .3 + .25 * k);
@@ -11105,9 +11138,9 @@ vec3 cwarp( vec3 p ) {
       if (S.t <= 0) { smolder.splice(i, 1); if (B !== player && d > 700) scene.remove(B.root); else if (B !== player) smolder.push({ B, t: 3 }); }
     }
   }
-  function damageCop(c, dmg) {
+  function damageCop(c, dmg, cap) {
     if (!(dmg > 0) || c.blown) return;
-    c.dmg = (c.dmg || 0) + dmg;
+    c.dmg = capDmg(c.dmg || 0, dmg, cap);
     if (c.dmg >= 100) {                                       // полицейская машина взорвалась — остаётся сгоревший остов
       c.blown = true;
       booms.push({ x: c.x, y: c.y, z: c.z || 0, t: .05 });
