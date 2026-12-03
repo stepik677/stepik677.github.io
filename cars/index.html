@@ -3949,6 +3949,9 @@ vec3 cwarp( vec3 p ) {
   }
   setCar(save.current);
 
+  // отражения для отдельных рендеров (гараж, тюнинг): карта неба из основной игры там не работает — делаем свою «студию»
+  function studioEnv(rr) { const pm = new THREE.PMREMGenerator(rr); const tx = pm.fromScene(new RoomEnvironment(), .04).texture; pm.dispose(); return tx; }
+  function swapEnv(root, tx) { const back = []; root.traverse(o => { if (!o.material) return; for (const m of [].concat(o.material)) if (m.envMap && m.envMap === scene.userData.env) { back.push(m); m.envMap = tx; m.needsUpdate = true; } }); return () => { for (const m of back) { m.envMap = scene.userData.env; m.needsUpdate = true; } }; }
   // ---------- Картинки машин для магазина ----------
   const thumbs = {};
   {
@@ -3960,18 +3963,20 @@ vec3 cwarp( vec3 p ) {
     const dl = new THREE.DirectionalLight('#ffffff', 2.2); dl.position.set(40, 60, 50); ts.add(dl);
     const tc = new THREE.PerspectiveCamera(30, 300 / 170, 1, 500);
     tc.position.set(62, 38, 78); tc.lookAt(0, 7, 0);
+    const tEnv = studioEnv(tr);
     for (const c of CARS) {
       const m = buildVehicle(c);
       m.root.rotation.y = -0.15;
       if (c.kind === 'moto') { tc.position.set(58, 40, 72); tc.lookAt(0, 17, 0); }
       else if (isAirSpec(c)) { const k = c.kind === 'heli' ? (c.size || 1) * 1.15 : 1.1; tc.position.set(78 * k, 52 * k, 98 * k); tc.lookAt(0, 13, 0); }
       else if (isBoatSpec(c)) { const k = Math.max(.7, c.colL / 46); tc.far = 4000; tc.updateProjectionMatrix(); tc.position.set(78 * k, 52 * k, 98 * k); tc.lookAt(0, 6 * k, 0); }
+      else if (c.design) { tc.position.set(50, 27, 62); tc.lookAt(0, 6, 0); }   // суперкары низкие — камера ближе
       else { tc.position.set(62, 38, 78); tc.lookAt(0, 7, 0); }
       m.root.position.set(-90000, 0, -90000); tc.position.x -= 90000; tc.position.z -= 90000; dl.position.set(-90000 + 40, 60, -90000 + 50); dl.target.position.set(-90000, 0, -90000); dl.target.updateMatrixWorld();   // далеко от города: там он не изгибается
-      ts.add(m.root);
+      ts.add(m.root); const restore = swapEnv(m.root, tEnv);
       tr.render(ts, tc);
       thumbs[c.id] = tr.domElement.toDataURL();
-      ts.remove(m.root);
+      ts.remove(m.root); restore();
     }
     tr.dispose();
   }
@@ -10476,14 +10481,14 @@ vec3 cwarp( vec3 p ) {
       const r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
       const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight('#ffffff', '#445566', 1.5)); const dl = new THREE.DirectionalLight('#ffffff', 2.4); dl.position.set(-90000 + 40, 80, -90000 + 60); dl.target.position.set(-90000, 0, -90000); sc.add(dl, dl.target);   // далеко от города: там нет изгиба дорог
       const fl = new THREE.Mesh(new THREE.CircleGeometry(70, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#273140', roughness: .55, metalness: .25 })); fl.position.set(-90000, 0, -90000); sc.add(fl);
-      PV = { r, sc, cam: new THREE.PerspectiveCamera(30, 2, 1, 2000), m: null, on: false, ang: .6, host: null };
+      PV = { r, sc, cam: new THREE.PerspectiveCamera(30, 2, 1, 2000), m: null, on: false, ang: .6, host: null, env: studioEnv(r) };
     }
     PV.host = host; host.appendChild(PV.r.domElement);
     if (PV.m) { PV.sc.remove(PV.m.root); PV.m.root.traverse(q => { if (q.geometry) q.geometry.dispose(); }); }
     PV.m = buildVehicle(spec); if (PV.m.driver) PV.m.driver.visible = false;
     if (PV.m.paint) PV.m.paint.color.set(save.paint[spec.id] || spec.color);
-    applyTune(PV.m, spec); PV.m.root.position.set(-90000, 0, -90000); PV.sc.add(PV.m.root);
-    const k = isAirSpec(spec) ? (spec.kind === 'heli' ? 1.7 : 2.2) : isBoatSpec(spec) ? Math.max(1.2, (spec.colL || 46) / 40) : spec.kind === 'moto' ? .9 : 1;
+    applyTune(PV.m, spec); PV.m.root.position.set(-90000, 0, -90000); PV.sc.add(PV.m.root); swapEnv(PV.m.root, PV.env);
+    const k = isAirSpec(spec) ? (spec.kind === 'heli' ? 1.7 : 2.2) : isBoatSpec(spec) ? Math.max(1.2, (spec.colL || 46) / 40) : spec.kind === 'moto' ? .9 : spec.design ? .66 : 1;
     PV.cam.position.set(-90000, 40 * k, -90000 + 112 * k); PV.cam.lookAt(-90000, 12 * k, -90000);
     if (PV.on) return; PV.on = true;
     const loop = () => {
