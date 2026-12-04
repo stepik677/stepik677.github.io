@@ -1421,6 +1421,9 @@ vec3 cwarp( vec3 p ) {
     return Math.max(0, Math.min(1, .5 + dd / 900));
   }
   const FUNZ = { x: NCC[0] - 5200, y: NCC[1] + 2400, R: 2000, h: 20 };   // парк экстрима: ровная площадка, без домов
+  const NC_ZONES = { park: { x: NCC[0] + 1500, y: NCC[1] - 2400, R: 420, h: 20 }, sky: { x: NCC[0] + 5500, y: NCC[1] - 5000, R: 360, h: 20 },
+    bridge: { y: Math.round((NCC[1] + 9000) / 1200) * 1200, x0: NCC[0] + 15200, x1: NCC[0] + 26800 } };
+  const NC_FLAT = [FUNZ, NC_ZONES.park, NC_ZONES.sky];                     // ровные площадки без домов и деревьев
   const ncHill = (x, y) => { let h = 0; for (const [hx, hy, hr, hh] of NC_HILLS) { const d = Math.hypot(x - hx, y - hy) / hr; if (d < 1) h += hh * (.5 + .5 * Math.cos(d * Math.PI)); } return h; };
   // районы: у каждого свой стиль домов, богатство и машины
   const DISTRICT_TYPES = [
@@ -1469,7 +1472,7 @@ vec3 cwarp( vec3 p ) {
     }
     if (m >= .5) h += ncHill(x, y) * Math.min(1, (m - .5) * 2.5);
     for (const C of WM_CITIES) { if (Math.abs(x - C.x) > 1500 || Math.abs(y - C.y) > 1500) continue; const dd = Math.hypot(x - C.x, y - C.y); if (dd < 1500) { const q = dd < 1200 ? 1 : 1 - (dd - 1200) / 300; h = h * (1 - q) + C.h * q; } }
-    { const dd = Math.max(Math.abs(x - FUNZ.x), Math.abs(y - FUNZ.y)); if (dd < FUNZ.R + 700) { const q = dd < FUNZ.R + 250 ? 1 : 1 - (dd - FUNZ.R - 250) / 450; h = h * (1 - q) + FUNZ.h * q; } }
+    for (const Z of NC_FLAT) { const dd = Math.max(Math.abs(x - Z.x), Math.abs(y - Z.y)); if (dd < Z.R + 700) { const q = dd < Z.R + 250 ? 1 : 1 - (dd - Z.R - 250) / 450; h = h * (1 - q) + Z.h * q; } }
     for (const B of WM_BASES) { const dd = Math.max(Math.abs(x - B.x), Math.abs(y - B.y)); if (dd < B.R + 700) { const q = dd < B.R + 250 ? 1 : 1 - (dd - B.R - 250) / 450; h = h * (1 - q) + B.h * q; } }   // ровная площадка под город (и на берегу тоже)
     return h;
   }
@@ -1495,7 +1498,7 @@ vec3 cwarp( vec3 p ) {
   function urbanAt(x, y, h) {                                       // здесь стоят кварталы (вся суша страны, кроме гор, тундры и наших старых мест)
     if (h < 8 || h > 650 || oldW(x, y) > .25) return false;
     const lat = wmLat(y);
-    if (Math.abs(x - FUNZ.x) < FUNZ.R + 300 && Math.abs(y - FUNZ.y) < FUNZ.R + 300) return false;   // парк экстрима
+    for (const Z of NC_FLAT) if (Math.abs(x - Z.x) < Z.R + 300 && Math.abs(y - Z.y) < Z.R + 300) return false;   // парк экстрима, паркинг, небоскрёб
     for (const B of WM_BASES) if (Math.abs(B.x - x) < B.R + 450 && Math.abs(B.y - y) < B.R + 450) return false;   // военная база
     for (const C of WM_CITIES) if (Math.abs(C.x - x) < 1700 && Math.abs(C.y - y) < 1700) return false;   // у знаменитых городов свой центр
     if (window.__roadNear?.(x, y)) return false;                   // междугородние дороги не застраиваем
@@ -6009,8 +6012,9 @@ vec3 cwarp( vec3 p ) {
   // проиграл — просыпаешься дома, а машина стоит в гараже
   function goHome() {
     if (!HOME) return;
-    Object.assign(vstate, { x: HOME.carX, y: HOME.carY, z: 0, angle: Math.PI });
-    Object.assign(car, { onFoot: true, x: HOME.inX, y: HOME.inY, z: 0, angle: 0, vx: 0, vy: 0, vz: 0, steer: 0, air: false, ramp: null, stun: 0, loop: null });
+    const inNew = inWM(car.x, car.y), nx = Math.round((NCC[0] - 3600) / 1200) * 1200, ny = Math.round(NCC[1] / 1200) * 1200 + 60;   // в Новом городе — просыпаешься у старта, а не на старом острове
+    Object.assign(vstate, inNew ? { x: nx + 40, y: ny + 90, z: terrainH(nx, ny + 90), angle: -Math.PI / 2 } : { x: HOME.carX, y: HOME.carY, z: 0, angle: Math.PI });
+    Object.assign(car, { onFoot: true, x: inNew ? nx + 90 : HOME.inX, y: inNew ? ny : HOME.inY, z: inNew ? terrainH(nx + 90, ny) : 0, angle: 0, vx: 0, vy: 0, vz: 0, steer: 0, air: false, ramp: null, stun: 0, loop: null });
     Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
     foot.vz = 0; curFwd = 0; roll = pitch = lean = 0; slopePitch = 0;
     foot.root.visible = true; footReset(); footBlob.visible = true; foot.hp = 100; foot.ko = 0; foot.sinceHit = 9; setOnFootClass();
@@ -7361,7 +7365,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < 170; k++) {
         const x = x0 + (rnd() - .5) * CH, y = y0 + (rnd() - .5) * CH, h = terrainH(x, y);
         if (urbanAt(x, y, h)) continue;                               // в кварталах деревьев нет — там дома
-        if (h < 9 || h > 700 || oldW(x, y) > .3 || (Math.abs(x - FUNZ.x) < FUNZ.R + 200 && Math.abs(y - FUNZ.y) < FUNZ.R + 200) || WM_BASES.some(B => Math.abs(B.x - x) < B.R + 300 && Math.abs(B.y - y) < B.R + 300) || WM_CITIES.some(C => Math.abs(C.x - x) < 1600 && Math.abs(C.y - y) < 1600) || window.__roadNear?.(x, y)) continue;
+        if (h < 9 || h > 700 || oldW(x, y) > .3 || NC_FLAT.some(Z => Math.abs(x - Z.x) < Z.R + 200 && Math.abs(y - Z.y) < Z.R + 200) || WM_BASES.some(B => Math.abs(B.x - x) < B.R + 300 && Math.abs(B.y - y) < B.R + 300) || WM_CITIES.some(C => Math.abs(C.x - x) < 1600 && Math.abs(C.y - y) < 1600) || window.__roadNear?.(x, y)) continue;
         const tint = worldTint(x, y, h, .5); if (tint === '#8a7f63' || tint === '#e3cf98' || tint === '#7d776c' || tint === '#dcc38a' || tint === '#cfb47b') continue;
         const snowy = tint === '#f4f6f8' || tint === '#e6ebef'; if (snowy && wmLat(y) > 70) continue;
         (snowy ? pines : leafy).push([x, h, y, 1.4 + rnd() * 1.2, rnd()]);
@@ -14286,7 +14290,7 @@ vec3 cwarp( vec3 p ) {
     // ---------- анимация: только рядом с тобой ----------
     let snowT = 0;
     window.__worldFrame = (dt) => {
-      window.__basesFrame?.(dt); window.__funFrame?.();
+      window.__basesFrame?.(dt); window.__funFrame?.(); window.__ncLiftFrame?.(); window.__starFrame?.();
       { const W = window.__ncSights?.wheel; if (W && Math.abs(car.x - W.x) < 9000 && Math.abs(car.y - W.yy) < 9000) { const a0 = performance.now() / 1000 * .12; W.wheel.rotation.z = a0; for (const [cb, a] of W.cabs) cb.position.set(Math.cos(a + a0) * W.R, W.y + Math.sin(a + a0) * W.R - 16, W.z + 15); } }
       if (!inWM(car.x, car.y)) return;
       const id = wmCountry(car.x, car.y), nm = id ? WM.names[id - 1] : '';
@@ -14362,7 +14366,7 @@ vec3 cwarp( vec3 p ) {
     window.__worldLabels = (g, s, mapLabelFn) => {
       for (const D of DISTRICTS) mapLabelFn(g, s, D.ico + ' ' + D.name, D.x, D.y, 15, D.wl === 2 ? '#fff8e1' : D.wl ? '#e8f5d0' : '#ffccbc');
       mapLabelFn(g, s, '🏙 НОВЫЙ ГОРОД', NCC[0], NCC[1] - 33000, 26, '#ffffff');
-      { const S = window.__ncSights || {}; if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
+      { const S = window.__ncSights || {}; if (S.park) mapLabelFn(g, s, '🅿️ Паркинг-спираль', S.park.x, S.park.y, 12, '#ffd54f'); if (S.sky) mapLabelFn(g, s, '🏢 Небоскрёб с лифтом', S.sky.x, S.sky.y, 12, '#ffd54f'); if (S.bridge) mapLabelFn(g, s, '🌉 Мост над бухтой', (S.bridge.x0 + S.bridge.x1) / 2, S.bridge.y - 500, 12, '#ffd54f'); if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
       if (false && !CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
       if (CENT) for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
       for (const C of WM_CITIES) mapLabelFn(g, s, '● ' + C.name, C.x, C.y, 11, '#ffe082');
@@ -14463,6 +14467,92 @@ vec3 cwarp( vec3 p ) {
         else if (!car.air) { launch(P.vz * .8); }
       }
     };
+    // ---------- ещё места Нового города: паркинг-спираль, небоскрёб с лифтом, мост над бухтой, пирс ----------
+    {
+      const M3 = c => new THREE.MeshStandardMaterial({ color: c, roughness: .65, metalness: .2 });
+      const plat = (cx, cy, ux, uy, L, Wd, h0, h1, col, th = 4) => {        // площадка или пандус в любом направлении (на него можно заехать)
+        const sl = Math.hypot(L, h1 - h0), g = new THREE.Group(); g.position.set(cx, (h0 + h1) / 2 - th / 2, cy); g.rotation.y = -Math.atan2(uy, ux); scene.add(g);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(sl, th, Wd), M3(col)); m.rotation.z = Math.atan2(h1 - h0, L); m.castShadow = m.receiveShadow = true; g.add(m);
+        PLATS.push({ cx, cy, ux, uy, L, Wd, h0, h1, bot: Math.min(h0, h1) - th - 2 });
+      };
+      const pillar = (x, y, h0, h1, col = '#78909c', r = 6) => { const p = new THREE.Mesh(new THREE.BoxGeometry(r * 2, h1 - h0, r * 2), M3(col)); p.position.set(x, (h0 + h1) / 2, y); p.castShadow = true; scene.add(p); outerObs.push({ x: x - r, y: y - r, w: r * 2, h: r * 2, top: h1, bot: h0 - 5 }); };
+      // 1) ПАРКИНГ-СПИРАЛЬ: 6 этажей, пандусы змейкой, на крыше трамплин
+      { const Z = NC_ZONES.park, X = Z.x, Y = Z.y, g0 = Z.h, H = 40, N = 6, W = 440, D = 300;
+        for (let k = 1; k <= N; k++) {
+          plat(X, Y, 1, 0, W, D, g0 + k * H, g0 + k * H, k === N ? '#90a4ae' : '#b0bec5');
+          const dir = k % 2 ? 1 : -1; plat(X, Y + D / 2 + 34, dir, 0, W, 64, g0 + (k - 1) * H, g0 + k * H, '#ffb74d');   // пандус на следующий этаж
+        }
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) pillar(X + sx * (W / 2 - 8), Y + sy * (D / 2 - 8), g0, g0 + N * H);
+        for (const sx of [-1, 1]) pillar(X + sx * (W / 2 - 8), Y + D / 2 + 64, g0, g0 + N * H - H);
+        const R2 = { kick: true, base: g0 + N * H, cx: X + W / 2 - 60, cy: Y, d: 0, ux: 1, uy: 0, L: 100, H: 30, Wd: 120, vzCap: 240, minVz: 175, boost: 640 }; RAMPS.push(R2);   // трамплин на крыше
+        const kg = new THREE.Mesh(new THREE.BoxGeometry(104, 4, 120), M3('#e53935')); kg.position.set(R2.cx, R2.base + 15, Y); kg.rotation.z = Math.atan2(30, 100); scene.add(kg);
+        Z.top = [X - 120, Y, g0 + N * H]; }
+      // 2) НЕБОСКРЁБ с лифтом: встань на синий круг — поднимешься на крышу, там вертолёт
+      { const Z = NC_ZONES.sky, X = Z.x, Y = Z.y, g0 = Z.h, HT = 900, S = 300;
+        const c = document.createElement('canvas'); c.width = 128; c.height = 256; const q = c.getContext('2d'); q.fillStyle = '#263238'; q.fillRect(0, 0, 128, 256); for (let r = 0; r < 16; r++) for (let k = 0; k < 8; k++) { q.fillStyle = Math.random() < .3 ? '#ffe082' : '#4f6b7d'; q.fillRect(4 + k * 15.5, 4 + r * 16, 11, 11); }
+        const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(3, 5); tx.colorSpace = THREE.SRGBColorSpace;
+        const tw = new THREE.Mesh(new THREE.BoxGeometry(S, HT, S), new THREE.MeshStandardMaterial({ map: tx, roughness: .3, metalness: .5, emissive: '#ffe082', emissiveMap: tx, emissiveIntensity: .15 })); tw.position.set(X, g0 + HT / 2, Y); tw.castShadow = true; scene.add(tw);
+        outerObs.push({ x: X - S / 2, y: Y - S / 2, w: S, h: S, top: g0 + HT, bot: g0 - 10, tall: true });
+        plat(X, Y, 1, 0, S, S, g0 + HT, g0 + HT, '#455a64', 6);
+        const hp = new THREE.Mesh(new THREE.CylinderGeometry(70, 70, 2, 32), M3('#ffd54f')); hp.position.set(X, g0 + HT + 1, Y); scene.add(hp);
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(2, 4, 160, 8), M3('#cfd8dc')); ant.position.set(X + 120, g0 + HT + 80, Y - 120); scene.add(ant);
+        const lift = (x, y, z) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 2, 24), new THREE.MeshBasicMaterial({ color: '#29b6f6', transparent: true, opacity: .8 })); m.position.set(x, z + 1.2, y); scene.add(m); const b = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 120, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#29b6f6', transparent: true, opacity: .18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); b.position.set(x, z + 60, y); scene.add(b); };
+        Z.liftDown = [X, Y + S / 2 + 50, g0]; Z.liftUp = [X - 100, Y + 100, g0 + HT]; lift(...Z.liftDown); lift(...Z.liftUp); Z.top = [X, Y, g0 + HT]; Z.cd = 0;
+        placeParked('kasatka', X, Y, 0, null); const pv = parkedVeh[parkedVeh.length - 1]; pv.z = g0 + HT; pv.model.root.position.y = g0 + HT; }
+      // 3) МОСТ над бухтой: длинный пролёт, пилоны и тросы
+      { const B = NC_ZONES.bridge, y = B.y, xa = B.x0, xb = B.x1, ha = terrainH(xa, y), hb = terrainH(xb, y), top = Math.max(ha, hb) + 70, rl = 900;
+        plat(xa + rl / 2, y, 1, 0, rl, 300, ha, top, '#546e7a'); plat(xb - rl / 2, y, 1, 0, rl, 300, top, hb, '#546e7a');
+        plat((xa + xb) / 2, y, 1, 0, xb - xa - 2 * rl, 300, top, top, '#546e7a', 6);
+        const dk = new THREE.Mesh(new THREE.BoxGeometry(xb - xa - 2 * rl, .6, 8), M3('#fdd835')); dk.position.set((xa + xb) / 2, top + .4, y); scene.add(dk);
+        for (const px of [(xa + xb) / 2 - 1800, (xa + xb) / 2 + 1800]) { for (const sz of [-150, 150]) { const p = new THREE.Mesh(new THREE.BoxGeometry(24, 360, 24), M3('#c62828')); p.position.set(px, SEA + 160, y + sz); p.castShadow = true; scene.add(p); outerObs.push({ x: px - 12, y: y + sz - 12, w: 24, h: 24, top: SEA + 340, bot: SEA - 30 }); }
+          const bm = new THREE.Mesh(new THREE.BoxGeometry(24, 20, 324), M3('#c62828')); bm.position.set(px, SEA + 330, y); scene.add(bm);
+          for (const sd of [-1, 1]) for (const sz of [-150, 150]) for (let k = 1; k <= 5; k++) { const cx = px + sd * k * 300, ch = SEA + 330 - (330 - (top - SEA)) * k / 6; const cab = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, ch - top, 4), M3('#eceff1')); cab.position.set(cx, (ch + top) / 2, y + sz); scene.add(cab); } }   // вертикальные тросы
+        for (let x = xa + rl; x < xb - rl; x += 400) for (const sz of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(10, 12, top - SEA + 30, 8), M3('#90a4ae')); p.position.set(x, (top + SEA - 30) / 2, y + sz * 120); scene.add(p); }
+        B.top = [(xa + xb) / 2, y, top]; }
+      // 4) на пирс с колесом обозрения можно заехать
+      { const W = NC_SIGHTS.wheel; if (W) { const h = Math.max(6, terrainH(W.x, W.yy)); PLATS.push({ cx: W.x, cy: W.yy + 300, ux: 0, uy: 1, L: 900, Wd: 260, h0: h + 9, h1: h + 9, bot: h }); W.top = [W.x, W.yy + 600, h + 9]; } }
+      window.__ncLiftFrame = () => {                                         // лифт небоскрёба
+        const Z = NC_ZONES.sky; if (!Z.liftDown || Math.abs(car.x - Z.x) > 600 || Math.abs(car.y - Z.y) > 600) return;
+        if (Z.cd > performance.now() || !car.onFoot) return;
+        const at = p => Math.hypot(car.x - p[0], car.y - p[1]) < 22 && Math.abs((car.z || 0) - p[2]) < 15;
+        const go = (p, q) => { Z.cd = performance.now() + 2500; car.x = q[0]; car.y = q[1] + (q === Z.liftDown ? 50 : 0); car.z = q[2] + 1; foot.vz = 0; camAng = car.angle; updateCamera(0, true); showMsg(t(q === Z.liftUp ? 'ncLiftUp' : 'ncLiftDown'), 2500); };
+        if (at(Z.liftDown)) go(Z.liftDown, Z.liftUp); else if (at(Z.liftUp)) go(Z.liftUp, Z.liftDown);
+      };
+      NC_SIGHTS.park = NC_ZONES.park; NC_SIGHTS.sky = NC_ZONES.sky; NC_SIGHTS.bridge = NC_ZONES.bridge;
+    }
+    // ---------- 24 спрятанные звезды каскадёра: на крышах, вершинах, мостах и в районах ----------
+    {
+      if (!Array.isArray(save.stars)) save.stars = [];
+      const pts = [];
+      const S = NC_SIGHTS, Z = NC_ZONES;
+      pts.push([FUNZ.x + 900, FUNZ.y - 700, FUNZ.h + 238 + 14]);                // вершина башни-лесенки
+      pts.push([FUNZ.x - 750, FUNZ.y - 900, FUNZ.h + 260 + 14]);                // вершина мега-рампы
+      pts.push([FUNZ.x + 300 + 3 * 110, FUNZ.y + 300, FUNZ.h + 72 + 14]);       // на контейнере
+      pts.push([Z.park.top[0], Z.park.top[1], Z.park.top[2] + 14]);             // крыша паркинга
+      pts.push([Z.sky.top[0] + 100, Z.sky.top[1] - 100, Z.sky.top[2] + 14]);    // крыша небоскрёба
+      pts.push([Z.bridge.top[0], Z.bridge.top[1], Z.bridge.top[2] + 14]);       // середина моста
+      if (S.wheel && S.wheel.top) pts.push([S.wheel.top[0], S.wheel.top[1], S.wheel.top[2] + 14]);   // конец пирса
+      if (S.sign) pts.push([S.sign[0] + 900, S.sign[1] + 60, terrainH(S.sign[0] + 900, S.sign[1] + 60) + 14]);   // у надписи на холмах
+      for (const D of DISTRICTS) { const x = Math.round(D.x / 1200) * 1200, y = Math.round(D.y / 1200) * 1200; pts.push([x, y, terrainH(x, y) + 14]); }   // перекрёсток в каждом районе
+      const tex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.font = '110px "Segoe UI Emoji","Apple Color Emoji",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🌟', 64, 70); return new THREE.CanvasTexture(c); })();
+      const STARS = pts.map((p, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false })); sp.scale.set(30, 30, 1); sp.position.set(p[0], p[2], p[1]); sp.visible = !save.stars.includes(i); scene.add(sp); return { i, x: p[0], y: p[1], z: p[2], sp }; });
+      window.__ncStars = STARS;
+      window.__starFrame = () => {
+        const tm = performance.now() / 1000;
+        for (const s0 of STARS) {
+          if (!s0.sp.visible || Math.abs(car.x - s0.x) > 3000 || Math.abs(car.y - s0.y) > 3000) continue;
+          s0.sp.position.y = s0.z + Math.sin(tm * 2 + s0.i) * 4;
+          if (Math.hypot(car.x - s0.x, car.y - s0.y) < 40 && Math.abs((car.z || 0) + 12 - s0.z) < 40) {
+            s0.sp.visible = false; save.stars.push(s0.i); save.money += 5000; const n = save.stars.length;
+            if (n === STARS.length) { save.money += 250000; setTimeout(() => showMsg(t('ncStarAll'), 7000), 1500); }
+            persist(); popMoney('🌟 +5 000 €', '#ffd54f'); showMsg(t('ncStar', { n, m: STARS.length }), 3000);
+            for (let k = 0; k < 24; k++) emit(s0.x, s0.z, s0.y, '#ffd54f', 3, .7, (Math.random() - .5) * 140, 40 + Math.random() * 90, (Math.random() - .5) * 140, 0, 1);
+          }
+        }
+      };
+    }
+    Object.entries({ ru: { ncStar: '🌟 Звезда каскадёра: {n} / {m} · +5 000 €', ncStarAll: '🏆 Ты собрал ВСЕ звёзды каскадёра! +250 000 €', ncLiftUp: '🛗 Лифт: ты на крыше небоскрёба! Там вертолёт.', ncLiftDown: '🛗 Лифт: ты внизу.' },
+      en: { ncStar: '🌟 Stunt star: {n} / {m} · +5,000 €', ncStarAll: '🏆 You collected ALL stunt stars! +250,000 €', ncLiftUp: '🛗 Elevator: you are on the skyscraper roof! There is a helicopter.', ncLiftDown: '🛗 Elevator: you are downstairs.' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     window.__ncSights = NC_SIGHTS;
     // сообщение при въезде в страну
     let lastCountry = null, lcT = 0;
@@ -14897,6 +14987,30 @@ vec3 cwarp( vec3 p ) {
       { k: 'lose', stars: 3, time: 150, say: 'ncG3', obj: 'oQLose' },
       { k: 'goto', at: NC_GATE, time: 200, say: 'ncG4', obj: 'oNcG4' } ] },
   ];
+  {
+    const sp = [Math.round((NCC[0] - 3600) / 1200) * 1200, Math.round(NCC[1] / 1200) * 1200], at = (dx, dy) => [sp[0] + dx * 1200, sp[1] + dy * 1200];
+    const T = { tower: [FUNZ.x + 900, FUNZ.y - 700, FUNZ.h + 230], mega: [FUNZ.x - 1250, FUNZ.y - 900], park: [NC_ZONES.park.x - 120, NC_ZONES.park.y, NC_ZONES.park.h + 230], sky: [NC_ZONES.sky.x, NC_ZONES.sky.y, NC_ZONES.sky.h + 890] };
+    const B = NC_ZONES.bridge, bx = (B.x0 + B.x1) / 2;
+    MISSIONS.push(
+      { id: 'ncx_tower', type: 'story', key: 'ncxTower', money: 30000, at: at(0, -1), steps: [{ k: 'reach', at: T.tower, z: T.tower[2], time: 150, say: 'ncxT1', obj: 'oNcxT1' }] },
+      { id: 'ncx_mega', type: 'story', key: 'ncxMega', money: 40000, at: at(-1, -1), steps: [{ k: 'goto', at: T.mega, say: 'ncxM1', obj: 'oNcxM1' }, { k: 'air', h: 160, time: 120, say: 'ncxM2', obj: 'oNcxM2' }] },
+      { id: 'ncx_park', type: 'story', key: 'ncxPark', money: 50000, at: at(1, -1), steps: [{ k: 'reach', at: T.park, z: T.park[2], time: 120, say: 'ncxP1', obj: 'oNcxP1' }, { k: 'air', h: 120, time: 60, say: 'ncxP2', obj: 'oNcxP2' }] },
+      { id: 'ncx_sky', type: 'story', key: 'ncxSky', money: 80000, at: at(2, -1), steps: [{ k: 'reach', at: T.sky, z: T.sky[2], time: 240, say: 'ncxS1', obj: 'oNcxS1' }, { k: 'goto', at: [bx, B.y - 400], time: 240, say: 'ncxS2', obj: 'oNcxS2' }] },
+      { id: 'ncx_bridge', type: 'race', key: 'ncxBridge', money: 70000, cps: [at(3, 0), [B.x0 - 300, B.y], [bx, B.y], [B.x1 + 300, B.y], [bx, B.y], [B.x0 - 300, B.y], at(3, 0)], at: at(3, 0) },
+      { id: 'ncx_pizza', type: 'story', key: 'ncxPizza', money: 45000, at: at(0, 1), steps: ['Чайнатаун', 'Холмы миллионеров', 'Гетто', 'Латинский квартал'].map((n, i) => { const D = DISTRICTS.find(q => q.name === n); return { k: 'goto', at: [Math.round(D.x / 1200) * 1200, Math.round(D.y / 1200) * 1200], time: 150 + i * 20, say: 'ncxZ' + (i + 1), obj: 'oNcxZ' }; }) });
+  }
+  Object.entries({ ru: { ncxTower: '🗼 Покори башню-лесенку', ncxMega: '🚀 Мега-прыжок', ncxPark: '🅿️ Штурм паркинга', ncxSky: '🚁 Небоскрёб и вертолёт', ncxBridge: '🌉 Гонка через мост', ncxPizza: '🍕 Пицца по районам',
+      ncxT1: '📞 «Запрыгни на самый верх башни в Парке экстрима — по площадкам, пробелом!»', oNcxT1: 'Залезь на вершину башни',
+      ncxM1: '📞 «Езжай к мега-рампе в Парке экстрима.»', oNcxM1: 'Езжай к мега-рампе', ncxM2: '📞 «Разгонись и улети выше 160! Жми газ до упора!»', oNcxM2: 'Взлети выше 160',
+      ncxP1: '📞 «Заберись на машине на крышу паркинга-спирали — по пандусам!»', oNcxP1: 'Заедь на крышу паркинга', ncxP2: '📞 «А теперь — прыжок с трамплина на крыше!»', oNcxP2: 'Прыгни с крыши',
+      ncxS1: '📞 «Поднимись на лифте на крышу небоскрёба — синий круг у входа.»', oNcxS1: 'Поднимись на крышу небоскрёба', ncxS2: '📞 «Бери вертолёт и лети к мосту над бухтой!»', oNcxS2: 'Долети до моста',
+      ncxZ1: '📞 «Горячая пицца в Чайнатаун! Быстрее!»', ncxZ2: '📞 «Следующий заказ — Холмы миллионеров.»', ncxZ3: '📞 «Теперь в Гетто — осторожно!»', ncxZ4: '📞 «Последняя — Латинский квартал!»', oNcxZ: 'Доставь пиццу' },
+    en: { ncxTower: '🗼 Conquer the climbing tower', ncxMega: '🚀 Mega jump', ncxPark: '🅿️ Storm the parking garage', ncxSky: '🚁 Skyscraper and helicopter', ncxBridge: '🌉 Bridge race', ncxPizza: '🍕 Pizza across districts',
+      ncxT1: '📞 “Jump to the very top of the tower in the Extreme Park — platform by platform, with Space!”', oNcxT1: 'Climb to the top of the tower',
+      ncxM1: '📞 “Go to the mega ramp in the Extreme Park.”', oNcxM1: 'Go to the mega ramp', ncxM2: '📞 “Speed up and fly higher than 160! Full throttle!”', oNcxM2: 'Fly higher than 160',
+      ncxP1: '📞 “Drive up to the roof of the spiral parking garage — by the ramps!”', oNcxP1: 'Drive to the parking roof', ncxP2: '📞 “Now jump off the roof ramp!”', oNcxP2: 'Jump off the roof',
+      ncxS1: '📞 “Take the elevator to the skyscraper roof — the blue circle at the entrance.”', oNcxS1: 'Go up to the skyscraper roof', ncxS2: '📞 “Take the helicopter and fly to the bay bridge!”', oNcxS2: 'Fly to the bridge',
+      ncxZ1: '📞 “Hot pizza to Chinatown! Hurry!”', ncxZ2: '📞 “Next order — Millionaire Hills.”', ncxZ3: '📞 “Now to the Ghetto — careful!”', ncxZ4: '📞 “Last one — Latin Quarter!”', oNcxZ: 'Deliver the pizza' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   for (const m of MISSIONS) if (m.type === 'race' && !m.time) m.time = raceTime(m.cps) + 20;
   Object.entries({
     ru: { qtSofa: '🛋 Квест: Диван на дереве', qtPiano: '🎹 Квест: Пианино на верёвках', qtFridge: '🧊 Квест: Холодильник на дереве', qtSafe: '🔐 Квест: Сейф на дереве',
@@ -15070,7 +15184,7 @@ vec3 cwarp( vec3 p ) {
     M.hold = 0; M.cp = 1; cpRing.visible = false;
     M.time = st.time || 0;
     if (st.stars) addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, st.stars)] - heat));
-    dest = st.k === 'cps' ? st.cps[1] : st.at || null;
+    dest = st.k === 'cps' ? st.cps[1] : st.at ? [st.at[0], st.at[1]] : null;
     if (M.si === 0 && M.def.qs) { const Q = M.def.qs; M.q = { house: qSpot(...Q.house), tree: qSpot(...Q.tree, 110), gar: qSpot(...Q.gar, 110) }; }
     if (QSTEP[st.k]) QSTEP[st.k](st);
     if (st.k === 'fight') { ringAround(st.at[0], st.at[1], st.n, 220, 520, { active: true }); if (st.boss) gangMember(st.at[0] + 260, st.at[1], { boss: true, hp: st.boss, active: true }); }
@@ -15085,6 +15199,8 @@ vec3 cwarp( vec3 p ) {
     let done = false;
     if (QSTEP[st.k]) done = qDone(st, dt);
     else if (st.k === 'goto') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 170;
+    else if (st.k === 'reach') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 90 && (car.z || 0) >= st.z - 12;   // забраться наверх
+    else if (st.k === 'air') { const hh = (car.z || 0) - groundHeight(car.x, car.y, -1e9); M.airMax = Math.max(M.airMax || 0, hh); done = !car.onFoot && hh >= st.h; }   // прыжок
     else if (st.k === 'hold') {
       const dd = Math.hypot(car.x - st.at[0], car.y - st.at[1]);
       if (dd < st.r) M.hold += dt; else if (dd > st.r * 3) { failMission(t('mLeft')); return false; }
