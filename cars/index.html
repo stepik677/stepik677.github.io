@@ -1180,6 +1180,8 @@
   import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
   import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
   import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+  import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+  import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
   window.__gameLoaded = true;
 
   // 2D-холст, на котором один раз рисуется земля (дороги, газоны, разметка) — потом это текстура
@@ -6773,7 +6775,7 @@ vec3 cwarp( vec3 p ) {
       limbs: [bones.thL, bones.thR, bones.uaL, bones.uaR], knees: [bones.shL, bones.shR], elbows: [bones.faL, bones.faR],
       eyes, lids, M, hats, shirt: M.shirt, capM: M.cap, blinkT: 2, look: 0, hipH: HBONE.map.hips.p[1] };
     h.setOutfit = o => {
-      const O = cleanOutfit(o);
+      h.outfit0 = o; const O = cleanOutfit(o);
       M.shirt.color.set(O.shirt); M.pants.color.set(O.pants); M.skin.color.set(O.skin); M.face.color.set(O.skin); M.faceFine.color.set(O.skin); M.shoes.color.set(O.shoes); M.hair.color.set(O.hairC); M.hairCard.color.copy(M.hair.color); M.cap.color.set(O.cap);
       for (const k in hats) hats[k].visible = O.hat === k;
       M.face.userData.scalp = O.hair === 'bald' ? 0 : 1; if (M.face.userData.U) M.face.userData.U.uScalpK.value = M.face.userData.scalp;
@@ -6781,9 +6783,11 @@ vec3 cwarp( vec3 p ) {
       for (const k in hairM) hairM[k].visible = false;
       const g = hairGeo(O.hair, flat);
       if (g) { if (!hairM[key]) { hairM[key] = mk(g, M.hair, bones.head); mk(g.userData.cards, M.hairCard, hairM[key], false); } hairM[key].visible = true; }
+      if (h.remy) remyOutfit(h, o);
     };
     h.setOutfit(outfit);
     root.visible = false; if (addToScene) scene.add(root);
+    if (REMY.src) remyAttach(h); else REMY.heroes.push(h);   // настоящий человек — как только загрузится
     return h;
   }
   // поза человечка: ходьба и бег, прыжок, приземление, кувырок, плавание, покой; всё плавно
@@ -6842,6 +6846,105 @@ vec3 cwarp( vec3 p ) {
     const shut = !!s.ko || (h.blinkT < 0 && h.blinkT > -.13);
     if (h.blinkT <= -.13) h.blinkT = 2 + Math.random() * 3.5;
     for (const l of h.lids) l.rotation.z = shut ? -.75 : .8;
+  }
+  // ---------- настоящий человек: модель Remy (Mixamo); двигается по невидимому скелету человечка ----------
+  // Старый скелет по-прежнему считает все позы (бег, прыжок, оружие, плавание…), а его повороты каждый кадр
+  // переносятся на кости Remy. Пока модель грузится (или если не загрузилась) — виден прежний человечек.
+  const REMY = { src: null, heroes: [] };
+  const RQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), RQi = RQ.clone().invert();   // Remy смотрит в +Z, человечек — в +X
+  const RTORSO = { hips: 'Hips', spine: 'Spine', chest: 'Spine2', neck: 'Neck', head: 'Head' };
+  // руки и ноги зеркалим (оружие — в правой руке), туловище — нет (наклон в поворот должен остаться в свою сторону)
+  const RLIMB = { ua: 'Arm', fa: 'ForeArm', hand: 'Hand', th: 'UpLeg', sh: 'Leg', ft: 'Foot' };
+  try {
+    new GLTFLoader().load('remy.glb', g => { REMY.src = g.scene; for (const h of REMY.heroes) remyAttach(h); REMY.heroes.length = 0; }, undefined, () => {});
+  } catch (e) {}
+  function remyAttach(h) {
+    if (h.remy) return;
+    const model = cloneSkinned(REMY.src), rg = new THREE.Group();
+    rg.quaternion.copy(RQ); rg.add(model); h.root.add(rg);
+    rg.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model), rootInv = new THREE.Matrix4().copy(h.root.matrixWorld).invert();
+    box.applyMatrix4(rootInv);
+    const s = 24.4 / (box.max.y - box.min.y); rg.scale.setScalar(s); rg.position.y = -box.min.y * s;
+    rg.updateMatrixWorld(true);
+    const bone = {}; model.traverse(o => { if (o.isBone) bone[o.name.replace('mixamorig', '')] = o; });
+    const rgInv = new THREE.Matrix4().copy(rg.matrixWorld).invert(), tmpM = new THREE.Matrix4(), tq = new THREE.Quaternion(), tv = new THREE.Vector3(), ts = new THREE.Vector3();
+    const wq = b => { tmpM.multiplyMatrices(rgInv, b.matrixWorld); tmpM.decompose(tv, tq, ts); return tq.clone(); };   // поворот кости в покое — в системе модели
+    const wp = b => { tmpM.multiplyMatrices(rgInv, b.matrixWorld); return new THREE.Vector3().setFromMatrixPosition(tmpM); };
+    const links = [], fingers = [];
+    const link = (old, rb, mirror, corr) => { if (!rb || !old) return; links.push({ old, rb, mirror, corr, A: wq(rb.parent).invert(), W: wq(rb) }); };
+    for (const k in RTORSO) link(h.bones[k], bone[RTORSO[k]], false, null);
+    for (const [n, side] of [['L', 'Left'], ['R', 'Right']]) {
+      // поправка Т-позы: рука Remy вытянута в сторону, у человечка в покое — опущена
+      const a = wp(bone[side + 'Arm']), e = wp(bone[side + 'ForeArm']), dR = e.sub(a).normalize();
+      const sg = n === 'L' ? -1 : 1, dO = new THREE.Vector3(0, -Math.cos(HARM), Math.sin(HARM) * sg).applyQuaternion(RQi);   // зеркальная сторона
+      const corr = new THREE.Quaternion().setFromUnitVectors(dR, dO), ci = corr.clone().invert();
+      link(h.bones['ua' + n], bone[side + 'Arm'], true, [null, corr]);
+      link(h.bones['fa' + n], bone[side + 'ForeArm'], true, [ci, corr]);
+      link(h.bones['hand' + n], bone[side + 'Hand'], true, [ci, corr]);
+      for (const k of ['th', 'sh', 'ft']) link(h.bones[k + n], bone[side + RLIMB[k]], true, null);
+      // пальцы чуть согнуты (в покое у Remy они прямые)
+      const pc = side === 'Left' ? -1 : 1;
+      for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let j = 1; j <= 3; j++) {
+        const b = bone[side + 'Hand' + f + j]; if (!b) continue;
+        const cq = a => wq(b.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), pc * a)).multiply(wq(b));
+        fingers.push({ b, q0: cq(j === 1 ? .25 + .06 * ['Index', 'Middle', 'Ring', 'Pinky'].indexOf(f) : .45), q1: cq(j === 1 ? 1.35 : 1.5) });   // покой / кулак (держим оружие)
+      }
+      for (let j = 1; j <= 3; j++) { const b = bone[side + 'HandThumb' + j]; if (b) fingers.push({ b, q0: b.quaternion.clone(), q1: wq(b.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), j === 1 ? .5 : .6)).multiply(wq(b)) }); }
+    }
+    // таз: смещение старого таза → в систему Remy
+    const hips = bone.Hips, hipsRest = hips.position.clone(), hipPar = new THREE.Matrix4().multiplyMatrices(rgInv, hips.parent.matrixWorld);
+    const hipParInv = new THREE.Matrix4().copy(hipPar).invert().setPosition(0, 0, 0), oldHip0 = new THREE.Vector3(0, h.hipH, 0);
+    // крепления: оружие — к правой кисти, шапки — к голове (в той же системе, что у старых костей)
+    const rootInv2 = new THREE.Matrix4().copy(h.root.matrixWorld).invert();
+    const anchor = (rb, corr) => {                                   // система старой кости (в покое — без поворота) на кости Remy, масштаб — как у человечка
+      const a = new THREE.Object3D(); rb.add(a);
+      a.quaternion.copy(wq(rb).invert()); if (corr) a.quaternion.multiply(corr.clone().invert());
+      a.quaternion.multiply(RQi);
+      tmpM.multiplyMatrices(rootInv2, rb.matrixWorld); tmpM.decompose(tv, tq, ts); a.scale.set(1 / ts.x, 1 / ts.y, 1 / ts.z); return a;
+    };
+    const handA = anchor(bone.RightHand, links.find(L => L.rb === bone.RightHand).corr[1]);
+    const moveKids = () => { for (const c of [...h.bones.handR.children]) if (!c.isMesh) handA.add(c); };
+    moveKids(); h.hand = handA;
+    const headA = anchor(bone.Head, null), hat0 = Object.values(h.hats)[0], hatAt = hat0 && hat0.parent;
+    if (hatAt) { headA.add(hatAt); hatAt.position.set(HHEAD[0] - .3, HHEAD[1] + .38 - .8, 0); hatAt.scale.setScalar(1.13); }
+    // материалы — свои у каждого человека (цвет одежды из магазина)
+    const mats = {}, envL = (typeof NIGHT !== 'undefined' ? (NIGHT.heroMats = NIGHT.heroMats || []) : []);
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material.clone(); mats[o.name] = m; o.material = m;
+      m.envMap = h.M.skin.envMap || null; m.envMapIntensity = o.name === 'Hair' ? .35 : .6; m.userData.env0 = m.envMapIntensity; if (m.envMap) envL.push(m);
+      o.castShadow = o.name !== 'Eyelashes' && o.name !== 'Eyes'; o.frustumCulled = false;
+    });
+    const qo = new THREE.Quaternion(), qr = new THREE.Quaternion();
+    h.remy = { rg, mats, headA, handA, grip: 0, sync() {
+      if (h.bones.handR.children.length > 1) moveKids();
+      for (const L of links) {
+        qo.copy(L.old.quaternion); if (L.mirror) { qo.x = -qo.x; qo.y = -qo.y; }
+        qr.copy(RQi).multiply(qo).multiply(RQ);
+        if (L.corr) { if (L.corr[0]) qr.premultiply(L.corr[0]); qr.multiply(L.corr[1]); }
+        L.rb.quaternion.copy(L.A).multiply(qr).multiply(L.W);
+      }
+      let gr = 0; for (const c of handA.children) if (c.visible) gr = 1;
+      h.remy.grip += (gr - h.remy.grip) * .25;
+      for (const F of fingers) F.b.quaternion.slerpQuaternions(F.q0, F.q1, h.remy.grip);
+      tv.copy(h.bones.hips.position).sub(oldHip0).applyQuaternion(RQi).divideScalar(s).applyMatrix4(hipParInv);
+      hips.position.copy(hipsRest).add(tv);
+    } };
+    const uw = h.root.updateMatrixWorld;
+    h.root.updateMatrixWorld = function (f) { if (this.visible) h.remy.sync(); return uw.call(this, f); };
+    remyOutfit(h, h.outfit0);
+  }
+  function remyOutfit(h, o) {
+    const O = cleanOutfit(o), M = h.remy.mats, c = new THREE.Color(), d = new THREE.Color();
+    const rel = (m, col, def) => { if (!m) return; c.set(col); d.set(def); m.color.setRGB(c.r / Math.max(.02, d.r), c.g / Math.max(.02, d.g), c.b / Math.max(.02, d.b)); };
+    const cloth = (m, col, def, base) => { if (!m) return; if (col === def) m.color.setRGB(...base, THREE.SRGBColorSpace); else m.color.set(col); };   // по умолчанию — как у модели
+    cloth(M.Tops, O.shirt, OUTFIT0.shirt, [.259, .256, .263]); cloth(M.Bottoms, O.pants, OUTFIT0.pants, [.459, .45, .42]);
+    rel(M.Shoes, O.shoes, OUTFIT0.shoes); rel(M.Body, O.skin, OUTFIT0.skin); rel(M.Hair, O.hairC, OUTFIT0.hairC);
+    if (M.Hair) M.Hair.visible = O.hair !== 'bald';
+    // прежнего человечка не видно (кроме шапки и оружия, они уже на Remy)
+    h.bones.hips.traverse(x => { if (x.isMesh) x.visible = false; });
+    h.root.children.forEach(x => { if (x.isSkinnedMesh) x.visible = false; });
   }
   let fightT = 0;                                          // идёт драка — друзья спешат на помощь
   const foot = { ...buildHero(null), vz: 0, ph: 0, hp: 100, ko: 0, punchT: 0, punchCd: 0, sinceHit: 9, turn: 0, yaw: 0, coyote: 0, jumpBuf: 0, prevJump: false, jumpHeld: false, onGround: true, land: 0, roll: 0, runLock: false };
