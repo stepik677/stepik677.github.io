@@ -14366,7 +14366,7 @@ vec3 cwarp( vec3 p ) {
     window.__worldLabels = (g, s, mapLabelFn) => {
       for (const D of DISTRICTS) mapLabelFn(g, s, D.ico + ' ' + D.name, D.x, D.y, 15, D.wl === 2 ? '#fff8e1' : D.wl ? '#e8f5d0' : '#ffccbc');
       mapLabelFn(g, s, '🏙 НОВЫЙ ГОРОД', NCC[0], NCC[1] - 33000, 26, '#ffffff');
-      { const S = window.__ncSights || {}; if (S.park) mapLabelFn(g, s, '🅿️ Паркинг-спираль', S.park.x, S.park.y, 12, '#ffd54f'); if (S.sky) mapLabelFn(g, s, '🏢 Небоскрёб с лифтом', S.sky.x, S.sky.y, 12, '#ffd54f'); if (S.bridge) mapLabelFn(g, s, '🌉 Мост над бухтой', (S.bridge.x0 + S.bridge.x1) / 2, S.bridge.y - 500, 12, '#ffd54f'); if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
+      { const S = window.__ncSights || {}; if (S.ski) mapLabelFn(g, s, '⛷ Трамплин на холме', S.ski[0], S.ski[1], 12, '#ffd54f'); if (S.park) mapLabelFn(g, s, '🅿️ Паркинг-спираль', S.park.x, S.park.y, 12, '#ffd54f'); if (S.sky) mapLabelFn(g, s, '🏢 Небоскрёб с лифтом', S.sky.x, S.sky.y, 12, '#ffd54f'); if (S.bridge) mapLabelFn(g, s, '🌉 Мост над бухтой', (S.bridge.x0 + S.bridge.x1) / 2, S.bridge.y - 500, 12, '#ffd54f'); if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
       if (false && !CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
       if (CENT) for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
       for (const C of WM_CITIES) mapLabelFn(g, s, '● ' + C.name, C.x, C.y, 11, '#ffe082');
@@ -14515,9 +14515,29 @@ vec3 cwarp( vec3 p ) {
         const Z = NC_ZONES.sky; if (!Z.liftDown || Math.abs(car.x - Z.x) > 600 || Math.abs(car.y - Z.y) > 600) return;
         if (Z.cd > performance.now() || !car.onFoot) return;
         const at = p => Math.hypot(car.x - p[0], car.y - p[1]) < 22 && Math.abs((car.z || 0) - p[2]) < 15;
-        const go = (p, q) => { Z.cd = performance.now() + 2500; car.x = q[0]; car.y = q[1] + (q === Z.liftDown ? 50 : 0); car.z = q[2] + 1; foot.vz = 0; camAng = car.angle; updateCamera(0, true); showMsg(t(q === Z.liftUp ? 'ncLiftUp' : 'ncLiftDown'), 2500); };
+        const go = (p, q) => { Z.cd = performance.now() + 2500; car.x = q[0] + 45; car.y = q[1] + 45; car.z = q[2] + 1; foot.vz = 0; camAng = car.angle; updateCamera(0, true); showMsg(t(q === Z.liftUp ? 'ncLiftUp' : 'ncLiftDown'), 2500); };
         if (at(Z.liftDown)) go(Z.liftDown, Z.liftUp); else if (at(Z.liftUp)) go(Z.liftUp, Z.liftDown);
       };
+      // 5) ТРАМПЛИН НА СКЛОНЕ ГЛАВНОГО ХОЛМА: разгоняешься с горы — и летишь над городом
+      { const [hx, hy, hr] = NC_HILLS[0], kx = hx, ky = hy + hr * .78, kh = terrainH(kx, ky);
+        const R2 = { kick: true, base: kh, cx: kx, cy: ky, d: 0, ux: 0, uy: 1, L: 160, H: 60, Wd: 180, vzCap: 380, minVz: 260, boost: 820 }; RAMPS.push(R2);
+        const kg = new THREE.Group(); kg.position.set(kx, kh, ky); kg.rotation.y = -Math.PI / 2; scene.add(kg);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(160, 60), 6, 180), M3('#e53935')); m.position.y = 30; m.rotation.z = Math.atan2(60, 160); m.castShadow = true; kg.add(m);
+        for (let k = 0; k < 9; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(6, 40, 6), M3(k % 2 ? '#fafafa' : '#e53935')); const yy = hy + (hr * .78 - 220) * k / 8, xx = kx; f.position.set(xx - 110, terrainH(xx - 110, yy) + 20, yy); scene.add(f); const f2 = f.clone(); f2.position.x = xx + 110; f2.position.y = terrainH(xx + 110, yy) + 20; scene.add(f2); }   // флажки вдоль спуска
+        NC_SIGHTS.ski = [kx, ky, kh + 60]; }
+      // 6) АРКИ РАЙОНОВ: над главной улицей каждого района — ворота с названием, у каждого района свой стиль
+      { const ST = { asia: ['#c62828', '#ffd54f'], india: ['#ef6c00', '#fff3e0'], arab: ['#00897b', '#ffe082'], latam: ['#8e24aa', '#ffeb3b'], africa: ['#546e7a', '#ff5252'], east: ['#5d4037', '#eceff1'], west: ['#37474f', '#ffffff'] };
+        for (const D of DISTRICTS) {
+          const x = Math.round(D.x / 1200) * 1200, y = Math.round(D.y / 1200) * 1200 - 600, h = terrainH(x, y);   // посередине квартала, над вертикальной улицей
+          if (ncLand(x, y) < .6) continue;
+          const [c1, c2] = D.name === 'Японский квартал' ? ['#b71c1c', '#212121'] : D.name === 'Холмы миллионеров' || D.name === 'Деловой квартал' ? ['#cfd8dc', '#ffd54f'] : ST[D.region] || ST.west;
+          for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(18, 120, 18), M3(c1)); p.position.set(x + sx * 230, h + 60, y); p.castShadow = true; scene.add(p); outerObs.push({ x: x + sx * 230 - 9, y: y - 9, w: 18, h: 18, top: h + 120, bot: h - 5 }); }
+          const bm = new THREE.Mesh(new THREE.BoxGeometry(520, 18, 22), M3(c1)); bm.position.set(x, h + 126, y); scene.add(bm);
+          if (D.region === 'asia') { const rf = new THREE.Mesh(new THREE.BoxGeometry(580, 8, 30), M3(c2)); rf.position.set(x, h + 140, y); scene.add(rf); }
+          const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const q = c.getContext('2d'); q.fillStyle = c1; q.fillRect(0, 0, 1024, 128); q.fillStyle = c2; q.font = 'bold 72px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(D.ico + ' ' + D.name.toUpperCase(), 512, 68);
+          const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+          for (const sz of [-1, 1]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(440, 55), new THREE.MeshBasicMaterial({ map: tx })); sg.position.set(x, h + 100, y + sz * 12); if (sz < 0) sg.rotation.y = Math.PI; scene.add(sg); }
+        } }
       NC_SIGHTS.park = NC_ZONES.park; NC_SIGHTS.sky = NC_ZONES.sky; NC_SIGHTS.bridge = NC_ZONES.bridge;
     }
     // ---------- 24 спрятанные звезды каскадёра: на крышах, вершинах, мостах и в районах ----------
@@ -14532,6 +14552,7 @@ vec3 cwarp( vec3 p ) {
       pts.push([Z.sky.top[0] + 100, Z.sky.top[1] - 100, Z.sky.top[2] + 14]);    // крыша небоскрёба
       pts.push([Z.bridge.top[0], Z.bridge.top[1], Z.bridge.top[2] + 14]);       // середина моста
       if (S.wheel && S.wheel.top) pts.push([S.wheel.top[0], S.wheel.top[1], S.wheel.top[2] + 14]);   // конец пирса
+      if (S.ski) pts.push([S.ski[0], S.ski[1] + 900, S.ski[2] + 160]);     // высоко в воздухе после трамплина на холме
       if (S.sign) pts.push([S.sign[0] + 900, S.sign[1] + 60, terrainH(S.sign[0] + 900, S.sign[1] + 60) + 14]);   // у надписи на холмах
       for (const D of DISTRICTS) { const x = Math.round(D.x / 1200) * 1200, y = Math.round(D.y / 1200) * 1200; pts.push([x, y, terrainH(x, y) + 14]); }   // перекрёсток в каждом районе
       const tex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.font = '110px "Segoe UI Emoji","Apple Color Emoji",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🌟', 64, 70); return new THREE.CanvasTexture(c); })();
