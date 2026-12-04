@@ -11194,18 +11194,29 @@ vec3 cwarp( vec3 p ) {
     const u = Math.max(0, Math.min(1, (k - .12) / .8));                    // первые ~50 секунд зона стоит, потом сужается, в конце — самая маленькая
     return Z[0] + (Z[1] - Z[0]) * u;
   };
-  const zoneTex = (() => {
+  // серая кирпичная стена зоны
+  const brickTex = () => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
-    const gr = g.createLinearGradient(0, 256, 0, 0); gr.addColorStop(0, 'rgba(255,40,40,.85)'); gr.addColorStop(.35, 'rgba(255,80,40,.45)'); gr.addColorStop(1, 'rgba(255,80,40,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
-    g.globalAlpha = .35; g.fillStyle = '#ffd54f'; for (let i = -4; i < 8; i++) { g.beginPath(); g.moveTo(i * 48, 256); g.lineTo(i * 48 + 24, 256); g.lineTo(i * 48 + 120, 150); g.lineTo(i * 48 + 96, 150); g.fill(); }
-    const tx = new THREE.CanvasTexture(c); tx.wrapS = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; return tx;
-  })();
-  const zoneMat = new THREE.MeshBasicMaterial({ map: zoneTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false });
-  const zoneWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1600, 128, 1, true), zoneMat);
-  zoneWall.position.set(ZONE_C[0], 750, ZONE_C[1]); zoneWall.visible = false; zoneWall.renderOrder = 3; scene.add(zoneWall);
-  const damWall = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1600), zoneMat);   // стена на дамбе: на материк во время абьюза не уехать
-  damWall.rotation.y = Math.PI / 2; damWall.position.set(WORLD + 6150, 750, -900); damWall.visible = false; scene.add(damWall);
+    g.fillStyle = '#6f7275'; g.fillRect(0, 0, 256, 256);                     // раствор между кирпичами
+    const rows = 8, bh = 256 / rows, bw = 64;
+    for (let r = 0; r < rows; r++) for (let k = -1; k < 5; k++) {
+      const x = k * bw + (r % 2 ? bw / 2 : 0), y = r * bh, v = 140 + Math.floor(Math.random() * 40);
+      g.fillStyle = `rgb(${v},${v + 2},${v + 4})`; g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      for (let q = 0; q < 26; q++) { const sh = Math.random() < .5 ? 'rgba(0,0,0,.10)' : 'rgba(255,255,255,.08)'; g.fillStyle = sh; g.fillRect(x + 3 + Math.random() * (bw - 8), y + 3 + Math.random() * (bh - 8), 2 + Math.random() * 3, 2 + Math.random() * 2); }   // шероховатость
+      g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x + 3, y + 3, bw - 6, 2);          // светлая грань сверху
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x + 3, y + bh - 5, bw - 6, 2);           // тень снизу
+    }
+    const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; return tx;
+  };
+  const ZW_H = 240, zoneTex = brickTex(), damTex = brickTex();
+  zoneTex.repeat.set(10, ZW_H / 128); damTex.repeat.set(1100 / 128, ZW_H / 128);
+  const zoneMat = new THREE.MeshStandardMaterial({ map: zoneTex, roughness: .95, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: zoneTex, emissiveIntensity: .35 });   // светло-серая, видна и в тени
+  const zoneWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, ZW_H, 160, 1, true), zoneMat);
+  zoneWall.position.set(ZONE_C[0], ZW_H / 2 - 2, ZONE_C[1]); zoneWall.visible = false; zoneWall.castShadow = zoneWall.receiveShadow = true; scene.add(zoneWall);
+  const zoneTop = new THREE.Mesh(new THREE.TorusGeometry(1, .004, 4, 160).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#55595d', roughness: .9 }));   // тёмный край сверху
+  zoneTop.position.set(ZONE_C[0], ZW_H, ZONE_C[1]); zoneTop.visible = false; scene.add(zoneTop);
+  const damWall = new THREE.Mesh(new THREE.BoxGeometry(24, ZW_H, 1100), [new THREE.MeshStandardMaterial({ map: damTex, roughness: .95 }), new THREE.MeshStandardMaterial({ map: damTex, roughness: .95 }), new THREE.MeshStandardMaterial({ color: '#55595d' }), new THREE.MeshStandardMaterial({ color: '#55595d' }), new THREE.MeshStandardMaterial({ map: damTex, roughness: .95 }), new THREE.MeshStandardMaterial({ map: damTex, roughness: .95 })]);   // стена на дамбе: на материк во время абьюза не уехать
+  damWall.position.set(WORLD + 6150, ZW_H / 2 + 20, -900); damWall.visible = false; damWall.castShadow = true; scene.add(damWall);
   const zn = { last: null, msgT: 0, ph: 0, t0: performance.now() };
   // демо по ссылке ?abdemo — посмотреть сужающуюся зону одному, у себя на устройстве: без монет, без наград, в 3 раза быстрее
   { let demo = false; try { demo = new URLSearchParams(location.search).has('abdemo'); } catch (e) {}
@@ -11226,10 +11237,10 @@ vec3 cwarp( vec3 p ) {
   const zoneMsg = k => { if (performance.now() > zn.msgT) { zn.msgT = performance.now() + 2500; showMsg(t(k), 2400); } };
   window.__zoneFrame = () => {
     const on = !!pv.bid, ph = on ? pv.phase : 0, me = myKey(), alive = !!pv.alive.get(me);
-    zoneWall.visible = on && ph >= 2; damWall.visible = on && ph === 1;
-    if (zoneWall.visible) { const zr = zoneR(ph); zoneWall.scale.set(zr, 1, zr);
+    zoneWall.visible = zoneTop.visible = on && ph >= 2; damWall.visible = on && ph === 1;
+    if (zoneWall.visible) { const zr = zoneR(ph); zoneWall.scale.set(zr, 1, zr); zoneTop.scale.set(zr, zr, zr); zoneTex.repeat.x = Math.max(4, Math.round(2 * Math.PI * zr / 128));   // кирпичи не растягиваются, когда стена сужается
       if (zr < (zn.lastR || 1e9) - 1 && !zn.shrinkSaid) { zn.shrinkSaid = true; showMsg(t('znShrink'), 3500); }   // зона начала сужаться
-      zn.lastR = zr; zoneTex.offset.x = (performance.now() / 9000) % 1; }
+      zn.lastR = zr; }
     if (ph !== zn.ph) {                                              // начался новый период
       zn.ph = ph;
       if (ph === 1 && inWM(car.x, car.y)) { goHome(); setTimeout(() => showMsg(t('znIsle'), 4000), 6500); }
