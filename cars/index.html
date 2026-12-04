@@ -11179,9 +11179,9 @@ vec3 cwarp( vec3 p ) {
   // ================== Админ-абьюз только на островах: период 1 — наш + Таинственный остров, периоды 2 и 3 — зона со стеной ==================
   Object.entries({
     ru: { znIsle: '🏝 Админ-абьюз идёт на острове — тебя перенесло домой!', znLeave: '🧱 Во время админ-абьюза с острова не уйти!', znWall: '🧱 Стена зоны! Дальше нельзя.',
-      zn2: '🧱 Период 2: стены вокруг центра города. Скоро зона начнёт сужаться!', zn3: '🧱 Период 3: зона снова большая, но тоже будет сужаться. Командный бой!', znShrink: '⚠️ Зона сужается! Держись ближе к центру!', znIn: '🧱 Тебя перенесло внутрь зоны' },
+      zn2: '🧱 Период 2: стены вокруг центра города. Скоро зона начнёт сужаться!', zn3: '🧱 Период 3: зона снова большая, но тоже будет сужаться. Командный бой!', znShrink: '⚠️ Зона сужается! Держись ближе к центру!', znDemo: '👀 ДЕМО админ-абьюза: только у тебя, без наград, время идёт в 3 раза быстрее', znIn: '🧱 Тебя перенесло внутрь зоны' },
     en: { znIsle: '🏝 Admin abuse is on the island — you were moved home!', znLeave: '🧱 You cannot leave the island during admin abuse!', znWall: '🧱 Zone wall! You cannot go further.',
-      zn2: '🧱 Period 2: walls around the city center. The zone will start shrinking soon!', zn3: '🧱 Period 3: the zone is big again, but it will shrink too. Team fight!', znShrink: '⚠️ The zone is shrinking! Stay close to the center!', znIn: '🧱 You were moved inside the zone' },
+      zn2: '🧱 Period 2: walls around the city center. The zone will start shrinking soon!', zn3: '🧱 Period 3: the zone is big again, but it will shrink too. Team fight!', znShrink: '⚠️ The zone is shrinking! Stay close to the center!', znDemo: '👀 Admin abuse DEMO: only on your device, no rewards, time runs 3× faster', znIn: '🧱 You were moved inside the zone' },
     uk: { znIsle: '🏝 Адмін-абʼюз іде на острові — тебе перенесло додому!', znLeave: '🧱 Під час адмін-абʼюзу з острова не піти!', znWall: '🧱 Стіна зони! Далі не можна.',
       zn2: '🧱 Зона стала маленькою — стіни навколо центру міста. Знайди ворогів!', zn3: '🧱 Зона стала більшою — стіни відсунулися. Командний бій!', znIn: '🧱 Тебе перенесло всередину зони' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
@@ -11207,6 +11207,12 @@ vec3 cwarp( vec3 p ) {
   const damWall = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1600), zoneMat);   // стена на дамбе: на материк во время абьюза не уехать
   damWall.rotation.y = Math.PI / 2; damWall.position.set(WORLD + 6150, 750, -900); damWall.visible = false; scene.add(damWall);
   const zn = { last: null, msgT: 0, ph: 0, t0: performance.now() };
+  // демо по ссылке ?abdemo — посмотреть сужающуюся зону одному, у себя на устройстве: без монет, без наград, в 3 раза быстрее
+  { let demo = false; try { demo = new URLSearchParams(location.search).has('abdemo'); } catch (e) {}
+    if (demo) { let on = false; setInterval(() => {
+      if (!on && window.__started && !ab.id) { on = true; abStart('demo-' + Math.random().toString(36).slice(2, 8), [], AB_DUR * 2 / 3 - 1000); ab.demo = true; setTimeout(() => showMsg(t('znDemo'), 6000), 7000); }
+      else if (on && ab.demo && ab.id) ab.end -= 500;                        // время идёт втрое быстрее
+    }, 250); } }
   window.__zone = () => pv.bid && pv.phase >= 2 ? { x: ZONE_C[0], y: ZONE_C[1], r: zoneR(pv.phase) } : null;
   function zoneSpot(R) {                                          // перекрёсток внутри зоны — там точно дорога, а не дом
     const L = []; for (let i = 0; i <= NB; i++) for (let j = 0; j <= NB; j++) { const x = nodeC(i), y = nodeC(j); if (Math.hypot(x - ZONE_C[0], y - ZONE_C[1]) < R * .75) L.push([x, y]); }
