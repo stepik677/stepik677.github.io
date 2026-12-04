@@ -11179,13 +11179,21 @@ vec3 cwarp( vec3 p ) {
   // ================== Админ-абьюз только на островах: период 1 — наш + Таинственный остров, периоды 2 и 3 — зона со стеной ==================
   Object.entries({
     ru: { znIsle: '🏝 Админ-абьюз идёт на острове — тебя перенесло домой!', znLeave: '🧱 Во время админ-абьюза с острова не уйти!', znWall: '🧱 Стена зоны! Дальше нельзя.',
-      zn2: '🧱 Зона стала маленькой — стены вокруг центра города. Найди врагов!', zn3: '🧱 Зона стала больше — стены отодвинулись. Командный бой!', znIn: '🧱 Тебя перенесло внутрь зоны' },
+      zn2: '🧱 Период 2: стены вокруг центра города. Скоро зона начнёт сужаться!', zn3: '🧱 Период 3: зона снова большая, но тоже будет сужаться. Командный бой!', znShrink: '⚠️ Зона сужается! Держись ближе к центру!', znIn: '🧱 Тебя перенесло внутрь зоны' },
     en: { znIsle: '🏝 Admin abuse is on the island — you were moved home!', znLeave: '🧱 You cannot leave the island during admin abuse!', znWall: '🧱 Zone wall! You cannot go further.',
-      zn2: '🧱 The zone is small now — walls around the city center. Find your enemies!', zn3: '🧱 The zone got bigger — the walls moved out. Team fight!', znIn: '🧱 You were moved inside the zone' },
+      zn2: '🧱 Period 2: walls around the city center. The zone will start shrinking soon!', zn3: '🧱 Period 3: the zone is big again, but it will shrink too. Team fight!', znShrink: '⚠️ The zone is shrinking! Stay close to the center!', znIn: '🧱 You were moved inside the zone' },
     uk: { znIsle: '🏝 Адмін-абʼюз іде на острові — тебе перенесло додому!', znLeave: '🧱 Під час адмін-абʼюзу з острова не піти!', znWall: '🧱 Стіна зони! Далі не можна.',
       zn2: '🧱 Зона стала маленькою — стіни навколо центру міста. Знайди ворогів!', zn3: '🧱 Зона стала більшою — стіни відсунулися. Командний бій!', znIn: '🧱 Тебе перенесло всередину зони' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   const ZONE_C = [WORLD / 2, WORLD / 2], ZONE_R = [0, 0, 1000, 1900];      // период 2 — маленькая арена, период 3 — побольше
+  // как в Brawl Stars: зона сначала большая, потом постепенно сужается до маленькой
+  const ZONE_SHRINK = [null, null, [3000, 450], [4200, 700]];               // [в начале периода, в конце]
+  const zoneR = ph => {
+    const Z = ZONE_SHRINK[ph]; if (!Z) return 0;
+    const elapsed = AB_DUR - Math.max(0, ab.end - performance.now()), k = (elapsed - (ph - 1) * PV_PERIOD) / PV_PERIOD;   // 0 — начало периода, 1 — конец
+    const u = Math.max(0, Math.min(1, (k - .12) / .8));                    // первые ~50 секунд зона стоит, потом сужается, в конце — самая маленькая
+    return Z[0] + (Z[1] - Z[0]) * u;
+  };
   const zoneTex = (() => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
     const gr = g.createLinearGradient(0, 256, 0, 0); gr.addColorStop(0, 'rgba(255,40,40,.85)'); gr.addColorStop(.35, 'rgba(255,80,40,.45)'); gr.addColorStop(1, 'rgba(255,80,40,0)');
@@ -11199,7 +11207,7 @@ vec3 cwarp( vec3 p ) {
   const damWall = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1600), zoneMat);   // стена на дамбе: на материк во время абьюза не уехать
   damWall.rotation.y = Math.PI / 2; damWall.position.set(WORLD + 6150, 750, -900); damWall.visible = false; scene.add(damWall);
   const zn = { last: null, msgT: 0, ph: 0, t0: performance.now() };
-  window.__zone = () => pv.bid && pv.phase >= 2 ? { x: ZONE_C[0], y: ZONE_C[1], r: ZONE_R[pv.phase] } : null;
+  window.__zone = () => pv.bid && pv.phase >= 2 ? { x: ZONE_C[0], y: ZONE_C[1], r: zoneR(pv.phase) } : null;
   function zoneSpot(R) {                                          // перекрёсток внутри зоны — там точно дорога, а не дом
     const L = []; for (let i = 0; i <= NB; i++) for (let j = 0; j <= NB; j++) { const x = nodeC(i), y = nodeC(j); if (Math.hypot(x - ZONE_C[0], y - ZONE_C[1]) < R * .75) L.push([x, y]); }
     return L.length ? L[Math.floor(Math.random() * L.length)] : ZONE_C;
@@ -11213,13 +11221,16 @@ vec3 cwarp( vec3 p ) {
   window.__zoneFrame = () => {
     const on = !!pv.bid, ph = on ? pv.phase : 0, me = myKey(), alive = !!pv.alive.get(me);
     zoneWall.visible = on && ph >= 2; damWall.visible = on && ph === 1;
-    if (zoneWall.visible) { zoneWall.scale.set(ZONE_R[ph], 1, ZONE_R[ph]); zoneTex.offset.x = (performance.now() / 9000) % 1; }
+    if (zoneWall.visible) { const zr = zoneR(ph); zoneWall.scale.set(zr, 1, zr);
+      if (zr < (zn.lastR || 1e9) - 1 && !zn.shrinkSaid) { zn.shrinkSaid = true; showMsg(t('znShrink'), 3500); }   // зона начала сужаться
+      zn.lastR = zr; zoneTex.offset.x = (performance.now() / 9000) % 1; }
     if (ph !== zn.ph) {                                              // начался новый период
       zn.ph = ph;
       if (ph === 1 && inWM(car.x, car.y)) { goHome(); setTimeout(() => showMsg(t('znIsle'), 4000), 6500); }
       if (ph >= 2) {
         setTimeout(() => showMsg(t(ph === 2 ? 'zn2' : 'zn3'), 4500), 6500);
-        if (alive && Math.hypot(car.x - ZONE_C[0], car.y - ZONE_C[1]) > ZONE_R[ph] - 30) { const p = zoneSpot(ZONE_R[ph]); zoneMove(p[0], p[1]); }
+        zn.shrinkSaid = false; zn.lastR = 0;
+        if (alive && Math.hypot(car.x - ZONE_C[0], car.y - ZONE_C[1]) > zoneR(ph) - 30) { const p = zoneSpot(zoneR(ph)); zoneMove(p[0], p[1]); }
       }
       zn.last = null;
     }
@@ -11231,8 +11242,8 @@ vec3 cwarp( vec3 p ) {
       return;
     }
     if (!alive) return;                                              // выбывшие смотрят, им можно куда угодно
-    const R = ZONE_R[ph] - 14, dx = car.x - ZONE_C[0], dy = car.y - ZONE_C[1], d = Math.hypot(dx, dy);
-    if (d > R + 400) { const p = zoneSpot(ZONE_R[ph]); zoneMove(p[0], p[1]); zoneMsg('znIn'); return; }   // телепорт/гибель снаружи — сразу внутрь
+    const R = zoneR(ph) - 14, dx = car.x - ZONE_C[0], dy = car.y - ZONE_C[1], d = Math.hypot(dx, dy);
+    if (d > R + 400) { const p = zoneSpot(zoneR(ph)); zoneMove(p[0], p[1]); zoneMsg('znIn'); return; }   // телепорт/гибель снаружи — сразу внутрь
     if (d > R) {
       const nx = dx / d, ny = dy / d, vn = car.vx * nx + car.vy * ny;
       car.x = ZONE_C[0] + nx * R; car.y = ZONE_C[1] + ny * R; if (vn > 0) { car.vx -= nx * vn * 1.4; car.vy -= ny * vn * 1.4; }
