@@ -13661,7 +13661,7 @@ vec3 cwarp( vec3 p ) {
         const t1 = new THREE.CanvasTexture(c), t2 = new THREE.CanvasTexture(m); t1.colorSpace = THREE.SRGBColorSpace; return [t1, t2];
       }
       const FAC = Object.fromEntries(Object.entries({ tower: [5, 16, false, true], block: [6, 8, true, false], low: [4, 2, true, false], house: [2, 1, true, false] }).map(([k, a]) => {
-        const [map, mask] = facTex(...a), mat = new THREE.MeshStandardMaterial({ map, roughness: k === 'tower' ? .3 : .85, metalness: k === 'tower' ? .35 : 0, emissive: '#ffd89a', emissiveMap: mask, emissiveIntensity: 0 });
+        const [map, mask] = facTex(...a), mat = new THREE.MeshStandardMaterial({ map, roughness: k === 'tower' ? .22 : k === 'block' ? .6 : .8, metalness: k === 'tower' ? .45 : k === 'block' ? .1 : 0, envMap: scene.userData.env || null, envMapIntensity: k === 'tower' ? 1 : .45, emissive: '#ffd89a', emissiveMap: mask, emissiveIntensity: 0 });   // стёкла небоскрёбов отражают небо
         mat.userData.glow = k === 'tower' ? 1.1 : .9; nightFacades.push(mat); return [k, mat];
       }));
       const facKind = p => p[6] === 1 ? 'tower' : p[6] === 2 ? 'house' : p[4] > 48 ? 'block' : 'low';
@@ -13790,6 +13790,12 @@ vec3 cwarp( vec3 p ) {
         }
       };
       window.__urbMap = (g, s) => { g.strokeStyle = '#6f757c'; g.lineWidth = Math.max(110, 1.5 / s); g.lineCap = 'butt'; g.beginPath(); for (const U of URB.values()) for (const l of U.lines) { const P = l.P; g.moveTo(P[0][0], P[0][1]); g.lineTo(P[P.length - 1][0], P[P.length - 1][1]); } g.stroke();  for (const U of URB.values()) for (const c of U.coins || []) if (!c.taken) { g.fillStyle = '#ffd54f'; g.strokeStyle = '#7a5600'; g.lineWidth = 1.5 / s; g.beginPath(); g.arc(c.x, c.y, Math.max(16, 4 / s), 0, 7); g.fill(); g.stroke(); } };
+      let OLD_RD = null;                                               // старые дороги острова (шоссе, серпантин, побережье, пустыня, деревня, дамба) — по клеткам 400
+      const oldRoadIn = (x0, y0, x1, y1) => {
+        if (!OLD_RD) { OLD_RD = new Set(); const add = P => { for (const q of P) OLD_RD.add(Math.floor(q[0] / 400) * 100003 + Math.floor(q[1] / 400)); }; add(RD_PTS); add(HW_PTS); for (const P of window.__ROADS || []) add(P); }
+        for (let a = Math.floor(x0 / 400); a <= Math.floor(x1 / 400); a++) for (let b = Math.floor(y0 / 400); b <= Math.floor(y1 / 400); b++) if (OLD_RD.has(a * 100003 + b)) return true;
+        return false;
+      };
       window.__urbanChunk = (ci, cj, x0, y0, CH, grp) => {
         const xa = x0 - CH / 2, xb = x0 + CH / 2, ya = y0 - CH / 2, yb = y0 + CH / 2;
         let sd = ((ci + 7919) * 104729 ^ (cj + 3571) * 7919) >>> 0 || 1; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
@@ -13799,7 +13805,7 @@ vec3 cwarp( vec3 p ) {
         if (r() < .3) { const tcx = (Math.floor(x0 / UG) + .5) * UG, tcy = (Math.floor(y0 / UG) + .5) * UG; if ([[0, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]].every(([a, b]) => urbanAt(tcx + a * UG, tcy + b * UG, terrainH(tcx + a * UG, tcy + b * UG)))) track = { cx: tcx, cy: tcy }; }
         const inTrack = (x, y) => track && Math.abs(x - track.cx) < UG * 1.5 + 30 && Math.abs(y - track.cy) < UG * 1.5 + 30;
         // улицы: сетка через всю страну, отрезки только там, где город
-        const RB = [[], [], []].map(() => ({ pos: [], uv: [], idx: [] })), DB = { pos: [], uv: [], idx: [] }, SWB = { pos: [], uv: [], idx: [] }, CUB = { pos: [], uv: [], idx: [] }, lamps = [], parked = [];
+        const streetTrees = [], RB = [[], [], []].map(() => ({ pos: [], uv: [], idx: [] })), DB = { pos: [], uv: [], idx: [] }, SWB = { pos: [], uv: [], idx: [] }, CUB = { pos: [], uv: [], idx: [] }, lamps = [], parked = [];
         const strip = (B, P, o1, y1, o2, y2, uS = 1) => { for (const sg of [1, -1]) { const base = B.pos.length / 3; let acc = 0; for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L * sg, ny = (b[0] - a[0]) / L * sg; if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); B.pos.push(P[i][0] + nx * o1, P[i][2] + y1, P[i][1] + ny * o1, P[i][0] + nx * o2, P[i][2] + y2, P[i][1] + ny * o2); B.uv.push(0, acc / 40 * uS, 1, acc / 40 * uS); if (i) { const k = base + i * 2; if (sg > 0) B.idx.push(k - 2, k, k - 1, k - 1, k, k + 1); else B.idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } } } };
         const ribbon = (B, P, w, yOff) => { const base = B.pos.length / 3; let acc = 0; for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); B.pos.push(P[i][0] + nx * w / 2, P[i][2] + yOff, P[i][1] + ny * w / 2, P[i][0] - nx * w / 2, P[i][2] + yOff, P[i][1] - ny * w / 2); B.uv.push(0, acc / 120, 1, acc / 120); if (i) { const k = base + i * 2; B.idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } } };
         for (const vert of [true, false]) for (let k = Math.ceil((vert ? xa : ya) / UG); k * UG < (vert ? xb : yb); k++) {
@@ -13813,6 +13819,7 @@ vec3 cwarp( vec3 p ) {
             for (let i = 0; i < run.length; i++) {                     // фонари и машины у обочины (не на перекрёстках)
               const q = run[i], along = vert ? q[1] : q[0], m2 = ((along % UG) + UG) % UG; if (m2 < RW2 + 40 || m2 > UG - RW2 - 40) continue;
               if (i % 5 === 0) { const sd2 = (i / 5) % 2 ? 1 : -1; lamps.push([vert ? q[0] + sd2 * (RW2 + 16) : q[0], vert ? q[1] : q[1] + sd2 * (RW2 + 16), q[2], sd2, vert]); }
+              if (i % 4 === 2 && wl) for (const sd2 of [-1, 1]) streetTrees.push(['tree', vert ? q[0] + sd2 * (RW2 + 40) : q[0], vert ? q[1] : q[1] + sd2 * (RW2 + 40), wmLat(q[1]) > 55 ? 0 : 1]);   // деревья вдоль тротуаров
               if (i % 2 === 0 && r() < .38) { const sd2 = r() < .5 ? 1 : -1; parked.push([vert ? q[0] + sd2 * (RW2 - 13) : q[0], vert ? q[1] : q[1] + sd2 * (RW2 - 13), q[2], vert, pk(r, wl === 2 ? ['#212121', '#fafafa', '#b0bec5', '#1a237e', '#b71c1c', '#ffd54f'] : wl ? ['#e53935', '#1e88e5', '#fafafa', '#90a4ae', '#43a047', '#fdd835'] : ['#8d6e63', '#90a4ae', '#a1887f', '#c5b89a', '#7b8b6f'])]); }
             } } run = []; };
           for (let t = (vert ? ya : xa); t <= (vert ? yb : xb) + .1; t += 60) { const x = vert ? c : t, y = vert ? t : c, h = terrainH(x, y); if (urbanAt(x, y, h) && !inTrack(x, y)) run.push([x, y, h]); else flush(); }
@@ -13826,6 +13833,7 @@ vec3 cwarp( vec3 p ) {
           const bx = (kx + .5) * UG, by = (ky + .5) * UG; if (bx < xa || bx >= xb || by < ya || by >= yb) continue;
           if (inTrack(bx, by)) continue;
           const h0 = terrainH(bx, by); if (!urbanAt(bx, by, h0)) continue;
+          if (oldW(bx, by) > .02 && oldRoadIn(bx - UG / 2 - 150, by - UG / 2 - 150, bx + UG / 2 + 150, by + UG / 2 + 150)) continue;   // квартал не ставим на старую дорогу
           const id = wmCountry(bx, by), nm = id ? WM.names[id - 1] : '', region = wmRegion(nm, wmLon(bx), wmLat(by)), wl = wmWealth(nm, region);
           if ((U.malls || 0) < 1 && r() < .14) {                       // магазины: можно зайти и купить еду, одежду, краску и оружие
             U.malls = (U.malls || 0) + 1; buildSpecial(acc, labels, sobs, 'mall', bx, by, region, nm, wl, r);
@@ -13912,6 +13920,7 @@ vec3 cwarp( vec3 p ) {
           plates.forEach(([x, y, c], i) => { const g0 = Math.min(terrainH(x - S2 / 2, y - S2 / 2), terrainH(x + S2 / 2, y + S2 / 2), terrainH(x, y), terrainH(x - S2 / 2, y + S2 / 2), terrainH(x + S2 / 2, y - S2 / 2)); m4.compose(v.set(x, g0 - 3, y), qq, sc.set(S2, 5.2, S2)); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(c)); });
           im.receiveShadow = true; grp.add(im); U.meshes.push(im);
         }
+        extras.push(...streetTrees);
         if (extras.length) {                                          // деревья, бассейны, рынки — пачками
           const m4 = new THREE.Matrix4(), col = new THREE.Color(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
           const T0 = extras.filter(e => e[0] === 'tree');
