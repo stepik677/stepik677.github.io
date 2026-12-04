@@ -10881,7 +10881,7 @@ vec3 cwarp( vec3 p ) {
       }
     }
     // 🕳 в секретных проходах: обе серебряные и одна бронзовая — в тайных комнатах (разных)
-    { const sp = SECRETS.filter(q => !q.gold); for (let k = 0; k < 3 && sp.length && out.length < n; k++) { const s = sp.splice(Math.floor(R() * sp.length), 1)[0]; out.push([Math.round(s.cx), Math.round(s.cy), Math.round(s.z + 14), out.length < gold + AB_MIX[1] ? 1 : 0]); } }
+    { const sp = SECRETS.filter(q => !q.gold); for (let k = 0; k < 99 && sp.length; k++) { const s = sp.splice(Math.floor(R() * sp.length), 1)[0]; out.push([Math.round(s.cx), Math.round(s.cy), Math.round(s.z + 14), out.length < gold + AB_MIX[1] ? 1 : 0]); } }
     // 🥈 и 🥉 — на главном острове: глухие дворы города, склоны горы, лес и поля за городом
     for (let tries = 0; out.length < n && tries < 30000; tries++) {
       const city = R() < .6;
@@ -10896,11 +10896,12 @@ vec3 cwarp( vec3 p ) {
       if (x > MZ.x0 - 120 && x < MZ.x1 + 120 && y > MZ.y0 - 120 && y < MZ.y1 + 120) continue;   // особняк Степана закрыт для всех
       if (inReserved(x, y, 30)) continue;
       const z0 = groundHeight(x, y, 0);
-      if (!free(x, y, z0) || (!anyCar && Math.hypot(x - car.x, y - car.y) < 500) || !far(x, y, 500)) continue;
+      if (!free(x, y, z0) || (!anyCar && Math.hypot(x - car.x, y - car.y) < 500) || !far(x, y, tries < 20000 ? 2600 : 900)) continue;   // разные части карты, не кучей
       out.push([Math.round(x), Math.round(y), Math.round(z0 + 14), out.length < gold + AB_MIX[1] ? 1 : 0]);
     }
     return out;
   }
+  window.__abOn = () => !!ab.id;
   function abClear() {
     for (const c of ab.coins) scene.remove(c.mesh);
     ab.coins = []; ab.id = null; ab.end = 0; ab.host = false; ab.auto = false;
@@ -10957,7 +10958,7 @@ vec3 cwarp( vec3 p ) {
     }
     if (ab.auto) { showMsg(t('abBusy'), 3500); return; }
     if (net.room || !net.mq.some(c => c.ok)) { showMsg(t('abOffline'), 3500); return; }
-    const pts = abusePlaces(AB_N);
+    const pts = abusePlaces(AB_N + SECRETS.length);
     if (!pts.length) return;
     abStart(Math.random().toString(36).slice(2, 10), pts, AB_DUR);
     ab.host = true; ab.lastBeat = performance.now();
@@ -14088,6 +14089,7 @@ vec3 cwarp( vec3 p ) {
       // машины с улиц стран можно угнать, как в нашем городе
       const WCOIN_BACK = 30 * 60 * 1000;                             // собранная монета в стране появится снова через 30 минут
       window.__wcoinCollect = () => {
+        if (window.__abOn?.()) return;                                   // во время админ-абьюза — только пиратские монеты
         const now = Date.now();
         for (const U of URB.values()) for (const c of U.coins || []) {
           if (c.taken || Math.abs(c.x - car.x) > 40 || Math.abs(c.y - car.y) > 40) continue;
@@ -14176,7 +14178,7 @@ vec3 cwarp( vec3 p ) {
       }
       function wtFrame(dt) {
         if (!URB.size) { while (WT.length) putModel(WT.pop()); return; }
-        { const tm = performance.now(); for (const U of URB.values()) for (const c of U.coins || []) if (!c.taken && Math.abs(c.x - car.x) < 2500 && Math.abs(c.y - car.y) < 2500) c.mesh.rotation.y = tm / 400 + c.ph; }
+        { const tm = performance.now(); for (const U of URB.values()) for (const c of U.coins || []) { c.mesh.visible = !c.taken && !window.__abOn?.(); if (c.mesh.visible && Math.abs(c.x - car.x) < 2500 && Math.abs(c.y - car.y) < 2500) c.mesh.rotation.y = tm / 400 + c.ph; } }
         // светофоры: переключаем лампы, когда меняется фаза
         const lk = lightSt(0) * 3 + lightSt(1);
         if (lk !== lightKey) {
