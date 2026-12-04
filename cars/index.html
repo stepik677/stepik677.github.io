@@ -1420,6 +1420,7 @@ vec3 cwarp( vec3 p ) {
     { const q = Math.hypot(x - (NCC[0] + 21000), y - (NCC[1] + 9000)) - 4200; if (q < dd) dd = q; }            // бухта на востоке
     return Math.max(0, Math.min(1, .5 + dd / 900));
   }
+  const FUNZ = { x: NCC[0] - 5200, y: NCC[1] + 2400, R: 2000, h: 20 };   // парк экстрима: ровная площадка, без домов
   const ncHill = (x, y) => { let h = 0; for (const [hx, hy, hr, hh] of NC_HILLS) { const d = Math.hypot(x - hx, y - hy) / hr; if (d < 1) h += hh * (.5 + .5 * Math.cos(d * Math.PI)); } return h; };
   // районы: у каждого свой стиль домов, богатство и машины
   const DISTRICT_TYPES = [
@@ -1468,6 +1469,7 @@ vec3 cwarp( vec3 p ) {
     }
     if (m >= .5) h += ncHill(x, y) * Math.min(1, (m - .5) * 2.5);
     for (const C of WM_CITIES) { if (Math.abs(x - C.x) > 1500 || Math.abs(y - C.y) > 1500) continue; const dd = Math.hypot(x - C.x, y - C.y); if (dd < 1500) { const q = dd < 1200 ? 1 : 1 - (dd - 1200) / 300; h = h * (1 - q) + C.h * q; } }
+    { const dd = Math.max(Math.abs(x - FUNZ.x), Math.abs(y - FUNZ.y)); if (dd < FUNZ.R + 700) { const q = dd < FUNZ.R + 250 ? 1 : 1 - (dd - FUNZ.R - 250) / 450; h = h * (1 - q) + FUNZ.h * q; } }
     for (const B of WM_BASES) { const dd = Math.max(Math.abs(x - B.x), Math.abs(y - B.y)); if (dd < B.R + 700) { const q = dd < B.R + 250 ? 1 : 1 - (dd - B.R - 250) / 450; h = h * (1 - q) + B.h * q; } }   // ровная площадка под город (и на берегу тоже)
     return h;
   }
@@ -1493,6 +1495,7 @@ vec3 cwarp( vec3 p ) {
   function urbanAt(x, y, h) {                                       // здесь стоят кварталы (вся суша страны, кроме гор, тундры и наших старых мест)
     if (h < 8 || h > 650 || oldW(x, y) > .25) return false;
     const lat = wmLat(y);
+    if (Math.abs(x - FUNZ.x) < FUNZ.R + 300 && Math.abs(y - FUNZ.y) < FUNZ.R + 300) return false;   // парк экстрима
     for (const B of WM_BASES) if (Math.abs(B.x - x) < B.R + 450 && Math.abs(B.y - y) < B.R + 450) return false;   // военная база
     for (const C of WM_CITIES) if (Math.abs(C.x - x) < 1700 && Math.abs(C.y - y) < 1700) return false;   // у знаменитых городов свой центр
     if (window.__roadNear?.(x, y)) return false;                   // междугородние дороги не застраиваем
@@ -1522,6 +1525,7 @@ vec3 cwarp( vec3 p ) {
     for (const C of tmp) { let hh = 0; for (let k = 0; k < 9; k++) hh = Math.max(hh, worldH(C.x + (k % 3 - 1) * 500, C.y + (Math.floor(k / 3) - 1) * 500)); C.h = Math.max(10, Math.min(hh, 420)); }
     WM_CITIES = tmp; }
   // ---------- военные базы: у стран с сильной армией; чем сильнее армия, тем больше баз и техники ----------
+  WM_BASES.push({ x: NCC[0] + 16000, y: NCC[1] - 6000, R: 1550, tier: 3, nm: 'Новый город', h: 30, id: 0 });   // военная база Нового города
   const WM_MIL = { 'United States of America': 3, 'Russia': 3, 'China': 3, 'India': 2, 'United Kingdom': 2, 'France': 2, 'South Korea': 2, 'Turkey': 2, 'Israel': 2, 'Pakistan': 2, 'Japan': 2,
     'Iran': 1, 'Egypt': 1, 'Brazil': 1, 'Germany': 1, 'Italy': 1, 'Ukraine': 1, 'Saudi Arabia': 1, 'Australia': 1, 'North Korea': 1, 'Indonesia': 1, 'Poland': 1, 'Spain': 1, 'Canada': 1, 'Mexico': 1, 'Argentina': 1 };
   {
@@ -5000,7 +5004,8 @@ vec3 cwarp( vec3 p ) {
   // ================== Игра ==================
   function resetCar() {
     setTimeout(() => { if (isBoatSpec(spec) && !car.onFoot) { Object.assign(car, { x: MARINA[0], y: MARINA[1], z: SEA, angle: Math.PI / 2, vx: 0, vy: 0 }); camAng = car.angle; } }, 0);
-    Object.assign(car, { x: T * 1.5, y: 3 * T, angle: Math.PI / 2, vx: 0, vy: 0, steer: 0, z: 0, vz: 0, air: false, ramp: null, stun: 0, loop: null });
+    const sx = Math.round((NCC[0] - 3600) / 1200) * 1200, sy = Math.round(NCC[1] / 1200) * 1200 + 500;   // игра начинается в Новом городе, рядом с парком экстрима
+    Object.assign(car, { x: sx + 40, y: sy, angle: -Math.PI / 2, vx: 0, vy: 0, steer: 0, z: terrainH(sx, sy), vz: 0, air: false, ramp: null, stun: 0, loop: null });
     Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
     camAng = car.angle;
     updateCamera(0, true);
@@ -14281,7 +14286,7 @@ vec3 cwarp( vec3 p ) {
     // ---------- анимация: только рядом с тобой ----------
     let snowT = 0;
     window.__worldFrame = (dt) => {
-      window.__basesFrame?.(dt);
+      window.__basesFrame?.(dt); window.__funFrame?.();
       { const W = window.__ncSights?.wheel; if (W && Math.abs(car.x - W.x) < 9000 && Math.abs(car.y - W.yy) < 9000) { const a0 = performance.now() / 1000 * .12; W.wheel.rotation.z = a0; for (const [cb, a] of W.cabs) cb.position.set(Math.cos(a + a0) * W.R, W.y + Math.sin(a + a0) * W.R - 16, W.z + 15); } }
       if (!inWM(car.x, car.y)) return;
       const id = wmCountry(car.x, car.y), nm = id ? WM.names[id - 1] : '';
@@ -14357,7 +14362,7 @@ vec3 cwarp( vec3 p ) {
     window.__worldLabels = (g, s, mapLabelFn) => {
       for (const D of DISTRICTS) mapLabelFn(g, s, D.ico + ' ' + D.name, D.x, D.y, 15, D.wl === 2 ? '#fff8e1' : D.wl ? '#e8f5d0' : '#ffccbc');
       mapLabelFn(g, s, '🏙 НОВЫЙ ГОРОД', NCC[0], NCC[1] - 33000, 26, '#ffffff');
-      { const S = window.__ncSights || {}; if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
+      { const S = window.__ncSights || {}; if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
       if (false && !CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
       if (CENT) for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
       for (const C of WM_CITIES) mapLabelFn(g, s, '● ' + C.name, C.x, C.y, 11, '#ffe082');
@@ -14400,6 +14405,64 @@ vec3 cwarp( vec3 p ) {
           outerObs.push({ x: x - 66, y: y - 66, w: 132, h: 132, top: h + 280, bot: h - 10 }); }
         NC_SIGHTS.port = [px, py]; }
     }
+    // ---------- ПАРК ЭКСТРИМА в Новом городе: мега-рампа, башня-лесенка, батуты, контейнеры-паркур, хафпайпы ----------
+    const FUN_PADS = [];
+    {
+      const F = FUNZ, g0 = F.h, X = F.x, Y = F.y, M3 = c => new THREE.MeshStandardMaterial({ color: c, roughness: .6, metalness: .2 });
+      const plank = (x0, x1, y, w, h0, h1, col, legs = true) => {          // наклонная или ровная доска вдоль X — на неё можно заехать или запрыгнуть
+        const L = x1 - x0, cx = (x0 + x1) / 2, sl = Math.hypot(L, h1 - h0);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(sl, 5, w), M3(col)); m.position.set(cx, g0 + (h0 + h1) / 2 - 2.5, y); m.rotation.z = Math.atan2(h1 - h0, L); m.castShadow = m.receiveShadow = true; scene.add(m);
+        if (legs) for (let s = 0; s <= 1.0001; s += .25) { const hh = h0 + (h1 - h0) * s; if (hh < 12) continue; for (const sz of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(5, hh, 5), M3('#607d8b')); p.position.set(x0 + L * s, g0 + hh / 2, y + sz * (w / 2 - 4)); scene.add(p); } }
+        PLATS.push({ cx, cy: y, ux: 1, uy: 0, L, Wd: w, h0: g0 + h0, h1: g0 + h1, bot: g0 + Math.min(h0, h1) - 6 });
+      };
+      const block = (x, y, w, d, h, col) => {                               // блок, на который можно запрыгнуть (сверху — площадка)
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M3(col)); m.position.set(x, g0 + h / 2, y); m.castShadow = m.receiveShadow = true; scene.add(m);
+        PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: w, Wd: d, h0: g0 + h, h1: g0 + h, bot: g0 + h - 6 });
+        outerObs.push({ x: x - w / 2, y: y - d / 2, w, h: d, top: g0 + h, bot: g0 - 10 });
+      };
+      // площадка-асфальт
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(F.R * 2, 2, F.R * 2), M3('#5f6368')); pad.position.set(X, g0 - .6, Y); pad.receiveShadow = true; scene.add(pad);
+      // 1) МЕГА-РАМПА: разгон, огромный трамплин на 260, провал, приземление
+      plank(X - 1650, X - 850, Y - 900, 140, 0, 260, '#e53935');
+      plank(X - 850, X - 650, Y - 900, 140, 260, 260, '#fdd835');
+      plank(X - 650, X - 560, Y - 900, 140, 260, 300, '#e53935', true);
+      plank(X - 120, X + 680, Y - 900, 160, 220, 0, '#1e88e5');
+      // 2) БАШНЯ-ЛЕСЕНКА: 12 площадок по кругу, каждая выше на 18 — запрыгивай; наверху батут
+      const TX = X + 900, TY = Y - 700;
+      { const col = new THREE.Mesh(new THREE.CylinderGeometry(22, 26, 240, 12), M3('#90a4ae')); col.position.set(TX, g0 + 120, TY); col.castShadow = true; scene.add(col); outerObs.push({ x: TX - 22, y: TY - 22, w: 44, h: 44, top: g0 + 240, bot: g0 - 10 }); }
+      for (let k = 0; k < 12; k++) { const a = k * .62, x = TX + Math.cos(a) * 70, y = TY + Math.sin(a) * 70; block(x, y, 46, 46, 16 + k * 18, ['#ff7043', '#ab47bc', '#26a69a', '#ffca28'][k % 4]); }
+      block(TX, TY, 70, 70, 238, '#ffd54f');                                 // вершина
+      FUN_PADS.push({ x: TX, y: TY, r: 26, top: g0 + 238, vz: 520 });         // батут на вершине башни
+      // 3) БАТУТЫ: на них подкидывает и людей, и машины
+      for (let k = 0; k < 6; k++) { const x = X - 300 + (k % 3) * 160, y = Y + 250 + Math.floor(k / 3) * 160; const t = new THREE.Mesh(new THREE.CylinderGeometry(55, 55, 6, 24), M3(k % 2 ? '#1e88e5' : '#43a047')); t.position.set(x, g0 + 3, y); scene.add(t); const ring = new THREE.Mesh(new THREE.TorusGeometry(55, 4, 8, 24).rotateX(Math.PI / 2), M3('#212121')); ring.position.set(x, g0 + 6, y); scene.add(ring);
+        PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: 100, Wd: 100, h0: g0 + 6, h1: g0 + 6, bot: g0 }); FUN_PADS.push({ x, y, r: 52, top: g0 + 6, vz: 360 + k * 25 }); }
+      // 4) КОНТЕЙНЕРЫ-ПАРКУР: лесенки из контейнеров, по крышам можно бегать и прыгать
+      const CC = ['#b71c1c', '#1565c0', '#2e7d32', '#ef6c00', '#6d4c41', '#00838f'];
+      for (let k = 0; k < 14; k++) { const row = Math.floor(k / 7), i = k % 7, h = 18 * (1 + ((i + row) % 4)); block(X + 300 + i * 110, Y + 300 + row * 200, 100, 42, h, CC[k % CC.length]); }
+      // 5) ХАФПАЙП и кикеры для трюков на машине и BMX
+      const kick = (cx, cy, ux, uy, L, H, W, col) => {
+        const R2 = { kick: true, curve: true, base: g0, cx, cy, d: 0, ux, uy, L, H, Wd: W, vzCap: 120 + H * 4, minVz: 100 + H * 2.5, boost: 520 + H * 4 }; RAMPS.push(R2);
+        const gq = new THREE.BufferGeometry(), x0 = -L / 2, x1 = L / 2, w = W / 2, v = [], N = 8;
+        for (let i = 0; i < N; i++) { const u0 = i / N, u1 = (i + 1) / N, a0 = x0 + L * u0, a1 = x0 + L * u1, h0 = H * u0 * u0, h1 = H * u1 * u1; v.push(a0, h0, -w, a1, h1, -w, a1, h1, w, a0, h0, -w, a1, h1, w, a0, h0, w, a1, 0, -w, a1, h1, -w, a1, 0, w, a1, h1, -w, a1, h1, w, a1, 0, w); }
+        gq.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); gq.computeVertexNormals();
+        const m = new THREE.Mesh(gq, new THREE.MeshStandardMaterial({ color: col, roughness: .5, side: THREE.DoubleSide })); m.position.set(cx, g0, cy); m.rotation.y = -Math.atan2(uy, ux); m.castShadow = m.receiveShadow = true; scene.add(m);
+      };
+      kick(X - 600, Y + 900, 1, 0, 160, 70, 220, '#8e24aa'); kick(X - 160, Y + 900, -1, 0, 160, 70, 220, '#8e24aa');   // хафпайп из двух половин
+      for (let k = 0; k < 4; k++) kick(X + 300 + k * 260, Y + 1000, 0, -1, 90 + k * 20, 30 + k * 14, 90, ['#fdd835', '#ff7043', '#e53935', '#c62828'][k]);
+      // вывеска
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const q = c.getContext('2d'); q.fillStyle = '#212121'; q.fillRect(0, 0, 1024, 160); q.fillStyle = '#ffd54f'; q.font = 'bold 96px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🤸 ПАРК ЭКСТРИМА', 512, 84);
+      const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const sg = new THREE.Mesh(new THREE.PlaneGeometry(520, 80), new THREE.MeshBasicMaterial({ map: tx, side: THREE.DoubleSide })); sg.position.set(X, g0 + 120, Y + F.R - 40); scene.add(sg);
+      for (const sx of [-240, 240]) { const p = new THREE.Mesh(new THREE.BoxGeometry(10, 120, 10), M3('#455a64')); p.position.set(X + sx, g0 + 60, Y + F.R - 40); scene.add(p); }
+      NC_SIGHTS.fun = [X, Y];
+    }
+    window.__funFrame = () => {                                             // батуты: подкидывает вверх
+      for (const P of FUN_PADS) {
+        if (Math.abs(car.x - P.x) > P.r || Math.abs(car.y - P.y) > P.r || Math.hypot(car.x - P.x, car.y - P.y) > P.r) continue;
+        const z = car.z || 0; if (z > P.top + 3) continue;
+        if (car.onFoot) { if (foot.vz <= 0) { foot.vz = P.vz; for (let k = 0; k < 8; k++) emit(car.x, P.top + 2, car.y, '#ffffff', 2, .4, (Math.random() - .5) * 60, 40, (Math.random() - .5) * 60, 10, .8); } }
+        else if (!car.air) { launch(P.vz * .8); }
+      }
+    };
     window.__ncSights = NC_SIGHTS;
     // сообщение при въезде в страну
     let lastCountry = null, lcT = 0;
