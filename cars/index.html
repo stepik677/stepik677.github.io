@@ -1406,7 +1406,44 @@ vec3 cwarp( vec3 p ) {
   const WMGRID = (() => { const g = new Uint8Array(WM.NX * WM.NY); WM.rows.split('|').forEach((row, j) => { let i = 0; for (const run of row.split(',')) { const [a, b] = run.split('.'); const id = parseInt(a, 36), n = parseInt(b, 36); g.fill(id, j * WM.NX + i, j * WM.NX + i + n); i += n; } }); return g; })();
   const wmLon = x => SPB[1] + (x - WM_AX) / WMDEG, wmLat = y => SPB[0] - (y - WM_AY) / WMDEG;
   const wmX = lon => WM_AX + (lon - SPB[1]) * WMDEG, wmY = lat => WM_AY + (SPB[0] - lat) * WMDEG;
-  const GX0 = wmX(-180), GX1 = wmX(180), GY0 = wmY(WM.LAT0), GY1 = wmY(WM.LAT1);   // границы всего мира
+  // ---------- НОВЫЙ ГОРОД вместо стран: огромный материк за дамбой, разделён на районы ----------
+  // форма как в GTA: неровный материк с полуостровами и бухтами; на западе срастается со старым городом, на севере — холмы
+  const NCC = [WORLD + 36000, 4000];                                // центр нового города
+  const ncR = th => 30000 + 5500 * Math.sin(2 * th + .7) + 4200 * Math.sin(3 * th + 2.1) + 2600 * Math.sin(5 * th + .4) + 1400 * Math.sin(8 * th + 1.7) + 700 * Math.sin(13 * th + .3);
+  const NC = { x0: NCC[0] - 42000, x1: NCC[0] + 42000, y0: NCC[1] - 42000, y1: NCC[1] + 42000 };
+  const NC_HILLS = [[NCC[0] + 3000, NCC[1] - 24000, 9000, 430], [NCC[0] + 19000, NCC[1] - 15000, 6500, 300], [NCC[0] - 10000, NCC[1] - 26000, 5000, 220]];   // холмы на севере
+  const GX0 = -30000, GX1 = NC.x1 + 6000, GY0 = Math.min(-26000, NC.y0 - 6000), GY1 = Math.max(WORLD + 24000, NC.y1 + 6000);   // границы всего мира
+  const keepSea = (x, y) => y > SHORE - 60 && y < SHORE + 3900 && x > -3700 && x < WORLD + 4300;   // залив у пляжа: лодки, причал, плавучая полоса
+  function ncLand(x, y) {                                           // 0 — море, 1 — суша
+    const dx = x - NCC[0], dy = y - NCC[1], th = Math.atan2(dy, dx), r = Math.hypot(dx, dy);
+    let dd = ncR(th) - r + 700 * Math.sin(x * .00041 + 1.1) * Math.cos(y * .00037);
+    { const wob2 = 1500 * Math.sin(y * .00023 + .5) + 1100 * Math.sin(x * .00029 + 2) + 600 * Math.sin((x - y) * .0007);   // вокруг старого города — тоже город (неровный край)
+      dd = Math.max(dd, Math.min(x + 25000, NCC[0] - x + 8000, y + 21000, WORLD + 19000 - y) + wob2); }
+    if (keepSea(x, y)) dd = Math.min(dd, -900);
+    { const q = Math.hypot(x - (NCC[0] + 21000), y - (NCC[1] + 9000)) - 4200; if (q < dd) dd = q; }            // бухта на востоке
+    return Math.max(0, Math.min(1, .5 + dd / 900));
+  }
+  const FUNZ = { x: NCC[0] - 5200, y: NCC[1] + 2400, R: 2000, h: 20 };   // парк экстрима: ровная площадка, без домов
+  const NC_ZONES = { park: { x: NCC[0] + 1500, y: NCC[1] - 2400, R: 420, h: 20 }, sky: { x: NCC[0] + 5500, y: NCC[1] - 5000, R: 360, h: 20 },
+    bridge: { y: Math.round((NCC[1] + 9000) / 1440) * 1440, x0: NCC[0] + 15200, x1: NCC[0] + 26800 } };
+  const NC_FLAT = [FUNZ, NC_ZONES.park, NC_ZONES.sky];                     // ровные площадки без домов и деревьев
+  const ncHill = (x, y) => { let h = 0; for (const [hx, hy, hr, hh] of NC_HILLS) { const d = Math.hypot(x - hx, y - hy) / hr; if (d < 1) h += hh * (.5 + .5 * Math.cos(d * Math.PI)); } return h; };
+  // районы: у каждого свой стиль домов, богатство и машины
+  const DISTRICT_TYPES = [
+    ['Даунтаун', '🏙', 'west', 2], ['Деловой квартал', '🏦', 'west', 2], ['Спальный район', '🏢', 'east', 1], ['Пригород', '🏡', 'west', 1],
+    ['Промзона', '🏭', 'east', 1], ['Гетто', '⚠️', 'africa', 0], ['Чайнатаун', '🏮', 'asia', 1], ['Маленькая Индия', '🛕', 'india', 0],
+    ['Восточный базар', '🕌', 'arab', 1], ['Латинский квартал', '💃', 'latam', 1], ['Старый город', '⛪', 'east', 1], ['Портовый район', '⚓', 'east', 0],
+    ['Холмы миллионеров', '💎', 'west', 2], ['Студенческий городок', '🎓', 'west', 1], ['Рабочий посёлок', '🔧', 'east', 0], ['Японский квартал', '⛩', 'asia', 2],
+    ['Северная гавань', '🛳', 'east', 1], ['Западные ранчо', '🤠', 'latam', 0], ['Озёрный район', '🦆', 'west', 2], ['Южный квартал', '🌴', 'latam', 1], ['Аэропорт-Сити', '✈️', 'west', 2], ['Лесопарк', '🌲', 'east', 1], ['Остров-Сити', '🏝', 'asia', 1]];
+  const DISTRICTS = (() => {
+    const at = { 'Даунтаун': [0, 0], 'Деловой квартал': [7, -6], 'Холмы миллионеров': [3, -21], 'Японский квартал': [18, -12], 'Спальный район': [-12, -6], 'Пригород': [-15, 9],
+      'Чайнатаун': [10, 6], 'Латинский квартал': [23, 2], 'Промзона': [-6, 15], 'Старый город': [-3, -11], 'Студенческий городок': [14, -24], 'Восточный базар': [3, 17],
+      'Гетто': [15, 19], 'Маленькая Индия': [27, 12], 'Портовый район': [5, 27], 'Рабочий посёлок': [-11, 24],
+      'Северная гавань': [-38, -17], 'Западные ранчо': [-64, -4], 'Озёрный район': [-62, 14], 'Южный квартал': [-42, 15], 'Аэропорт-Сити': [-24, -12], 'Лесопарк': [-24, 18], 'Остров-Сити': [-18, 16] };
+    const L = DISTRICT_TYPES.map(([name, ico, region, wl]) => ({ name, ico, region, wl, x: NCC[0] + at[name][0] * 1000, y: NCC[1] + at[name][1] * 1000 }));
+    for (const D of L) for (let k = 0; k < 40 && ncLand(D.x, D.y) < .6; k++) { D.x += (NCC[0] - D.x) * .08; D.y += (NCC[1] - D.y) * .08; }   // метка района — на суше
+    return L; })();
+  const districtAt = (x, y) => { let b = DISTRICTS[0], bd = 1e18; for (const D of DISTRICTS) { const d = (D.x - x) ** 2 + (D.y - y) ** 2; if (d < bd) { bd = d; b = D; } } return b; };
   function oldW(x, y) {                                            // 1 — здесь наш старый остров (Санкт-Петербург), 0 — карта мира
     const d = Math.max(-15500 - x, x - (WORLD + 5500), -10000 - y, y - (WORLD + 5650));
     let w = d <= 0 ? 1 : d >= 1500 ? 0 : 1 - sstep(0, 1500, d);
@@ -1416,15 +1453,15 @@ vec3 cwarp( vec3 p ) {
   }
   const inWM = (x, y) => oldW(x, y) < .5;
   function wmCell(i, j) { if (j < 0 || j >= WM.NY) return 0; i = ((i % WM.NX) + WM.NX) % WM.NX; return WMGRID[j * WM.NX + i]; }
-  const wmCountry = (x, y) => wmCell(Math.floor((wmLon(x) + 180) / WM.RES), Math.floor((WM.LAT0 - wmLat(y)) / WM.RES));
-  function wmLand(x, y) {                                         // 0 — море, 1 — суша (плавно между клетками)
+  WM.names = ['Новый город'];
+  const wmCountry = (x, y) => ncLand(x, y) > .5 ? 1 : 0;
+  function wmLand(x, y) { return ncLand(x, y); }
+  function wmLandOld(x, y) {
     const fx = (wmLon(x) + 180) / WM.RES - .5, fy = (WM.LAT0 - wmLat(y)) / WM.RES - .5, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
     const c = (a, b) => wmCell(a, b) ? 1 : 0;
     return (c(i, j) * (1 - u) + c(i + 1, j) * u) * (1 - v) + (c(i, j + 1) * (1 - u) + c(i + 1, j + 1) * u) * v;
   }
-  const WM_MOUNTS = [[74, 35, 95, 28, 420, 2.2], [80, 33, 98, 33, 240, 4], [-78, 8, -75, -15, 300, 1.5], [-75, -15, -70, -35, 340, 1.5], [-70, -35, -72, -52, 220, 1.3],
-    [-105, 35, -115, 48, 250, 2.5], [-115, 48, -132, 60, 230, 2.5], [6, 45.5, 15, 47, 220, 1], [40, 43.5, 48, 41.5, 200, .9], [59, 50, 61, 68, 110, 1.2], [-8, 31, 8, 35, 140, 1.2],
-    [38, 9, 39, 13, 150, 2.5], [45, 35, 56, 28, 140, 1.3], [70, 42, 88, 43, 220, 1.6], [146, -38, 152, -26, 110, 1.4], [8, 60, 18, 68, 140, 1.4], [-84, 34, -72, 43, 45, 1.3]];
+  const WM_MOUNTS = [];
   let WM_CITIES = [], WM_BASES = [];                               // WM_BASES — военные базы сильных армий                                              // заполняется ниже (нужны для ровных площадок под города)
   function worldH(x, y) {
     const m = wmLand(x, y);
@@ -1438,17 +1475,21 @@ vec3 cwarp( vec3 p ) {
       if (d2 < 9 * sg * sg) h += k * H * 2.6 * Math.exp(-d2 / (2 * sg * sg)) * (.75 + .25 * Math.sin(x * .013) * Math.cos(y * .011));
     }
     }
+    if (m >= .5) h += ncHill(x, y) * Math.min(1, (m - .5) * 2.5);
     for (const C of WM_CITIES) { if (Math.abs(x - C.x) > 1500 || Math.abs(y - C.y) > 1500) continue; const dd = Math.hypot(x - C.x, y - C.y); if (dd < 1500) { const q = dd < 1200 ? 1 : 1 - (dd - 1200) / 300; h = h * (1 - q) + C.h * q; } }
+    for (const Z of NC_FLAT) { const dd = Math.max(Math.abs(x - Z.x), Math.abs(y - Z.y)); if (dd < Z.R + 700) { const q = dd < Z.R + 250 ? 1 : 1 - (dd - Z.R - 250) / 450; h = h * (1 - q) + Z.h * q; } }
     for (const B of WM_BASES) { const dd = Math.max(Math.abs(x - B.x), Math.abs(y - B.y)); if (dd < B.R + 700) { const q = dd < B.R + 250 ? 1 : 1 - (dd - B.R - 250) / 450; h = h * (1 - q) + B.h * q; } }   // ровная площадка под город (и на берегу тоже)
     return h;
   }
   const WM_SNOWY = new Set(['Russia', 'Canada', 'Greenland', 'Iceland', 'Norway', 'Sweden', 'Finland', 'Antarctica']);
-  const WM_DESERT = [[-17, 15, 35, 31], [35, 14, 58, 31], [118, -31, 144, -19], [92, 38, 115, 46], [-118, 30, -108, 37], [54, 24, 70, 40], [12, -28, 22, -17], [-72, -27, -68, -18]];
+  const WM_DESERT = [];
   // ---------- страны: регион (какие дома) и богатство (какие машины) ----------
   const WM_RICH = new Set(['United States of America', 'Canada', 'United Kingdom', 'France', 'Germany', 'Italy', 'Spain', 'Portugal', 'Netherlands', 'Belgium', 'Luxembourg', 'Switzerland', 'Austria', 'Denmark', 'Norway', 'Sweden', 'Finland', 'Iceland', 'Ireland', 'Japan', 'South Korea', 'Australia', 'New Zealand', 'Israel', 'United Arab Emirates', 'Qatar', 'Kuwait', 'Saudi Arabia', 'Bahrain', 'Taiwan', 'Brunei', 'Oman']);
   const WM_POOR = new Set(['Afghanistan', 'Yemen', 'Haiti', 'Nepal', 'Bangladesh', 'Myanmar', 'Pakistan', 'Cambodia', 'Laos', 'Papua New Guinea', 'Tajikistan', 'Kyrgyzstan', 'North Korea', 'Bolivia', 'Honduras', 'Nicaragua', 'Guatemala', 'Syria', 'Iraq', 'Sudan', 'S. Sudan', 'Somalia', 'Mongolia']);
   const WM_AFRICA_OK = new Set(['South Africa', 'Botswana', 'Namibia', 'Gabon', 'Egypt', 'Morocco', 'Algeria', 'Tunisia', 'Libya']);
+  let _lastD = null;
   function wmRegion(nm, lon, lat) {
+    _lastD = districtAt(wmX(lon), wmY(lat)); return _lastD.region;
     if (['Russia', 'Ukraine', 'Belarus', 'Kazakhstan', 'Uzbekistan', 'Turkmenistan', 'Kyrgyzstan', 'Tajikistan', 'Moldova', 'Georgia', 'Armenia', 'Azerbaijan', 'Mongolia', 'Poland', 'Romania', 'Bulgaria', 'Serbia', 'Hungary', 'Slovakia', 'Czechia', 'Lithuania', 'Latvia', 'Estonia', 'Bosnia and Herz.', 'Macedonia', 'Albania', 'Montenegro', 'Croatia', 'Slovenia', 'Kosovo'].includes(nm)) return 'east';
     if (['India', 'Pakistan', 'Bangladesh', 'Nepal', 'Sri Lanka', 'Bhutan'].includes(nm)) return 'india';
     if (lon < -30) return lat > 33 || nm === 'United States of America' || nm === 'Canada' ? 'west' : 'latam';
@@ -1458,10 +1499,12 @@ vec3 cwarp( vec3 p ) {
     if (lon > 63) return 'asia';
     return 'west';
   }
-  function wmWealth(nm, region) { if (WM_RICH.has(nm)) return 2; if (WM_POOR.has(nm) || region === 'africa') return 0; return 1; }
+  function wmWealth(nm, region) { if (_lastD) return _lastD.wl; if (WM_RICH.has(nm)) return 2; if (WM_POOR.has(nm) || region === 'africa') return 0; return 1; }
   function urbanAt(x, y, h) {                                       // здесь стоят кварталы (вся суша страны, кроме гор, тундры и наших старых мест)
-    if (h < 8 || h > 650 || oldW(x, y) > .25) return false;
-    const lat = wmLat(y); if (lat > 68 || lat < -48) return false;
+    if (h < 8 || h > 650) return false;
+    if (oldW(x, y) > .25 && !(oldBaseH(x, y) < -6 && !keepSea(x, y))) return false;   // старые места не трогаем, а бывшее море застраиваем
+    const lat = wmLat(y);
+    for (const Z of NC_FLAT) if (Math.abs(x - Z.x) < Z.R + 300 && Math.abs(y - Z.y) < Z.R + 300) return false;   // парк экстрима, паркинг, небоскрёб
     for (const B of WM_BASES) if (Math.abs(B.x - x) < B.R + 450 && Math.abs(B.y - y) < B.R + 450) return false;   // военная база
     for (const C of WM_CITIES) if (Math.abs(C.x - x) < 1700 && Math.abs(C.y - y) < 1700) return false;   // у знаменитых городов свой центр
     if (window.__roadNear?.(x, y)) return false;                   // междугородние дороги не застраиваем
@@ -1472,7 +1515,7 @@ vec3 cwarp( vec3 p ) {
   function worldTint(x, y, h, n) {                                 // цвет земли материка: снег, пустыня, зелень разных оттенков и границы стран
     const id = wmCountry(x, y), lat = wmLat(y), lon = wmLon(x), nm = id ? WM.names[id - 1] : '';
     if (h < 7) return '#e3cf98';                                   // пляж
-    if (WM_SNOWY.has(nm) || lat > 62 || lat < -50 || h > 260) return n > .5 ? '#f4f6f8' : '#e6ebef';
+    if (h > 260) return n > .5 ? '#f4f6f8' : '#e6ebef';
     const b = wmCountry(x + 70, y), b2 = wmCountry(x, y + 70);
     if (id && ((b && b !== id) || (b2 && b2 !== id))) return '#8a7f63';   // граница страны
     if (WM_DESERT.some(([a, c, e, f]) => lon > a && lon < e && lat > c && lat < f)) return n > .5 ? '#dcc38a' : '#cfb47b';
@@ -1481,38 +1524,7 @@ vec3 cwarp( vec3 p ) {
   }
 
   // страны и их главные города: [флаг, название, тема жителей, [[город, широта, долгота, достопримечательность, модель], …]]
-  const WM_COUNTRIES = [
-    ['🇷🇺', 'Россия', 'snow', [['Москва', 55.75, 37.62, 'Собор Василия Блаженного', 'onion'], ['Новосибирск', 55.03, 82.92, 'Новосибирский оперный театр', 'domeGrey'], ['Казань', 55.79, 49.12, 'Мечеть Кул-Шариф', 'mosqueBlue']]],
-    ['🇺🇸', 'США', 'burger', [['Нью-Йорк', 40.71, -74.01, 'Статуя Свободы', 'liberty'], ['Лос-Анджелес', 34.05, -118.24, 'Надпись «Hollywood»', 'hollywood'], ['Сан-Франциско', 37.77, -122.42, 'Мост Золотые Ворота', 'goldenGate'], ['Вашингтон', 38.90, -77.04, 'Капитолий', 'capitol']]],
-    ['🇨🇦', 'Канада', 'hockey', [['Торонто', 43.65, -79.38, 'Си-Эн Тауэр', 'cnTower'], ['Монреаль', 45.50, -73.57, 'Собор Нотр-Дам', 'spiresBlue'], ['Ванкувер', 49.28, -123.12, 'Канада-плейс', 'opera']]],
-    ['🇲🇽', 'Мексика', 'dance', [['Мехико', 19.43, -99.13, 'Ангел Независимости', 'angel'], ['Гвадалахара', 20.67, -103.35, 'Кафедральный собор', 'spiresYellow']]],
-    ['🇧🇷', 'Бразилия', 'football', [['Рио-де-Жанейро', -22.91, -43.17, 'Статуя Христа-Искупителя', 'christ'], ['Сан-Паулу', -23.55, -46.63, 'Собор Се', 'spiresGrey'], ['Бразилиа', -15.79, -47.88, 'Кафедральный собор Бразилиа', 'crown']]],
-    ['🇦🇷', 'Аргентина', 'dance', [['Буэнос-Айрес', -34.60, -58.38, 'Обелиск', 'obelisk'], ['Кордова', -31.42, -64.18, 'Кафедральный собор', 'spiresYellow']]],
-    ['🇵🇪', 'Перу', 'llama', [['Лима', -12.05, -77.04, 'Кафедральный собор Лимы', 'spiresYellow'], ['Куско', -13.53, -71.97, 'Ворота к Мачу-Пикчу', 'machu']]],
-    ['🇬🇧', 'Великобритания', 'tea', [['Лондон', 51.51, -0.13, 'Биг-Бен', 'bigben'], ['Эдинбург', 55.95, -3.19, 'Эдинбургский замок', 'castleGrey']]],
-    ['🇫🇷', 'Франция', 'baguette', [['Париж', 48.86, 2.35, 'Эйфелева башня', 'eiffel'], ['Марсель', 43.30, 5.37, 'Нотр-Дам-де-ла-Гард', 'spiresGrey']]],
-    ['🇩🇪', 'Германия', 'pretzel', [['Берлин', 52.52, 13.40, 'Бранденбургские ворота', 'brandenburg'], ['Мюнхен', 48.14, 11.58, 'Новая ратуша', 'clockGrey']]],
-    ['🇪🇸', 'Испания', 'dance', [['Мадрид', 40.42, -3.70, 'Королевский дворец', 'palaceWhite'], ['Барселона', 41.39, 2.17, 'Саграда Фамилия', 'sagrada']]],
-    ['🇮🇹', 'Италия', 'pizza', [['Рим', 41.90, 12.50, 'Колизей', 'colosseum'], ['Милан', 45.46, 9.19, 'Миланский собор', 'spiresWhite']]],
-    ['🇬🇷', 'Греция', 'dance', [['Афины', 37.98, 23.73, 'Парфенон', 'parthenon'], ['Салоники', 40.64, 22.94, 'Белая башня', 'whiteTower']]],
-    ['🇹🇷', 'Турция', 'simit', [['Стамбул', 41.01, 28.98, 'Айя-София', 'ayasofia'], ['Анкара', 39.93, 32.86, 'Аныткабир', 'parthenon']]],
-    ['🇺🇦', 'Украина', 'dance', [['Киев', 50.45, 30.52, 'Киево-Печерская лавра', 'lavra'], ['Харьков', 49.99, 36.23, 'Госпром', 'gosprom']]],
-    ['🇪🇬', 'Египет', 'camel', [['Каир', 30.04, 31.24, 'Пирамиды Гизы', 'pyramids'], ['Александрия', 31.20, 29.92, 'Цитадель Кайтбей', 'castleSand']]],
-    ['🇿🇦', 'ЮАР', 'zebra', [['Кейптаун', -33.92, 18.42, 'Столовая гора', 'tableMountain'], ['Йоханнесбург', -26.20, 28.05, 'Башня Хиллброу', 'needleGrey']]],
-    ['🇰🇪', 'Кения', 'run', [['Найроби', -1.29, 36.82, 'Национальный парк Найроби', 'savanna'], ['Момбаса', -4.04, 39.67, 'Форт Иисуса', 'castleSand']]],
-    ['🇳🇬', 'Нигерия', 'football', [['Лагос', 6.52, 3.38, 'Национальный театр', 'domeGrey'], ['Абуджа', 9.08, 7.40, 'Национальная мечеть', 'mosqueGold']]],
-    ['🇸🇦', 'Саудовская Аравия', 'camel', [['Эр-Рияд', 24.71, 46.68, 'Кингдом-центр', 'kingdom'], ['Джидда', 21.49, 39.19, 'Фонтан короля Фахда', 'fountain']]],
-    ['🇦🇪', 'ОАЭ', 'falcon', [['Дубай', 25.20, 55.27, 'Бурдж-Халифа', 'burj'], ['Абу-Даби', 24.45, 54.38, 'Мечеть шейха Зайда', 'mosqueWhite']]],
-    ['🇮🇳', 'Индия', 'cricket', [['Дели', 28.61, 77.21, 'Ворота Индии', 'indiaGate'], ['Мумбаи', 19.08, 72.88, 'Вокзал Чхатрапати-Шиваджи', 'palaceSand'], ['Агра', 27.18, 78.04, 'Тадж-Махал', 'taj'], ['Бангалор', 12.97, 77.59, 'Бангалорский дворец', 'castleGrey']]],
-    ['🇨🇳', 'Китай', 'taichi', [['Пекин', 39.90, 116.40, 'Запретный город', 'forbidden'], ['Шанхай', 31.23, 121.47, 'Телебашня «Восточная жемчужина»', 'pearl'], ['Сиань', 34.34, 108.94, 'Терракотовая армия', 'terracotta'], ['Гуанчжоу', 23.13, 113.26, 'Телебашня «Кантон»', 'canton']]],
-    ['🇯🇵', 'Япония', 'yoga', [['Токио', 35.68, 139.69, 'Токийская башня', 'tokyoTower'], ['Киото', 35.01, 135.77, 'Кинкаку-дзи (Золотой павильон)', 'kinkaku'], ['Осака', 34.69, 135.50, 'Осакский замок', 'osaka']]],
-    ['🇰🇷', 'Южная Корея', 'dance', [['Сеул', 37.57, 126.98, 'Башня N Сеул', 'needleWhite'], ['Пусан', 35.18, 129.08, 'Храм Хэдон Ёнгунса', 'kinkaku']]],
-    ['🇹🇭', 'Таиланд', 'elephant', [['Бангкок', 13.76, 100.50, 'Ват Арун', 'watArun'], ['Пхукет', 7.88, 98.39, 'Большой Будда', 'buddha']]],
-    ['🇮🇩', 'Индонезия', 'football', [['Джакарта', -6.21, 106.85, 'Монумент Монас', 'monas'], ['Денпасар (Бали)', -8.65, 115.22, 'Храм Танах Лот', 'kinkaku']]],
-    ['🇰🇿', 'Казахстан', 'horse', [['Астана', 51.17, 71.45, 'Байтерек', 'baiterek'], ['Алматы', 43.24, 76.89, 'Каток Медеу', 'medeu']]],
-    ['🇦🇺', 'Австралия', 'snakes', [['Сидней', -33.87, 151.21, 'Сиднейский оперный театр', 'opera'], ['Мельбурн', -37.81, 144.96, 'Вокзал Флиндерс-стрит', 'palaceSand'], ['Перт', -31.95, 115.86, 'Кингс-парк', 'savanna']]],
-    ['🇳🇿', 'Новая Зеландия', 'sheep', [['Окленд', -36.85, 174.76, 'Скай-Тауэр', 'needleGrey'], ['Веллингтон', -41.29, 174.78, 'Канатная дорога', 'cable']]],
-  ];
+  const WM_COUNTRIES = [];                                           // страны удалены — теперь вместо них новый город
   WM_CITIES = WM_COUNTRIES.flatMap(([flag, cn, theme, list]) => list.map(([name, lat, lon, lm, model]) => ({ flag, cn, theme, name, lat, lon, lm, model, x: wmX(lon), y: wmY(lat) })));
   { const tmp = WM_CITIES; WM_CITIES = [];                         // соседние города раздвигаем, чтобы не налезали друг на друга
     for (let it = 0; it < 300; it++) for (let a = 0; a < tmp.length; a++) for (let b = a + 1; b < tmp.length; b++) {
@@ -1522,6 +1534,7 @@ vec3 cwarp( vec3 p ) {
     for (const C of tmp) { let hh = 0; for (let k = 0; k < 9; k++) hh = Math.max(hh, worldH(C.x + (k % 3 - 1) * 500, C.y + (Math.floor(k / 3) - 1) * 500)); C.h = Math.max(10, Math.min(hh, 420)); }
     WM_CITIES = tmp; }
   // ---------- военные базы: у стран с сильной армией; чем сильнее армия, тем больше баз и техники ----------
+  WM_BASES.push({ x: NCC[0] + 16000, y: NCC[1] - 6000, R: 1550, tier: 3, nm: 'Новый город', h: 30, id: 0 });   // военная база Нового города
   const WM_MIL = { 'United States of America': 3, 'Russia': 3, 'China': 3, 'India': 2, 'United Kingdom': 2, 'France': 2, 'South Korea': 2, 'Turkey': 2, 'Israel': 2, 'Pakistan': 2, 'Japan': 2,
     'Iran': 1, 'Egypt': 1, 'Brazil': 1, 'Germany': 1, 'Italy': 1, 'Ukraine': 1, 'Saudi Arabia': 1, 'Australia': 1, 'North Korea': 1, 'Indonesia': 1, 'Poland': 1, 'Spain': 1, 'Canada': 1, 'Mexico': 1, 'Argentina': 1 };
   {
@@ -1564,7 +1577,9 @@ vec3 cwarp( vec3 p ) {
   function baseH(x, y) {                                      // наш остров (Санкт-Петербург) внутри карты мира
     if (x > -300 && y > -300 && x < WORLD + 300 && y < WORLD + 300) return 0;
     const w = oldW(x, y);
-    let h = w >= 1 ? oldBaseH(x, y) : w <= 0 ? worldH(x, y) : oldBaseH(x, y) * w + worldH(x, y) * (1 - w);
+    let oh = w > 0 ? oldBaseH(x, y) : 0;
+    if (w > 0 && oh < 1 && !keepSea(x, y)) { const k = Math.max(0, Math.min(1, (3 - oh) / 15)); oh = oh * (1 - k) + Math.max(6, worldH(x, y)) * k; }   // море вокруг острова засыпано — там город
+    let h = w >= 1 ? oh : w <= 0 ? worldH(x, y) : oh * w + worldH(x, y) * (1 - w);
     if (x > WORLD + 600 && x < 24600 && Math.abs(y + 900) < 260) { const k = 1 - sstep(150, 260, Math.abs(y + 900)); h = h * (1 - k) + Math.max(h, 8) * k; }   // насыпь: дорога из Петербурга на большую землю
     return h;
   }
@@ -3694,15 +3709,38 @@ vec3 cwarp( vec3 p ) {
     };
     return DC_TX;
   }
+  // одинаковые машины строим один раз, дальше клонируем (геометрия общая, материалы краски, дисков, стёкол и фонарей — свои)
+  const DC_CACHE = new WeakMap();
   function buildDesignCar(spec) {
+    const key = [spec.police ? 'P' : '', spec.stripes || '', spec.accent || '', spec.top || '', spec.rims || '', spec.horseshoe ? 'H' : '', spec.roundTail ? 'R' : '', spec.wing ? 'W' : '', spec.bigWing ? 'B' : '', spec.spoiler ? 'S' : '', spec.scoop ? 'C' : '', spec.wheelR].join('|');
+    let per = DC_CACHE.get(spec.design); if (!per) DC_CACHE.set(spec.design, per = new Map());
+    let T = per.get(key);
+    if (!T) {
+      const m = buildDesignCar0({ ...spec, color: '#ffffff' }), paths = {};
+      const pathOf = o => { const p = []; while (o && o !== m.root) { p.unshift(o.parent.children.indexOf(o)); o = o.parent; } return p; };
+      for (const k of ['tg', 'body', 'inner', 'driver']) paths[k] = pathOf(m[k]);
+      paths.wheels = m.wheels.map(pathOf); paths.pivots = m.pivots.map(pathOf);
+      T = { m, paths }; per.set(key, T);
+    }
+    const M = T.m, root = M.root.clone(true), at = p => p.reduce((o, i) => o.children[i], root);
+    const own = new Map([[M.paint, M.paint.clone()], [M.hubMat, M.hubMat.clone()], [M.glass, M.glass.clone()], [M.tailMat, M.tailMat.clone()]]);
+    if (M.topM && M.topM !== M.paint) own.set(M.topM, M.topM.clone());
+    for (const L of M.lights || []) own.set(L, L.clone());
+    root.traverse(o => { if (o.material && own.has(o.material)) o.material = own.get(o.material); });
+    const paint = own.get(M.paint); paint.color.set(spec.color);
+    return { ...M, root, tg: at(T.paths.tg), body: at(T.paths.body), inner: at(T.paths.inner), driver: at(T.paths.driver), wheels: T.paths.wheels.map(at), pivots: T.paths.pivots.map(at),
+      paint, hubMat: own.get(M.hubMat), glass: own.get(M.glass), tailMat: own.get(M.tailMat), topM: own.get(M.topM) || paint, lights: M.lights ? M.lights.map(L => own.get(L)) : null, carSpec: spec, tuneG: null, tuneW: null, rainbow: null };
+  }
+  function buildDesignCar0(spec) {
+    const LOD = spec.lod || 0, L2 = LOD > 1;                                  // упрощённая модель для машин на дороге: меньше граней, без мелочей
     const D = spec.design, root = new THREE.Group(), tg = new THREE.Group(); tg.position.y = 10; root.add(tg);
     const inner = new THREE.Group(); inner.position.y = -10; tg.add(inner); const body = new THREE.Group(); inner.add(body);
     const env = scene.userData.env;
     const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: .18, roughness: .3, clearcoat: .8, clearcoatRoughness: .03, envMap: env, envMapIntensity: .55 });
-    const topM = spec.top ? new THREE.MeshPhysicalMaterial({ color: spec.top, metalness: .2, roughness: .25, clearcoat: 1, clearcoatRoughness: .03, envMap: env, envMapIntensity: .75 }) : paint;
+    const topM = spec.top || spec.accent ? new THREE.MeshPhysicalMaterial({ color: spec.top || spec.accent, metalness: .2, roughness: .25, clearcoat: 1, clearcoatRoughness: .03, envMap: env, envMapIntensity: .75 }) : paint;
     const dark = new THREE.MeshStandardMaterial({ color: '#111214', roughness: .55, metalness: .3 });
     const carbon = new THREE.MeshStandardMaterial({ color: '#1b1c1f', roughness: .35, metalness: .5, envMap: env });
-    const glass = new THREE.MeshStandardMaterial({ color: '#04070a', metalness: .35, roughness: .02, envMap: env, envMapIntensity: .9, transparent: true, opacity: .9, depthWrite: false, side: THREE.DoubleSide });
+    const glass = new THREE.MeshStandardMaterial({ color: D.auto ? '#0b1218' : '#04070a', metalness: .35, roughness: .02, envMap: env, envMapIntensity: .9, transparent: true, opacity: D.auto ? .8 : .9, depthWrite: false, side: THREE.DoubleSide });
     const chrome = new THREE.MeshStandardMaterial({ color: '#eceff1', metalness: 1, roughness: .08, envMap: env });
     const lensM = new THREE.MeshStandardMaterial({ color: '#dfe9f5', emissive: '#eaf2ff', emissiveIntensity: .7, metalness: .9, roughness: .05, envMap: env });
     const clearGlass = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: .2, roughness: 0, transparent: true, opacity: .22, envMap: env, envMapIntensity: 1.4, depthWrite: false });
@@ -3717,7 +3755,7 @@ vec3 cwarp( vec3 p ) {
     const surfY = (x, zf) => { const t = top(x), bl = belt(x); return bl + (t - bl) * Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, Math.abs(zf)), nT)), 1 / nT); };
     const mesh = (pos, idx, mat, par = body) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; par.add(m); return m; };
     // кузов: сечения-«суперэллипсы» от зада к носу, снизу вырезаны арки колёс
-    { const NX = 64, NA = 32, pos = [], idx = [];
+    { const NX = L2 ? 14 : LOD ? 26 : 64, NA = L2 ? 10 : LOD ? 16 : 32, pos = [], idx = [];
       for (let i = 0; i < NX; i++) {
         const u = i / (NX - 1), x = xr + (xf - xr) * (.5 - .5 * Math.cos(u * Math.PI)), w = hw(x), t = top(x), bl = belt(x), b = bot(x);
         for (let j = 0; j < NA; j++) { const th = j / NA * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), n = s > 0 ? nT : nB, cz = Math.sign(c) * Math.pow(Math.abs(c), 2 / n), sy = Math.sign(s) * Math.pow(Math.abs(s), 2 / n);
@@ -3725,23 +3763,30 @@ vec3 cwarp( vec3 p ) {
       }
       for (let i = 0; i < NX - 1; i++) for (let j = 0; j < NA; j++) { const a = i * NA + j, b2 = i * NA + (j + 1) % NA, c2 = a + NA, d2 = b2 + NA; idx.push(a, b2, c2, b2, d2, c2); }
       for (const [i, cx, flip] of [[0, xr, 1], [NX - 1, xf, 0]]) { const ci = pos.length / 3; pos.push(cx, (belt(cx) + bot(cx)) / 2 + .8, 0); for (let j = 0; j < NA; j++) { const a = i * NA + j, b2 = i * NA + (j + 1) % NA; flip ? idx.push(ci, b2, a) : idx.push(ci, a, b2); } }
+      for (let k = 0; k < idx.length; k += 3) { const q = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = q; }   // грани наружу (раньше кузов был вывернут и ближний бок не рисовался)
       mesh(pos, idx, paint);
     }
     // купол кабины: стекло, сверху — крыша цвета кузова (или тёмная)
     const [cx0, cx1] = [RX0, RX1], roofK = [...D.roof].reverse(), roofY = x => KI(roofK, x), rw = x => hw(x) * ((D.roofW || .74) + .08);
-    const canopy = (xa, xb, ta, tb, off, mat) => { const NX = 28, NA = 18, pos = [], idx = [], nC = D.nCab || 2.4;
+    const canopy = (xa, xb, ta, tb, off, mat) => { const thin = Math.abs(tb - ta) < 1.3, NX = LOD ? (thin || L2 ? 5 : 9) : 28, NA = LOD ? (thin ? 3 : L2 ? 5 : 9) : 18, pos = [], idx = [], nC = D.nCab || 2.4;
       for (let i = 0; i < NX; i++) { const x = xb + (xa - xb) * i / (NX - 1), w = rw(x) + off, base = surfY(x, Math.min(.97, w / hw(x))) - .5, ry = Math.max(base + .05, roofY(x)) + off;
-        for (let j = 0; j < NA; j++) { const th = ta + (tb - ta) * j / (NA - 1), c = Math.cos(th), s = Math.sin(th); pos.push(x, base + (ry - base) * Math.pow(Math.max(0, s), 2 / nC), w * Math.sign(c) * Math.pow(Math.abs(c), 2 / nC) * (1 - .18 * s)); } }
+        for (let j = 0; j < NA; j++) { const th = ta + (tb - ta) * j / (NA - 1), c = Math.cos(th), s = Math.sin(th); pos.push(x, base + (ry - base) * Math.pow(Math.max(0, s), 2 / nC), w * Math.sign(c) * Math.pow(Math.abs(c), 2 / nC) * (1 - (D.tumble ?? .18) * s)); } }
       for (let i = 0; i < NX - 1; i++) for (let j = 0; j < NA - 1; j++) { const a = i * NA + j; idx.push(a, a + NA, a + 1, a + 1, a + NA, a + NA + 1); }
       return mesh(pos, idx, mat); };
     canopy(cx0, cx1, 0, Math.PI, 0, glass);
     const ws = D.ws ?? 6, rs = D.rs ?? 3.5;                           // длина лобового и заднего стекла
     canopy(cx0 - .2, cx1 + .2, 0, .1, .05, dark); canopy(cx0 - .2, cx1 + .2, Math.PI - .1, Math.PI, .05, dark);   // чёрная окантовка окон
     canopy(cx0 - ws, cx1 + rs, Math.PI * .5 - 1.0, Math.PI * .5 + 1.0, .1, topM);   // крыша во всю ширину
-    for (const sg of [-1, 1]) { const th0 = sg > 0 ? .5 : Math.PI - .62, th1 = sg > 0 ? .62 : Math.PI - .5; canopy(cx0 - ws * .25, cx1 + rs * .3, th0, th1, .09, topM); }   // стойки над дверью
+    for (const sg of [-1, 1]) { const th0 = sg > 0 ? .5 : Math.PI - .62, th1 = sg > 0 ? .62 : Math.PI - .5; canopy(D.auto ? cx0 - .15 : cx0 - ws * .25, D.auto ? cx1 + .15 : cx1 + rs * .3, th0, th1, .09, topM); }   // стойки над дверью
+    if (D.auto) {
+      const side = (xa, xb, mat, a = .56) => { canopy(xa, xb, 0, a, .08, mat); canopy(xa, xb, Math.PI - a, Math.PI, .08, mat); };
+      for (const bx of D.bp || []) side(bx - .7, bx + .7, dark);                                // B-стойки (чёрные, как у настоящих машин)
+      if (D.cp) side(cx1 - .1, cx1 + rs + D.cp, topM, .6);                                       // широкая C-стойка — заднее боковое окно короче
+      canopy(cx0 - .05, cx0 - .7, Math.PI * .5 - 1.1, Math.PI * .5 + 1.1, .07, dark);             // уплотнитель у основания лобового стекла
+    }
     // салон: сиденья и руль видно сквозь стёкла
     const driver = new THREE.Group(); body.add(driver);
-    { const sx = (cx0 + cx1) / 2 + 1, by0 = belt(sx) - 3.6, seat = new THREE.MeshStandardMaterial({ color: D.seat || '#1a1a1a', roughness: .8 });
+    { const sx = (D.seatX ?? (cx0 + cx1) / 2 + 1), by0 = D.auto ? Math.max(belt(sx) - 3.6, Math.max(...D.roof.map(p => p[1])) - 11.5) : belt(sx) - 3.6, seat = new THREE.MeshStandardMaterial({ color: D.seat || '#1a1a1a', roughness: .8 });
       for (const z of [-3.6, 3.6]) { const st = new THREE.Mesh(new THREE.BoxGeometry(4, 1.2, 4.4), seat); st.position.set(sx - 1, by0, z); body.add(st); const bk = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5.5, 4.2), seat); bk.position.set(sx - 3.2, by0 + 2.8, z); bk.rotation.z = .25; body.add(bk); }
       const skin = new THREE.MeshStandardMaterial({ color: '#f1c27d', roughness: .7 }), shirt = new THREE.MeshStandardMaterial({ color: '#c62828', roughness: .8 }), hair = new THREE.MeshStandardMaterial({ color: '#3b2314', roughness: .9 });
       const add = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); driver.add(o); };
@@ -3758,6 +3803,16 @@ vec3 cwarp( vec3 p ) {
     const hx = xf - (D.headBack ?? 2.4), slope = Math.atan2(top(hx + .6) - top(hx - .6), 1.2);
     for (const sg of [-1, 1]) {
       const z = sg * hw(hx) * (D.headZ ?? .62), y = surfY(hx, z / hw(hx));
+      if (D.headFace) {                                                         // фара на передней стенке: корпус, светящаяся полоса, две линзы, стекло
+        const H = D.headFace[0], Wd = D.headFace[1], fy = D.headFace[2], fx = xf - .15, fz = sg * Math.min(hw(xf) * (D.headZ ?? .62), sideZ(xf - .6, fy) - Wd / 2 - .5);
+        const hg = new THREE.Group(); hg.position.set(fx, fy, fz); body.add(hg);
+        const pc = (g, m, px, py, pz) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); hg.add(o); return o; };
+        pc(new THREE.BoxGeometry(1.2, H + .3, Wd + .3), dark, -.35, 0, 0);
+        pc(new THREE.BoxGeometry(.3, H * .8, Wd * .92), chrome, .12, 0, 0);                                   // хромированный отражатель
+        pc(new THREE.BoxGeometry(.4, H * .16, Wd * .86), headMat, .3, H * .3, -sg * Wd * .03);                   // полоса ходовых огней
+        pc(new THREE.CylinderGeometry(H * .28, H * .28, .35, 16).rotateZ(Math.PI / 2), lensM, .3, -H * .1, sg * Wd * .2);   // линза
+        pc(new THREE.BoxGeometry(.2, H + .05, Wd + .05), clearGlass, .48, 0, 0);
+      } else
       { const hl = D.headL ?? 4.2, hwd = (D.headW ?? 2.6) * .7, ry = sg * (D.headYaw ?? .18);
         const hg = new THREE.Group(); hg.position.set(hx, y + .05, z); hg.rotation.set(0, ry, slope); body.add(hg);
         const pc = (g, m, px, py, pz) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); hg.add(o); return o; };
@@ -3767,11 +3822,14 @@ vec3 cwarp( vec3 p ) {
         pc(new THREE.BoxGeometry(hl * 1.04, .12, hwd * 1.06), clearGlass, 0, .2, 0); }                       // прозрачное стекло фары
       const tx = xr + .25, ty = D.tailY ?? belt(xr) + 1.2;
       if (spec.roundTail) for (const k of [0, 1]) at(new THREE.CylinderGeometry(1.3, 1.3, .8, 18).rotateZ(Math.PI / 2), tailMat, tx - .2, ty, sg * (hw(xr) * .55 + k * 2.9));
+      else if (D.auto) { const tl = hw(xr) * (D.tailLen ?? .3), th = D.tailH ?? 1.4, tz = sg * (hw(xr) * (D.tailZ ?? .62)), tx2 = xr + .15; at(new THREE.BoxGeometry(1, th + .4, tl + .4), dark, tx2 + .3, ty, tz); at(new THREE.BoxGeometry(.6, th, tl), tailMat, tx2 - .05, ty, tz); at(new THREE.BoxGeometry(.65, th * .25, tl * .5), clearGlass, tx2 - .08, ty - th * .2, tz - sg * tl * .2); }   // большие фонари на задней стенке
       else { const tl = hw(xr) * (D.tailLen ?? .62), th = D.tailH ?? .9; at(new THREE.BoxGeometry(.5, th + .6, tl + .6), dark, tx - .1, ty, sg * hw(xr) * (D.tailZ ?? .5)); at(new THREE.BoxGeometry(.6, th * .45, tl), tailMat, tx - .25, ty + th * .12, sg * hw(xr) * (D.tailZ ?? .5)); }
       // швы двери, ручка, чёрный порог
       { const dx0 = cx0 - ws * .35, dx1 = Math.max(cx1 + 3, dx0 - 13), zz = (x, y = belt(x)) => sg * (sideZ(x, y) + .03), yb = bot((dx0 + dx1) / 2) + .4;
-        for (const dx of [dx0, dx1]) at(new THREE.BoxGeometry(.18, 3.4, .12), dark, dx, belt(dx) - .3, zz(dx));
-        at(new THREE.BoxGeometry(1.8, .3, .25), D.handle === 'body' ? paint : chrome, dx1 + 2.6, belt(dx1) + .6, zz(dx1 + 2.6, belt(dx1) + .6));
+        const seams = D.doorX || [dx0, dx1], dh = D.doorH ?? 3.4;
+        for (const dx of seams) { const sy = belt(dx) - dh / 2 - .25; at(new THREE.BoxGeometry(.16, dh, .1), dark, dx, sy, zz(dx, sy)); }
+        for (let k = 1; k < (D.doorX ? seams.length : 2); k++) { const hx = seams[k] + (D.doorX ? 1.8 : 2.6), hy = belt(hx) + (D.doorX ? -.6 : .6); at(new THREE.BoxGeometry(1.8, .3, .25), D.handle === 'body' ? paint : chrome, hx, hy, zz(hx, hy)); }
+        if (D.auto) { const ly = belt(0) + .05; at(new THREE.BoxGeometry(Math.abs(cx0 - cx1) - 1, .3, .14), dark, (cx0 + cx1) / 2, ly, sg * (sideZ((cx0 + cx1) / 2, ly) + .05)); }   // уплотнитель под окнами
         { const mx = (wxF + wxR) / 2, sy = bot(mx) + .9; at(new THREE.BoxGeometry(Math.abs(wxF - wxR) - AR * 2 - 1, .9, .7), carbon, mx, sy, sg * (sideZ(mx, sy) - .15)); } }
       { const mx = cx0 - ws * .55, my = surfY(mx, .8) + .9, mz = rw(mx) * (1 - .1) + 1.4; at(new THREE.BoxGeometry(1.6, 1.1, 2), paint, mx, my, sg * mz); at(new THREE.BoxGeometry(.8, .3, 1.6), dark, mx + .1, my - .55, sg * (mz - 1.4)); }   // зеркала у лобового стекла
       if (D.intake) { const ix = D.intake[0], iy = belt(ix) - .6; at(new THREE.BoxGeometry(D.intake[1], D.intake[2] * .7, .4), dark, ix, iy, sg * (sideZ(ix, iy) - .05), 0, 0); }   // воздухозаборник за дверью
@@ -3781,20 +3839,47 @@ vec3 cwarp( vec3 p ) {
     { const pm = new THREE.MeshStandardMaterial({ map: dcTex().plate, roughness: .5 }); at(new THREE.PlaneGeometry(5.2, 1.3).rotateY(Math.PI / 2), pm, xf + .35, bot(xf) + .9 + (D.grille ? 0 : .2), 0);
       at(new THREE.PlaneGeometry(5.2, 1.3).rotateY(-Math.PI / 2), pm, xr - .4, belt(xr) - .9, 0); }   // номера спереди и сзади
     { const sh = new THREE.Mesh(new THREE.PlaneGeometry(xf - xr + 9, hw(0) * 2 + 7).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: dcTex().shadow, transparent: true, depthWrite: false, color: '#000000', opacity: .85 })); sh.position.y = .25; sh.renderOrder = 1; inner.add(sh); }   // мягкая тень под машиной
-    at(new THREE.BoxGeometry(3, .35, hw(xf - 1) * 1.7), carbon, xf - 1.8, clear + .05, 0);             // сплиттер
-    at(new THREE.BoxGeometry(4, 2.2, hw(xr) * 1.5), carbon, xr + 1.6, clear + 1, 0);                 // диффузор
-    for (const z of (D.exhaust || [-2.4, 2.4])) at(new THREE.CylinderGeometry(.85, .85, 2, 14).rotateZ(Math.PI / 2), chrome, xr - .2, clear + 2.2, z);
+    if (D.sport !== false) {
+      at(new THREE.BoxGeometry(3, .35, hw(xf - 1) * 1.7), carbon, xf - 1.8, clear + .05, 0);             // сплиттер
+      at(new THREE.BoxGeometry(4, 2.2, hw(xr) * 1.5), carbon, xr + 1.6, clear + 1, 0);                 // диффузор
+    } else for (const [bx, k] of [[xf, -1], [xr, 1]]) { const y = bot(bx) + .7; at(new THREE.BoxGeometry(1.6, 1.2, hw(bx + k * 1.2) * 1.7), dark, bx + k * .55, y, 0); }   // чёрный низ бамперов
+    for (const z of (D.exhaust || [-2.4, 2.4])) at(new THREE.CylinderGeometry(.85, .85, 2, 14).rotateZ(Math.PI / 2), chrome, xr - .2, clear + (D.sport === false ? 1.3 : 2.2), z);
+    if (D.bed) {                                                                   // открытый кузов пикапа: тёмное дно, борта, задний борт
+      const [b0, b1] = D.bed, by = top((b0 + b1) / 2) + .08, bw = hw((b0 + b1) / 2) * 2 - 2.6;
+      at(new THREE.BoxGeometry(b1 - b0, .2, bw), new THREE.MeshStandardMaterial({ color: '#1c1d1f', roughness: .9 }), (b0 + b1) / 2, by, 0);
+      for (let k = 0; k < 5; k++) at(new THREE.BoxGeometry(b1 - b0 - .6, .12, .5), dark, (b0 + b1) / 2, by + .12, (k - 2) * bw / 5);   // рёбра на дне
+      for (const sg of [-1, 1]) at(new THREE.BoxGeometry(b1 - b0 + .4, .5, .9), dark, (b0 + b1) / 2, by + .3, sg * (bw / 2 + .5));   // накладки на бортах
+      at(new THREE.BoxGeometry(.9, .5, bw + 1.8), dark, b1 + .2, by + .3, 0);
+    }
+    if (D.rails) for (const sg of [-1, 1]) { const rx = (cx0 - ws + cx1 + rs) / 2, ry = roofY(rx) - .05; at(new THREE.BoxGeometry(cx0 - cx1 - ws - rs - 2.5, .4, .5), dark, rx, ry, sg * rw(rx) * .55); }   // рейлинги на крыше
+    if (spec.scoop && D.auto) at(new THREE.BoxGeometry(7, 1.3, 5.5), dark, (cx0 + xf) / 2, top((cx0 + xf) / 2) + .55, 0);   // воздухозаборник на капоте маслкара
+    let lights = null;
+    if (spec.police) {                                                             // полиция: люстра на крыше и чёрно-белые двери
+      const ry = Math.max(...D.roof.map(p => p[1])), rx = (cx0 - ws + cx1 + rs) / 2;
+      at(new THREE.BoxGeometry(4, 1.1, rw(rx) * 1.6), dark, rx, ry + .7, 0);
+      const red = new THREE.MeshStandardMaterial({ color: '#ff1744', emissive: '#ff1744', emissiveIntensity: 2 }), blue = new THREE.MeshStandardMaterial({ color: '#2979ff', emissive: '#2979ff', emissiveIntensity: 2 });
+      at(new THREE.BoxGeometry(3.4, 1.6, rw(rx) * .7), red, rx, ry + 1.9, -rw(rx) * .4); at(new THREE.BoxGeometry(3.4, 1.6, rw(rx) * .7), blue, rx, ry + 1.9, rw(rx) * .4);
+      lights = [red, blue];
+      const pm2 = new THREE.MeshPhysicalMaterial({ color: '#141414', roughness: .3, clearcoat: .8, envMap: env, envMapIntensity: .5, side: THREE.DoubleSide });
+      if (spec.id !== 'army') for (const sg of [-1, 1]) {                                   // чёрные двери повторяют изгиб боковины
+        const x0 = wxR + AR + .6, x1 = wxF - AR - .6, NXp = 10, NYp = 6, pos = [], idx = [];
+        for (let i = 0; i <= NXp; i++) { const x = x0 + (x1 - x0) * i / NXp, y0 = bot(x) + .3, y1 = belt(x) - .4;
+          for (let j = 0; j <= NYp; j++) { const y = y0 + (y1 - y0) * j / NYp; pos.push(x, y, sg * (sideZ(x, y) + .07)); } }
+        for (let i = 0; i < NXp; i++) for (let j = 0; j < NYp; j++) { const q = i * (NYp + 1) + j; idx.push(q, q + NYp + 1, q + 1, q + 1, q + NYp + 1, q + NYp + 2); }
+        mesh(pos, idx, pm2); }
+    }
     if (spec.horseshoe) { const hs = new THREE.Mesh(new THREE.TorusGeometry(2.4, .42, 8, 20, Math.PI * 1.3).rotateY(Math.PI / 2), chrome); hs.rotation.x = Math.PI * 1.35; hs.position.set(xf + .15, bot(xf) + 3.2, 0); body.add(hs); at(new THREE.BoxGeometry(.4, 3.6, 3.4), dark, xf + .05, bot(xf) + 3, 0); }
-    if (D.grille) { at(new THREE.BoxGeometry(.5, D.grille[1], D.grille[0]), dark, xf + .04, bot(xf) + 2 + D.grille[1] / 2, 0); for (let k = -1; k <= 1; k++) at(new THREE.BoxGeometry(.6, .25, D.grille[0] * .95), chrome, xf + .1, bot(xf) + 2 + D.grille[1] / 2 + k * D.grille[1] * .28, 0); }
+    if (D.grille) { const gy = D.headFace ? D.headFace[2] - .1 : bot(xf) + 2 + D.grille[1] / 2; at(new THREE.BoxGeometry(.5, D.grille[1], D.grille[0]), dark, xf + .04, gy, 0); for (let k = -1; k <= 1; k++) at(new THREE.BoxGeometry(.6, .22, D.grille[0] * .95), chrome, xf + .1, gy + k * D.grille[1] * .3, 0);
+      if (D.auto) at(new THREE.BoxGeometry(.55, .3, D.grille[0] + .5), chrome, xf + .08, gy + D.grille[1] / 2 + .15, 0); }   // хромированная рамка решётки
     if (D.scoop) at(new THREE.BoxGeometry(5, 1.6, 4.4), carbon, cx1 - 1, roofY(cx1 + 1) + .9, 0);
     if (spec.wing) { const wy = top(xr + 3) + 2.2; at(new THREE.BoxGeometry(4, .6, hw(xr) * 1.7), carbon, xr + 2.5, wy, 0); }
     if (spec.bigWing) { const wy = top(xr + 3) + 6; at(new THREE.BoxGeometry(6, .7, hw(xr) * 2 + 2), carbon, xr + 2.2, wy, 0); for (const z of [-4.5, 4.5]) at(new THREE.BoxGeometry(1.2, 6.4, .8), carbon, xr + 3, wy - 3.2, z); for (const z of [-1, 1]) at(new THREE.BoxGeometry(6.5, 3.4, .4), carbon, xr + 2.2, wy + .6, z * (hw(xr) + 1)); }
     if (spec.spoiler) { const sx = xr + 1.6; at(new THREE.BoxGeometry(3, .5, hw(xr) * 1.6), paint, sx, top(sx) + .5, 0, -.12); }
     // колёса: скруглённые шины, диски со спицами, суппорты
-    const tireG = new THREE.LatheGeometry([[r * .72, -2.2], [r * .93, -2.2], [r, -1.5], [r, 1.5], [r * .93, 2.2], [r * .72, 2.2]].map(([a, b]) => new THREE.Vector2(a, b)), 26).rotateX(Math.PI / 2);
+    const tireG = new THREE.LatheGeometry([[r * .72, -2.2], [r * .93, -2.2], [r, -1.5], [r, 1.5], [r * .93, 2.2], [r * .72, 2.2]].map(([a, b]) => new THREE.Vector2(a, b)), L2 ? 8 : LOD ? 12 : 26).rotateX(Math.PI / 2);
     const hubMat = new THREE.MeshStandardMaterial({ color: spec.rims || '#c9ccd0', metalness: .85, roughness: .18, envMap: env });
-    const tireM = new THREE.MeshStandardMaterial({ color: '#ffffff', map: dcTex().tread, roughness: .9 }), sideM = new THREE.MeshStandardMaterial({ map: dcTex().side, roughness: .85 }), calM = new THREE.MeshStandardMaterial({ color: D.caliper || '#d32f2f', roughness: .4, metalness: .3 });
-    const NS = D.spokes || 10, spokeG = new THREE.BoxGeometry(r * .62, .55, .45).translate(r * .34, 0, 0), lipG = new THREE.TorusGeometry(r * .7, .22, 6, 26), capG = new THREE.CylinderGeometry(r * .17, r * .17, .5, 12).rotateX(Math.PI / 2), discG = new THREE.CylinderGeometry(r * .6, r * .6, .3, 20).rotateX(Math.PI / 2);
+    const tireM = new THREE.MeshStandardMaterial({ color: '#ffffff', map: dcTex().tread, roughness: .9 }), sideM = new THREE.MeshStandardMaterial({ map: dcTex().side, roughness: .85 }), calM = new THREE.MeshStandardMaterial({ color: D.caliper || (D.auto ? '#5a5d61' : '#d32f2f'), roughness: .4, metalness: .3 });
+    const NS = L2 ? 3 : LOD ? 5 : D.spokes || 10, spokeG = new THREE.BoxGeometry(r * .62, .55, .45).translate(r * .34, 0, 0), lipG = new THREE.TorusGeometry(r * .7, .22, LOD ? 3 : 6, LOD ? 12 : 26), capG = new THREE.CylinderGeometry(r * .17, r * .17, .5, 12).rotateX(Math.PI / 2), discG = new THREE.CylinderGeometry(r * .6, r * .6, .3, 20).rotateX(Math.PI / 2);
     const discM = new THREE.MeshStandardMaterial({ color: '#7d8084', metalness: .9, roughness: .4 });
     const wheels = [], pivots = [], W = hw(0) * 2;
     for (const [x, sg] of [[wxF, -1], [wxF, 1], [wxR, -1], [wxR, 1]]) {
@@ -3810,9 +3895,70 @@ vec3 cwarp( vec3 p ) {
       wheels.push(w); pivots.push(pivot);
     }
     const cab = [[cx1, belt(cx1)], [cx0, belt(cx0)], [cx0 - ws, roofY(cx0 - ws)], [cx1 + rs, roofY(cx1 + rs)]];
-    return { root, tg, body, wheels, pivots, tailMat, r, lights: null, driver, paint, hubMat, glass, inner, W, cab, dark, carSpec: spec };
+    return { root, tg, body, wheels, pivots, tailMat, r, lights, driver, paint, topM, hubMat, glass, inner, W, cab, dark, carSpec: spec };
   }
-  for (const c of CARS) if (c.design) {                     // приблизительный профиль — для тюнинга, физики и картинок
+  // ---------- реалистичные кузова для всех машин ----------
+  // Из старого профиля машины (body — кузов сбоку, cabin — стёкла) строим «дизайн» для buildDesignCar:
+  // те же размеры, высота и силуэт (значит, физика и тюнинг не меняются), но плавный кузов, стойки, двери, фары и детали.
+  const BODY_STYLE = {
+    //        плечи  низ   завал  крыша  сечение купол  плечо  нос   корма  C-стойка  двери (доли длины кабины)  спорт   фары на стенке [высота, ширина]
+    hatch:  { rake: 1, rrake: .35, lenK: 1.06, nT: 2.8, nB: 3.4, taper: .1, roofW: .8, nCab: 4.4, crown: .5, shoulder: .9, endF: .84, endR: .9, cp: 1.2, doors: [.12, .55, 1.05], sport: false, face: [1.5, 5.8], grille: [7, 1.4], tailH: 1.56, tailLen: 0.42 },
+    sedan:  { rake: 1, rrake: .95, lenK: 1.12, nT: 2.8, nB: 3.4, taper: .1, roofW: .8, nCab: 4.4, crown: .6, shoulder: .9, endF: .84, endR: .88, cp: 2.6, doors: [.12, .55, 1.05], sport: false, face: [1.4, 6.2], grille: [8, 1.7], tailH: 1.32, tailLen: 0.46 },
+    limo:   { rake: 1, rrake: .9, lenK: 1.02, nT: 2.8, nB: 3.4, taper: .1, roofW: .8, nCab: 4.4, crown: .4, shoulder: .9, endF: .84, endR: .88, cp: 2.6, doors: [.08, .36, .66, 1.02], bp: 3, sport: false, face: [1.4, 6.2], grille: [9, 2.2], tailH: 1.2, tailLen: 0.46 },
+    muscle: { rake: 1.2, rrake: 1.3, roofK: .82, lenK: 1.12, nT: 3.6, nB: 3.6, taper: .08, roofW: .78, nCab: 4, crown: .4, shoulder: .9, endF: .9, endR: .92, cp: 3.2, doors: [.1, 1.05], sport: false, face: [1.6, 4.4], grille: [11, 2.4], tailH: 1.08, tailLen: 0.46 },
+    coupe:  { rake: 1.5, rrake: 1.4, roofK: .92, lenK: 1.06, nT: 2.4, nB: 3.2, taper: .12, roofW: .74, nCab: 3.2, crown: .5, shoulder: .9, endF: .8, endR: .9, cp: 1.8, doors: [.15, 1.05], sport: true, tailH: 0.72, tailLen: 0.46 },
+    suv:    { rake: .85, rrake: .15, roofK: .9, lenK: 1.08, lift: 1.5, tumble: .16, nT: 4.2, nB: 4, taper: .06, roofW: .9, nCab: 6, crown: .3, shoulder: .9, endF: .9, endR: .94, cp: .8, doors: [.12, .5, .95], rails: true, sport: false, face: [1.8, 5.6], grille: [9.5, 3], tailH: 2.04, tailLen: 0.31 },
+    pickup: { rake: .75, rrake: .08, roofK: .92, lenK: 1.04, lift: 3, crew: 6, tumble: .16, nT: 4.2, nB: 4, taper: .06, roofW: .9, nCab: 6, crown: .3, shoulder: .9, endF: .9, endR: .95, cp: .5, doors: [.12, 1.02], bed: true, sport: false, face: [2, 5], grille: [11, 3.6], tailH: 2.04, tailLen: 0.25 },
+    ute:    { rake: 1, rrake: .15, lenK: 1.06, nT: 3, nB: 3.4, taper: .08, roofW: .82, nCab: 4.4, crown: .3, shoulder: .9, endF: .86, endR: .94, cp: .5, doors: [.12, 1.02], bed: true, sport: false, face: [1.5, 5.6], grille: [8.5, 1.8], tailH: 1.44, tailLen: 0.31 },
+    taxi:   { rake: .7, rrake: .5, roofK: .92, lenK: 1.06, tumble: .16, nT: 3.6, nB: 3.6, taper: .07, roofW: .86, nCab: 4.5, crown: .6, shoulder: .9, endF: .86, endR: .9, cp: 1.4, doors: [.1, .5, 1.02], sport: false, face: [2.2, 3.2], grille: [7, 3.4], tailH: 1.56, tailLen: 0.36 },
+    box:    { rake: .55, rrake: .1, roofK: .92, lenK: 1, widK: .97, tumble: .12, nT: 5, nB: 4.4, taper: .04, roofW: .92, nCab: 7, crown: .2, shoulder: .9, endF: .9, endR: .95, cp: .6, doors: [.1, .55, 1.02], sport: false, face: [2, 3.6], grille: [6, 1.4], tailH: 2.4, tailLen: 0.28 },
+    armored:{ rake: .7, rrake: .3, roofK: 1, lenK: 1, widK: .97, tumble: .14, nT: 7, nB: 6, taper: .03, roofW: .9, nCab: 8, crown: 0, shoulder: .9, endF: .94, endR: .97, cp: .6, doors: [.1, 1.02], sport: false, face: [2, 4], grille: [12, 4], tailH: 1.56, tailLen: 0.28 },
+  };
+  const CAR_STYLE = { zhuk: 'hatch', sedan: 'sedan', bizon: 'muscle', toro: 'coupe', speedo: 'coupe', veter: 'coupe', nat_texas: 'pickup', nat_brodway: 'limo', nat_mustang: 'muscle',
+    nat_taiga: 'sedan', nat_medved: 'suv', nat_pampa: 'coupe', nat_gaucho: 'pickup', nat_kenguru: 'ute', nat_outback: 'suv', nat_sakura: 'box', nat_drift: 'coupe', nat_autobahn: 'sedan',
+    nat_london: 'taxi', nat_panda: 'box', nat_mumbai: 'hatch', nat_samba: 'sedan', nat_paris: 'hatch', nat_roma: 'coupe', kometa: 'coupe', raketa: 'muscle', begemot: 'suv',
+    prizrak: 'coupe', zoloto: 'coupe', vulkan: 'muscle', feniks: 'coupe', bronevik: 'armored' };
+  function profTop(B, x0) {                                     // верх старого профиля на высоте x0
+    let best = -1e9;
+    for (let i = 0; i < B.length; i++) { const a = B[i], b = B[(i + 1) % B.length]; if ((a[0] - x0) * (b[0] - x0) <= 0 && a[0] !== b[0]) { const y = a[1] + (b[1] - a[1]) * (x0 - a[0]) / (b[0] - a[0]); if (y > best) best = y; } }
+    return best;
+  }
+  function autoDesign(c, st) {
+    const S = BODY_STYLE[st], LK = S.lenK ?? 1.1, LIFT = S.lift || 0, yb0 = Math.min(...c.body.map(p => p[1]));
+    // настоящие машины длиннее и ниже «игрушечных»: растягиваем в длину (коробка столкновений та же), высокие поднимаем над колёсами
+    const B = c.body.map(([x, y]) => [x * LK, y > yb0 + .5 ? y + LIFT : y]), C = c.cabin.map(([x, y]) => [x * LK, y + LIFT]);
+    if (S.crew) { C[0][0] -= S.crew; C[3][0] -= S.crew; }       // двойная кабина пикапа
+    const xr = Math.min(...B.map(p => p[0])), xf = Math.max(...B.map(p => p[0])), yb = yb0, w = c.width / 2 * (S.widK ?? .93);
+    const xs = []; for (let i = 0; i <= 12; i++) xs.push(xr + (xf - xr) * i / 12);
+    const topF = x => profTop(B, Math.min(xf - .4, Math.max(xr + .4, x))) + .6;
+    const top = xs.map(x => [x, topF(x)]);
+    const belt = xs.map(x => [x, Math.max(yb + 3, topF(x) - S.shoulder)]);
+    const L = xf - xr, hwK = [[xr, w * S.endR], [xr + L * .06, w * .975], [xr + L * .18, w], [xf - L * .2, w], [xf - L * .07, w * .97], [xf, w * S.endF]];
+    // кабина: [зад-низ, перед-низ, перед-верх, зад-верх] → дуга крыши спереди назад
+    let [r0, f0, f1, r1] = C;
+    if (f0[0] - f1[0] < 1.5) f1[0] = f0[0] - 1.5;               // лобовое стекло не вертикальное
+    if (r1[0] - r0[0] < 1.2) r1[0] = r0[0] + 1.2;
+    const base = Math.max(f0[1], r0[1]), roofTop = base + (Math.max(f1[1], r1[1]) - base) * (S.roofK ?? .84);
+    f1[1] = r1[1] = roofTop;
+    { const h = roofTop - f0[1]; f1[0] = Math.min(f1[0], f0[0] - h * (S.rake ?? 1.25)); }                 // лобовое стекло с наклоном, как у настоящих машин
+    { const h = roofTop - r0[1]; r1[0] = Math.max(r1[0], r0[0] + h * (S.rrake ?? .9)); }
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const roof = [[f0[0], f0[1]], [lerp(f0[0], f1[0], .5), lerp(f0[1], f1[1], .62)], [f1[0] - .6, roofTop - .15], [lerp(f1[0], r1[0], .5), roofTop + S.crown], [r1[0] + .6, roofTop - .15], [lerp(r0[0], r1[0], .55), lerp(r0[1], r1[1], .7)], [r0[0], r0[1]]];
+    for (let i = 1; i < roof.length; i++) if (roof[i][0] >= roof[i - 1][0] - .3) roof[i][0] = roof[i - 1][0] - .3;   // строго спереди назад
+    const cx0 = f0[0], cx1 = r0[0], ws = cx0 - f1[0], rs = r1[0] - cx1, cl = cx0 - cx1;
+    const D = { auto: true, len: [xr, xf], wf: c.wheelX * LK, wr: -c.wheelX * LK, nTop: S.nT, nBot: S.nB, taper: S.taper, clear: Math.max(1.6, yb - .9 + LIFT * .4), hw: hwK, belt, top, roof,
+      roofW: S.roofW, nCab: S.nCab, tumble: S.tumble ?? .24, ws, rs, door: 1.4, sport: S.sport, rails: S.rails, tailY: c.tail + LIFT, tailH: S.tailH, tailLen: S.tailLen, tailZ: .66, cp: S.cp,
+      headZ: .64, headL: 4.2, headW: 2.4, spokes: st === 'suv' || st === 'pickup' || st === 'armored' ? 6 : st === 'muscle' ? 5 : 10, exhaust: S.sport ? [-2.4, 2.4] : st === 'muscle' ? [-3, 3] : [-w * .55],
+      doorX: S.doors.map(k => cx0 - ws * .3 - (cl - ws * .3) * k), doorH: Math.max(4, base - yb - 1.5) };
+    if (S.face) D.headFace = [S.face[0], S.face[1], topF(xf - 1.5) - S.face[0] * .5 - 1.1];
+    else { D.headBack = 2.2; D.headYaw = .25; }
+    if (S.grille) D.grille = S.grille;
+    if (S.bp) { D.bp = []; for (let k = 1; k <= S.bp; k++) D.bp.push(D.doorX[k]); } else if (S.doors.length > 2) D.bp = [D.doorX[1] + .6];
+    if (S.bed) D.bed = [xr + 1.2, cx1 - 1.2];
+    return D;
+  }
+  for (const c of CARS) { const st = CAR_STYLE[c.id]; if (st && !c.design && c.body && c.cabin) c.design = autoDesign(c, st); }
+  for (const c of CARS) if (c.design && !c.design.auto) {                     // приблизительный профиль — для тюнинга, физики и картинок
     const D = c.design, [xr, xf] = D.len, KT = x => KI(D.top, x);
     c.body = [[xr, D.clear ?? 1.6], [xf, D.clear ?? 1.6], ...D.top.slice().reverse().map(([x]) => [x, KT(x) - 1.2])];
     const rk = [...D.roof].reverse(), cx0 = D.roof[0][0], cx1 = D.roof[D.roof.length - 1][0], ws = D.ws ?? 6, rs = D.rs ?? 3.5;
@@ -3832,6 +3978,7 @@ vec3 cwarp( vec3 p ) {
     const white = new THREE.MeshStandardMaterial({ color: '#f5f5f5', roughness: .4 });
     const add = (geo, m, x, y, z, parent = body) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
     const W = spec.width;
+    if (spec.f1) return buildF1(spec, { root, tg, inner, body, paint, dark, glass, add, W });
     add(extrudeProfile(spec.body, W), paint, 0, 0, 0);
     add(extrudeProfile(spec.cabin, W - 3.5, .8), glass, 0, 0, 0);
     // крыша поверх стекла
@@ -3933,6 +4080,87 @@ vec3 cwarp( vec3 p ) {
     return { root, tg, body, wheels, pivots, tailMat, r, lights, driver, paint, hubMat, glass, inner, W, cab: c, dark, carSpec: spec };
   }
 
+  // Болид Ф-1: обтекаемый монокок, кокпит с защитной дугой (halo), понтоны, антикрылья, рычаги подвески, широкие открытые колёса
+  function buildF1(spec, P) {
+    const { root, tg, inner, body, paint, dark, glass, add, W } = P, env = scene.userData.env;
+    const accent = new THREE.MeshPhysicalMaterial({ color: spec.accent || '#ffffff', metalness: .3, roughness: .3, clearcoat: 1, envMap: env });
+    const carbon = new THREE.MeshStandardMaterial({ color: '#16171a', roughness: .35, metalness: .4, envMap: env });
+    const chrome = new THREE.MeshStandardMaterial({ color: '#d0d4d8', metalness: 1, roughness: .15, envMap: env });
+    paint.metalness = .25; paint.roughness = .25;
+    // «лофт»: сечения-суперэллипсы [x, центр z, полуширина, низ, верх] от зада к носу
+    const loft = (S, mat, n = 2.6, NA = 20) => { const pos = [], idx = [];
+      for (const [x, cz, hw, yb, yt] of S) for (let j = 0; j < NA; j++) { const th = j / NA * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), ym = (yb + yt) / 2, hh = (yt - yb) / 2;
+        pos.push(x, ym + hh * Math.sign(s) * Math.pow(Math.abs(s), 2 / n), cz + hw * Math.sign(c) * Math.pow(Math.abs(c), 2 / n)); }
+      for (let i = 0; i < S.length - 1; i++) for (let j = 0; j < NA; j++) { const a = i * NA + j, b = i * NA + (j + 1) % NA, c2 = a + NA, d = b + NA; idx.push(a, c2, b, b, c2, d); }
+      for (const [i, front] of [[0, 0], [S.length - 1, 1]]) { const [x, cz, , yb, yt] = S[i], ci = pos.length / 3; pos.push(x, (yb + yt) / 2, cz); for (let j = 0; j < NA; j++) { const a = i * NA + j, b = i * NA + (j + 1) % NA; front ? idx.push(ci, b, a) : idx.push(ci, a, b); } }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; body.add(m); return m; };
+    // монокок: от коробки передач до кончика носа
+    loft([[-25, 0, 1.6, 3.2, 6.2], [-21, 0, 2.4, 2.8, 7.6], [-15, 0, 3.4, 2.4, 9.4], [-9, 0, 3.9, 2.4, 10.4], [-5, 0, 4.1, 2.4, 9.6], [0, 0, 4.2, 2.4, 8.4], [6, 0, 3.9, 2.5, 8], [12, 0, 3.1, 2.6, 7], [18, 0, 2.2, 2.6, 5.8], [23, 0, 1.5, 2.7, 4.8], [26.5, 0, .9, 2.9, 4], [27.6, 0, .4, 3.2, 3.6]], paint);
+    // воздухозаборник над головой пилота и киль
+    loft([[-17, 0, .5, 9, 10], [-12, 0, 1.6, 9, 13.2], [-7.5, 0, 2.2, 9.6, 14], [-5.6, 0, 2, 10, 13.6]], paint, 2.4, 16);
+    add(new THREE.BoxGeometry(1.6, 1.8, 2.6), carbon, -5.2, 12.2, 0);                                   // вход воздухозаборника
+    { const fin = new THREE.Shape([[-24, 6], [-16, 9.6], [-8, 12.8], [-8, 13.4], [-24, 13.4]].map(([a, b]) => new THREE.Vector2(a, b))); const g = new THREE.ExtrudeGeometry(fin, { depth: .35, bevelEnabled: false }); g.translate(0, 0, -.175); const o = new THREE.Mesh(g, accent); o.castShadow = true; body.add(o); }
+    // понтоны по бокам
+    for (const sg of [-1, 1]) {
+      loft([[-17, sg * 5.2, 1.4, 2.4, 5.2], [-12, sg * 6, 2.6, 2.4, 6.8], [-4, sg * 6.6, 3, 2.4, 7.4], [2, sg * 6.8, 3, 2.4, 7.2], [4.5, sg * 6.8, 2.8, 2.5, 6.8]], paint, 3, 16);
+      add(new THREE.BoxGeometry(.6, 3.4, 4.6), carbon, 4.8, 4.9, sg * 6.8);                             // вход радиатора
+      add(new THREE.BoxGeometry(14, .25, 2.4), accent, -4, 7.42, sg * 6.6);                             // полоса на понтоне
+    }
+    // днище и диффузор
+    add(new THREE.BoxGeometry(40, .6, 18), carbon, -3, 2.1, 0);
+    { const g = new THREE.BoxGeometry(6, .5, 15); const o = add(g, carbon, -24.5, 3, 0); o.rotation.z = -.28; for (const z of [-5, 0, 5]) add(new THREE.BoxGeometry(5, 2.4, .3), carbon, -24.5, 3.2, z); }
+    // кокпит: тёмный проём, подголовник, руль
+    { const ck = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10), carbon); ck.scale.set(5, .7, 3.2); ck.position.set(1, 8.35, 0); body.add(ck); }
+    add(new THREE.BoxGeometry(2.4, 1.8, 6.6), paint, -4.4, 9.4, 0);
+    // halo — защитная дуга над пилотом
+    { const h = new THREE.Mesh(new THREE.TorusGeometry(3.4, .38, 8, 24, Math.PI), carbon); h.rotation.x = -Math.PI / 2; h.rotation.z = Math.PI / 2; h.scale.set(1, 1.25, 1); h.position.set(-1.6, 10.9, 0); body.add(h);
+      for (const sg of [-1, 1]) { const st = add(new THREE.CylinderGeometry(.35, .35, 2.6, 8), carbon, -2.4, 9.6, sg * 3.3); st.rotation.x = sg * .25; }
+      const pil = add(new THREE.BoxGeometry(.6, 2.8, .7), carbon, 3.1, 9.6, 0); pil.rotation.z = .5; }
+    // пилот в шлеме
+    const driver = new THREE.Group(); body.add(driver);
+    { const helm = new THREE.MeshPhysicalMaterial({ color: spec.accent || '#ffffff', roughness: .2, clearcoat: 1, envMap: env }), visor = new THREE.MeshStandardMaterial({ color: '#0d0f12', metalness: .8, roughness: .1, envMap: env });
+      const hd = new THREE.Mesh(new THREE.SphereGeometry(1.9, 16, 12), helm); hd.scale.set(1.1, 1, 1); hd.position.set(-.6, 10.2, 0); driver.add(hd);
+      const vs = new THREE.Mesh(new THREE.SphereGeometry(1.92, 16, 8, -.9, 1.8, 1.1, .7), visor); vs.scale.set(1.1, 1, 1); vs.position.copy(hd.position); driver.add(vs);
+      const st = new THREE.Mesh(new THREE.BoxGeometry(.5, 1.4, 2.6), carbon); st.position.set(2.6, 8.9, 0); driver.add(st); }
+    // переднее антикрыло: две плоскости и боковые пластины
+    for (const [y, x, dx] of [[2.3, 26.2, 4.6], [3.1, 25.2, 2.6]]) { const pl = add(new THREE.BoxGeometry(dx, .35, W + 3), y < 3 ? carbon : paint, x, y, 0); pl.rotation.z = y < 3 ? .04 : .18; }
+    for (const sg of [-1, 1]) { add(new THREE.BoxGeometry(6, 2.8, .3), accent, 25.6, 3.2, sg * (W / 2 + 1.6)); for (const z of [1.4, -1.4]) add(new THREE.BoxGeometry(.4, 1.5, .4), carbon, 24.6, 3.3, z); }
+    // заднее антикрыло: две плоскости, пластины, нижнее крыло и пилон
+    add(new THREE.BoxGeometry(4.2, .5, 15), carbon, -26, 13.4, 0); { const f = add(new THREE.BoxGeometry(2.4, .4, 15), paint, -24.4, 14.7, 0); f.rotation.z = .5; }
+    for (const sg of [-1, 1]) add(new THREE.BoxGeometry(7, 9, .35), paint, -25.8, 10.6, sg * 7.7);
+    add(new THREE.BoxGeometry(3, .4, 13), carbon, -25.4, 6.8, 0);
+    add(new THREE.BoxGeometry(1.2, 7, .5), carbon, -24.8, 9.8, 0);
+    const tailMat = new THREE.MeshStandardMaterial({ color: '#8a0d0d', emissive: '#ff1a1a', emissiveIntensity: .6 });
+    add(new THREE.BoxGeometry(.5, 1.3, 2.2), tailMat, -26.6, 5.2, 0);                                     // «дождевой» фонарь
+    // зеркала на стойках
+    for (const sg of [-1, 1]) { add(new THREE.BoxGeometry(.4, 1.4, .4), carbon, 4.2, 8.6, sg * 5); const mr = add(new THREE.BoxGeometry(1.3, 1, 2.2), paint, 4.2, 9.6, sg * 5.6); add(new THREE.BoxGeometry(.1, .8, 1.8), chrome, 3.5, 9.6, sg * 5.6); }
+    // колёса: широкие слики, обода, рычаги подвески
+    const r = spec.wheelR, tw = 6.2;
+    const tireG = new THREE.LatheGeometry([[r * .66, -tw / 2], [r * .95, -tw / 2], [r, -tw / 2 + .7], [r, tw / 2 - .7], [r * .95, tw / 2], [r * .66, tw / 2]].map(([a, b]) => new THREE.Vector2(a, b)), 26).rotateX(Math.PI / 2);
+    const tireM = new THREE.MeshStandardMaterial({ color: '#141414', roughness: .85 });
+    const hubMat = new THREE.MeshStandardMaterial({ color: spec.rims || '#26282b', metalness: .7, roughness: .3, envMap: env });
+    const rimG = new THREE.CylinderGeometry(r * .66, r * .66, tw - .6, 20, 1, true).rotateX(Math.PI / 2), discG = new THREE.CircleGeometry(r * .66, 20), nutG = new THREE.CylinderGeometry(.6, .6, tw + .4, 8).rotateX(Math.PI / 2);
+    const stripeM = new THREE.MeshStandardMaterial({ color: '#ffd600', roughness: .6 }), stripeG = new THREE.RingGeometry(r * .8, r * .86, 26);
+    const wheels = [], pivots = [];
+    for (const [x, z] of [[spec.wheelX, -W / 2 - 1], [spec.wheelX, W / 2 + 1], [-spec.wheelX, -W / 2 - 1], [-spec.wheelX, W / 2 + 1]]) {
+      const pivot = new THREE.Group(); pivot.position.set(x, r, z); inner.add(pivot);
+      const w = new THREE.Group(); pivot.add(w);
+      add(tireG, tireM, 0, 0, 0, w); add(rimG, hubMat, 0, 0, 0, w); add(nutG, chrome, 0, 0, 0, w);
+      for (const sg of [-1, 1]) { const d = add(discG, hubMat, 0, 0, sg * (tw / 2 - .4), w); if (sg < 0) d.rotation.y = Math.PI; const st = add(stripeG, stripeM, 0, 0, sg * (tw / 2 + .02), w); if (sg < 0) st.rotation.y = Math.PI; }
+      for (let k = 0; k < 6; k++) { const sp = add(new THREE.BoxGeometry(.5, r * .62, .4), chrome, 0, 0, Math.sign(z) * (tw / 2 - .2), w); sp.rotation.z = k * Math.PI / 3; sp.geometry.translate(0, r * .31, 0); }
+      wheels.push(w); pivots.push(pivot);
+      // рычаги подвески — тонкие трубки от корпуса к ступице
+      const bz = Math.sign(z) * (x > 0 ? 2.4 : 4.5), L = Math.abs(z) - Math.abs(bz) - tw / 2 + .4;
+      for (const [y0, y1, dx] of [[4.6, r + .6, 1.6], [3.4, r - 1.4, -1.6]]) for (const ox of [dx, -dx * .2]) {
+        const a = new THREE.Vector3(x + ox * 1.6, y0, bz), b = new THREE.Vector3(x, y1, z - Math.sign(z) * tw / 2 + Math.sign(z) * .2), m = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, a.distanceTo(b), 6), carbon);
+        m.position.copy(a).add(b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); m.castShadow = true; inner.add(m); }
+      void L;
+    }
+    const c = spec.cabin;
+    return { root, tg, body, wheels, pivots, tailMat, r, lights: null, driver, paint, hubMat, glass, inner, W, cab: c, dark, carSpec: spec };
+  }
+
   // ---------- Сохранение: деньги, купленные машины ----------
   const PROF_KEY = 'mashinki_profiles', CUR_KEY = 'mashinki_profile';   // игроки на этом устройстве
   let profiles = []; try { profiles = JSON.parse(localStorage.getItem(PROF_KEY)) || []; if (!Array.isArray(profiles)) profiles = []; } catch (e) { profiles = []; }
@@ -3991,7 +4219,7 @@ vec3 cwarp( vec3 p ) {
       if (c.kind === 'moto') { tc.position.set(58, 40, 72); tc.lookAt(0, 17, 0); }
       else if (isAirSpec(c)) { const k = c.kind === 'heli' ? (c.size || 1) * 1.15 : 1.1; tc.position.set(78 * k, 52 * k, 98 * k); tc.lookAt(0, 13, 0); }
       else if (isBoatSpec(c)) { const k = Math.max(.7, c.colL / 46); tc.far = 4000; tc.updateProjectionMatrix(); tc.position.set(78 * k, 52 * k, 98 * k); tc.lookAt(0, 6 * k, 0); }
-      else if (c.design) { tc.position.set(50, 27, 62); tc.lookAt(0, 6, 0); }   // суперкары низкие — камера ближе
+      else if (c.design && !c.design.auto) { tc.position.set(50, 27, 62); tc.lookAt(0, 6, 0); }   // суперкары низкие — камера ближе
       else { tc.position.set(62, 38, 78); tc.lookAt(0, 7, 0); }
       m.root.position.set(-90000, 0, -90000); tc.position.x -= 90000; tc.position.z -= 90000; dl.position.set(-90000 + 40, 60, -90000 + 50); dl.target.position.set(-90000, 0, -90000); dl.target.updateMatrixWorld();   // далеко от города: там он не изгибается
       ts.add(m.root); const restore = swapEnv(m.root, tEnv);
@@ -4787,7 +5015,8 @@ vec3 cwarp( vec3 p ) {
   // ================== Игра ==================
   function resetCar() {
     setTimeout(() => { if (isBoatSpec(spec) && !car.onFoot) { Object.assign(car, { x: MARINA[0], y: MARINA[1], z: SEA, angle: Math.PI / 2, vx: 0, vy: 0 }); camAng = car.angle; } }, 0);
-    Object.assign(car, { x: T * 1.5, y: 3 * T, angle: Math.PI / 2, vx: 0, vy: 0, steer: 0, z: 0, vz: 0, air: false, ramp: null, stun: 0, loop: null });
+    const sx = Math.round((NCC[0] - 3600) / 1440) * 1440, sy = Math.round(NCC[1] / 1440) * 1440 + 60;   // игра начинается в Новом городе, рядом с парком экстрима
+    Object.assign(car, { x: sx + 40, y: sy, angle: -Math.PI / 2, vx: 0, vy: 0, steer: 0, z: terrainH(sx, sy), vz: 0, air: false, ramp: null, stun: 0, loop: null });
     Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
     camAng = car.angle;
     updateCamera(0, true);
@@ -4926,13 +5155,14 @@ vec3 cwarp( vec3 p ) {
     collectCoins(); shake *= .85;
   }
   function land(gh) {
-    if (car.vz < -380) hitCar((-car.vz - 380) * .12, car.vz < -650 ? 100 : HIT_CAP);   // жёсткое приземление; загореться — только после огромной высоты
+    if (car.vz < -420) hitCar((-car.vz - 420) * .08, car.vz < -650 ? 100 : HIT_CAP);   // жёсткое приземление; загореться — только после огромной высоты
     car.air = false; car.z = gh; car.vz = 0;
     const ok = Math.abs(trick.pitch - trick.pitchT) < .55 && Math.abs(trick.roll - trick.rollT) < .55;
     const flips = Math.round(Math.abs(trick.pitchT) / TAU), rolls = Math.round(Math.abs(trick.rollT) / TAU);
     if (ok) {
       let reward = 0; const names = [];
       const inPark = inSkatePark(car.x, car.y);
+      window.__tricks = (window.__tricks || 0) + flips + rolls + (!flips && !rolls && car.airT > .45 ? 1 : 0);
       if (flips) { reward += flips * 300; names.push((flips > 1 ? flips + '× ' : '') + (trick.pitchT < 0 ? t('flip') : t('backflip'))); }
       if (rolls) { reward += rolls * 200; names.push((rolls > 1 ? rolls + '× ' : '') + t('roll')); }
       if (!flips && !rolls && car.airT > .45) { reward = 50; names.push(t('jump')); }
@@ -4946,7 +5176,7 @@ vec3 cwarp( vec3 p ) {
       Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
       shake = 3;
     } else {
-      car.stun = 1.1; hitCar(4, HIT_CAP);                          // неудачная посадка — удар кузовом
+      car.stun = 1.1; hitCar(2, HIT_CAP);                          // неудачная посадка — удар кузовом
       car.vx *= .2; car.vy *= .2;
       trick.pitch = wrapA(trick.pitch); trick.roll = wrapA(trick.roll); trick.pitchT = trick.rollT = 0;
       shake = 9;
@@ -5151,7 +5381,7 @@ vec3 cwarp( vec3 p ) {
       else { car.vx *= -.25; car.vy *= -.25; }
       if (collides(car.x, car.y, car.angle)) car.angle -= turn * dt;
       const hitN = Math.hypot(car.vx - hvx, car.vy - hvy) / 1.25;   // скорость удара в стену (скольжение вдоль стены не считается)
-      if (hitN > 130) { const hs = Math.hypot(hvx, hvy) || 1; hitCar((hitN - 130) * .09, HIT_CAP, hvx / hs, hvy / hs); }   // вмятина там, куда ударился
+      if (hitN > 150) { const hs = Math.hypot(hvx, hvy) || 1; hitCar((hitN - 150) * .05, HIT_CAP, hvx / hs, hvy / hs); }   // вмятина там, куда ударился
     }
 
     // трамплины: высота земли под машиной, взлёт с верхнего края
@@ -5261,10 +5491,48 @@ vec3 cwarp( vec3 p ) {
     if (name === 'blob') m.renderOrder = 1;
     scene.add(m); tInst[name] = { m, per };
   }
-  mkInst('body', tGeo.body, tBodyMat, 1); mkInst('cab', tGeo.cab, tMat.glass, 1);
-  mkInst('vanBody', tGeo.vanBody, tBodyMat, 1); mkInst('vanGlass', tGeo.vanGlass, tMat.glass, 1);
-  mkInst('wheel', tGeo.wheel, tMat.tire, 4); mkInst('head', tGeo.light, tMat.head, 2); mkInst('tail', tGeo.light, tMat.tail, 2);
   mkInst('blob', blobGeo, blobMat, 1, false);
+  // Машины на дороге — те же реалистичные кузова, что у игрока (упрощённые), «запечённые» по материалам в общие пачки.
+  // Виды: седан, хэтчбек, внедорожник, пикап и фургон. Рисуем только машины в пределах видимости.
+  const VAN_SPEC = { id: 'van', hidden: true, name: '', desc: '', price: 0, color: '#eceff1', max: 330, accel: 230, turn: 1.7, grip: 12, width: 22, wheelR: 4.8, wheelX: 15,
+    body: [[-23, 4], [23, 4], [23.5, 11], [21.5, 14.5], [-23, 15], [-23.5, 12]], cabin: [[-22.5, 15], [15, 14.5], [11, 26], [-22.5, 26]], head: 11, tail: 12 };
+  VAN_SPEC.design = autoDesign(VAN_SPEC, 'box');
+  const T_VARS = [['sedan', .3], ['zhuk', .25], ['nat_medved', .2], ['nat_texas', .1], ['nat_taiga', .15]].map(([id, w]) => ({ spec: CARS.find(c => c.id === id), w }));
+  T_VARS.push({ spec: VAN_SPEC, w: 0, van: true });
+  const tColor0 = new THREE.Color();
+  const tDark = new THREE.MeshStandardMaterial({ color: '#141516', roughness: .6, metalness: .2 });
+  const tChrome = new THREE.MeshStandardMaterial({ color: '#d9dde1', metalness: .9, roughness: .2, envMap: scene.userData.env });
+  let tPlate = null;
+  function mergeGeos(list) {                                   // склеить детали в одну геометрию (позиции, нормали, uv)
+    let n = 0; const parts = list.map(([g, mx]) => { const q = g.index ? g.toNonIndexed() : g.clone(); q.applyMatrix4(mx); if (!q.attributes.normal) q.computeVertexNormals(); n += q.attributes.position.count; return q; });
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2); let o = 0;
+    for (const q of parts) { pos.set(q.attributes.position.array, o * 3); nor.set(q.attributes.normal.array, o * 3); if (q.attributes.uv) uv.set(q.attributes.uv.array, o * 2); o += q.attributes.position.count; q.dispose(); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.computeBoundingSphere(); return g;
+  }
+  for (const V of T_VARS) for (const lod of [1, 2]) {
+    const m = buildDesignCar0({ ...V.spec, color: '#ffffff', lod, stripes: null, accent: null, scoop: null, spoiler: null, wing: null });
+    m.root.updateMatrixWorld(true);
+    const skip = new Set(); m.driver.traverse(o => skip.add(o));
+    const G = { paint: [], glass: [], dark: [], chrome: [], tire: [], head: [], tail: [], plate: [] };
+    m.root.traverse(o => {
+      if (!o.isMesh || skip.has(o)) return;
+      const mt = o.material, gp = mt === m.paint || mt === m.topM ? 'paint' : mt === m.glass ? 'glass' : mt === m.tailMat ? 'tail'
+        : mt.isMeshBasicMaterial || (mt.transparent && mt.opacity < .5) || (mt.map && mt.map === dcTex().side) ? null
+        : mt.map && mt.map === dcTex().plate ? 'plate' : mt.map ? 'tire' : mt.emissive && mt.emissiveIntensity > .5 ? 'head' : mt.metalness >= .85 ? 'chrome' : 'dark';
+      if (gp && lod > 1 && gp !== 'head' && gp !== 'tail') { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); if (g.boundingSphere.radius < 2) return; }   // вдали мелочи не видны (фары оставляем)
+      if (gp === 'plate' && !tPlate) tPlate = mt;
+      if (gp) G[gp].push([o.geometry, o.matrixWorld]);
+    });
+    const MAT = { paint: tBodyMat, glass: tMat.glass, dark: tDark, chrome: tChrome, tire: tMat.tire, head: tMat.head, tail: tMat.tail, plate: tPlate };
+    const parts = lod === 1 ? (V.parts = []) : (V.far = []);
+    for (const k in G) if (G[k].length) {
+      const im = new THREE.InstancedMesh(mergeGeos(G[k]), MAT[k], TCAP); im.count = 0; im.frustumCulled = false; im.castShadow = k !== 'head' && k !== 'tail'; im.receiveShadow = true;
+      if (k === 'paint') for (let i = 0; i < TCAP; i++) im.setColorAt(i, tColor0.set('#ffffff'));
+      scene.add(im); parts.push({ m: im, paint: k === 'paint', light: k === 'head' || k === 'tail' });
+    }
+  }
+  function pickTrafficVar(van) { if (van) return T_VARS.length - 1; let r = Math.random(); for (let i = 0; i < T_VARS.length; i++) { r -= T_VARS[i].w; if (r <= 0) return i; } return 0; }
   {  // свет фар машин на дороге — ночью видно, где едут машины
     const c = document.createElement('canvas'); c.width = 128; c.height = 64;
     const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 128, 0);
@@ -5280,35 +5548,30 @@ vec3 cwarp( vec3 p ) {
     NIGHT.beamMat = beamMat; NIGHT.tMat = tMat;
   }
   const tColor = new THREE.Color();
-  for (let i = 0; i < TCAP; i++) { tInst.body.m.setColorAt(i, tColor.set('#ffffff')); tInst.vanBody.m.setColorAt(i, tColor); }
   const T_LOCAL = {
-    wheel: [[14, 4.6, 10.5], [14, 4.6, -10.5], [-14, 4.6, 10.5], [-14, 4.6, -10.5]].map(p => new THREE.Matrix4().makeTranslation(...p)),
-    head: [[22.6, 10, 7], [22.6, 10, -7]].map(p => new THREE.Matrix4().makeTranslation(...p)),
-    tail: [[-22.6, 10, 7], [-22.6, 10, -7]].map(p => new THREE.Matrix4().makeTranslation(...p)),
     blob: [new THREE.Matrix4().makeTranslation(0, .4, 0)],
     beam: [new THREE.Matrix4()],
   };
   const T_ZERO = new THREE.Matrix4().makeScale(0, 0, 0), T_ONE = new THREE.Vector3(1, 1, 1);
   const tBase = new THREE.Matrix4(), tTmp = new THREE.Matrix4(), tQ = new THREE.Quaternion(), tP = new THREE.Vector3(), tY = new THREE.Vector3(0, 1, 0), tQr = new THREE.Quaternion(), tXa = new THREE.Vector3(1, 0, 0);
-  function paintTraffic(i, tc) {
-    tInst.body.m.setColorAt(i, tColor.set(tc.color)); tInst.vanBody.m.setColorAt(i, tColor);
-    tInst.body.m.instanceColor.needsUpdate = true; tInst.vanBody.m.instanceColor.needsUpdate = true;
-  }
+  function paintTraffic() {}                                    // цвет каждой машины ставится при рисовании
   function drawTraffic() {
-    const n = traffic.length;
-    for (const k in tInst) tInst[k].m.count = n * tInst[k].per;
-    for (let i = 0; i < n; i++) {
+    for (const V of T_VARS) V.n = V.nf = 0;
+    let nb = 0;
+    const cx = camPos.x, cz = camPos.z, R2 = 2700 * 2700;
+    for (let i = 0; i < traffic.length; i++) {
       const tc = traffic[i];
+      if ((tc.x - cx) * (tc.x - cx) + (tc.y - cz) * (tc.y - cz) > R2) continue;        // за туманом — не рисуем
       tQ.setFromAxisAngle(tY, -tc.h); if (tc.roll) tQ.multiply(tQr.setFromAxisAngle(tXa, tc.roll));   // кувырок после сильного удара
       tBase.compose(tP.set(tc.x, tc.z + (tc.roll ? 8 * Math.abs(Math.sin(tc.roll)) : 0), tc.y), tQ, T_ONE);
-      tInst.body.m.setMatrixAt(i, tc.van ? T_ZERO : tBase); tInst.cab.m.setMatrixAt(i, tc.van ? T_ZERO : tBase);
-      tInst.vanBody.m.setMatrixAt(i, tc.van ? tBase : T_ZERO); tInst.vanGlass.m.setMatrixAt(i, tc.van ? tBase : T_ZERO);
-      for (const k of ['wheel', 'head', 'tail', 'blob', 'beam']) {
-        const L = T_LOCAL[k], off = tc.dead > 0 && k !== 'wheel' && k !== 'blob';      // у сгоревшей машины фары не горят
-        for (let j = 0; j < L.length; j++) tInst[k].m.setMatrixAt(i * L.length + j, off ? T_ZERO : tTmp.multiplyMatrices(tBase, L[j]));
-      }
+      if (tc.vt === undefined) tc.vt = pickTrafficVar(tc.van);
+      const V = T_VARS[tc.vt], near = (tc.x - cx) * (tc.x - cx) + (tc.y - cz) * (tc.y - cz) < 900 * 900, k = near ? V.n++ : V.nf++;   // вблизи — подробная модель, вдали — лёгкая
+      for (const P of near ? V.parts : V.far) { P.m.setMatrixAt(k, P.light && tc.dead > 0 ? T_ZERO : tBase); if (P.paint) P.m.setColorAt(k, tColor.set(tc.color)); }   // у сгоревшей машины фары не горят
+      tInst.blob.m.setMatrixAt(nb, tTmp.multiplyMatrices(tBase, T_LOCAL.blob[0]));
+      tInst.beam.m.setMatrixAt(nb, tc.dead > 0 ? T_ZERO : tBase); nb++;
     }
-    for (const k in tInst) tInst[k].m.instanceMatrix.needsUpdate = true;
+    for (const V of T_VARS) for (const P of [...V.parts, ...V.far]) { P.m.count = V.parts.includes(P) ? V.n : V.nf; P.m.instanceMatrix.needsUpdate = true; if (P.paint && P.m.instanceColor) P.m.instanceColor.needsUpdate = true; }
+    for (const k of ['blob', 'beam']) { tInst[k].m.count = nb; tInst[k].m.instanceMatrix.needsUpdate = true; }
   }
 
   const traffic = [];
@@ -5326,7 +5589,7 @@ vec3 cwarp( vec3 p ) {
       const van = Math.random() < .2;
       const color = van ? pickR(['#eceff1', '#ffb300', '#6d4c41', '#1565c0']) : pickR(carCols);
       const tc = { x, y, z: 0, h: headingOf(axis, dir), v: 0, vmax: 110 + Math.random() * 90, axis, k, dir, lane,
-        next: null, decidedJ: null, wait: 0, ghost: 0, van, color };
+        next: null, decidedJ: null, wait: 0, ghost: 0, van, color, vt: pickTrafficVar(van) };
       traffic.push(tc); paintTraffic(traffic.length - 1, tc);
     }
   }
@@ -5757,8 +6020,9 @@ vec3 cwarp( vec3 p ) {
   // проиграл — просыпаешься дома, а машина стоит в гараже
   function goHome() {
     if (!HOME) return;
-    Object.assign(vstate, { x: HOME.carX, y: HOME.carY, z: 0, angle: Math.PI });
-    Object.assign(car, { onFoot: true, x: HOME.inX, y: HOME.inY, z: 0, angle: 0, vx: 0, vy: 0, vz: 0, steer: 0, air: false, ramp: null, stun: 0, loop: null });
+    const inNew = inWM(car.x, car.y), nx = Math.round((NCC[0] - 3600) / 1440) * 1440, ny = Math.round(NCC[1] / 1440) * 1440 + 60;   // в Новом городе — просыпаешься у старта, а не на старом острове
+    Object.assign(vstate, inNew ? { x: nx + 40, y: ny + 90, z: terrainH(nx, ny + 90), angle: -Math.PI / 2 } : { x: HOME.carX, y: HOME.carY, z: 0, angle: Math.PI });
+    Object.assign(car, { onFoot: true, x: inNew ? nx + 90 : HOME.inX, y: inNew ? ny : HOME.inY, z: inNew ? terrainH(nx + 90, ny) : 0, angle: 0, vx: 0, vy: 0, vz: 0, steer: 0, air: false, ramp: null, stun: 0, loop: null });
     Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
     foot.vz = 0; curFwd = 0; roll = pitch = lean = 0; slopePitch = 0;
     foot.root.visible = true; footReset(); footBlob.visible = true; foot.hp = 100; foot.ko = 0; foot.sinceHit = 9; setOnFootClass();
@@ -5923,7 +6187,7 @@ vec3 cwarp( vec3 p ) {
           damageCar(o, Math.max(0, J - 150) * .3, HIT_CAP);        // удар мнёт машину, но не поджигает (как в GTA)
           if (vn < -110) setTimeout(() => { if (traffic.includes(o)) startRoadRage(o); }, 2200);   // потом водитель выходит разбираться
         } else { car.vx -= 1.5 * vn * nx; car.vy -= 1.5 * vn * ny; o.v *= .3; }
-        if (!car.onFoot && vn < -130) hitCar((-vn - 130) * .06, HIT_CAP, -nx, -ny);   // своя машина тоже мнётся, но от ударов не горит
+        if (!car.onFoot && vn < -150) hitCar((-vn - 150) * .035, HIT_CAP, -nx, -ny);   // своя машина тоже мнётся, но от ударов не горит
         if (vn < -110) {
           shake = Math.min(6, -vn / 50);
           for (let i = 0; i < 8; i++) emit(o.x + nx * 17, 8, o.y + ny * 17, '#ffd27a', 1.5, .35, (Math.random() - .5) * 160, Math.random() * 80, (Math.random() - .5) * 160, 0, 1);
@@ -7210,7 +7474,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < 170; k++) {
         const x = x0 + (rnd() - .5) * CH, y = y0 + (rnd() - .5) * CH, h = terrainH(x, y);
         if (urbanAt(x, y, h)) continue;                               // в кварталах деревьев нет — там дома
-        if (h < 9 || h > 700 || oldW(x, y) > .3 || WM_BASES.some(B => Math.abs(B.x - x) < B.R + 300 && Math.abs(B.y - y) < B.R + 300) || WM_CITIES.some(C => Math.abs(C.x - x) < 1600 && Math.abs(C.y - y) < 1600) || window.__roadNear?.(x, y)) continue;
+        if (h < 9 || h > 700 || oldW(x, y) > .3 || NC_FLAT.some(Z => Math.abs(x - Z.x) < Z.R + 200 && Math.abs(y - Z.y) < Z.R + 200) || WM_BASES.some(B => Math.abs(B.x - x) < B.R + 300 && Math.abs(B.y - y) < B.R + 300) || WM_CITIES.some(C => Math.abs(C.x - x) < 1600 && Math.abs(C.y - y) < 1600) || window.__roadNear?.(x, y)) continue;
         const tint = worldTint(x, y, h, .5); if (tint === '#8a7f63' || tint === '#e3cf98' || tint === '#7d776c' || tint === '#dcc38a' || tint === '#cfb47b') continue;
         const snowy = tint === '#f4f6f8' || tint === '#e6ebef'; if (snowy && wmLat(y) > 70) continue;
         (snowy ? pines : leafy).push([x, h, y, 1.4 + rnd() * 1.2, rnd()]);
@@ -7237,13 +7501,14 @@ vec3 cwarp( vec3 p ) {
       for (let r = 0; r <= R && (built < (force ? 99 : 1)); r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
         if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
         const ci = ci0 + di, cj = cj0 + dj;
-        if (ci >= 0 && ci < NCH && cj >= 0 && cj < NCH) continue;          // это старая карта — у неё своя земля
+        const old = ci >= 0 && ci < NCH && cj >= 0 && cj < NCH;            // старая карта — земля своя, но на засыпанном море строим кварталы
         const cx = F0 + ci * CH, cy = F0 + cj * CH; if (cx + CH < GX0 || cx > GX1 || cy + CH < GY0 || cy > GY1) continue;
         const key = ci * 100003 + cj; if (chunks.has(key)) continue;
         if (built >= (force ? 99 : 1)) break;
+        if (old) { const g = new THREE.Group(); g.add(new THREE.Group()); scene.add(g); g.userData.u = window.__urbanChunk?.(ci, cj, F0 + ci * CH + CH / 2, F0 + cj * CH + CH / 2, CH, g); chunks.set(key, { m: g, ci, cj, old: true }); built++; continue; }
         chunks.set(key, { m: buildChunk(ci, cj), ci, cj }); built++;
       }
-      for (const [key, ch] of chunks) if (Math.max(Math.abs(ch.ci - ci0), Math.abs(ch.cj - cj0)) > R + 2) { scene.remove(ch.m); ch.m.children.forEach(o => { if (o.geometry && o.isInstancedMesh) o.dispose?.(); }); ch.m.children[0].geometry.dispose(); window.__urbanFree?.(ch.m.userData.u); chunks.delete(key); }
+      for (const [key, ch] of chunks) if (Math.max(Math.abs(ch.ci - ci0), Math.abs(ch.cj - cj0)) > R + 2) { scene.remove(ch.m); ch.m.children.forEach(o => { if (o.geometry && o.isInstancedMesh) o.dispose?.(); }); ch.m.children[0].geometry?.dispose(); window.__urbanFree?.(ch.m.userData.u); chunks.delete(key); }
     };
   }
   // --- океан ---
@@ -9515,7 +9780,7 @@ vec3 cwarp( vec3 p ) {
     }
     if (st.kind === 'traffic') {
       const tc = st.obj, x = tc.x, y = tc.y, a = tc.h;
-      const sp = { ...CARS.find(c => c.id === (tc.van ? 'bizon' : 'sedan')), id: 'stolen-car', hidden: true, color: tc.color, stripes: null, name: t('stolenCar'), desc: '' };
+      const sp = { ...(T_VARS[tc.vt ?? 0] || T_VARS[0]).spec, id: 'stolen-car', hidden: true, color: tc.color, stripes: null, name: t('stolenCar'), desc: '' };
       const m = buildVehicle(sp); scene.add(m.root);
       const slot = Math.random() < .55 && people.find(pp => pp.inactive);
       if (slot) {                                              // водитель выскочил и лезет драться
@@ -10203,6 +10468,7 @@ vec3 cwarp( vec3 p ) {
 
   // --- крошечный MQTT-клиент поверх WebSocket (только то, что нужно игре) ---
   const MQ_URLS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+  const AB_TOPIC = 'mashinki-game/v1/abuse-sched';                    // таймер админ-абьюза лежит на сервере (retain) — его видят все, во всех комнатах, сразу при входе
   const enc = new TextEncoder(), dec = new TextDecoder();
   const mqStr = s => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
   function mqPacket(type, body) {
@@ -10228,7 +10494,7 @@ vec3 cwarp( vec3 p ) {
           do { if (i >= c.buf.length) return; d = c.buf[i++]; len += (d & 127) * mult; mult *= 128; } while (d & 128);
           if (c.buf.length < i + len) return;
           const hdr = c.buf[0], type = hdr >> 4, pkt = c.buf.slice(i, i + len); c.buf = c.buf.slice(i + len);
-          if (type === 2) { c.ok = true; mqSubscribe(c); window.__xfSub?.(c); netStateUpdate(); }                 // CONNACK
+          if (type === 2) { c.ok = true; mqSubscribe(c); window.__xfSub?.(c); try { c.ws.send(mqPacket(0x82, [0, 4, ...mqStr(AB_TOPIC), 0])); } catch (e) {} netStateUpdate(); }   // CONNACK; + общий канал таймера админ-абьюза
           else if (type === 3) {                                                            // PUBLISH
             const tl = (pkt[0] << 8) | pkt[1], topic = dec.decode(pkt.slice(2, 2 + tl)), qos = (hdr >> 1) & 3;
             onMqMessage(topic, dec.decode(pkt.slice(2 + tl + (qos ? 2 : 0))));
@@ -10261,6 +10527,12 @@ vec3 cwarp( vec3 p ) {
     if (Math.hypot(car.x - b.x, car.y - b.y) < 5000) showMsg(t('bombBy', { n: nm || '?' }), 3000);
   };
   function onMqMessage(topic, text) {
+    if (topic === AB_TOPIC) {                                         // сохранённый на сервере таймер админ-абьюза
+      if (!text) { window.__abSched?.({ t: 'unsched', any: true }); return; }
+      let a; try { a = JSON.parse(text); } catch (e) { return; }
+      if (a && Number.isFinite(+a.at) && Number.isInteger(a.seed) && typeof a.nm === 'string' && STEPAN_NICKS.includes(nickKey(a.nm))) window.__abSched?.({ t: 'sched', at: +a.at, seed: a.seed });
+      return;
+    }
     if (topic.startsWith('mashinki-xfer/')) { window.__xfMsg?.(topic, text); return; }   // перенос данных между устройствами
     const id = topic.split('/').pop();
     if (!id || id === net.id || id.length > 16) return;
@@ -11021,9 +11293,10 @@ vec3 cwarp( vec3 p ) {
   const abLeftTxt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)), dd = Math.floor(s / 86400), p2 = n => String(n).padStart(2, '0');
     return (dd ? dd + ' ' + t('abDay') + ' ' : '') + p2(Math.floor(s / 3600) % 24) + ':' + p2(Math.floor(s / 60) % 60) + ':' + p2(s % 60); };
   let abSchedBeat = 0;
-  const abSchedSend = () => { if (abSched) { abSchedBeat = Date.now(); mqPublish(JSON.stringify({ abuse: { t: 'sched', at: abSched.at, seed: abSched.seed, rid: Math.random().toString(36).slice(2, 10) } })); } };
+  const abRetain = text => { const body = [...mqStr(AB_TOPIC), ...enc.encode(text)]; for (const c of net.mq) if (c.ok && c.ws.readyState === 1) { try { c.ws.send(mqPacket(0x31, body)); } catch (e) {} } };   // на сервер «с удержанием»
+  const abSchedSend = () => { if (abSched) { abSchedBeat = Date.now(); mqPublish(JSON.stringify({ abuse: { t: 'sched', at: abSched.at, seed: abSched.seed, rid: Math.random().toString(36).slice(2, 10) } })); abRetain(JSON.stringify({ at: abSched.at, seed: abSched.seed, nm: save.nick })); } };
   window.__abSched = a => {                                 // пришло от настоящего Степана (проверено в __onAbuse)
-    if (a.t === 'unsched') { if (abSched && abSched.seed === a.seed) { abSched = null; abSchedSave(); showMsg(t('abTGone'), 4000); } return; }
+    if (a.t === 'unsched') { if (abSched && (abSched.seed === a.seed || (a.any && abSched.at > Date.now()))) { abSched = null; abSchedSave(); showMsg(t('abTGone'), 4000); } return; }
     const at = +a.at; if (!Number.isFinite(at) || !Number.isInteger(a.seed) || at < Date.now() - AB_DUR || at > Date.now() + 400 * DAY_MS) return;
     const isNew = !abSched || abSched.seed !== a.seed;
     if (isNew || abSched.at !== at) { abSched = { at, seed: a.seed }; abSchedSave(); if (isNew && at > Date.now()) showMsg(t('abTGot', { s: abLeftTxt(at - Date.now()) }), 6000); }
@@ -11055,7 +11328,7 @@ vec3 cwarp( vec3 p ) {
   });
   document.getElementById('abTOff')?.addEventListener('click', () => {
     if (!isRealStepan() || !abSched) return;
-    mqPublish(JSON.stringify({ abuse: { t: 'unsched', seed: abSched.seed, rid: Math.random().toString(36).slice(2, 10) } }));
+    mqPublish(JSON.stringify({ abuse: { t: 'unsched', seed: abSched.seed, rid: Math.random().toString(36).slice(2, 10) } })); abRetain('');
     abSched = null; abSchedSave(); showMsg(t('abTOffMsg'), 3000); abTRender();
   });
   langHooks.push(abTRender);
@@ -11063,7 +11336,7 @@ vec3 cwarp( vec3 p ) {
     if (ab.auto && typeof ab.id === 'string' && ab.id.startsWith('auto-')) abFinish();   // ежедневный автоматический админ-абьюз выключен
     abTRender();
     const now = Date.now();
-    if (abSched && now > abSched.at + AB_DUR) { abSched = null; abSchedSave(); }
+    if (abSched && now > abSched.at + AB_DUR) { abSched = null; abSchedSave(); if (isRealStepan()) abRetain(''); }   // закончился — стираем и с сервера
     if (abSched && isRealStepan() && now - abSchedBeat > 15000) abSchedSend();   // Степан в игре — напоминаем всем про таймер
     if (abNextPill) {                                       // обратный отсчёт до админ-абьюза по таймеру — виден всем
       const on = !!(abSched && abSched.at > now && !ab.id);
@@ -11508,7 +11781,7 @@ vec3 cwarp( vec3 p ) {
       if (NE.rainbow) m.rainbow.push(gm, sm);
     }
     // тонировка
-    const TN = get('tint'), dz = !!(m.carSpec && m.carSpec.design); m.glass.color.set(dz && TN.id === 'none' ? '#04070a' : TN.col); m.glass.opacity = dz ? Math.max(.88, TN.op) : TN.op;   // у реалистичных кузовов стёкла тёмные
+    const TN = get('tint'), dz = !!(m.carSpec && m.carSpec.design); m.glass.color.set(dz && TN.id === 'none' ? (m.carSpec.design.auto ? '#0b1218' : '#04070a') : TN.col); m.glass.opacity = dz ? Math.max(m.carSpec.design.auto ? .8 : .88, TN.op) : TN.op;   // у реалистичных кузовов стёкла тёмные
     // гоночные полосы: капот, крыша, багажник
     const ST = get('stripe');
     if (ST.col) {
@@ -11548,7 +11821,7 @@ vec3 cwarp( vec3 p ) {
     PV.m = buildVehicle(spec); if (PV.m.driver) PV.m.driver.visible = false;
     if (PV.m.paint) PV.m.paint.color.set(save.paint[spec.id] || spec.color);
     applyTune(PV.m, spec); PV.m.root.position.set(-90000, 0, -90000); PV.sc.add(PV.m.root); swapEnv(PV.m.root, PV.env);
-    const k = isAirSpec(spec) ? (spec.kind === 'heli' ? 1.7 : 2.2) : isBoatSpec(spec) ? Math.max(1.2, (spec.colL || 46) / 40) : spec.kind === 'moto' ? .9 : spec.design ? .66 : 1;
+    const k = isAirSpec(spec) ? (spec.kind === 'heli' ? 1.7 : 2.2) : isBoatSpec(spec) ? Math.max(1.2, (spec.colL || 46) / 40) : spec.kind === 'moto' ? .9 : spec.design && !spec.design.auto ? .66 : 1;
     PV.cam.position.set(-90000, 40 * k, -90000 + 112 * k); PV.cam.lookAt(-90000, 12 * k, -90000);
     if (PV.on) return; PV.on = true;
     PV.loop();
@@ -11689,7 +11962,12 @@ vec3 cwarp( vec3 p ) {
     laser:   { ...WEAPONS.sniper, ico: '⚡', key: 'wpLaser', secret: true, price: 60000, ammoPrice: 1000, pack: 40, cd: .3, dmg: 40, col: '#00bcd4', stars: 4 },
     thunder: { ...WEAPONS.rocket, ico: '💣', key: 'wpThunder', secret: true, price: 90000, ammoPrice: 3000, pack: 8, cd: .55, col: '#b71c1c', stars: 5 },
   });
-  const WPN_ORDER = ['pistol', 'smg', 'shotgun', 'ak47', 'sniper', 'rocket', 'goldak', 'minigun', 'laser', 'thunder'];
+  Object.assign(WEAPONS, {
+    goldpistol: { ...WEAPONS.pistol, ico: '✨', key: 'wpGoldPistol', secret: true, price: 15000, ammoPrice: 300, dmg: 16, col: '#d4af37', stars: 2 },
+    revolver: { ...WEAPONS.pistol, ico: '🤠', key: 'wpRevolver', secret: true, price: 18000, ammoPrice: 350, pack: 18, cd: .55, dmg: 26, push: 220, range: 600, col: '#5d4037', stars: 2 },
+  });
+  Object.entries({ ru: { wpGoldPistol: 'Золотой пистолет', wpRevolver: 'Револьвер «Шериф»' }, en: { wpGoldPistol: 'Golden pistol', wpRevolver: 'Revolver “Sheriff”' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  const WPN_ORDER = ['pistol', 'goldpistol', 'revolver', 'smg', 'shotgun', 'ak47', 'sniper', 'rocket', 'goldak', 'minigun', 'laser', 'thunder'];
   const wpnSeen = id => !WEAPONS[id].secret || save.weapons.owned.includes(id);   // секретное видно, только когда нашёл
   for (const id of WPN_ORDER) { WEAPONS[id].price *= 2; WEAPONS[id].ammoPrice *= 2; }   // оружие тоже дороже
   // картинки оружия (вид сбоку) для магазина
@@ -12001,6 +12279,9 @@ vec3 cwarp( vec3 p ) {
     if (!(dmg > 0) || !canDamage()) return;
     dmg *= spec.tank ? .2 : spec.kind === 'moto' ? 1.25 : 1;   // танк крепкий, мотоцикл хрупкий
     const was = player.dmg || 0;
+    if (dx !== undefined) {                                     // удар об стену или машину: одно столкновение — один раз урон (а не каждый кадр, пока трёшься)
+      const now = performance.now(); if (now - (player.hitT || 0) < 500) return; player.hitT = now;
+    }
     if (dx !== undefined) dentCar(player, car.x + dx * 18, car.y + dy * 18, (car.z || 0) + 7, -dx, -dy, Math.min(5, dmg * .4));
     player.dmg = capDmg(was, dmg, cap);
     if (player.dmg <= was) return;
@@ -12356,13 +12637,13 @@ vec3 cwarp( vec3 p ) {
   const WCAN = {};
   function worldCanvas(sat) {                                       // картинка всего мира: страны, снег, пустыни, границы
     const key = sat ? 's' : 'r'; if (WCAN[key]) return WCAN[key];
-    const c = document.createElement('canvas'); c.width = WM.NX; c.height = WM.NY; const g = c.getContext('2d'), im = g.createImageData(WM.NX, WM.NY), col = new THREE.Color();
-    for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) {
-      const id = WMGRID[j * WM.NX + i], x = GX0 + (i + .5) * WM.RES * WMDEG, y = GY0 + (j + .5) * WM.RES * WMDEG; let hex;
-      if (!id) hex = sat ? '#1d6a99' : '#1f3d57';
-      else { const border = (i + 1 < WM.NX && WMGRID[j * WM.NX + i + 1] && WMGRID[j * WM.NX + i + 1] !== id) || (j + 1 < WM.NY && WMGRID[(j + 1) * WM.NX + i] && WMGRID[(j + 1) * WM.NX + i] !== id);
-        hex = border ? (sat ? '#5d5440' : '#8a8f96') : worldTint(x, y, 30, .7); if (!sat && !border) { col.set(hex).multiplyScalar(.55); hex = '#' + col.getHexString(); } }
-      col.set(hex); const k = (j * WM.NX + i) * 4; im.data[k] = col.r * 255; im.data[k + 1] = col.g * 255; im.data[k + 2] = col.b * 255; im.data[k + 3] = 255;
+    const NXc = 640, NYc = Math.round(NXc * (GY1 - GY0) / (GX1 - GX0)), c = document.createElement('canvas'); c.width = NXc; c.height = NYc; const g = c.getContext('2d'), im = g.createImageData(NXc, NYc), col = new THREE.Color();
+    for (let j = 0; j < NYc; j++) for (let i = 0; i < NXc; i++) {
+      const x = GX0 + (i + .5) / NXc * (GX1 - GX0), y = GY0 + (j + .5) / NYc * (GY1 - GY0), m = ncLand(x, y); let hex;
+      if (m < .5) hex = sat ? '#1d6a99' : '#1f3d57';
+      else { const D = districtAt(x, y), dx = (GX1 - GX0) / NXc, edge = districtAt(x + dx, y) !== D || districtAt(x, y + dx) !== D;
+        hex = edge ? (sat ? '#5d5440' : '#8a8f96') : D.wl === 2 ? '#9aa3ad' : D.wl ? '#8fa37f' : '#a8977a'; if (!sat && !edge) { col.set(hex).multiplyScalar(.6); hex = '#' + col.getHexString(); } }
+      col.set(hex); const k = (j * NXc + i) * 4; im.data[k] = col.r * 255; im.data[k + 1] = col.g * 255; im.data[k + 2] = col.b * 255; im.data[k + 3] = 255;
     }
     g.putImageData(im, 0, 0); WCAN[key] = c; return c;
   }
@@ -13312,7 +13593,7 @@ vec3 cwarp( vec3 p ) {
     for (const A of ACTS) buildAct(A);
     // ================== Кварталы по всей стране: дома как в регионе, машины по богатству, футбол, баскетбол, бургерные ==================
     {
-      const UG = 720, RW2 = 72;                                       // шаг улиц и половина ширины улицы (плотнее, как в настоящем городе)
+      const UG = 1440, RW2 = 256;                                       // шаг улиц и половина ширины улицы (плотнее, как в настоящем городе)
       const UC = (() => { const L = CARS.filter(c => !c.hidden && !c.secret && !c.kind && !c.nat && !c.f1 && !isAirSpec(c) && !isBoatSpec(c)).sort((a, b) => a.price - b.price), n = L.length; return [L.slice(0, Math.max(2, Math.ceil(n / 3))), L.slice(Math.floor(n / 3), Math.ceil(2 * n / 3)), L.slice(Math.floor(2 * n / 3))]; })();
       const roadTx = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 256); for (let i = 0; i < 900; i++) { g.fillStyle = ['#e8e8e8', '#d6d6d6', '#f2f2f2'][i % 3]; g.fillRect(Math.random() * 64, Math.random() * 256, 2, 2); } g.fillStyle = '#ffffff'; g.fillRect(4, 0, 3, 256); g.fillRect(57, 0, 3, 256); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
       const roadTx4 = (() => {                                       // асфальт как в нашем городе: 4 полосы, двойная жёлтая посередине, белые пунктиры и края
@@ -13320,9 +13601,9 @@ vec3 cwarp( vec3 p ) {
         g.fillStyle = '#4a4c52'; g.fillRect(0, 0, 256, 256);
         for (let i = 0; i < 6000; i++) { g.fillStyle = ['#3f4146', '#55575d', '#5e6066', '#46484d'][i % 4]; g.fillRect(Math.random() * 256, Math.random() * 256, 1.6, 1.6); }
         for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(30,30,32,.25)'; g.beginPath(); g.ellipse(Math.random() * 256, Math.random() * 256, 6 + Math.random() * 18, 3 + Math.random() * 8, Math.random() * 3, 0, 7); g.fill(); }   // пятна и заплатки
-        g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(6, 0, 4, 256); g.fillRect(246, 0, 4, 256);
-        g.fillStyle = '#f2c94c'; g.fillRect(121, 0, 4, 256); g.fillRect(131, 0, 4, 256);
-        g.fillStyle = 'rgba(255,255,255,.85)'; for (const x of [62, 190]) g.fillRect(x, 0, 4, 128);
+        g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(4, 0, 3, 256); g.fillRect(249, 0, 3, 256);
+        g.fillStyle = '#f2c94c'; g.fillRect(124, 0, 2.5, 256); g.fillRect(129.5, 0, 2.5, 256);
+        g.fillStyle = 'rgba(255,255,255,.85)'; for (const x of [32, 64, 96, 160, 192, 224]) g.fillRect(x - 1, 0, 2.5, 128);   // 8 полос, как в нашем городе
         const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
       })();
       const dashTx = (() => { const c = document.createElement('canvas'); c.width = 16; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#ffd54f'; g.fillRect(4, 0, 8, 34); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
@@ -13355,7 +13636,7 @@ vec3 cwarp( vec3 p ) {
           for (const [dx, dy] of [[-85, -85], [85, -85], [-85, 85], [85, 85]]) if (r() < .85) box(dx, dy, 90 + r() * 60, 90 + r() * 60, 18 + r() * (wealth === 2 ? 120 : 40), pk(r, ['#e8dcc0', '#f2ede0', '#d9c7a0', '#efe6d2', '#e0cda4']));
           if (r() < .12) { box(0, 0, 90, 90, 30, '#f5f5f5'); P.push([0, 0, 44, 44, 30 * hk, pk(r, ['#2e7d32', '#ffca28', '#fafafa', '#1e88e5']), 3]); }   // мечеть с куполом
         } else if (region === 'africa') {
-          for (let k = 0; k < 7; k++) { const dx = (r() - .5) * 280, dy = (r() - .5) * 280, w = 30 + r() * 25; if (r() < .5) { box(dx, dy, w, w, 10 + r() * 6, pk(r, ['#8d6e4a', '#a1887f', '#b08d62', '#9c7a54'])); P.push([dx, dy, w * .6, w * .6, (10 + 3) * hk, '#6d5a3a', 4]); } else box(dx, dy, w * 1.4, w, 12 + r() * 6, pk(r, ['#b0a48c', '#c2b8a3', '#8d8d7a']), 2); }   // хижины с крышей-конусом и домики с жестяной крышей
+          for (let k = 0; k < 5; k++) { const dx = (r() - .5) * 240, dy = (r() - .5) * 240, w = 60 + r() * 40; if (r() < .5) { box(dx, dy, w, w, 10 + r() * 6, pk(r, ['#8d6e4a', '#a1887f', '#b08d62', '#9c7a54'])); P.push([dx, dy, w * .6, w * .6, (10 + 3) * hk, '#6d5a3a', 4]); } else box(dx, dy, w * 1.4, w, 12 + r() * 6, pk(r, ['#b0a48c', '#c2b8a3', '#8d8d7a']), 2); }   // хижины с крышей-конусом и домики с жестяной крышей
         } else if (region === 'india') {
           for (const [dx, dy] of [[-90, -80], [90, -80], [-90, 85], [85, 90]]) box(dx, dy, 100 + r() * 50, 90 + r() * 50, 22 + r() * 55, pk(r, ['#e57373', '#ffb74d', '#fff176', '#81c784', '#64b5f6', '#ba68c8', '#f0e6d2']));
         } else if (region === 'asia') {
@@ -13546,7 +13827,7 @@ vec3 cwarp( vec3 p ) {
           if (inTrack(bx, by)) continue;
           const h0 = terrainH(bx, by); if (!urbanAt(bx, by, h0)) continue;
           const id = wmCountry(bx, by), nm = id ? WM.names[id - 1] : '', region = wmRegion(nm, wmLon(bx), wmLat(by)), wl = wmWealth(nm, region);
-          if ((U.malls || 0) < 2 && r() < .07) {                       // магазины: можно зайти и купить еду, одежду, краску и оружие
+          if ((U.malls || 0) < 1 && r() < .14) {                       // магазины: можно зайти и купить еду, одежду, краску и оружие
             U.malls = (U.malls || 0) + 1; buildSpecial(acc, labels, sobs, 'mall', bx, by, region, nm, wl, r);
             const gz = terrainH(bx, by) - 3;
             ['food', 'clothes', 'paint', 'guns'].forEach((kind, k) => {
@@ -13560,7 +13841,7 @@ vec3 cwarp( vec3 p ) {
             });
             (U.spec = U.spec || []).push(['mall', bx, by]); continue;
           }
-          if (specials < 5 && r() < .16) {                             // своё здание: храм по культуре, больница, полиция, школа, магазин, заправка, парк, стоянка, стадион
+          if (specials < 3 && r() < .24) {                             // своё здание: храм по культуре, больница, полиция, школа, магазин, заправка, парк, стоянка, стадион
             specials++; const L2 = SPECIALS[region] || SPECIALS.west; let type = pk(r, L2); if (type === 'stadium' && r() < .6) type = 'park';
             if ((nm === 'Netherlands' || nm === 'Denmark') && r() < .5) type = 'windmill';   // мельницы
             const fun = r(); if (fun < .22) type = 'stunt'; else if (fun < .38) type = 'autoshow';   // трамплин-парк и выставка машин
@@ -13568,7 +13849,7 @@ vec3 cwarp( vec3 p ) {
             if (type === 'autoshow') { (U.show = U.show || []).push(...[[-190, -120], [0, -170], [190, -120], [-120, 110], [120, 110]].map(([dx, dy]) => [bx + dx, by + dy])); }
             buildSpecial(acc, labels, sobs, type, bx, by, region, nm, wl, r); (U.spec = U.spec || []).push([type, bx, by]); continue;
           }
-          if (pois < 2 && r() < .16) {                                 // площадка: футбол, баскетбол, бургерная или своё, как в этой стране
+          if (pois < 2 && r() < .22) {                                 // площадка: футбол, баскетбол, бургерная или своё, как в этой стране
             pois++; const own = THEME_BY_NM[nm], kind = own && r() < .3 ? own : pk(r, POIS[region] || POIS.west);
             const A = { C: { h: h0, cn: nm, theme: kind }, kind: kind === 'snow' && !WM_SNOWY.has(nm) ? 'dance' : kind, x: bx, y: by, t: r() * 10 };
             buildAct(A); ACTS.push(A); U.acts.push(A);
@@ -13587,11 +13868,11 @@ vec3 cwarp( vec3 p ) {
           const lat = wmLat(by), treeKind = nm === 'Japan' || nm === 'South Korea' ? 3 : nm === 'Canada' && lat < 52 ? 4 : WM_SNOWY.has(nm) || lat > 55 ? 0 : Math.abs(lat) < 32 && region !== 'east' ? 2 : 1;   // ели, лиственные, пальмы, сакура, клёны
           for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) if (region !== 'africa' || r() < .4) extras.push(['tree', bx + sx * (UG / 2 - RW2 - 30), by + sy * (UG / 2 - RW2 - 30), treeKind]);   // деревья вдоль улиц
           if (r() < .07) continue;                                     // сквер
-          for (const [lx, ly] of [[-UG / 4, -UG / 4], [UG / 4, -UG / 4], [-UG / 4, UG / 4], [UG / 4, UG / 4]]) {
+          for (const [lx, ly] of [[-UG * .165, -UG * .165], [UG * .165, -UG * .165], [-UG * .165, UG * .165], [UG * .165, UG * .165]]) {
             if ((region === 'africa' || region === 'india') && r() < .18) { for (let m2 = 0; m2 < 6; m2++) extras.push(['stall', bx + lx + (m2 % 3 - 1) * 70, by + ly + (m2 < 3 ? -40 : 40), pk(r, ['#e53935', '#fdd835', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa'])]); continue; }   // рынок
-            const lp = lotParts(region, wl, r);
-            if (wl && r() < .75) plates.push([bx + Math.sign(lx) * 133, by + Math.sign(ly) * 133, wl === 2 ? pk(r, ['#d6d0c4', '#c9c3b6', '#b8bfb0']) : pk(r, ['#b9b4aa', '#aaa59a', '#c2b8a3'])]);   // двор: плитка или асфальт
-            for (const q of lp) parts.push([bx + lx + q[0] * .82, by + ly + q[1] * .82, q[2] * .82, q[3] * .82, q[4], q[5], q[6]]);
+            const lp = lotParts(region, Math.max(1, wl), r);   // дома как в городе: и в бедных районах не будки
+            if (wl && r() < .75) plates.push([bx + Math.sign(lx) * 232, by + Math.sign(ly) * 232, wl === 2 ? pk(r, ['#d6d0c4', '#c9c3b6', '#b8bfb0']) : pk(r, ['#b9b4aa', '#aaa59a', '#c2b8a3'])]);   // двор: плитка или асфальт
+            for (const q of lp) parts.push([bx + lx + q[0] * 1.15, by + ly + q[1] * 1.15, q[2] * 1.2, q[3] * 1.2, q[6] === 3 || q[6] === 4 ? q[4] : Math.max(q[4] * 1.5, q[6] === 2 ? 34 : 48), q[5], q[6]]);
             if (wl === 2 && lp.length === 4 && lp[0][6] === 2 && r() < .6) extras.push(['pool', bx + lx, by + ly]);   // у богатых — бассейн во дворе
           }
         }
@@ -13626,7 +13907,7 @@ vec3 cwarp( vec3 p ) {
           if (flat.length) { const im = new THREE.InstancedMesh(UBOX, UMAT, flat.length); flat.forEach(([x, y, w, d, h, c, kind], i) => { const gz = Math.min(terrainH(x - w / 2, y - d / 2), terrainH(x + w / 2, y + d / 2), terrainH(x, y)) - 4; m4.compose(v.set(x, gz + h + 4, y), qq, sc.set(w * (kind === 2 ? 1.12 : 1.02), kind === 2 ? 7 : 3, d * (kind === 2 ? 1.12 : 1.02))); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(kind === 2 ? pk(r, ['#8d3b2c', '#5d4037', '#455a64', '#6b4a3a']) : '#6f6a62')); }); im.castShadow = true; grp.add(im); U.meshes.push(im); }
         }
         if (plates.length) {                                          // дворы: плитка вокруг домов, бордюр
-          const m4 = new THREE.Matrix4(), col = new THREE.Color(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), S2 = 250;
+          const m4 = new THREE.Matrix4(), col = new THREE.Color(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), S2 = 450;
           const im = new THREE.InstancedMesh(UBOX, UMAT, plates.length);
           plates.forEach(([x, y, c], i) => { const g0 = Math.min(terrainH(x - S2 / 2, y - S2 / 2), terrainH(x + S2 / 2, y + S2 / 2), terrainH(x, y), terrainH(x - S2 / 2, y + S2 / 2), terrainH(x + S2 / 2, y - S2 / 2)); m4.compose(v.set(x, g0 - 3, y), qq, sc.set(S2, 5.2, S2)); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(c)); });
           im.receiveShadow = true; grp.add(im); U.meshes.push(im);
@@ -13678,7 +13959,7 @@ vec3 cwarp( vec3 p ) {
           for (let kx = Math.ceil(xa / UG); kx * UG < xb; kx++) for (let ky = Math.ceil(ya / UG); ky * UG < yb; ky++) {
             const ix = kx * UG, iy = ky * UG, h = terrainH(ix, iy); if (!urbanAt(ix, iy, h)) continue;
             const id = wmCountry(ix, iy), nm = id ? WM.names[id - 1] : '';
-            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cx = ix + dx * (RW2 + 14), cy = iy + dy * (RW2 + 14); if (!urbanAt(cx + dx * 60, cy + dy * 60, h)) continue; for (let k = -5; k <= 5; k++) zebra.push([cx + (dy ? k * 13 : 0), cy + (dx ? k * 13 : 0), dx !== 0]); }
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cx = ix + dx * (RW2 + 14), cy = iy + dy * (RW2 + 14); if (!urbanAt(cx + dx * 60, cy + dy * 60, h)) continue; for (let k = -18; k <= 18; k++) zebra.push([cx + (dy ? k * 13 : 0), cy + (dx ? k * 13 : 0), dx !== 0]); }
             for (const [sx, sy] of [[1, 1], [-1, -1]]) tl.push([ix + sx * (RW2 + 8), iy + sy * (RW2 + 8), h, lightSt(sx > 0 ? 1 : 0), sx > 0 ? 1 : 0]);
           }
           const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
@@ -13813,9 +14094,10 @@ vec3 cwarp( vec3 p ) {
       function putModel(c) { scene.remove(c.m.root); if (!MODELS.has(c.key)) MODELS.set(c.key, []); const L = MODELS.get(c.key); if (L.length < 4) L.push(c.m); }
       function spawnCar(l, i, road) {
         const m0 = l.P[i], cid = wmCountry(m0[0], m0[1]), cnm = cid ? WM.names[cid - 1] : '', wl = l.wl ?? 1, r = Math.random();
-        const NAT = CARS.filter(c => c.nat === cnm);
-        let kind = 'car', spec = NAT.length && Math.random() < .6 ? pk(Math.random, NAT) : pk(Math.random, UC[wl]);
-        if (!road && r < .08) kind = 'bus'; else if (!road && TUKC.includes(cnm) && r < .3) kind = 'tuk'; else if (wl && r < .2) kind = 'taxi'; else if (wl && r < .27) kind = 'police'; else if (road && r < .45) kind = 'truck';
+        const DS = window.__districtAt(m0[0], m0[1]), natC = { asia: ['Japan', 'China'], latam: ['Argentina', 'Brazil'], west: ['United States of America', 'Germany', 'United Kingdom', 'Italy', 'France', 'Australia'], east: ['Russia'], india: ['India'], arab: [], africa: [] }[DS.region] || [];
+        const NAT = CARS.filter(c => natC.includes(c.nat));                // машины по району: в Чайнатауне — японские и китайские и т. д.
+        let kind = 'car', spec = NAT.length && Math.random() < .45 ? pk(Math.random, NAT) : pk(Math.random, UC[wl]);
+        if (!road && r < .08) kind = 'bus'; else if (!road && DS.region === 'india' && r < .3) kind = 'tuk'; else if (wl && r < .2) kind = 'taxi'; else if (wl && r < .27) kind = 'police'; else if (road && r < .45) kind = 'truck';
         if (kind === 'taxi') spec = { ...UC[1][0], color: cnm === 'United Kingdom' ? '#212121' : '#fdd835' };
         if (kind === 'police') spec = { ...UC[1][0], color: '#fafafa' };
         if (kind === 'truck') spec = { ...CARS.find(c => c.id === 'bronevik'), color: pk(Math.random, ['#eceff1', '#1565c0', '#c62828', '#2e7d32', '#f9a825']), name: '' };
@@ -13828,7 +14110,7 @@ vec3 cwarp( vec3 p ) {
         });
         scene.add(m.root);
         const vmax = road ? 4.2 + Math.random() * 1.2 : (wl === 2 ? 2.6 : wl ? 2.3 : 1.6) * (.85 + Math.random() * .3);
-        const c = { m, key, l, road, s: i + Math.random() * .5, dir: Math.random() < .5 ? 1 : -1, v: vmax * .6, vmax: kind === 'bus' ? vmax * .75 : vmax, spec: kind === 'bus' || kind === 'tuk' ? null : spec, police: kind === 'police', kind, crash: 0, x: m0[0], y: m0[1], h: m0[2], ang: 0, lane: road ? 30 : 18 };                                         // крайняя полоса занята стоящими машинами
+        const c = { m, key, l, road, s: i + Math.random() * .5, dir: Math.random() < .5 ? 1 : -1, v: vmax * .6, vmax: kind === 'bus' ? vmax * .75 : vmax, spec: kind === 'bus' || kind === 'tuk' ? null : spec, police: kind === 'police', kind, crash: 0, x: m0[0], y: m0[1], h: m0[2], ang: 0, lane: road ? 30 : (kind === 'bus' ? 168 : [40, 104, 168][Math.floor(Math.random() * 3)]) };                                         // крайняя полоса занята стоящими машинами
         WT.push(c); return c;
       }
       function candLines() {                                          // улицы и трассы рядом с тобой
@@ -13856,7 +14138,7 @@ vec3 cwarp( vec3 p ) {
         }
       }
       function wtFrame(dt) {
-        if (!inWM(car.x, car.y)) { while (WT.length) putModel(WT.pop()); return; }
+        if (!URB.size) { while (WT.length) putModel(WT.pop()); return; }
         { const tm = performance.now(); for (const U of URB.values()) for (const c of U.coins || []) if (!c.taken && Math.abs(c.x - car.x) < 2500 && Math.abs(c.y - car.y) < 2500) c.mesh.rotation.y = tm / 400 + c.ph; }
         // светофоры: переключаем лампы, когда меняется фаза
         const lk = lightSt(0) * 3 + lightSt(1);
@@ -14126,10 +14408,11 @@ vec3 cwarp( vec3 p ) {
     // ---------- анимация: только рядом с тобой ----------
     let snowT = 0;
     window.__worldFrame = (dt) => {
-      window.__basesFrame?.(dt);
+      window.__basesFrame?.(dt); window.__funFrame?.(); window.__ncLiftFrame?.(); window.__starFrame?.();
+      { const W = window.__ncSights?.wheel; if (W && Math.abs(car.x - W.x) < 9000 && Math.abs(car.y - W.yy) < 9000) { const a0 = performance.now() / 1000 * .12; W.wheel.rotation.z = a0; for (const [cb, a] of W.cabs) cb.position.set(Math.cos(a + a0) * W.R, W.y + Math.sin(a + a0) * W.R - 16, W.z + 15); } }
       if (!inWM(car.x, car.y)) return;
       const id = wmCountry(car.x, car.y), nm = id ? WM.names[id - 1] : '';
-      if (WM_SNOWY.has(nm) || wmLat(car.y) > 60) { snowT -= dt; if (snowT <= 0) { snowT = .03; for (let k = 0; k < 4; k++) emit(car.x + (Math.random() - .5) * 700, (car.z || 0) + 120 + Math.random() * 80, car.y + (Math.random() - .5) * 700, '#ffffff', 1.6, 3, (Math.random() - .5) * 10, -45, (Math.random() - .5) * 10, 0, .9); } }   // идёт снег
+      if (false) { snowT -= dt; if (snowT <= 0) { snowT = .03; for (let k = 0; k < 4; k++) emit(car.x + (Math.random() - .5) * 700, (car.z || 0) + 120 + Math.random() * 80, car.y + (Math.random() - .5) * 700, '#ffffff', 1.6, 3, (Math.random() - .5) * 10, -45, (Math.random() - .5) * 10, 0, .9); } }   // идёт снег
       for (const A of ACTS) {
         if (Math.abs(A.x - car.x) > 2600 || Math.abs(A.y - car.y) > 2600) continue;
         A.t += dt; const t = A.t, z = A.C.h, k = A.kind;
@@ -14187,9 +14470,9 @@ vec3 cwarp( vec3 p ) {
         }
       }
       {   // дорога из Санкт-Петербурга (наш остров, от аэропорта) по насыпи — в Москву
-        const M = WM_CITIES.find(c => c.name === 'Москва'), P = [];
-        for (let x = WORLD + 700; x <= 24500; x += 60) P.push([x, -900, terrainH(x, -900)]);
-        const d = Math.hypot(M.x - 24500, M.y + 900);
+        const M = WM_CITIES.find(c => c.name === 'Москва') || { x: WORLD + 9000, y: -900 }, P = [];
+        for (let x = WORLD + 700; x <= Math.min(24500, M.x - 200); x += 60) P.push([x, -900, terrainH(x, -900)]);
+        const d = Math.max(60, Math.hypot(M.x - 24500, M.y + 900));
         for (let u = 60 / d; u <= 1.0001; u += 60 / d) { const e = 4 * u * (1 - u), x = 24500 + (M.x - 24500) * u - (M.y + 900) / d * 300 * e * Math.sin(u * 9), y = -900 + (M.y + 900) * u + (M.x - 24500) / d * 300 * e * Math.sin(u * 9); P.push([x, y, terrainH(x, y)]); }
         ROADS.push(P); ribbon(P, 110, roadM, 260, 1.6);
         for (const [x, y] of P) { const k2 = rKey(x, y); if (!RGRID.has(k2)) RGRID.set(k2, []); RGRID.get(k2).push(x, y); }
@@ -14199,23 +14482,230 @@ vec3 cwarp( vec3 p ) {
     // ---------- надписи на большой карте ----------
     let CENT = null;
     window.__worldLabels = (g, s, mapLabelFn) => {
-      if (!CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
-      for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
+      for (const D of DISTRICTS) mapLabelFn(g, s, D.ico + ' ' + D.name, D.x, D.y, 15, D.wl === 2 ? '#fff8e1' : D.wl ? '#e8f5d0' : '#ffccbc');
+      mapLabelFn(g, s, '🏙 НОВЫЙ ГОРОД', NCC[0] - 15000, NCC[1] - 36000, 28, '#ffffff');
+      { const S = window.__ncSights || {}; if (S.ski) mapLabelFn(g, s, '⛷ Трамплин на холме', S.ski[0], S.ski[1], 12, '#ffd54f'); if (S.park) mapLabelFn(g, s, '🅿️ Паркинг-спираль', S.park.x, S.park.y, 12, '#ffd54f'); if (S.sky) mapLabelFn(g, s, '🏢 Небоскрёб с лифтом', S.sky.x, S.sky.y, 12, '#ffd54f'); if (S.bridge) mapLabelFn(g, s, '🌉 Мост над бухтой', (S.bridge.x0 + S.bridge.x1) / 2, S.bridge.y - 500, 12, '#ffd54f'); if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
+      if (false && !CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
+      if (CENT) for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
       for (const C of WM_CITIES) mapLabelFn(g, s, '● ' + C.name, C.x, C.y, 11, '#ffe082');
       for (const B of WM_BASES) mapLabelFn(g, s, '🪖 ' + t('wbName'), B.x, B.y, 10, '#ef9a9a');
-      mapLabelFn(g, s, '🇷🇺 Санкт-Петербург (наш город)', WORLD / 2, -1400, 15, '#fff8e1');
+      mapLabelFn(g, s, '🏝 Старый город (наш остров)', WORLD / 2, -1400, 15, '#fff8e1');
       g.strokeStyle = 'rgba(255,224,130,.7)'; g.lineWidth = Math.max(110, 2.5 / s); g.lineCap = 'round'; g.lineJoin = 'round';
       for (const P of ROADS) { g.beginPath(); P.forEach(([x, y], i) => i % 6 === 0 || i === P.length - 1 ? (i ? g.lineTo(x, y) : g.moveTo(x, y)) : 0); g.stroke(); }
     };
+    // ---------- достопримечательности Нового города: надпись на холмах, колесо обозрения на пирсе, портовые краны ----------
+    const NC_SIGHTS = {};
+    {
+      const coast = (x, y, ux, uy) => { for (let k = 0; k < 400; k++) { const px = x + ux * k * 150, py = y + uy * k * 150; if (ncLand(px, py) < .5) return [px - ux * 150, py - uy * 150]; } return [x, y]; };
+      const M3 = c => new THREE.MeshStandardMaterial({ color: c, roughness: .6, metalness: .3 });
+      // надпись на склоне главного холма
+      { const [hx, hy] = NC_HILLS[0], x = hx, y = hy + 5200, h = terrainH(x, y);
+        const c = document.createElement('canvas'); c.width = 2048; c.height = 256; const q = c.getContext('2d'); q.fillStyle = '#ffffff'; q.font = 'bold 210px "Arial Black", Arial, sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('НОВЫЙ ГОРОД', 1024, 136);
+        const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2400, 300), new THREE.MeshStandardMaterial({ map: tx, transparent: true, alphaTest: .4, side: THREE.DoubleSide, roughness: .5, emissive: '#ffffff', emissiveMap: tx, emissiveIntensity: .25 }));
+        sign.position.set(x, h + 190, y); sign.rotation.x = -.18; scene.add(sign);
+        for (let k = -5; k <= 5; k++) { const p = new THREE.Mesh(new THREE.BoxGeometry(8, 200, 8), M3('#5d4037')); p.position.set(x + k * 210, terrainH(x + k * 210, y) + 90, y + 20); scene.add(p); }
+        NC_SIGHTS.sign = [x, y]; }
+      // колесо обозрения на южном пирсе
+      { const [cx, cy] = coast(NCC[0] + 2000, NCC[1], 0, 1), h = Math.max(6, terrainH(cx, cy)), g = new THREE.Group(); g.position.set(cx, h, cy); scene.add(g);
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(260, 10, 900), M3('#8d6e63')); deck.position.set(0, 4, 300); g.add(deck);
+        for (const sx of [-110, 110]) for (let k = 0; k < 7; k++) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 60), M3('#5d4037')); pl.position.set(sx, -24, k * 130); g.add(pl); }
+        const R = 220, wheel = new THREE.Group(); wheel.position.set(0, R + 40, 520); g.add(wheel);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 5, 8, 64), M3('#eceff1')); wheel.add(rim); const rim2 = rim.clone(); rim2.position.z = 30; wheel.add(rim2);
+        for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, sp = new THREE.Mesh(new THREE.BoxGeometry(3, R, 3), M3('#cfd8dc')); sp.position.set(Math.cos(a) * R / 2, Math.sin(a) * R / 2, 15); sp.rotation.z = a - Math.PI / 2; wheel.add(sp); }
+        const cabs = []; for (let k = 0; k < 16; k++) { const cb = new THREE.Mesh(new THREE.BoxGeometry(26, 24, 22), M3(['#e53935', '#fdd835', '#1e88e5', '#43a047'][k % 4])); g.add(cb); cabs.push([cb, k / 16 * Math.PI * 2]); }
+        for (const sx of [-1, 1]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(10, R + 60, 10), M3('#b0bec5')); leg.position.set(sx * 90, (R + 40) / 2, 505); leg.rotation.z = sx * .35; g.add(leg); }
+        NC_SIGHTS.wheel = { wheel, cabs, R, z: 520, y: R + 40, x: cx, yy: cy }; }
+      // портовые краны вдоль берега Портового района
+      { const D = DISTRICTS.find(q => q.name === 'Портовый район'), [px, py] = coast(D.x, D.y, 0, 1);
+        for (let k = -2; k <= 2; k++) { const x = px + k * 420, y = py + 140, h = Math.max(6, terrainH(x, y)), g = new THREE.Group(); g.position.set(x, h, y); scene.add(g);
+          const yel = M3(k % 2 ? '#f9a825' : '#e53935');
+          for (const [a, b] of [[-60, -60], [60, -60], [-60, 60], [60, 60]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(10, 260, 10), yel); l.position.set(a, 130, b); g.add(l); }
+          const bm = new THREE.Mesh(new THREE.BoxGeometry(24, 24, 520), yel); bm.position.set(0, 270, 120); g.add(bm);
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(40, 30, 30), M3('#37474f')); cab.position.set(0, 250, 40); g.add(cab);
+          const box = new THREE.Mesh(new THREE.BoxGeometry(40, 26, 100), M3(['#1565c0', '#2e7d32', '#c62828'][(k + 3) % 3])); box.position.set(0, 120, 300); g.add(box);
+          outerObs.push({ x: x - 66, y: y - 66, w: 132, h: 132, top: h + 280, bot: h - 10 }); }
+        NC_SIGHTS.port = [px, py]; }
+    }
+    // ---------- ПАРК ЭКСТРИМА в Новом городе: мега-рампа, башня-лесенка, батуты, контейнеры-паркур, хафпайпы ----------
+    const FUN_PADS = [];
+    {
+      const F = FUNZ, g0 = F.h, X = F.x, Y = F.y, M3 = c => new THREE.MeshStandardMaterial({ color: c, roughness: .6, metalness: .2 });
+      const plank = (x0, x1, y, w, h0, h1, col, legs = true) => {          // наклонная или ровная доска вдоль X — на неё можно заехать или запрыгнуть
+        const L = x1 - x0, cx = (x0 + x1) / 2, sl = Math.hypot(L, h1 - h0);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(sl, 5, w), M3(col)); m.position.set(cx, g0 + (h0 + h1) / 2 - 2.5, y); m.rotation.z = Math.atan2(h1 - h0, L); m.castShadow = m.receiveShadow = true; scene.add(m);
+        if (legs) for (let s = 0; s <= 1.0001; s += .25) { const hh = h0 + (h1 - h0) * s; if (hh < 12) continue; for (const sz of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(5, hh, 5), M3('#607d8b')); p.position.set(x0 + L * s, g0 + hh / 2, y + sz * (w / 2 - 4)); scene.add(p); } }
+        PLATS.push({ cx, cy: y, ux: 1, uy: 0, L, Wd: w, h0: g0 + h0, h1: g0 + h1, bot: g0 + Math.min(h0, h1) - 6 });
+      };
+      const block = (x, y, w, d, h, col) => {                               // блок, на который можно запрыгнуть (сверху — площадка)
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M3(col)); m.position.set(x, g0 + h / 2, y); m.castShadow = m.receiveShadow = true; scene.add(m);
+        PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: w, Wd: d, h0: g0 + h, h1: g0 + h, bot: g0 + h - 6 });
+        outerObs.push({ x: x - w / 2, y: y - d / 2, w, h: d, top: g0 + h, bot: g0 - 10 });
+      };
+      // площадка-асфальт
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(F.R * 2, 2, F.R * 2), M3('#5f6368')); pad.position.set(X, g0 - .6, Y); pad.receiveShadow = true; scene.add(pad);
+      // 1) МЕГА-РАМПА: разгон, огромный трамплин на 260, провал, приземление
+      plank(X - 1650, X - 850, Y - 900, 140, 0, 260, '#e53935');
+      plank(X - 850, X - 650, Y - 900, 140, 260, 260, '#fdd835');
+      plank(X - 650, X - 560, Y - 900, 140, 260, 300, '#e53935', true);
+      plank(X - 120, X + 680, Y - 900, 160, 220, 0, '#1e88e5');
+      // 2) БАШНЯ-ЛЕСЕНКА: 12 площадок по кругу, каждая выше на 18 — запрыгивай; наверху батут
+      const TX = X + 900, TY = Y - 700;
+      { const col = new THREE.Mesh(new THREE.CylinderGeometry(22, 26, 240, 12), M3('#90a4ae')); col.position.set(TX, g0 + 120, TY); col.castShadow = true; scene.add(col); outerObs.push({ x: TX - 22, y: TY - 22, w: 44, h: 44, top: g0 + 240, bot: g0 - 10 }); }
+      for (let k = 0; k < 12; k++) { const a = k * .62, x = TX + Math.cos(a) * 70, y = TY + Math.sin(a) * 70; block(x, y, 46, 46, 16 + k * 18, ['#ff7043', '#ab47bc', '#26a69a', '#ffca28'][k % 4]); }
+      block(TX, TY, 70, 70, 238, '#ffd54f');                                 // вершина
+      FUN_PADS.push({ x: TX, y: TY, r: 26, top: g0 + 238, vz: 520 });         // батут на вершине башни
+      // 3) БАТУТЫ: на них подкидывает и людей, и машины
+      for (let k = 0; k < 6; k++) { const x = X - 300 + (k % 3) * 160, y = Y + 250 + Math.floor(k / 3) * 160; const t = new THREE.Mesh(new THREE.CylinderGeometry(55, 55, 6, 24), M3(k % 2 ? '#1e88e5' : '#43a047')); t.position.set(x, g0 + 3, y); scene.add(t); const ring = new THREE.Mesh(new THREE.TorusGeometry(55, 4, 8, 24).rotateX(Math.PI / 2), M3('#212121')); ring.position.set(x, g0 + 6, y); scene.add(ring);
+        PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: 100, Wd: 100, h0: g0 + 6, h1: g0 + 6, bot: g0 }); FUN_PADS.push({ x, y, r: 52, top: g0 + 6, vz: 360 + k * 25 }); }
+      // 4) КОНТЕЙНЕРЫ-ПАРКУР: лесенки из контейнеров, по крышам можно бегать и прыгать
+      const CC = ['#b71c1c', '#1565c0', '#2e7d32', '#ef6c00', '#6d4c41', '#00838f'];
+      for (let k = 0; k < 14; k++) { const row = Math.floor(k / 7), i = k % 7, h = 18 * (1 + ((i + row) % 4)); block(X + 300 + i * 110, Y + 300 + row * 200, 100, 42, h, CC[k % CC.length]); }
+      // 5) ХАФПАЙП и кикеры для трюков на машине и BMX
+      const kick = (cx, cy, ux, uy, L, H, W, col) => {
+        const R2 = { kick: true, curve: true, base: g0, cx, cy, d: 0, ux, uy, L, H, Wd: W, vzCap: 120 + H * 4, minVz: 100 + H * 2.5, boost: 520 + H * 4 }; RAMPS.push(R2);
+        const gq = new THREE.BufferGeometry(), x0 = -L / 2, x1 = L / 2, w = W / 2, v = [], N = 8;
+        for (let i = 0; i < N; i++) { const u0 = i / N, u1 = (i + 1) / N, a0 = x0 + L * u0, a1 = x0 + L * u1, h0 = H * u0 * u0, h1 = H * u1 * u1; v.push(a0, h0, -w, a1, h1, -w, a1, h1, w, a0, h0, -w, a1, h1, w, a0, h0, w, a1, 0, -w, a1, h1, -w, a1, 0, w, a1, h1, -w, a1, h1, w, a1, 0, w); }
+        gq.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); gq.computeVertexNormals();
+        const m = new THREE.Mesh(gq, new THREE.MeshStandardMaterial({ color: col, roughness: .5, side: THREE.DoubleSide })); m.position.set(cx, g0, cy); m.rotation.y = -Math.atan2(uy, ux); m.castShadow = m.receiveShadow = true; scene.add(m);
+      };
+      kick(X - 600, Y + 900, 1, 0, 160, 70, 220, '#8e24aa'); kick(X - 160, Y + 900, -1, 0, 160, 70, 220, '#8e24aa');   // хафпайп из двух половин
+      for (let k = 0; k < 4; k++) kick(X + 300 + k * 260, Y + 1000, 0, -1, 90 + k * 20, 30 + k * 14, 90, ['#fdd835', '#ff7043', '#e53935', '#c62828'][k]);
+      // вывеска
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const q = c.getContext('2d'); q.fillStyle = '#212121'; q.fillRect(0, 0, 1024, 160); q.fillStyle = '#ffd54f'; q.font = 'bold 96px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🤸 ПАРК ЭКСТРИМА', 512, 84);
+      const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const sg = new THREE.Mesh(new THREE.PlaneGeometry(520, 80), new THREE.MeshBasicMaterial({ map: tx, side: THREE.DoubleSide })); sg.position.set(X, g0 + 120, Y + F.R - 40); scene.add(sg);
+      for (const sx of [-240, 240]) { const p = new THREE.Mesh(new THREE.BoxGeometry(10, 120, 10), M3('#455a64')); p.position.set(X + sx, g0 + 60, Y + F.R - 40); scene.add(p); }
+      NC_SIGHTS.fun = [X, Y];
+    }
+    window.__funFrame = () => {                                             // батуты: подкидывает вверх
+      { const K = NC_SIGHTS.skiPad, sp = Math.hypot(car.vx, car.vy);       // трамплин на холме
+        if (K && !car.onFoot && !car.air && sp > 140 && Math.abs(car.x - K.x) < K.r && Math.abs(car.y - K.y) < K.r) { launch(260 + sp * .35); car.vx *= 1.25; car.vy *= 1.25; shake = Math.max(shake, 2); for (let k = 0; k < 16; k++) emit(car.x, (car.z || 0) + 4, car.y, '#ffffff', 4, .6, (Math.random() - .5) * 100, 30, (Math.random() - .5) * 100, 20, .7); } }
+      for (const P of FUN_PADS) {
+        if (Math.abs(car.x - P.x) > P.r || Math.abs(car.y - P.y) > P.r || Math.hypot(car.x - P.x, car.y - P.y) > P.r) continue;
+        const z = car.z || 0; if (z > P.top + 3) continue;
+        if (car.onFoot) { if (foot.vz <= 0) { foot.vz = P.vz; for (let k = 0; k < 8; k++) emit(car.x, P.top + 2, car.y, '#ffffff', 2, .4, (Math.random() - .5) * 60, 40, (Math.random() - .5) * 60, 10, .8); } }
+        else if (!car.air) { launch(P.vz * .8); }
+      }
+    };
+    // ---------- ещё места Нового города: паркинг-спираль, небоскрёб с лифтом, мост над бухтой, пирс ----------
+    {
+      const M3 = c => new THREE.MeshStandardMaterial({ color: c, roughness: .65, metalness: .2 });
+      const plat = (cx, cy, ux, uy, L, Wd, h0, h1, col, th = 4) => {        // площадка или пандус в любом направлении (на него можно заехать)
+        const sl = Math.hypot(L, h1 - h0), g = new THREE.Group(); g.position.set(cx, (h0 + h1) / 2 - th / 2, cy); g.rotation.y = -Math.atan2(uy, ux); scene.add(g);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(sl, th, Wd), M3(col)); m.rotation.z = Math.atan2(h1 - h0, L); m.castShadow = m.receiveShadow = true; g.add(m);
+        PLATS.push({ cx, cy, ux, uy, L, Wd, h0, h1, bot: Math.min(h0, h1) - th - 2 });
+      };
+      const pillar = (x, y, h0, h1, col = '#78909c', r = 6) => { const p = new THREE.Mesh(new THREE.BoxGeometry(r * 2, h1 - h0, r * 2), M3(col)); p.position.set(x, (h0 + h1) / 2, y); p.castShadow = true; scene.add(p); outerObs.push({ x: x - r, y: y - r, w: r * 2, h: r * 2, top: h1, bot: h0 - 5 }); };
+      // 1) ПАРКИНГ-СПИРАЛЬ: 6 этажей, пандусы змейкой, на крыше трамплин
+      { const Z = NC_ZONES.park, X = Z.x, Y = Z.y, g0 = Z.h, H = 40, N = 6, W = 440, D = 300;
+        for (let k = 1; k <= N; k++) {
+          plat(X, Y, 1, 0, W, D, g0 + k * H, g0 + k * H, k === N ? '#90a4ae' : '#b0bec5');
+          const dir = k % 2 ? 1 : -1; plat(X, Y + D / 2 + 34, dir, 0, W, 64, g0 + (k - 1) * H, g0 + k * H, '#ffb74d');   // пандус на следующий этаж
+        }
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) pillar(X + sx * (W / 2 - 8), Y + sy * (D / 2 - 8), g0, g0 + N * H);
+        for (const sx of [-1, 1]) pillar(X + sx * (W / 2 - 8), Y + D / 2 + 64, g0, g0 + N * H - H);
+        const R2 = { kick: true, base: g0 + N * H, cx: X + W / 2 - 60, cy: Y, d: 0, ux: 1, uy: 0, L: 100, H: 30, Wd: 120, vzCap: 240, minVz: 175, boost: 640 }; RAMPS.push(R2);   // трамплин на крыше
+        const kg = new THREE.Mesh(new THREE.BoxGeometry(104, 4, 120), M3('#e53935')); kg.position.set(R2.cx, R2.base + 15, Y); kg.rotation.z = Math.atan2(30, 100); scene.add(kg);
+        Z.top = [X - 120, Y, g0 + N * H]; }
+      // 2) НЕБОСКРЁБ с лифтом: встань на синий круг — поднимешься на крышу, там вертолёт
+      { const Z = NC_ZONES.sky, X = Z.x, Y = Z.y, g0 = Z.h, HT = 900, S = 300;
+        const c = document.createElement('canvas'); c.width = 128; c.height = 256; const q = c.getContext('2d'); q.fillStyle = '#263238'; q.fillRect(0, 0, 128, 256); for (let r = 0; r < 16; r++) for (let k = 0; k < 8; k++) { q.fillStyle = Math.random() < .3 ? '#ffe082' : '#4f6b7d'; q.fillRect(4 + k * 15.5, 4 + r * 16, 11, 11); }
+        const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(3, 5); tx.colorSpace = THREE.SRGBColorSpace;
+        const tw = new THREE.Mesh(new THREE.BoxGeometry(S, HT, S), new THREE.MeshStandardMaterial({ map: tx, roughness: .3, metalness: .5, emissive: '#ffe082', emissiveMap: tx, emissiveIntensity: .15 })); tw.position.set(X, g0 + HT / 2, Y); tw.castShadow = true; scene.add(tw);
+        outerObs.push({ x: X - S / 2, y: Y - S / 2, w: S, h: S, top: g0 + HT, bot: g0 - 10, tall: true });
+        plat(X, Y, 1, 0, S, S, g0 + HT, g0 + HT, '#455a64', 6);
+        const hp = new THREE.Mesh(new THREE.CylinderGeometry(70, 70, 2, 32), M3('#ffd54f')); hp.position.set(X, g0 + HT + 1, Y); scene.add(hp);
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(2, 4, 160, 8), M3('#cfd8dc')); ant.position.set(X + 120, g0 + HT + 80, Y - 120); scene.add(ant);
+        const lift = (x, y, z) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 2, 24), new THREE.MeshBasicMaterial({ color: '#29b6f6', transparent: true, opacity: .8 })); m.position.set(x, z + 1.2, y); scene.add(m); const b = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 120, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#29b6f6', transparent: true, opacity: .18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); b.position.set(x, z + 60, y); scene.add(b); };
+        Z.liftDown = [X, Y + S / 2 + 50, g0]; Z.liftUp = [X - 100, Y + 100, g0 + HT]; lift(...Z.liftDown); lift(...Z.liftUp); Z.top = [X, Y, g0 + HT]; Z.cd = 0;
+        placeParked('kasatka', X, Y, 0, null); const pv = parkedVeh[parkedVeh.length - 1]; pv.z = g0 + HT; pv.model.root.position.y = g0 + HT; }
+      // 3) МОСТ над бухтой: длинный пролёт, пилоны и тросы
+      { const B = NC_ZONES.bridge, y = B.y, xa = B.x0, xb = B.x1, ha = terrainH(xa, y), hb = terrainH(xb, y), top = Math.max(ha, hb) + 70, rl = 900;
+        plat(xa + rl / 2, y, 1, 0, rl, 300, ha, top, '#546e7a'); plat(xb - rl / 2, y, 1, 0, rl, 300, top, hb, '#546e7a');
+        plat((xa + xb) / 2, y, 1, 0, xb - xa - 2 * rl, 300, top, top, '#546e7a', 6);
+        const dk = new THREE.Mesh(new THREE.BoxGeometry(xb - xa - 2 * rl, .6, 8), M3('#fdd835')); dk.position.set((xa + xb) / 2, top + .4, y); scene.add(dk);
+        for (const px of [(xa + xb) / 2 - 1800, (xa + xb) / 2 + 1800]) { for (const sz of [-150, 150]) { const p = new THREE.Mesh(new THREE.BoxGeometry(24, 360, 24), M3('#c62828')); p.position.set(px, SEA + 160, y + sz); p.castShadow = true; scene.add(p); outerObs.push({ x: px - 12, y: y + sz - 12, w: 24, h: 24, top: SEA + 340, bot: SEA - 30 }); }
+          const bm = new THREE.Mesh(new THREE.BoxGeometry(24, 20, 324), M3('#c62828')); bm.position.set(px, SEA + 330, y); scene.add(bm);
+          for (const sd of [-1, 1]) for (const sz of [-150, 150]) for (let k = 1; k <= 5; k++) { const cx = px + sd * k * 300, ch = SEA + 330 - (330 - (top - SEA)) * k / 6; const cab = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, ch - top, 4), M3('#eceff1')); cab.position.set(cx, (ch + top) / 2, y + sz); scene.add(cab); } }   // вертикальные тросы
+        for (let x = xa + rl; x < xb - rl; x += 400) for (const sz of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(10, 12, top - SEA + 30, 8), M3('#90a4ae')); p.position.set(x, (top + SEA - 30) / 2, y + sz * 120); scene.add(p); }
+        B.top = [(xa + xb) / 2, y, top]; }
+      // 4) на пирс с колесом обозрения можно заехать
+      { const W = NC_SIGHTS.wheel; if (W) { const h = Math.max(6, terrainH(W.x, W.yy)); PLATS.push({ cx: W.x, cy: W.yy + 300, ux: 0, uy: 1, L: 900, Wd: 260, h0: h + 9, h1: h + 9, bot: h }); W.top = [W.x, W.yy + 600, h + 9]; } }
+      window.__ncLiftFrame = () => {                                         // лифт небоскрёба
+        const Z = NC_ZONES.sky; if (!Z.liftDown || Math.abs(car.x - Z.x) > 600 || Math.abs(car.y - Z.y) > 600) return;
+        if (Z.cd > performance.now() || !car.onFoot) return;
+        const at = p => Math.hypot(car.x - p[0], car.y - p[1]) < 22 && Math.abs((car.z || 0) - p[2]) < 15;
+        const go = (p, q) => { Z.cd = performance.now() + 2500; car.x = q[0] + 45; car.y = q[1] + 45; car.z = q[2] + 1; foot.vz = 0; camAng = car.angle; updateCamera(0, true); showMsg(t(q === Z.liftUp ? 'ncLiftUp' : 'ncLiftDown'), 2500); };
+        if (at(Z.liftDown)) go(Z.liftDown, Z.liftUp); else if (at(Z.liftUp)) go(Z.liftUp, Z.liftDown);
+      };
+      // 5) ТРАМПЛИН НА СКЛОНЕ ГЛАВНОГО ХОЛМА: разгоняешься с горы — и летишь над городом
+      { const [hx, hy, hr] = NC_HILLS[0], kx = hx, ky = hy + hr * .78, kh = terrainH(kx, ky);
+        NC_SIGHTS.skiPad = { x: kx, y: ky, r: 95 };                    // заезжаешь на скорости — машина улетает
+        const kg = new THREE.Group(); kg.position.set(kx, kh, ky); kg.rotation.y = -Math.PI / 2; scene.add(kg);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(160, 60), 6, 180), M3('#e53935')); m.position.y = 30; m.rotation.z = Math.atan2(60, 160); m.castShadow = true; kg.add(m);
+        for (let k = 0; k < 9; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(6, 40, 6), M3(k % 2 ? '#fafafa' : '#e53935')); const yy = hy + (hr * .78 - 220) * k / 8, xx = kx; f.position.set(xx - 110, terrainH(xx - 110, yy) + 20, yy); scene.add(f); const f2 = f.clone(); f2.position.x = xx + 110; f2.position.y = terrainH(xx + 110, yy) + 20; scene.add(f2); }   // флажки вдоль спуска
+        NC_SIGHTS.ski = [kx, ky, kh + 60]; }
+      // 6) АРКИ РАЙОНОВ: над главной улицей каждого района — ворота с названием, у каждого района свой стиль
+      { const ST = { asia: ['#c62828', '#ffd54f'], india: ['#ef6c00', '#fff3e0'], arab: ['#00897b', '#ffe082'], latam: ['#8e24aa', '#ffeb3b'], africa: ['#546e7a', '#ff5252'], east: ['#5d4037', '#eceff1'], west: ['#37474f', '#ffffff'] };
+        for (const D of DISTRICTS) {
+          const x = Math.round(D.x / 1440) * 1440, y = Math.round(D.y / 1440) * 1440 - 720, h = terrainH(x, y);   // посередине квартала, над вертикальной улицей
+          if (ncLand(x, y) < .6) continue;
+          const [c1, c2] = D.name === 'Японский квартал' ? ['#b71c1c', '#212121'] : D.name === 'Холмы миллионеров' || D.name === 'Деловой квартал' ? ['#cfd8dc', '#ffd54f'] : ST[D.region] || ST.west;
+          for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(18, 120, 18), M3(c1)); p.position.set(x + sx * 230, h + 60, y); p.castShadow = true; scene.add(p); outerObs.push({ x: x + sx * 230 - 9, y: y - 9, w: 18, h: 18, top: h + 120, bot: h - 5 }); }
+          const bm = new THREE.Mesh(new THREE.BoxGeometry(520, 18, 22), M3(c1)); bm.position.set(x, h + 126, y); scene.add(bm);
+          if (D.region === 'asia') { const rf = new THREE.Mesh(new THREE.BoxGeometry(580, 8, 30), M3(c2)); rf.position.set(x, h + 140, y); scene.add(rf); }
+          const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const q = c.getContext('2d'); q.fillStyle = c1; q.fillRect(0, 0, 1024, 128); q.fillStyle = c2; q.font = 'bold 72px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(D.ico + ' ' + D.name.toUpperCase(), 512, 68);
+          const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+          for (const sz of [-1, 1]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(440, 55), new THREE.MeshBasicMaterial({ map: tx })); sg.position.set(x, h + 100, y + sz * 12); if (sz < 0) sg.rotation.y = Math.PI; scene.add(sg); }
+        } }
+      NC_SIGHTS.park = NC_ZONES.park; NC_SIGHTS.sky = NC_ZONES.sky; NC_SIGHTS.bridge = NC_ZONES.bridge;
+    }
+    // ---------- 24 спрятанные звезды каскадёра: на крышах, вершинах, мостах и в районах ----------
+    {
+      if (!Array.isArray(save.stars)) save.stars = [];
+      const pts = [];
+      const S = NC_SIGHTS, Z = NC_ZONES;
+      pts.push([FUNZ.x + 900, FUNZ.y - 700, FUNZ.h + 238 + 14]);                // вершина башни-лесенки
+      pts.push([FUNZ.x - 750, FUNZ.y - 900, FUNZ.h + 260 + 14]);                // вершина мега-рампы
+      pts.push([FUNZ.x + 300 + 3 * 110, FUNZ.y + 300, FUNZ.h + 72 + 14]);       // на контейнере
+      pts.push([Z.park.top[0], Z.park.top[1], Z.park.top[2] + 14]);             // крыша паркинга
+      pts.push([Z.sky.top[0] + 100, Z.sky.top[1] - 100, Z.sky.top[2] + 14]);    // крыша небоскрёба
+      pts.push([Z.bridge.top[0], Z.bridge.top[1], Z.bridge.top[2] + 14]);       // середина моста
+      if (S.wheel && S.wheel.top) pts.push([S.wheel.top[0], S.wheel.top[1], S.wheel.top[2] + 14]);   // конец пирса
+      if (S.ski) pts.push([S.ski[0], S.ski[1] + 900, S.ski[2] + 160]);     // высоко в воздухе после трамплина на холме
+      if (S.sign) pts.push([S.sign[0] + 900, S.sign[1] + 60, terrainH(S.sign[0] + 900, S.sign[1] + 60) + 14]);   // у надписи на холмах
+      for (const D of DISTRICTS) { const x = Math.round(D.x / 1440) * 1440, y = Math.round(D.y / 1440) * 1440; pts.push([x, y, terrainH(x, y) + 14]); }   // перекрёсток в каждом районе
+      const tex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.font = '110px "Segoe UI Emoji","Apple Color Emoji",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🌟', 64, 70); return new THREE.CanvasTexture(c); })();
+      const STARS = pts.map((p, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false })); sp.scale.set(30, 30, 1); sp.position.set(p[0], p[2], p[1]); sp.visible = !save.stars.includes(i); scene.add(sp); return { i, x: p[0], y: p[1], z: p[2], sp }; });
+      window.__ncStars = STARS;
+      window.__starFrame = () => {
+        const tm = performance.now() / 1000;
+        for (const s0 of STARS) {
+          if (!s0.sp.visible || Math.abs(car.x - s0.x) > 3000 || Math.abs(car.y - s0.y) > 3000) continue;
+          s0.sp.position.y = s0.z + Math.sin(tm * 2 + s0.i) * 4;
+          if (Math.hypot(car.x - s0.x, car.y - s0.y) < 40 && Math.abs((car.z || 0) + 12 - s0.z) < 40) {
+            s0.sp.visible = false; save.stars.push(s0.i); save.money += 5000; const n = save.stars.length;
+            if (n === STARS.length) { save.money += 250000; setTimeout(() => showMsg(t('ncStarAll'), 7000), 1500); }
+            persist(); popMoney('🌟 +5 000 €', '#ffd54f'); showMsg(t('ncStar', { n, m: STARS.length }), 3000);
+            for (let k = 0; k < 24; k++) emit(s0.x, s0.z, s0.y, '#ffd54f', 3, .7, (Math.random() - .5) * 140, 40 + Math.random() * 90, (Math.random() - .5) * 140, 0, 1);
+          }
+        }
+      };
+    }
+    Object.entries({ ru: { ncStar: '🌟 Звезда каскадёра: {n} / {m} · +5 000 €', ncStarAll: '🏆 Ты собрал ВСЕ звёзды каскадёра! +250 000 €', ncLiftUp: '🛗 Лифт: ты на крыше небоскрёба! Там вертолёт.', ncLiftDown: '🛗 Лифт: ты внизу.' },
+      en: { ncStar: '🌟 Stunt star: {n} / {m} · +5,000 €', ncStarAll: '🏆 You collected ALL stunt stars! +250,000 €', ncLiftUp: '🛗 Elevator: you are on the skyscraper roof! There is a helicopter.', ncLiftDown: '🛗 Elevator: you are downstairs.' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+    window.__ncSights = NC_SIGHTS;
     // сообщение при въезде в страну
     let lastCountry = null, lcT = 0;
     const RU_NAMES = Object.fromEntries(WM_COUNTRIES.map(([f, cn, , list]) => [WM.names[wmCountry(wmX(list[0][2]), wmY(list[0][1])) - 1], f + ' ' + cn]));
+    Object.entries({ ru: { ncDistrict: 'Район: {n}' }, en: { ncDistrict: 'District: {n}' }, uk: { ncDistrict: 'Район: {n}' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+    window.__districtAt = districtAt;
     window.__worldCountryMsg = dt => {
       lcT -= dt; if (lcT > 0) return; lcT = .5;
       if (!inWM(car.x, car.y)) { lastCountry = null; return; }
       const id = wmCountry(car.x, car.y); if (!id) return;
-      const nm = WM.names[id - 1]; if (nm === lastCountry) return; lastCountry = nm;
-      showMsg((RU_NAMES[nm] || '🌍 ' + nm), 2500);
+      const D = districtAt(car.x, car.y), nm = D.name; if (nm === lastCountry) return; lastCountry = nm;
+      showMsg(D.ico + ' ' + t('ncDistrict', { n: nm }), 2500);
     };
   }
   // ---- тайные гаражи по всей карте: в каждом секретное оружие или секретная машина ----
@@ -14445,6 +14935,131 @@ vec3 cwarp( vec3 p ) {
   const CPS_DESERT = sampleCps(DESERT_PTS, 9, 0, .9), CPS_VILLAGE = sampleCps(VILLAGE_PTS, 9, 0, .85), CPS_MOUNT = sampleCps(MR_PTS, 8, .05, 1), CPS_COAST = sampleCps(COAST_PTS, 10, 0, 1);
   const raceTime = P => Math.round(pathLen(P) / 230 + 25);
   const WC_C = [(WC.x0 + WC.x1) / 2, (WC.y0 + WC.y1) / 2];
+  // ================== Квесты-цепочки: дом с редким оружием → верёвки → инструмент → вскрыть → секретный гараж с громилами ==================
+  const QM = { wood: new THREE.MeshStandardMaterial({ color: '#795548', roughness: .9 }), leaf: new THREE.MeshStandardMaterial({ color: '#4f8a36', roughness: .9, flatShading: true }),
+    wall: new THREE.MeshStandardMaterial({ color: '#d7ccc8', roughness: .9 }), roof: new THREE.MeshStandardMaterial({ color: '#6d4c41', roughness: .8 }), rope: new THREE.MeshStandardMaterial({ color: '#d7b98a', roughness: 1 }),
+    sofa: new THREE.MeshStandardMaterial({ color: '#7b1fa2', roughness: .9 }), metal: new THREE.MeshStandardMaterial({ color: '#90a4ae', metalness: .7, roughness: .35 }), dark: new THREE.MeshStandardMaterial({ color: '#263238', roughness: .7 }),
+    gold: new THREE.MeshStandardMaterial({ color: '#ffd54f', emissive: '#8a6a00', emissiveIntensity: .6, metalness: .9, roughness: .2 }), glow: new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false }),
+    gate: new THREE.MeshStandardMaterial({ color: '#455a64', metalness: .6, roughness: .5 }), white: new THREE.MeshStandardMaterial({ color: '#eceff1', roughness: .6 }) };
+  const QPROP = {                                                            // что висит на дереве и чем его вскрывать
+    sofa: { name: 'qSofa', tool: 'qSaw', toolIco: '🪚', build: (G) => { qb(G, 44, 9, 20, QM.sofa, 0, 0, 0); qb(G, 44, 16, 5, QM.sofa, 0, 10, -8); qb(G, 5, 12, 20, QM.sofa, -22, 4, 0); qb(G, 5, 12, 20, QM.sofa, 22, 4, 0); } },
+    piano: { name: 'qPiano', tool: 'qCrowbar', toolIco: '🔧', build: (G) => { qb(G, 40, 26, 18, QM.dark, 0, 4, 0); qb(G, 40, 3, 8, QM.white, 0, 17, 10); qb(G, 4, 8, 4, QM.dark, -17, -6, 0); qb(G, 4, 8, 4, QM.dark, 17, -6, 0); } },
+    fridge: { name: 'qFridge', tool: 'qDrill', toolIco: '🔩', build: (G) => { qb(G, 22, 40, 20, QM.white, 0, 10, 0); qb(G, 1, 14, 2, QM.metal, 11.5, 18, 6); qb(G, 22, .6, 20, QM.dark, 0, 16, .2); } },
+    safe: { name: 'qSafe', tool: 'qTorch', toolIco: '🔥', build: (G) => { qb(G, 24, 24, 22, QM.gate, 0, 2, 0); const d = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 2, 14).rotateX(Math.PI / 2), QM.metal); d.position.set(0, 3, 12); G.add(d); } },
+  };
+  function qb(par, w, h, d, m, x, y, z) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; par.add(o); return o; }
+  const qGround = (x, y) => inCity(x, y) ? 0 : Math.max(0, terrainH(x, y));
+  function qSpot(x, y, rad = 80) {                                           // свободное ровное место рядом: без домов и не в воде
+    for (let r = 0; r < 1600; r += 60) for (let k = 0; k < (r ? 12 : 1); k++) {
+      const a = k / 12 * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r, h = qGround(px, py); let ok = h > SEA + 3 || inCity(px, py);
+      for (let q = 0; q < 9 && ok; q++) { const qx = px + ((q % 3) - 1) * rad, qy = py + (Math.floor(q / 3) - 1) * rad; if (solidAtZ(qx, qy, h + 5) || Math.abs(qGround(qx, qy) - h) > 25) ok = false; }
+      if (ok && (RD_PTS.some(q => Math.abs(q[0] - px) < rad + 130 && Math.abs(q[1] - py) < rad + 130) || HW_PTS.some(q => Math.abs(q[0] - px) < rad + 150 && Math.abs(q[1] - py) < rad + 150))) ok = false;   // не на дороге
+      if (ok) return [px, py];
+    }
+    return [x, y];
+  }
+  function qAddObs(o) { outerObs.push(o); (M.qObs = M.qObs || []).push(o); return o; }
+  function qGroup(x, y) { const g = new THREE.Group(); g.position.set(x, qGround(x, y), y); scene.add(g); (M.qProps = M.qProps || []).push(g); return g; }
+  function qItem(g, ico, y = 14) {                                          // предмет, который можно подобрать: светится и подпрыгивает
+    const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.font = '96px "Segoe UI Emoji","Apple Color Emoji",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(ico, 64, 70);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false })); sp.scale.set(16, 16, 1); sp.position.y = y; g.add(sp);
+    const gl = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 40, 16, 1, true), QM.glow); gl.position.y = y; g.add(gl); return { sp, gl };
+  }
+  // ---- шаги ----
+  const QSTEP = {
+    house(st) {                                                             // дом: зайди внутрь и возьми редкое оружие со стола
+      const [x, y] = M.q.house, g = qGroup(x, y), z = g.position.y, W = 110, D = 90, H = 46;
+      const wall = (wx, wy, ww, wd) => { qb(g, ww, H, wd, QM.wall, wx, H / 2, wy); qAddObs({ x: x + wx - ww / 2, y: y + wy - wd / 2, w: ww, h: wd, top: z + H, bot: z - 10, tall: true }); };
+      wall(0, -D / 2, W, 5); wall(-W / 2, 0, 5, D); wall(W / 2, 0, 5, D); wall(-W / 4 - 9, D / 2, W / 2 - 18, 5); wall(W / 4 + 9, D / 2, W / 2 - 18, 5);   // спереди — дверной проём
+      const rf = qb(g, W + 10, 6, D + 10, QM.roof, 0, H + 3, 0); rf.rotation.z = .04;
+      qb(g, 30, 10, 18, QM.wood, 0, 5, -20); M.q.item = qItem(g, st.ico || '🔫', 18); M.q.itemAt = [x, y - 20];
+    },
+    ropes(st) {                                                             // дерево: на верёвках висит вещь, верёвки надо отстрелить
+      const [x, y] = M.q.tree, g = qGroup(x, y), P = QPROP[M.def.prop];
+      const tr = qb(g, 9, 130, 9, QM.wood, 0, 65, 0); tr.geometry = new THREE.CylinderGeometry(5, 8, 130, 8);
+      for (const [fx, fy, fz, r] of [[0, 140, 0, 40], [26, 124, 12, 28], [-24, 126, -10, 26]]) { const f = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), QM.leaf); f.position.set(fx, fy, fz); f.castShadow = true; g.add(f); }
+      qb(g, 90, 6, 6, QM.wood, 45, 110, 0);
+      const obj = new THREE.Group(); obj.position.set(70, 62, 0); g.add(obj); P.build(obj); M.q.obj = obj; M.q.objX = x + 70; M.q.objY = y;
+      M.q.ropes = [];
+      for (const ox of [-14, 0, 14]) {                                       // каждая верёвка — мишень: попади, и она лопнет
+        const rg = new THREE.Group(); rg.position.set(x + 70 + ox, g.position.y + 80, y); scene.add(rg); M.qProps.push(rg);
+        const rm = new THREE.Mesh(new THREE.CylinderGeometry(.7, .7, 34, 6), QM.rope); rm.position.y = 13; rg.add(rm);
+        const so = { x: x + 70 + ox, y, z: g.position.y + 80, p: { root: rg, limbs: [] }, cd: 99, ground: false, hx: x, hy: y, tx: x, ty: y, ph: 0, down: 0, gang: true, active: false, hp: 1, boss: false, rope: true };
+        soldiers.push(so); M.gang.push(so); M.q.ropes.push(so);
+      }
+    },
+    pickup(st) { const g = qGroup(M.q.objX + 18, M.q.objY + 14); M.q.tool = qItem(g, QPROP[M.def.prop].toolIco, 8); M.q.toolAt = [M.q.objX + 18, M.q.objY + 14]; },
+    act(st) { M.q.actAt = st.ref === 'garage' ? M.q.door : [M.q.objX, M.q.objY]; M.hold = 0; },
+    garage(st) {                                                            // секретный гараж с запертыми воротами
+      const [x, y] = M.q.gar, g = qGroup(x, y), z = g.position.y, W = 120, D = 100, H = 50;
+      const wall = (wx, wy, ww, wd) => { qb(g, ww, H, wd, QM.gate, wx, H / 2, wy); qAddObs({ x: x + wx - ww / 2, y: y + wy - wd / 2, w: ww, h: wd, top: z + H, bot: z - 10, tall: true }); };
+      wall(0, -D / 2, W, 6); wall(-W / 2, 0, 6, D); wall(W / 2, 0, 6, D); qb(g, W + 8, 6, D + 8, QM.dark, 0, H + 3, 0);
+      M.q.gate = qb(g, W - 8, H - 4, 3, QM.metal, 0, (H - 4) / 2, D / 2); M.q.gateObs = qAddObs({ x: x - W / 2, y: y + D / 2 - 3, w: W, h: 6, top: z + H, bot: z - 10, tall: true });
+      M.q.door = [x, y + D / 2 + 26]; M.q.inside = [x, y - 18];
+      const lab = (() => { const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const q = c.getContext('2d'); q.fillStyle = 'rgba(15,20,28,.75)'; q.fillRect(0, 14, 1024, 100); q.fillStyle = '#ffe082'; q.font = 'bold 60px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🔒 ' + t('qGarage'), 512, 66); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthWrite: false })); })(); lab.scale.set(220, 28, 1); lab.position.set(0, H + 26, D / 2); g.add(lab);
+      M.q.loot = qItem(g, WEAPONS[M.def.weapon].ico, 14); M.q.loot.sp.parent.position && 0;
+      M.q.lootG = g; M.q.loot.sp.position.set(0, 14, -18); M.q.loot.gl.position.set(0, 14, -18);
+    },
+    bosses(st) { const [x, y] = M.q.inside; for (let k = 0; k < (st.n || 2); k++) { const b = gangMember(x + (k ? 26 : -26), y + 10, { boss: true, hp: st.hp || 16, active: true }); b.p.root.scale.setScalar(1.6); } },
+    lose(st) { addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, st.stars || 3)] - heat)); M.loseT = 2; },
+    tricks(st) { M.tr0 = window.__tricks || 0; },
+  };
+  function qDone(st, dt) {                                                  // выполнен ли шаг квеста
+    const near = (p, r) => p && Math.hypot(car.x - p[0], car.y - p[1]) < r;
+    if (st.k === 'house') { if (car.onFoot && near(M.q.itemAt, 22)) { M.q.item.sp.visible = M.q.item.gl.visible = false;
+        if (!save.weapons.owned.includes(st.weapon)) save.weapons.owned.push(st.weapon); save.weapons.ammo[st.weapon] = (save.weapons.ammo[st.weapon] || 0) + (st.ammo || 30); save.weapons.cur = st.weapon; persist(); window.__updateWpnPill?.();
+        showMsg(WEAPONS[st.weapon].ico + ' ' + t('wpGot', { w: t(WEAPONS[st.weapon].key) }), 3000); return true; } dest = M.q.itemAt; return false; }
+    if (st.k === 'ropes') { const left = M.q.ropes.filter(r => !(r.down > 0)).length; M.ropesLeft = left; if (!left) { M.q.fall = 1; return true; } dest = [M.q.objX, M.q.objY]; return false; }
+    if (st.k === 'pickup') { if (car.onFoot && near(M.q.toolAt, 22)) { M.q.tool.sp.visible = M.q.tool.gl.visible = false; showMsg(QPROP[M.def.prop].toolIco + ' ' + t('qGotTool', { n: t(QPROP[M.def.prop].tool) }), 2500); return true; } dest = M.q.toolAt; return false; }
+    if (st.k === 'act') {
+      const p = M.q.actAt; dest = p;
+      if (car.onFoot && near(p, st.ref === 'garage' ? 40 : 34)) { M.hold += dt; if (Math.random() < dt * 25) emit(p[0], qGround(p[0], p[1]) + 12, p[1], st.ref === 'garage' ? '#ffab40' : '#fff59d', 2, .4, (Math.random() - .5) * 90, 40 + Math.random() * 50, (Math.random() - .5) * 90, 0, 1);
+        if (M.q.actMsgT === undefined || M.q.actMsgT < performance.now()) { M.q.actMsgT = performance.now() + 600; showMsg(t(st.verb, { p: Math.min(100, Math.round(M.hold / st.sec * 100)) }), 800); } }
+      if (M.hold >= st.sec) {
+        if (st.ref === 'garage') { M.q.gate.visible = false; M.q.gateObs.w = M.q.gateObs.h = 0; showMsg(t('qGateOpen'), 3000); }
+        else { M.q.obj.visible = false; for (let k = 0; k < 30; k++) emit(M.q.objX, qGround(M.q.objX, M.q.objY) + 8, M.q.objY, k % 2 ? '#bdbdbd' : '#8d6e63', 4, .8, (Math.random() - .5) * 160, 40 + Math.random() * 80, (Math.random() - .5) * 160, 10, .8); showMsg(t('qFoundKey'), 3500); }
+        return true; }
+      return false;
+    }
+    if (st.k === 'garage') { dest = M.q.door; return near(M.q.door, 120); }
+    if (st.k === 'bosses') { const alive = M.gang.filter(so => !so.rope && !(so.down > 0)); if (alive.length) dest = [alive[0].x, alive[0].y]; return !alive.length; }
+    if (st.k === 'take') { dest = M.q.inside; if (car.onFoot && near(M.q.inside, 24)) { M.q.loot.sp.visible = M.q.loot.gl.visible = false; return true; } return false; }
+    if (st.k === 'lose') { M.loseT -= dt; dest = null; return M.loseT < 0 && wanted === 0; }
+    if (st.k === 'tricks') { M.trN = (window.__tricks || 0) - M.tr0; return M.trN >= st.n; }
+    return false;
+  }
+  function qFrame(dt) {                                                     // анимации квеста: падение вещи с дерева, предметы подпрыгивают
+    if (!M || !M.q) return;
+    const tm = performance.now() / 1000;
+    for (const it of [M.q.item, M.q.tool, M.q.loot]) if (it && it.sp.visible) it.sp.position.y = (it === M.q.tool ? 8 : 14) + Math.sin(tm * 3) * 2.5;
+    if (M.q.fall && M.q.obj && M.q.obj.position.y > 8) { M.q.obj.position.y = Math.max(8, M.q.obj.position.y - dt * 140); M.q.obj.rotation.z = Math.min(.35, M.q.obj.rotation.z + dt); if (M.q.obj.position.y <= 8) { shake = Math.max(shake, 3); for (let k = 0; k < 20; k++) emit(M.q.objX, qGround(M.q.objX, M.q.objY) + 4, M.q.objY, '#a1887f', 5, .8, (Math.random() - .5) * 140, 30 + Math.random() * 40, (Math.random() - .5) * 140, 25, .7); } }
+  }
+  function qCleanup() {
+    if (!M || (!M.qProps && !M.qObs)) return;
+    for (const g of M.qProps || []) scene.remove(g);
+    for (const o of M.qObs || []) { const i = outerObs.indexOf(o); if (i >= 0) outerObs.splice(i, 1); }
+    M.qProps = M.qObs = null;
+  }
+  Object.entries({
+    ru: { qGarage: 'СЕКРЕТНЫЙ ГАРАЖ', qSofa: 'диван', qPiano: 'пианино', qFridge: 'холодильник', qSafe: 'сейф', qSaw: 'пила', qCrowbar: 'лом', qDrill: 'дрель', qTorch: 'газовый резак',
+      qGotTool: 'Подобрал: {n}!', qSawing: '🪚 Пилишь… {p}%', qPrying: '🔧 Вскрываешь ломом… {p}%', qDrilling: '🔩 Сверлишь… {p}%', qBurning: '🔥 Режешь резаком… {p}%', qOpening: '🔓 Вскрываешь ворота гаража… {p}%',
+      qFoundKey: '🔑 Внутри был ключ-карта от секретного гаража! Едем туда.', qGateOpen: '🚪 Ворота открыты… внутри кто-то есть!',
+      oQHouse: 'Зайди в дом и возьми оружие со стола', oQRopes: 'Отстрели верёвки: осталось {r}', oQPickup: 'Подбери инструмент у упавшей вещи', oQAct: 'Вскрой вещь — стой рядом', oQGarage: 'Езжай к секретному гаражу', oQGate: 'Вскрой ворота гаража — стой у ворот',
+      oQBosses: 'Победи громил: осталось {n}', oQTake: 'Забери секретное оружие в гараже', oQLose: 'Уйди от погони!', oQTricks: 'Сделай трюки на трамплинах: {i} / {c}' },
+    en: { qGarage: 'SECRET GARAGE', qSofa: 'sofa', qPiano: 'piano', qFridge: 'fridge', qSafe: 'safe', qSaw: 'saw', qCrowbar: 'crowbar', qDrill: 'drill', qTorch: 'gas torch',
+      qGotTool: 'Picked up: {n}!', qSawing: '🪚 Sawing… {p}%', qPrying: '🔧 Prying it open… {p}%', qDrilling: '🔩 Drilling… {p}%', qBurning: '🔥 Cutting with the torch… {p}%', qOpening: '🔓 Breaking the garage gate… {p}%',
+      qFoundKey: '🔑 There was a key card to the secret garage inside! Drive there.', qGateOpen: '🚪 The gate is open… someone is inside!',
+      oQHouse: 'Enter the house and take the weapon from the table', oQRopes: 'Shoot the ropes: {r} left', oQPickup: 'Pick up the tool by the fallen object', oQAct: 'Break it open — stay close', oQGarage: 'Drive to the secret garage', oQGate: 'Break the garage gate — stay by it',
+      oQBosses: 'Beat the thugs: {n} left', oQTake: 'Take the secret weapon in the garage', oQLose: 'Lose the police!', oQTricks: 'Do ramp tricks: {i} / {c}' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  QSTEP.take = () => {};
+  const qSteps = (weapon, ico, verb) => [
+    { k: 'house', weapon, ammo: 36, ico, say: 'qs1', obj: 'oQHouse' }, { k: 'ropes', say: 'qs2', obj: 'oQRopes' }, { k: 'pickup', say: 'qs3', obj: 'oQPickup' },
+    { k: 'act', verb, sec: 6, say: 'qs4', obj: 'oQAct' }, { k: 'garage', time: 260, say: 'qs5', obj: 'oQGarage' }, { k: 'act', ref: 'garage', verb: 'qOpening', sec: 5, stars: 2, say: 'qs6', obj: 'oQGate' },
+    { k: 'bosses', n: 2, hp: 18, say: 'qs7', obj: 'oQBosses' }, { k: 'take', say: 'qs8', obj: 'oQTake' }];
+  const gridPt = (x, y) => [Math.round(x / 1440) * 1440, Math.round(y / 1440) * 1440];   // перекрёсток улиц нового города
+  const NCP = name => { const D = DISTRICTS.find(q => q.name === name) || DISTRICTS[0]; return gridPt(D.x, D.y); };
+  const NC_GATE = gridPt(WORLD + 9800, -900);
   const MISSIONS = [
     { id: 'race', key: 'm1', reward: 'begemot', at: [nodeC(2), nodeC(1)] },
     { id: 'gang', key: 'm2', reward: 'klin', at: [nodeC(8), nodeC(3)] },
@@ -14486,7 +15101,80 @@ vec3 cwarp( vec3 p ) {
       { k: 'cps', cps: sampleCps(DESERT_PTS, 10, 0, .95), time: 200, stars: 3, say: 'sK2', obj: 'oK2' },
       { k: 'cps', cps: sampleCps(MR_PTS, 10, 0, 1), time: 170, say: 'sK3', obj: 'oK3' },
       { k: 'fight', at: [MX + 300, MY], n: 10, boss: 14, say: 'sK4', obj: 'oK4' } ] },
+    // --- квесты-цепочки: дом → верёвки → инструмент → вскрыть → секретный гараж с громилами ---
+    { id: 'q_sofa', type: 'story', key: 'qtSofa', prop: 'sofa', money: 150000, weapon: 'laser', ammo: 40, at: [nodeC(4), nodeC(1)],
+      qs: { house: [VILLAGE_C[0] - 500, VILLAGE_C[1] + 300], tree: [DESERT_C[0] - 700, DESERT_C[1] + 500], gar: [GIANT.x + 1600, GIANT.y + 700] }, steps: qSteps('goldpistol', '✨', 'qSawing') },
+    { id: 'q_piano', type: 'story', key: 'qtPiano', prop: 'piano', money: 170000, weapon: 'thunder', ammo: 10, at: [nodeC(7), nodeC(4)],
+      qs: { house: [DESERT_C[0] + 800, DESERT_C[1] - 600], tree: [VILLAGE_C[0] + 900, VILLAGE_C[1] - 700], gar: [PORT.x0 + 600, PORT.y0 - 700] }, steps: qSteps('revolver', '🤠', 'qPrying') },
+    { id: 'q_fridge', type: 'story', key: 'qtFridge', prop: 'fridge', money: 160000, weapon: 'goldak', ammo: 180, at: [nodeC(1), nodeC(7)],
+      qs: { house: [GIANT.x - 900, GIANT.y + 1200], tree: [WC_C[0] + 700, WC_C[1] + 900], gar: [DESERT_C[0] + 1500, DESERT_C[1] + 800] }, steps: qSteps('goldpistol', '✨', 'qDrilling') },
+    { id: 'q_safe', type: 'story', key: 'qtSafe', prop: 'safe', money: 200000, weapon: 'minigun', ammo: 400, at: [nodeC(8), nodeC(11)],
+      qs: { house: [PORT.x0 + 1200, PORT.y0 - 500], tree: [GIANT.x + 600, GIANT.y - 900], gar: [VILLAGE_C[0] - 1200, VILLAGE_C[1] - 900] }, steps: qSteps('revolver', '🤠', 'qBurning') },
+    // --- новый город: гонки, охота за посылками, побег, трюки, охота на бандита ---
+    { id: 'nc_race1', type: 'race', key: 'ncR1', money: 60000, cps: [NC_GATE, NCP('Даунтаун'), NCP('Деловой квартал'), NCP('Пригород'), NCP('Спальный район'), NC_GATE], time: 0, at: NC_GATE },
+    { id: 'nc_race2', type: 'race', key: 'ncR2', money: 150000, cps: [gridPt(NC_GATE[0] + 1440, NC_GATE[1]), ...['Спальный район', 'Чайнатаун', 'Латинский квартал', 'Японский квартал', 'Холмы миллионеров', 'Деловой квартал', 'Даунтаун', 'Промзона', 'Старый город', 'Студенческий городок', 'Восточный базар', 'Портовый район', 'Рабочий посёлок', 'Маленькая Индия', 'Гетто'].map(NCP), gridPt(NC_GATE[0] + 1440, NC_GATE[1])], time: 0, at: gridPt(NC_GATE[0] + 1440, NC_GATE[1]) },
+    { id: 'nc_hunt', type: 'story', key: 'ncHunt', money: 90000, at: gridPt(NC_GATE[0] + 2880, NC_GATE[1]), steps: [
+      { k: 'cps', cps: [gridPt(NC_GATE[0] + 2880, NC_GATE[1]), ...['Пригород', 'Чайнатаун', 'Старый город', 'Промзона', 'Даунтаун', 'Холмы миллионеров', 'Студенческий городок', 'Спальный район'].map(n => { const [x, y] = NCP(n); return [x + 1440, y - 1440]; })], time: 420, say: 'ncH1', obj: 'oNcH1' } ] },
+    { id: 'nc_escape', type: 'story', key: 'ncEsc', money: 120000, at: gridPt(NC_GATE[0], NC_GATE[1] + 1440), steps: [
+      { k: 'goto', at: NCP('Деловой квартал'), say: 'ncE1', obj: 'oNcE1' },
+      { k: 'hold', at: NCP('Деловой квартал'), r: 320, sec: 25, stars: 3, say: 'ncE2', obj: 'oNcE2' },
+      { k: 'lose', stars: 4, time: 180, say: 'ncE3', obj: 'oQLose' },
+      { k: 'goto', at: NCP('Пригород'), time: 200, say: 'ncE4', obj: 'oNcE4' } ] },
+    { id: 'nc_stunt', type: 'story', key: 'ncStunt', money: 50000, at: gridPt(NC_GATE[0], NC_GATE[1] - 1440), steps: [
+      { k: 'tricks', n: 6, say: 'ncS1', obj: 'oQTricks' } ] },
+    { id: 'nc_gang', type: 'story', key: 'ncGang', money: 140000, weapon: 'revolver', ammo: 36, at: gridPt(NC_GATE[0] + 1440, NC_GATE[1] + 1440), steps: [
+      { k: 'goto', at: NCP('Гетто'), time: 240, say: 'ncG1', obj: 'oNcG1' },
+      { k: 'fight', at: NCP('Гетто'), n: 10, boss: 16, say: 'ncG2', obj: 'oB4' },
+      { k: 'lose', stars: 3, time: 150, say: 'ncG3', obj: 'oQLose' },
+      { k: 'goto', at: NC_GATE, time: 200, say: 'ncG4', obj: 'oNcG4' } ] },
   ];
+  {
+    const sp = [Math.round((NCC[0] - 3600) / 1440) * 1440, Math.round(NCC[1] / 1440) * 1440], at = (dx, dy) => [sp[0] + dx * 1440, sp[1] + dy * 1440];
+    const T = { tower: [FUNZ.x + 900, FUNZ.y - 700, FUNZ.h + 230], mega: [FUNZ.x - 1250, FUNZ.y - 900], park: [NC_ZONES.park.x - 120, NC_ZONES.park.y, NC_ZONES.park.h + 230], sky: [NC_ZONES.sky.x, NC_ZONES.sky.y, NC_ZONES.sky.h + 890] };
+    const B = NC_ZONES.bridge, bx = (B.x0 + B.x1) / 2;
+    MISSIONS.push(
+      { id: 'ncx_tower', type: 'story', key: 'ncxTower', money: 30000, at: at(0, -1), steps: [{ k: 'reach', at: T.tower, z: T.tower[2], time: 150, say: 'ncxT1', obj: 'oNcxT1' }] },
+      { id: 'ncx_mega', type: 'story', key: 'ncxMega', money: 40000, at: at(-1, -1), steps: [{ k: 'goto', at: T.mega, say: 'ncxM1', obj: 'oNcxM1' }, { k: 'air', h: 160, time: 120, say: 'ncxM2', obj: 'oNcxM2' }] },
+      { id: 'ncx_park', type: 'story', key: 'ncxPark', money: 50000, at: at(1, -1), steps: [{ k: 'reach', at: T.park, z: T.park[2], time: 120, say: 'ncxP1', obj: 'oNcxP1' }, { k: 'air', h: 120, time: 60, say: 'ncxP2', obj: 'oNcxP2' }] },
+      { id: 'ncx_sky', type: 'story', key: 'ncxSky', money: 80000, at: at(2, -1), steps: [{ k: 'reach', at: T.sky, z: T.sky[2], time: 240, say: 'ncxS1', obj: 'oNcxS1' }, { k: 'goto', at: [bx, B.y - 400], time: 240, say: 'ncxS2', obj: 'oNcxS2' }] },
+      { id: 'ncx_bridge', type: 'race', key: 'ncxBridge', money: 70000, cps: [at(3, 0), [B.x0 - 300, B.y], [bx, B.y], [B.x1 + 300, B.y], [bx, B.y], [B.x0 - 300, B.y], at(3, 0)], at: at(3, 0) },
+      { id: 'ncx_pizza', type: 'story', key: 'ncxPizza', money: 45000, at: at(0, 1), steps: ['Чайнатаун', 'Холмы миллионеров', 'Гетто', 'Латинский квартал'].map((n, i) => { const D = DISTRICTS.find(q => q.name === n); return { k: 'goto', at: [Math.round(D.x / 1440) * 1440, Math.round(D.y / 1440) * 1440], time: 150 + i * 20, say: 'ncxZ' + (i + 1), obj: 'oNcxZ' }; }) });
+  }
+  Object.entries({ ru: { ncxTower: '🗼 Покори башню-лесенку', ncxMega: '🚀 Мега-прыжок', ncxPark: '🅿️ Штурм паркинга', ncxSky: '🚁 Небоскрёб и вертолёт', ncxBridge: '🌉 Гонка через мост', ncxPizza: '🍕 Пицца по районам',
+      ncxT1: '📞 «Запрыгни на самый верх башни в Парке экстрима — по площадкам, пробелом!»', oNcxT1: 'Залезь на вершину башни',
+      ncxM1: '📞 «Езжай к мега-рампе в Парке экстрима.»', oNcxM1: 'Езжай к мега-рампе', ncxM2: '📞 «Разгонись и улети выше 160! Жми газ до упора!»', oNcxM2: 'Взлети выше 160',
+      ncxP1: '📞 «Заберись на машине на крышу паркинга-спирали — по пандусам!»', oNcxP1: 'Заедь на крышу паркинга', ncxP2: '📞 «А теперь — прыжок с трамплина на крыше!»', oNcxP2: 'Прыгни с крыши',
+      ncxS1: '📞 «Поднимись на лифте на крышу небоскрёба — синий круг у входа.»', oNcxS1: 'Поднимись на крышу небоскрёба', ncxS2: '📞 «Бери вертолёт и лети к мосту над бухтой!»', oNcxS2: 'Долети до моста',
+      ncxZ1: '📞 «Горячая пицца в Чайнатаун! Быстрее!»', ncxZ2: '📞 «Следующий заказ — Холмы миллионеров.»', ncxZ3: '📞 «Теперь в Гетто — осторожно!»', ncxZ4: '📞 «Последняя — Латинский квартал!»', oNcxZ: 'Доставь пиццу' },
+    en: { ncxTower: '🗼 Conquer the climbing tower', ncxMega: '🚀 Mega jump', ncxPark: '🅿️ Storm the parking garage', ncxSky: '🚁 Skyscraper and helicopter', ncxBridge: '🌉 Bridge race', ncxPizza: '🍕 Pizza across districts',
+      ncxT1: '📞 “Jump to the very top of the tower in the Extreme Park — platform by platform, with Space!”', oNcxT1: 'Climb to the top of the tower',
+      ncxM1: '📞 “Go to the mega ramp in the Extreme Park.”', oNcxM1: 'Go to the mega ramp', ncxM2: '📞 “Speed up and fly higher than 160! Full throttle!”', oNcxM2: 'Fly higher than 160',
+      ncxP1: '📞 “Drive up to the roof of the spiral parking garage — by the ramps!”', oNcxP1: 'Drive to the parking roof', ncxP2: '📞 “Now jump off the roof ramp!”', oNcxP2: 'Jump off the roof',
+      ncxS1: '📞 “Take the elevator to the skyscraper roof — the blue circle at the entrance.”', oNcxS1: 'Go up to the skyscraper roof', ncxS2: '📞 “Take the helicopter and fly to the bay bridge!”', oNcxS2: 'Fly to the bridge',
+      ncxZ1: '📞 “Hot pizza to Chinatown! Hurry!”', ncxZ2: '📞 “Next order — Millionaire Hills.”', ncxZ3: '📞 “Now to the Ghetto — careful!”', ncxZ4: '📞 “Last one — Latin Quarter!”', oNcxZ: 'Deliver the pizza' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  for (const m of MISSIONS) if (m.type === 'race' && !m.time) m.time = raceTime(m.cps) + 20;
+  Object.entries({
+    ru: { qtSofa: '🛋 Квест: Диван на дереве', qtPiano: '🎹 Квест: Пианино на верёвках', qtFridge: '🧊 Квест: Холодильник на дереве', qtSafe: '🔐 Квест: Сейф на дереве',
+      qs1: '📞 Незнакомец: «Ключ от секретного гаража спрятан. Но сначала нужна пушка — она в доме, на столе. Зайди внутрь.»', qs2: '📞 «Видишь дерево? Вещь висит на верёвках. Отстрели их все!»',
+      qs3: '📞 «Упала! Рядом лежит инструмент — подбери.»', qs4: '📞 «Вскрывай! Внутри ключ-карта. Стой рядом, пока не откроется.»', qs5: '📞 «Карта у тебя. Секретный гараж отмечен на карте — гони туда!»',
+      qs6: '📞 «Ворота заперты. Вскрывай — но шум услышат…»', qs7: '📞 «Осторожно! Внутри два здоровенных громилы — они ждали тебя!»', qs8: '📞 «Чисто. Секретное оружие — твоё. Забирай!»',
+      ncR1: '🏁 Гонка: через центр Нового города', ncR2: '🏁 Гонка: Большое кольцо — все районы', ncHunt: '📦 Охота за посылками', ncEsc: '🚨 История: Побег из Делового квартала', ncStunt: '🤸 Трюкач Нового города', ncGang: '🎯 Охота на главаря гетто',
+      ncH1: '📞 «По районам раскиданы 8 посылок. Собери все, пока не кончилось время!»', oNcH1: 'Собери посылки: {i} / {c}',
+      ncE1: '📞 «В Деловом квартале — инкассаторы. Езжай туда.»', oNcE1: 'Езжай в Деловой квартал', ncE2: '📞 «Держи район, пока мы забираем деньги! Полиция уже едет!»', oNcE2: 'Держись в районе: {s} с',
+      ncE3: '📞 «Деньги у нас! Теперь уйди от погони!»', ncE4: '📞 «Чисто. Встречаемся в Пригороде.»', oNcE4: 'Езжай в Пригород',
+      ncS1: '📞 «Покажи класс: 6 трюков на трамплинах — сальто, бочки, прыжки!»',
+      ncG1: '📞 «Главарь гетто обижает весь район. Езжай туда.»', oNcG1: 'Езжай в Гетто', ncG2: '📞 «Вот они! Разберись с бандой и главарём!»', ncG3: '📞 «Полиция всё видела — сбрось хвост!»', ncG4: '📞 «Возвращайся к дамбе. Ты герой Нового города!»', oNcG4: 'Вернись к въезду в город' },
+    en: { qtSofa: '🛋 Quest: Sofa in a tree', qtPiano: '🎹 Quest: Piano on ropes', qtFridge: '🧊 Quest: Fridge in a tree', qtSafe: '🔐 Quest: Safe in a tree',
+      qs1: '📞 Stranger: “The key to the secret garage is hidden. First you need a gun — it is on the table in that house. Go inside.”', qs2: '📞 “See the tree? Something hangs on ropes. Shoot them all!”',
+      qs3: '📞 “It fell! There is a tool next to it — pick it up.”', qs4: '📞 “Break it open! The key card is inside. Stay close until it opens.”', qs5: '📞 “You have the card. The secret garage is on the map — go!”',
+      qs6: '📞 “The gate is locked. Break it — but they will hear…”', qs7: '📞 “Careful! Two huge thugs are inside — they were waiting for you!”', qs8: '📞 “Clear. The secret weapon is yours. Take it!”',
+      ncR1: '🏁 Race: through New City downtown', ncR2: '🏁 Race: the Big Ring — all districts', ncHunt: '📦 Package hunt', ncEsc: '🚨 Story: Escape from the Business district', ncStunt: '🤸 New City stuntman', ncGang: '🎯 Hunt for the ghetto boss',
+      ncH1: '📞 “8 packages are scattered across the districts. Collect them all before time runs out!”', oNcH1: 'Collect packages: {i} / {c}',
+      ncE1: '📞 “Armored trucks in the Business district. Go there.”', oNcE1: 'Drive to the Business district', ncE2: '📞 “Hold the area while we grab the cash! The police are coming!”', oNcE2: 'Hold the area: {s} s',
+      ncE3: '📞 “We have the money! Now lose the police!”', ncE4: '📞 “Clear. Meet us in the Suburbs.”', oNcE4: 'Drive to the Suburbs',
+      ncS1: '📞 “Show off: 6 ramp tricks — flips, rolls, jumps!”',
+      ncG1: '📞 “The ghetto boss terrorizes the district. Go there.”', oNcG1: 'Drive to the Ghetto', ncG2: '📞 “There they are! Deal with the gang and the boss!”', ncG3: '📞 “The police saw everything — lose them!”', ncG4: '📞 “Come back to the dam. You are the hero of New City!”', oNcG4: 'Return to the city entrance' },
+  }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   Object.entries({ ru: {"sBank": "💰 История: Ограбление века", "sRescue": "🚑 История: Спасти Армина", "sKing": "👑 История: Король дорог", "sB1": "📞 Босс: «Сегодня берём главный банк. Подъезжай к банку в центре — ребята уже на месте.»", "sB2": "🚨 Сигнализация! Полиция уже едет! Держись у банка, пока ребята грузят деньги!", "sB3": "📞 Босс: «Деньги у тебя! Гони в пустыню, к нашему укрытию. Копы висят на хвосте — не дай себя поймать!»", "sB4": "😱 Это ловушка! Напарник предал тебя и привёл банду. Отбейся — и деньги останутся твоими!", "sB5": "📞 Босс: «Ты жив?! Срочно вези деньги в порт, корабль уходит через четыре минуты!»", "oB1": "Подъезжай к банку в центре", "oB2": "Держись у банка: ещё {s} с", "oB3": "Уходи от полиции в укрытие в пустыне", "oB4": "Предатели! Осталось врагов: {n}", "oB5": "Вези деньги в порт, пока не ушёл корабль", "sR1": "📞 Незнакомец: «Твоего друга Армина похитили. Хочешь знать, где он? Приезжай на северо-восток города.»", "sR2": "📞 Незнакомец: «Его держат в старой деревне у озера. Торопись — у тебя мало времени!»", "sR3": "🔥 Банда охраняет Армина. Их много, а у главаря бронежилет. Действуй!", "sR4": "🩸 Армин ранен! Вези его в больницу в городе — и побыстрее, за вами погоня!", "sR5": "🏥 Армина забрали врачи, но банда приехала добить его! Держи оборону у больницы!", "oR1": "Встреться с незнакомцем", "oR2": "Гони в деревню у озера", "oR3": "Освободи Армина: врагов осталось {n}", "oR4": "Вези Армина в больницу", "oR5": "Защищай больницу: ещё {s} с", "sK1": "🏁 Гонщик Кинан: «Хочешь стать Королём дорог? Проедь всё побережье быстрее меня!»", "sK2": "😠 Кинан: «Ты обогнал меня?! Я позвонил копам — посмотрим, как ты проедешь пустыню!»", "sK3": "⛰ Последний этап: серпантин на гору Орлиную. Не сорвись с обрыва!", "sK4": "👑 На вершине тебя ждёт банда Кинана. Победи — и ты Король дорог!", "oK1": "Гонка по побережью: {i} / {c}", "oK2": "Гонка через пустыню: {i} / {c}", "oK3": "Серпантин на гору: {i} / {c}", "oK4": "Банда Кинана: осталось {n}"}, en: {"sBank": "💰 Story: Heist of the Century", "sRescue": "🚑 Story: Save Armin", "sKing": "👑 Story: King of the Road", "sB1": "📞 Boss: “Today we hit the main bank. Drive to the bank downtown — the crew is already there.”", "sB2": "🚨 Alarm! The police are coming! Hold position at the bank while the crew loads the money!", "sB3": "📞 Boss: “You have the money! Race to our hideout in the desert. Cops are on your tail — don’t get caught!”", "sB4": "😱 It’s a trap! Your partner betrayed you and brought a gang. Fight them off and the money is yours!", "sB5": "📞 Boss: “You’re alive?! Take the money to the port right now, the ship leaves in four minutes!”", "oB1": "Drive to the bank downtown", "oB2": "Hold at the bank: {s} s left", "oB3": "Escape the police to the desert hideout", "oB4": "Traitors! Enemies left: {n}", "oB5": "Get the money to the port before the ship leaves", "sR1": "📞 Stranger: “Your friend Armin was kidnapped. Want to know where he is? Come to the north-east of the city.”", "sR2": "📞 Stranger: “They hold him in the old village by the lake. Hurry — you don’t have much time!”", "sR3": "🔥 A gang guards Armin. There are many, and the boss wears body armor. Go!", "sR4": "🩸 Armin is wounded! Drive him to the hospital in the city — fast, you are being chased!", "sR5": "🏥 The doctors took Armin, but the gang came to finish him! Defend the hospital!", "oR1": "Meet the stranger", "oR2": "Race to the lake village", "oR3": "Free Armin: enemies left {n}", "oR4": "Drive Armin to the hospital", "oR5": "Defend the hospital: {s} s left", "sK1": "🏁 Racer Keenan: “Want to be King of the Road? Drive the whole coast faster than me!”", "sK2": "😠 Keenan: “You beat me?! I called the cops — let’s see you cross the desert!”", "sK3": "⛰ Final stage: the serpentine up Eagle Mountain. Don’t fall off the cliff!", "sK4": "👑 Keenan’s gang is waiting at the top. Win and you are King of the Road!", "oK1": "Coast race: {i} / {c}", "oK2": "Desert race: {i} / {c}", "oK3": "Mountain serpentine: {i} / {c}", "oK4": "Keenan’s gang: {n} left"} }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });   // тексты больших историй
   const mType = m => m.type || m.id;
   const mTitle = m => m.type === 'find' || m.type === 'heist' ? t(m.key, { w: gItemName(GARAGES[m.gi]) }) : t(m.key);
@@ -14579,6 +15267,7 @@ vec3 cwarp( vec3 p ) {
   }
   function cleanupMission() {
     if (!M) return;
+    qCleanup();
     for (const so of M.gang) { scene.remove(so.p.root); const k = soldiers.indexOf(so); if (k >= 0) soldiers.splice(k, 1); }
     if (M.H) { window.__sit = null; resetHeist(M.H); }
     for (let i = parkedVeh.length - 1; i >= 0; i--) if (parkedVeh[i].zone === 'mission') { scene.remove(parkedVeh[i].model.root); parkedVeh.splice(i, 1); }
@@ -14636,7 +15325,9 @@ vec3 cwarp( vec3 p ) {
     M.hold = 0; M.cp = 1; cpRing.visible = false;
     M.time = st.time || 0;
     if (st.stars) addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, st.stars)] - heat));
-    dest = st.k === 'cps' ? st.cps[1] : st.at;
+    dest = st.k === 'cps' ? st.cps[1] : st.at ? [st.at[0], st.at[1]] : null;
+    if (M.si === 0 && M.def.qs) { const Q = M.def.qs; M.q = { house: qSpot(...Q.house), tree: qSpot(...Q.tree, 110), gar: qSpot(...Q.gar, 110) }; }
+    if (QSTEP[st.k]) QSTEP[st.k](st);
     if (st.k === 'fight') { ringAround(st.at[0], st.at[1], st.n, 220, 520, { active: true }); if (st.boss) gangMember(st.at[0] + 260, st.at[1], { boss: true, hp: st.boss, active: true }); }
     if (st.gang) M.spawnT = 2;
     setTimeout(() => showMsg(t(st.say), 7500), M.si ? 600 : 2600);
@@ -14645,9 +15336,12 @@ vec3 cwarp( vec3 p ) {
   }
   function updateStory(dt, time) {
     const st = M.def.steps[M.si];
-    for (const so of M.gang) { if (so.down > 0) { so.down = 999; continue; } so.active = true; if (so.ground && !car.onFoot && Math.hypot(car.vx, car.vy) > 60 && Math.hypot(car.x - so.x, car.y - so.y) < 26) hitGang(so, 99); }
+    for (const so of M.gang) { if (so.rope) continue; if (so.down > 0) { so.down = 999; continue; } so.active = true; if (so.ground && !car.onFoot && Math.hypot(car.vx, car.vy) > 60 && Math.hypot(car.x - so.x, car.y - so.y) < 26) hitGang(so, 99); }
     let done = false;
-    if (st.k === 'goto') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 170;
+    if (QSTEP[st.k]) done = qDone(st, dt);
+    else if (st.k === 'goto') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 170;
+    else if (st.k === 'reach') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 90 && (car.z || 0) >= st.z - 12;   // забраться наверх
+    else if (st.k === 'air') { const hh = (car.z || 0) - groundHeight(car.x, car.y, -1e9); M.airMax = Math.max(M.airMax || 0, hh); done = !car.onFoot && hh >= st.h; }   // прыжок
     else if (st.k === 'hold') {
       const dd = Math.hypot(car.x - st.at[0], car.y - st.at[1]);
       if (dd < st.r) M.hold += dt; else if (dd > st.r * 3) { failMission(t('mLeft')); return false; }
@@ -14672,7 +15366,7 @@ vec3 cwarp( vec3 p ) {
     if (d === 'race') obj = t('mRace', { i: M.cp - 1, n: M.cps.length - 1 });
     else if (d === 'find') obj = M.near ? t('mFindNear') : t('mFindGo', { p: t(M.G.where) });
     else if (d === 'heist') obj = heistObj();
-    else if (d === 'story') { const st = M.def.steps[M.si]; obj = '(' + (M.si + 1) + '/' + M.def.steps.length + ') ' + t(st.obj, { n: M.gang.filter(so => !(so.down > 0)).length, s: Math.max(0, Math.ceil((st.sec || 0) - (M.hold || 0))), i: (M.cp || 0), c: st.cps ? st.cps.length - 1 : 0 }); }
+    else if (d === 'story') { const st = M.def.steps[M.si]; obj = '(' + (M.si + 1) + '/' + M.def.steps.length + ') ' + t(st.obj, { n: M.gang.filter(so => !(so.down > 0)).length, s: Math.max(0, Math.ceil((st.sec || 0) - (M.hold || 0))), i: st.k === 'tricks' ? (M.trN || 0) : (M.cp || 0), c: st.cps ? st.cps.length - 1 : st.n || 0, r: M.ropesLeft ?? 3 }); }
     else if (d === 'gang') { const left = M.gang.filter(so => !(so.down > 0)).length; obj = M.stage ? t('mGang', { n: left }) : t('mGangGo'); }
     else if (d === 'armor') obj = M.stage ? t('mArmorHome') : t('mArmorGo');
     else if (d === 'war') obj = M.wave ? t('mWave', { w: M.wave, n: M.gang.filter(so => !(so.down > 0)).length }) : t('mGoFight');
@@ -14738,7 +15432,7 @@ vec3 cwarp( vec3 p ) {
       }
     }
     if (d === 'heist') { if (updateHeist(dt)) { winMission(); return; } }
-    else if (d === 'story') { if (updateStory(dt, time)) { winMission(); return; } if (!M) return; }
+    else if (d === 'story') { qFrame(dt); if (updateStory(dt, time)) { winMission(); return; } if (!M) return; }
     else if (d === 'find') {
       const G = M.G, dd = Math.hypot(car.x - G.x, car.y - G.y);
       if (!M.near && dd < 450) { M.near = true; dest = [G.rx, G.ry]; showMsg(t('mFindNearMsg'), 3500); }
