@@ -1500,7 +1500,7 @@ vec3 cwarp( vec3 p ) {
   function wmWealth(nm, region) { if (_lastD) return _lastD.wl; if (WM_RICH.has(nm)) return 2; if (WM_POOR.has(nm) || region === 'africa') return 0; return 1; }
   function urbanAt(x, y, h) {                                       // здесь стоят кварталы (вся суша страны, кроме гор, тундры и наших старых мест)
     if (h < 8 || h > 650) return false;
-    if (oldW(x, y) > .25 && !(oldBaseH(x, y) < -25 && !keepSea(x, y))) return false;   // старые места не трогаем, а бывшее море застраиваем
+    if (oldW(x, y) > .25 && !(oldBaseH(x, y) < -6 && !keepSea(x, y))) return false;   // старые места не трогаем, а бывшее море застраиваем
     const lat = wmLat(y);
     for (const Z of NC_FLAT) if (Math.abs(x - Z.x) < Z.R + 300 && Math.abs(y - Z.y) < Z.R + 300) return false;   // парк экстрима, паркинг, небоскрёб
     for (const B of WM_BASES) if (Math.abs(B.x - x) < B.R + 450 && Math.abs(B.y - y) < B.R + 450) return false;   // военная база
@@ -7398,13 +7398,14 @@ vec3 cwarp( vec3 p ) {
       for (let r = 0; r <= R && (built < (force ? 99 : 1)); r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
         if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
         const ci = ci0 + di, cj = cj0 + dj;
-        if (ci >= 0 && ci < NCH && cj >= 0 && cj < NCH) continue;          // это старая карта — у неё своя земля
+        const old = ci >= 0 && ci < NCH && cj >= 0 && cj < NCH;            // старая карта — земля своя, но на засыпанном море строим кварталы
         const cx = F0 + ci * CH, cy = F0 + cj * CH; if (cx + CH < GX0 || cx > GX1 || cy + CH < GY0 || cy > GY1) continue;
         const key = ci * 100003 + cj; if (chunks.has(key)) continue;
         if (built >= (force ? 99 : 1)) break;
+        if (old) { const g = new THREE.Group(); g.add(new THREE.Group()); scene.add(g); g.userData.u = window.__urbanChunk?.(ci, cj, F0 + ci * CH + CH / 2, F0 + cj * CH + CH / 2, CH, g); chunks.set(key, { m: g, ci, cj, old: true }); built++; continue; }
         chunks.set(key, { m: buildChunk(ci, cj), ci, cj }); built++;
       }
-      for (const [key, ch] of chunks) if (Math.max(Math.abs(ch.ci - ci0), Math.abs(ch.cj - cj0)) > R + 2) { scene.remove(ch.m); ch.m.children.forEach(o => { if (o.geometry && o.isInstancedMesh) o.dispose?.(); }); ch.m.children[0].geometry.dispose(); window.__urbanFree?.(ch.m.userData.u); chunks.delete(key); }
+      for (const [key, ch] of chunks) if (Math.max(Math.abs(ch.ci - ci0), Math.abs(ch.cj - cj0)) > R + 2) { scene.remove(ch.m); ch.m.children.forEach(o => { if (o.geometry && o.isInstancedMesh) o.dispose?.(); }); ch.m.children[0].geometry?.dispose(); window.__urbanFree?.(ch.m.userData.u); chunks.delete(key); }
     };
   }
   // --- океан ---
@@ -14026,7 +14027,7 @@ vec3 cwarp( vec3 p ) {
         }
       }
       function wtFrame(dt) {
-        if (!inWM(car.x, car.y)) { while (WT.length) putModel(WT.pop()); return; }
+        if (!URB.size) { while (WT.length) putModel(WT.pop()); return; }
         { const tm = performance.now(); for (const U of URB.values()) for (const c of U.coins || []) if (!c.taken && Math.abs(c.x - car.x) < 2500 && Math.abs(c.y - car.y) < 2500) c.mesh.rotation.y = tm / 400 + c.ph; }
         // светофоры: переключаем лампы, когда меняется фаза
         const lk = lightSt(0) * 3 + lightSt(1);
