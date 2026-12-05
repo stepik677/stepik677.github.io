@@ -14533,6 +14533,7 @@ vec3 cwarp( vec3 p ) {
               const JF = 270, JB = 85; B(mx + ux * (JF - JB) / 2, MH + 18, mz + uz * (JF - JB) / 2, JF + JB, 6, 6, '#f9a825', ry);   // стрела и противовесная консоль
               B(mx - ux * (JB - 15), MH + 9, mz - uz * (JB - 15), 22, 10, 12, '#757575', ry);    // противовес
               B(mx, MH + 24, mz, 5, 34, 5, '#f9a825');                                             // оголовок
+              (U.craneL = U.craneL || []).push([bx + mx, g + MH + 62, by + mz], [bx + mx + ux * (JF - 4), g + MH + 28, by + mz + uz * (JF - 4)], [bx + mx - ux * (JB - 4), g + MH + 28, by + mz - uz * (JB - 4)]);   // красные огни крана
               for (const d of [JF * .62, -(JB - 6)]) { const L = Math.hypot(d, 34); B(mx + ux * d, MH + 24, mz + uz * d, 1.2, L, 1.2, '#424242', ry, Math.atan2(d, 34)); }   // тяги к оголовку
               const hd = 70 + dh(bx, by, 46) * 170, hx = mx + ux * hd, hz = mz + uz * hd, hy = 40 + dh(bx, by, 47) * (MH - 90);
               B(hx, MH + 18 - 4, hz, 9, 4, 6, '#424242', ry); B(hx, hy + 6, hz, .8, MH + 12 - hy - 6, .8, '#212121'); B(hx, hy, hz, 6, 6, 6, '#ffb300');   // тележка, трос, крюк
@@ -14745,11 +14746,12 @@ vec3 cwarp( vec3 p ) {
         for (const s2 of labels) { grp.add(s2); U.labels = (U.labels || []).concat(s2); }
         for (const ob of sobs) addOb(U, ob);
         {   // перекрёстки: зебры и светофоры
-          const zebra = [], tl = [], snames = [];
+          const zebra = [], tl = [], snames = [], steam = [];
           for (let kx = Math.ceil(xa / UG); kx * UG < xb; kx++) for (let ky = Math.ceil(ya / UG); ky * UG < yb; ky++) {
             const ix = kx * UG, iy = ky * UG, h = terrainH(ix, iy); if (!urbanAt(ix, iy, h) || inTrack(ix, iy)) continue;   // на месте трассы улиц нет — и перекрёстка тоже
             const id = wmCountry(ix, iy), nm = id ? WM.names[id - 1] : '';
             for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cx = ix + dx * (RW2 + 14), cy = iy + dy * (RW2 + 14); if (!urbanAt(cx + dx * 60, cy + dy * 60, h) || inTrack(cx + dx * 60, cy + dy * 60)) continue; for (let k = -18; k <= 18; k++) zebra.push([cx + (dy ? k * 13 : 0), cy + (dx ? k * 13 : 0), dx !== 0]); }
+            if (dh(ix, iy, 61) < .3) { const sx = dh(ix, iy, 62) < .5 ? 1 : -1, sy = dh(ix, iy, 63) < .5 ? 1 : -1, x = ix + sx * (RW2 + 80), y = iy + sy * 64; if (urbanAt(x, y, h)) steam.push([x, y, terrainH(x, y)]); }   // люк, из которого идёт пар
             for (const [sx, sy] of [[1, 1], [-1, -1]]) tl.push([ix + sx * (RW2 + 8), iy + sy * (RW2 + 8), h, lightSt(sx > 0 ? 1 : 0), sx > 0 ? 1 : 0]);
             { const px = ix + RW2 + 8, py = iy + RW2 + 8, ch = ((ky % 16) + 16) * 7 % 16, cv = 16 + ((kx % 16) + 16) * 5 % 16;   // названия улиц: горизонтальная (ky) и вертикальная (kx)
               for (const ry of [0, Math.PI]) snames.push([px - 27, h + 31, py, ry, 52, 13, ch]); for (const ry of [Math.PI / 2, -Math.PI / 2]) snames.push([px, h + 24, py - 27, ry, 52, 13, cv]); }
@@ -14762,6 +14764,14 @@ vec3 cwarp( vec3 p ) {
             pole.castShadow = true; grp.add(pole, box, lamp); U.meshes.push(pole, box, lamp); U.tl = { lamp, tl };
           }
           if (snames.length) { const m = quadMesh(snames, STREET_ATL); grp.add(m); U.meshes.push(m); }
+          if (U.craneL) {                                              // огни кранов мигают ночью вместе с небоскрёбами
+            if (!NIGHT.redM) { NIGHT.redM = new THREE.MeshBasicMaterial({ color: '#ff2a1a', fog: false }); NIGHT.redM.visible = false; NIGHT.redG = new THREE.BoxGeometry(9, 9, 9); }
+            const im = new THREE.InstancedMesh(NIGHT.redG, NIGHT.redM, U.craneL.length); U.craneL.forEach((q, i) => { m4.makeTranslation(q[0], q[1], q[2]); im.setMatrixAt(i, m4); }); im.computeBoundingSphere(); grp.add(im); U.meshes.push(im);
+          }
+          if (steam.length) {
+            XG.hole = XG.hole || new THREE.CylinderGeometry(9, 9, .6, 14); XG.holeM = XG.holeM || new THREE.MeshStandardMaterial({ color: '#3b3b3b', roughness: .7, metalness: .3 });
+            const im = new THREE.InstancedMesh(XG.hole, XG.holeM, steam.length); qq.identity(); steam.forEach(([x, y, h], i) => { m4.compose(v.set(x, h + 1.9, y), qq, sc.set(1, 1, 1)); im.setMatrixAt(i, m4); }); grp.add(im); U.meshes.push(im); U.steam = steam;
+          }
         }
         if (lamps.length) {                                           // фонари вдоль улиц
           const poles = new THREE.InstancedMesh(XG.pole, XG.poleM, lamps.length), heads = new THREE.InstancedMesh(XG.head, NIGHT.headMat || XG.poleM, lamps.length), m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
@@ -14970,6 +14980,10 @@ vec3 cwarp( vec3 p ) {
           }
         }
         const sp = Math.hypot(car.vx, car.vy), flashT = performance.now();
+        { let n = 0; for (const U of URB.values()) for (const [x, y, h] of U.steam || []) {           // пар из люков рядом с тобой (сильнее в холод и дождь)
+          if (n > 3 || Math.abs(x - car.x) > 480 || Math.abs(y - car.y) > 480) continue; n++;
+          for (let q = 0; q < 2; q++) if (Math.random() < dt * (6 + WEATHER.k * 5)) emit(x + (Math.random() - .5) * 12, h + 4, y + (Math.random() - .5) * 12, '#f4f7f9', 10, 2.6, (Math.random() - .5) * 12 + 7, 20 + Math.random() * 14, (Math.random() - .5) * 12, 22, .55);
+        } }
         for (const c of WT) {
           const P = c.l.P;
           if (c.crash > 0) { c.crash -= dt; c.v = 0; continue; }
