@@ -6200,6 +6200,7 @@ vec3 cwarp( vec3 p ) {
     if (!chase.active) {
       chase.active = true;
       showMsg(t('chaseStart'), 2500);
+      if (!window.__sprayTip) { window.__sprayTip = 1; setTimeout(() => { if (chase.active) showMsg(t('sprayTip'), 4500); }, 3200); }   // один раз за игру: подсказка про покрасочную
       wantedEl.classList.add('on'); sirenEl.classList.add('on');
       document.documentElement.classList.add('wantedOn');
     } else if (wanted > before) showMsg(t('moreCops'), 1800);
@@ -12137,6 +12138,13 @@ vec3 cwarp( vec3 p ) {
     setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg(t('shMorning'), 3000); }, 3300);
   }
   const ROB = new Map();                                      // когда в этом магазине снова будут деньги в кассе
+  const SPRAY_PRICE = 400;                                    // перекраска от розыска: 400 € за каждую звезду
+  Object.entries({ ru: { sprayTip: '🎨 Совет: в покрасочной мастерской можно перекрасить машину — и полиция тебя потеряет', sprayT: 'Сбросить розыск', sprayHint: 'Срочная перекраска — полиция тебя потеряет', sprayDone: '🎨🚔 Машину перекрасили — полиция тебя больше не ищет!' },
+    en: { sprayTip: '🎨 Tip: get a respray at the paint shop and the police will lose you', sprayT: 'Lose the cops', sprayHint: 'Quick respray — the police will lose you', sprayDone: '🎨🚔 Car resprayed — the police are no longer after you!' },
+    uk: { sprayTip: '🎨 Порада: у фарбувальній майстерні можна перефарбувати машину — і поліція тебе загубить', sprayT: 'Скинути розшук', sprayHint: 'Термінове перефарбування — поліція тебе загубить', sprayDone: '🎨🚔 Машину перефарбували — поліція тебе більше не шукає!' },
+    de: { sprayTip: '🎨 Tipp: In der Lackiererei umlackieren — dann verliert dich die Polizei', sprayT: 'Fahndung loswerden', sprayHint: 'Schnelle Umlackierung — die Polizei verliert dich', sprayDone: '🎨🚔 Auto umlackiert — die Polizei sucht dich nicht mehr!' },
+    fr: { sprayTip: '🎨 Astuce : fais repeindre ta voiture à l’atelier de peinture et la police te perdra', sprayT: 'Semer la police', sprayHint: 'Repeinture express — la police te perdra', sprayDone: '🎨🚔 Voiture repeinte — la police ne te cherche plus !' },
+    es: { sprayTip: '🎨 Consejo: repinta el coche en el taller de pintura y la policía te perderá', sprayT: 'Perder a la policía', sprayHint: 'Repintado rápido — la policía te perderá', sprayDone: '🎨🚔 Coche repintado — ¡la policía ya no te busca!' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   Object.entries({ ru: { robT: 'Касса', robHint: 'Ограбить кассу — приедет полиция!', robEmpty: 'Касса пуста, приходи позже', robBtn: 'Ограбить', robDone: '💰 Ограбил кассу! +{p} — уходи от полиции!' },
     en: { robT: 'Cash register', robHint: 'Rob the register — the police will come!', robEmpty: 'The register is empty, come back later', robBtn: 'Rob', robDone: '💰 You robbed the register! +{p} — lose the cops!' },
     uk: { robT: 'Каса', robHint: 'Пограбувати касу — приїде поліція!', robEmpty: 'Каса порожня, приходь пізніше', robBtn: 'Пограбувати', robDone: '💰 Пограбував касу! +{p} — тікай від поліції!' },
@@ -12181,7 +12189,8 @@ vec3 cwarp( vec3 p ) {
       html += `<h4>🙂 ${esc(t('shSkin'))}</h4>` + SKIN_C.map((c, i) => item(sw(c), '', 0, 'skin:' + i, O.skin === c)).join('');
     } else {
       const cur = save.paint[spec.id], tunable = isTunable(spec);
-      html = player.dmg > 0 && !player.wreck && !isAirSpec(spec) && !isBoatSpec(spec)        // ремонт — первым пунктом
+      html = wanted > 0 && !car.onFoot ? `<h4>🚔 ${esc(t('sprayT'))}</h4>` + item(`<div class="ic">🚔</div>`, t('sprayHint'), SPRAY_PRICE * wanted, 'spray', false) : '';   // как в GTA: перекрасился — полиция тебя потеряла
+      html += player.dmg > 0 && !player.wreck && !isAirSpec(spec) && !isBoatSpec(spec)        // ремонт — первым пунктом
         ? `<h4>🔧 ${esc(t('repair'))}</h4>` + item(`<div class="ic">🔧</div>`, t('repair') + ' · ❤️' + Math.max(0, Math.round(100 - player.dmg)) + '%', repairPrice(), 'repair', false) : '';
       html += `<h4>🎨 ${esc(t('tnPaint'))}</h4>`; document.getElementById('tprevName').textContent = '🔄 ' + carName(spec);
       html += item(`<div class="sw" style="background:${spec.color}"></div>`, t('shFactory'), 0, 'paint:-1', !cur);
@@ -12207,6 +12216,13 @@ vec3 cwarp( vec3 p ) {
   shopItemsEl.addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
     const [kind, si, si2] = b.dataset.act.split(':'), i = +si;
+    if (kind === 'spray') {                                    // перекраска от розыска
+      const pr = SPRAY_PRICE * wanted; if (!wanted || car.onFoot) return;
+      if (save.money < pr) { showMsg(t('shNoMoney'), 2200); return; }
+      save.money -= pr;
+      if (!isAirSpec(spec) && !isBoatSpec(spec)) { const L = PAINTS.filter(c => c !== save.paint[spec.id]); save.paint[spec.id] = L[Math.floor(Math.random() * L.length)]; applyPaint(); }
+      endChase(); persist(); closeShop(); showMsg(t('sprayDone'), 4000); return;
+    }
     if (kind === 'rob') {                                      // ограбление кассы
       const S = shopHere(); if (!S || (ROB.get(S) || 0) > performance.now()) return;
       const sum = Math.round((600 + Math.random() * 1900) * (shopKind === 'guns' ? 1.8 : 1) / 10) * 10;
