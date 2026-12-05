@@ -3579,82 +3579,172 @@ vec3 cwarp( vec3 p ) {
     }
     return { root: B.root, tg: B.tg, body, wheels: [], pivots: [], tailMat: B.tailMat, r: 1, driver: B.driver, paint, rotors: [], props: props.length ? props : spec.jet || spec.style ? [] : [prop] };
   }
-  function buildSkateboard(spec) {                                       // скейтборд и скейтер, который стоит боком
+  function buildSkateboard(spec) {                                       // скейт: дека с загнутыми носом и хвостом, подвески, колёса; скейтер стоит боком
     const root = new THREE.Group();
     const tg = new THREE.Group(); tg.position.y = 6; root.add(tg);
     const inner = new THREE.Group(); inner.position.y = -6; tg.add(inner);
     const body = new THREE.Group(); inner.add(body);
-    const env = scene.userData.env, r = spec.wheelR, wx = spec.wheelX, half = wx + (spec.long ? 6 : 5), deckY = r * 2 + 1.6;
-    const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: .2, roughness: .4, clearcoat: 1, envMap: env });
-    const grip = new THREE.MeshStandardMaterial({ color: '#1b1b1b', roughness: 1 }), metal = new THREE.MeshStandardMaterial({ color: '#b0bec5', metalness: .85, roughness: .25, envMap: env });
-    const wheelM = spec.glow ? new THREE.MeshStandardMaterial({ color: spec.color2, emissive: spec.color2, emissiveIntensity: 1.6 }) : new THREE.MeshStandardMaterial({ color: spec.color2 || '#fafafa', roughness: .5 });
+    const env = scene.userData.env, r = spec.wheelR, wx = spec.wheelX, half = wx + (spec.long ? 6 : 5), deckY = r * 2 + 1.6, W = spec.long ? 4.4 : 4;
+    const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: .1, roughness: .35, clearcoat: 1, envMap: env });
+    const grip = new THREE.MeshStandardMaterial({ color: '#1b1b1b', roughness: 1 }), wood = new THREE.MeshStandardMaterial({ color: '#d9b98a', roughness: .7 });
+    const metal = new THREE.MeshStandardMaterial({ color: '#b9c0c7', metalness: .9, roughness: .22, envMap: env }), dark = new THREE.MeshStandardMaterial({ color: '#202124', roughness: .6 });
+    const wheelM = spec.glow ? new THREE.MeshStandardMaterial({ color: spec.color2, emissive: spec.color2, emissiveIntensity: 1.6 }) : new THREE.MeshStandardMaterial({ color: spec.color2 || '#fafafa', roughness: .45 });
+    const bush = new THREE.MeshStandardMaterial({ color: spec.color2 || '#ffb300', roughness: .6 });
     const add = (geo, m, x, y, z, parent = body) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
-    add(new THREE.BoxGeometry(half * 2 - 6, 1, 8), paint, 0, deckY, 0); add(new THREE.BoxGeometry(half * 2 - 6, .3, 7.6), grip, 0, deckY + .65, 0);
-    for (const sx of [-1, 1]) { const tail = add(new THREE.BoxGeometry(6, 1, 8), paint, sx * (half - 2.6), deckY + 1, 0); tail.rotation.z = sx * .32; }   // загнутые носик и хвост
-    if (spec.glow) add(new THREE.BoxGeometry(half * 2 - 8, .4, 8.4), wheelM, 0, deckY - .6, 0);
+    const plank = (len, endR, sideM) => { const s = new THREE.Shape(); s.moveTo(0, -W); s.lineTo(len - endR, -W); s.absarc(len - endR, 0, W, -Math.PI / 2, Math.PI / 2, false); s.lineTo(0, W); s.lineTo(0, -W);
+      const g = new THREE.ExtrudeGeometry(s, { depth: .7, bevelEnabled: true, bevelThickness: .12, bevelSize: .12, bevelSegments: 2, curveSegments: 14 }); g.rotateX(Math.PI / 2); return g; };   // вид сверху: скруглённый конец
+    const mid = half - 5.2;
+    { const g = new THREE.BoxGeometry(mid * 2, .94, W * 2 + .24); add(g, [wood, wood, grip, paint, wood, wood], 0, deckY, 0); }      // середина деки: сверху шкурка, снизу рисунок, по краю дерево
+    for (const sx of [-1, 1]) { const kick = new THREE.Group(); kick.position.set(sx * mid, deckY + .47, 0); kick.rotation.y = sx > 0 ? 0 : Math.PI; kick.rotation.z = (spec.long ? .12 : .3) * (sx > 0 ? 1 : 1); body.add(kick);
+      if (sx < 0) kick.rotation.z = spec.long ? .12 : .3;
+      const k = add(plank(5.4, W, wood), [paint, wood], 0, 0, 0, kick); k.position.y = -.12; const gp = add(plank(5.3, W, grip), grip, 0, .1, 0, kick); gp.scale.set(1, .15, .97); }
+    if (spec.glow) add(new THREE.BoxGeometry(mid * 2 - 2, .3, W * 2 - .6), wheelM, 0, deckY - .62, 0);
     const wheels = [], pivots = [];
+    const wp = [[.5, -.95], [r - .35, -.95], [r, -.55], [r, .55], [r - .35, .95], [.5, .95]].map(p => new THREE.Vector2(p[0], p[1])), wheelG = new THREE.LatheGeometry(wp, 20).rotateX(Math.PI / 2);
     for (const x of [wx, -wx]) {
       const pivot = new THREE.Group(); pivot.position.set(x, r, 0); inner.add(pivot);
-      add(new THREE.BoxGeometry(2, deckY - r - .5, 2), metal, 0, (deckY - r) / 2, 0, pivot); add(new THREE.BoxGeometry(1.4, 1.4, 7), metal, 0, 0, 0, pivot);
-      for (const z of [-3.6, 3.6]) { const w = new THREE.Group(); w.position.z = z; pivot.add(w); add(new THREE.CylinderGeometry(r, r, 1.8, 14).rotateX(Math.PI / 2), wheelM, 0, 0, 0, w); wheels.push(w); }
+      const top = deckY - .47 - r;
+      add(new THREE.BoxGeometry(2.8, .35, 2.4), metal, 0, top - .18, 0, pivot);                         // площадка
+      add(new THREE.CylinderGeometry(.5, .5, 1.1, 10), bush, 0, top - .85, 0, pivot);                     // подушки
+      add(new THREE.CylinderGeometry(.18, .18, top + .2, 6), metal, -Math.sign(x) * .5, top / 2 - .2, 0, pivot);   // шкворень
+      const hg = add(new THREE.CylinderGeometry(.55, .75, 6.4, 10).rotateX(Math.PI / 2), metal, 0, .1, 0, pivot); hg.scale.y = .8;   // подвеска
+      add(new THREE.BoxGeometry(1.6, 1.3, 1.8), metal, 0, .6, 0, pivot);
+      add(new THREE.CylinderGeometry(.16, .16, 9.2, 6).rotateX(Math.PI / 2), metal, 0, 0, 0, pivot);       // ось
+      for (const z of [-3.6, 3.6]) { const w = new THREE.Group(); w.position.z = z; pivot.add(w); add(wheelG, wheelM, 0, 0, 0, w); add(new THREE.CylinderGeometry(.45, .45, 2, 10).rotateX(Math.PI / 2), metal, 0, 0, 0, w); wheels.push(w); }
       pivots.push(pivot);
     }
     const tailMat = new THREE.MeshStandardMaterial({ color: '#8a0d0d', emissive: '#ff1a1a', emissiveIntensity: .3 });
-    add(new THREE.BoxGeometry(.5, .6, 3), tailMat, -half + .6, deckY, 0);
-    // скейтер: стоит боком, ноги на доске, руки в стороны для равновесия
-    const driver = new THREE.Group(); driver.position.y = deckY + .8; body.add(driver);
+    add(new THREE.BoxGeometry(.5, .5, 2.6), tailMat, -mid - .2, deckY - .55, 0);
+    // скейтер: стоит боком, колени согнуты, руки свободно для равновесия
+    const driver = new THREE.Group(); driver.position.y = deckY + .55; body.add(driver);
     const suit = new THREE.MeshStandardMaterial({ color: spec.suit, roughness: .8 }), pants = new THREE.MeshStandardMaterial({ color: '#37474f', roughness: .85 });
-    const skin = new THREE.MeshStandardMaterial({ color: '#f1c27d', roughness: .7 }), helmet = new THREE.MeshStandardMaterial({ color: spec.helmet, metalness: .2, roughness: .3, envMap: env }), shoe = new THREE.MeshStandardMaterial({ color: '#fafafa', roughness: .7 });
-    const limb = (x1, y1, z1, x2, y2, z2, rad, m) => { const a = new THREE.Vector3(x1, y1, z1), b = new THREE.Vector3(x2, y2, z2), L = a.distanceTo(b), o = add(new THREE.CylinderGeometry(rad, rad, L, 7), m, (x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2, driver); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); return o; };
-    for (const fx of [-5.5, 5.5]) { add(new THREE.BoxGeometry(4, 1.4, 3), shoe, fx, .6, 0, driver); limb(fx, 1, 0, fx * .6, 7, 0, 1.3, pants); limb(fx * .6, 7, 0, fx * .35, 13, 0, 1.4, pants); }
-    limb(0, 12.5, 0, -.8, 22, 0, 3, suit);
-    for (const sz of [-1, 1]) limb(-.8, 21, 0, sz * 8, 18, sz * 1.5, .9, suit);
-    add(new THREE.SphereGeometry(2.6, 12, 10), skin, -1, 25.4, 0, driver);
-    add(new THREE.SphereGeometry(2.9, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), helmet, -1, 25.8, 0, driver);
+    const skin = new THREE.MeshStandardMaterial({ color: '#f1c27d', roughness: .7 }), helmet = new THREE.MeshPhysicalMaterial({ color: spec.helmet, metalness: .1, roughness: .35, clearcoat: .6, envMap: env });
+    const shoe = new THREE.MeshStandardMaterial({ color: '#fafafa', roughness: .6 }), sole = new THREE.MeshStandardMaterial({ color: '#2b2b2b', roughness: .8 });
+    const P = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+    const limb = (a, b, rad, m, rad2 = rad) => { const d = new THREE.Vector3().subVectors(b, a), o = new THREE.Mesh(new THREE.CylinderGeometry(rad2, rad, d.length(), 9), m); o.position.copy(a).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(P(0, 1, 0), d.normalize()); o.castShadow = true; driver.add(o); return o; };
+    const ball = (rad, m, p, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.SphereGeometry(rad, 12, 9), m); o.position.copy(p); o.scale.set(sx, sy, sz); o.castShadow = true; driver.add(o); return o; };
+    const pel = P(-.3, 12.6, .4), sh = P(-.8, 20.6, .2);
+    for (const s of [-1, 1]) {
+      const ft = P(s * 5.6, .7, 0), hip = P(pel.x + s * 1.7, pel.y - .3, pel.z), knee = P(s * 4.4, 6.8, 1.9);
+      const sb = new THREE.Mesh(new THREE.BoxGeometry(2.1, .5, 4.4), sole); sb.position.set(ft.x, .25, .3); driver.add(sb);
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(2, 1.1, 4), shoe); sp.position.set(ft.x, 1, .3); driver.add(sp);
+      limb(hip, knee, 1.25, pants, 1.15); ball(1.12, pants, knee); limb(knee, P(ft.x, 1.8, .2), 1.05, pants, .95);
+    }
+    limb(pel, sh, 2.3, suit, 2.6); ball(2.35, pants, pel, 1.35, .8, 1); ball(2.4, suit, sh, 1.45, .8, 1);
+    const head = P(-.6, 24.3, .5);
+    limb(sh, head, .8, skin); ball(1.85, skin, head, 1, 1.1, .95);
+    { const hm = new THREE.Mesh(new THREE.SphereGeometry(2.15, 14, 8, 0, Math.PI * 2, 0, Math.PI * .55), helmet); hm.position.copy(head).add(P(0, .25, -.1)); hm.castShadow = true; driver.add(hm); }
+    for (const s of [-1, 1]) { const a = P(sh.x + s * 3, sh.y - .3, sh.z), el = P(s * 6.2, 16.6, 1.2), hd = P(s * 8.3, 14.6, 1.8);
+      ball(1, suit, a); limb(a, el, .85, suit, .75); limb(el, hd, .7, skin, .6); ball(.75, skin, hd); }
     return { root, tg, body, wheels, pivots, tailMat, r, driver, paint };
   }
-  function buildBicycle(spec) {
+  function buildBicycle(spec) {                                          // велосипед: настоящая геометрия рамы, спицы, шатуны, цепь (размеры в метрах)
     if (spec.skate) return buildSkateboard(spec);
     const root = new THREE.Group();
     const tg = new THREE.Group(); tg.position.y = 10; root.add(tg);
     const inner = new THREE.Group(); inner.position.y = -10; tg.add(inner);
     const body = new THREE.Group(); inner.add(body);
-    const env = scene.userData.env;
-    const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: .5, roughness: .3, clearcoat: 1, clearcoatRoughness: .1, envMap: env, envMapIntensity: .9 });
-    const dark = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: .8 }), chrome = new THREE.MeshStandardMaterial({ color: '#c9ccd0', metalness: .8, roughness: .25, envMap: env, envMapIntensity: .6 });
-    const suit = new THREE.MeshStandardMaterial({ color: spec.suit, roughness: .8 }), helmet = new THREE.MeshStandardMaterial({ color: spec.helmet, metalness: .2, roughness: .3, envMap: env });
-    const skin = new THREE.MeshStandardMaterial({ color: '#f1c27d', roughness: .7 }), pants = new THREE.MeshStandardMaterial({ color: '#263238', roughness: .8 });
-    const add = (geo, m, x, y, z, parent = body) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
-    const tube = (x1, y1, x2, y2, rad, m, z = 0, parent = body) => { const L = Math.hypot(x2 - x1, y2 - y1), o = add(new THREE.CylinderGeometry(rad, rad, L, 6), m, (x1 + x2) / 2, (y1 + y2) / 2, z, parent); o.rotation.z = Math.atan2(y2 - y1, x2 - x1) - Math.PI / 2; return o; };
-    const r = spec.wheelR, wx = spec.wheelX, BB = [-1, r + .5], SEAT = [-5, r + 10], HT = [wx - 4, r + 10.5], HB = [wx - 3, r + 7];
-    tube(BB[0], BB[1], SEAT[0], SEAT[1], .8, paint); tube(BB[0], BB[1], HB[0], HB[1], .9, paint); tube(SEAT[0], SEAT[1] - 1, HT[0], HT[1] - .5, .7, paint);
-    for (const z of [-1.4, 1.4]) { tube(BB[0], BB[1], -wx, r, .45, paint, z); tube(SEAT[0], SEAT[1] - 1, -wx, r, .45, paint, z); }
-    tube(HB[0], HB[1], HT[0], HT[1], .9, paint);
-    add(new THREE.BoxGeometry(6, 1.2, 3), dark, SEAT[0] - .5, SEAT[1] + 1, 0);
-    if (spec.color2) add(new THREE.BoxGeometry(4, .4, .4), new THREE.MeshStandardMaterial({ color: spec.color2, emissive: spec.color2, emissiveIntensity: .4 }), 2, (BB[1] + HB[1]) / 2 + 1, 1);
-    add(new THREE.CylinderGeometry(1.4, 1.4, 1, 10).rotateX(Math.PI / 2), chrome, BB[0], BB[1], 0);
-    for (const z of [-2.2, 2.2]) add(new THREE.BoxGeometry(1, 4.5, .6), dark, BB[0], BB[1] - 1.5, z);
-    const tireW = spec.fat ? 2.4 : 1.1, tireGeo = new THREE.TorusGeometry(r - tireW / 2, tireW / 2, 8, 28), spokeGeo = new THREE.BoxGeometry(.2, r * 2 - tireW, .2);
-    const wheels = [], pivots = [];
-    for (const x of [wx, -wx]) {
-      const pivot = new THREE.Group(); pivot.position.set(x, r, 0); inner.add(pivot);
+    const env = scene.userData.env, T = spec.id === 'pulya' ? 'road' : spec.id === 'bmx' ? 'bmx' : spec.fat ? 'mtb' : 'city';
+    const r = spec.wheelR, wx = spec.wheelX, U = (wx / .53 + r / .33) / 2, R = r / U, A = wx / U;
+    const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: .5, roughness: .28, clearcoat: 1, clearcoatRoughness: .08, envMap: env, envMapIntensity: .9 });
+    const dark = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: .7 }), tire = new THREE.MeshStandardMaterial({ color: '#151515', roughness: .9 });
+    const alu = new THREE.MeshStandardMaterial({ color: '#b8bec5', metalness: .85, roughness: .3, envMap: env, envMapIntensity: .8 });
+    const chrome = new THREE.MeshStandardMaterial({ color: '#d6d9dd', metalness: .95, roughness: .15, envMap: env, envMapIntensity: 1 });
+    const acc = new THREE.MeshStandardMaterial({ color: spec.color2 || '#f5f5f5', emissive: spec.color2 || '#000000', emissiveIntensity: spec.color2 ? .35 : 0, roughness: .4 });
+    const suit = new THREE.MeshStandardMaterial({ color: spec.suit, roughness: .7 }), pants = new THREE.MeshStandardMaterial({ color: T === 'road' ? '#151515' : '#263238', roughness: .8 });
+    const skin = new THREE.MeshStandardMaterial({ color: '#f1c27d', roughness: .65 }), shoe = new THREE.MeshStandardMaterial({ color: T === 'road' ? '#fafafa' : '#222', roughness: .5 });
+    const helmet = new THREE.MeshPhysicalMaterial({ color: spec.helmet, metalness: .2, roughness: .25, clearcoat: 1, envMap: env, envMapIntensity: .7 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: '#8a0d0d', emissive: '#ff1a1a', emissiveIntensity: .3 });
+    const headMat = new THREE.MeshStandardMaterial({ color: '#fffbe8', emissive: '#fff3c0', emissiveIntensity: 1.6 });
+    const V = (x, y, z = 0) => new THREE.Vector3(x * U, y * U, z * U);
+    const add = (geo, m, x, y, z, parent = body) => { const o = new THREE.Mesh(geo, m); o.position.set(x * U, y * U, z * U); o.castShadow = true; parent.add(o); return o; };
+    const limb = (a, b, rad, m, parent = body, rad2 = rad, seg = 8) => { const d = new THREE.Vector3().subVectors(b, a), o = new THREE.Mesh(new THREE.CylinderGeometry(rad2 * U, rad * U, d.length(), seg), m);
+      o.position.copy(a).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); o.castShadow = true; parent.add(o); return o; };
+    const ball = (rad, m, p, parent = body, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.SphereGeometry(rad * U, 12, 9), m); o.position.copy(p); o.scale.set(sx, sy, sz); o.castShadow = true; parent.add(o); return o; };
+    const lines = (pts, m, parent) => { const g = new THREE.BufferGeometry().setFromPoints(pts); const o = new THREE.LineSegments(g, m); parent.add(o); return o; };
+    const spokeM = new THREE.LineBasicMaterial({ color: T === 'bmx' ? '#d0d3d6' : '#9ea4aa' });
+    // ---------- геометрия рамы ----------
+    const tr = { road: .018, city: .021, mtb: .028, bmx: .022 }[T];
+    const BB = [-A + (T === 'bmx' ? .37 : .43), T === 'bmx' ? .3 : .28];
+    const stL = { road: .55, city: .5, mtb: .44, bmx: .24 }[T], ha = 1.25, sa = 1.27;
+    const SC = [BB[0] - Math.cos(sa) * stL, BB[1] + Math.sin(sa) * stL];                          // верх подседельной трубы
+    const HB = [A - Math.cos(ha) * .42, R + Math.sin(ha) * .42], HT = [HB[0] - Math.cos(ha) * (T === 'bmx' ? .1 : .15), HB[1] + Math.sin(ha) * (T === 'bmx' ? .1 : .15)];
+    const RA = [-A, R], tt0 = T === 'city' ? [BB[0] + .08, BB[1] + .25] : [SC[0] + .01, SC[1] - .03];
+    limb(V(BB[0], BB[1]), V(HB[0], HB[1] + .02), tr * 1.25, paint);                               // нижняя труба
+    limb(V(BB[0], BB[1]), V(SC[0], SC[1] + .02), tr, paint);                                       // подседельная
+    limb(V(tt0[0], tt0[1]), V(HT[0], HT[1] - .03), tr * .95, paint);                               // верхняя
+    limb(V(HB[0], HB[1]), V(HT[0], HT[1]), tr * 1.4, paint);                                       // рулевой стакан
+    for (const z of [-.055, .055]) { limb(V(BB[0], BB[1], z * .6), V(RA[0], RA[1], z), tr * .7, paint); limb(V(SC[0], SC[1] - .02, z * .4), V(RA[0], RA[1], z), tr * .6, paint); }   // перья
+    if (spec.color2) limb(V(BB[0] + (HB[0] - BB[0]) * .3, BB[1] + (HB[1] - BB[1]) * .3, tr * 1.1), V(BB[0] + (HB[0] - BB[0]) * .7, BB[1] + (HB[1] - BB[1]) * .7, tr * 1.1), tr * .5, acc);   // надпись-полоса на раме
+    // подседельный штырь и седло
+    const ST = [SC[0] - Math.cos(sa) * (T === 'bmx' ? .1 : .14), SC[1] + Math.sin(sa) * (T === 'bmx' ? .1 : .14)];
+    limb(V(SC[0], SC[1]), V(ST[0], ST[1]), tr * .7, T === 'road' ? dark : alu);
+    { const s = new THREE.Shape(), w = T === 'city' ? .09 : .065; s.moveTo(-.12 * U, -w * U); s.quadraticCurveTo(.02 * U, -w * 1.1 * U, .08 * U, -.022 * U); s.lineTo(.15 * U, -.016 * U); s.quadraticCurveTo(.17 * U, 0, .15 * U, .016 * U); s.lineTo(.08 * U, .022 * U); s.quadraticCurveTo(.02 * U, w * 1.1 * U, -.12 * U, w * U); s.quadraticCurveTo(-.15 * U, 0, -.12 * U, -w * U);
+      const g = new THREE.ExtrudeGeometry(s, { depth: .02 * U, bevelEnabled: true, bevelThickness: .012 * U, bevelSize: .01 * U, bevelSegments: 2, curveSegments: 6 }); g.rotateX(Math.PI / 2); const o = add(g, dark, ST[0] - .02, ST[1] + .045, 0); }
+    // ---------- шатуны, педали, звезда, цепь ----------
+    add(new THREE.TorusGeometry(.1 * U, .01 * U, 4, 32), alu, BB[0], BB[1], .065); for (let k = 0; k < 5; k++) { const a = k * Math.PI * 2 / 5; limb(V(BB[0], BB[1], .065), V(BB[0] + Math.cos(a) * .095, BB[1] + Math.sin(a) * .095, .065), .008, alu); }   // звезда с пауком
+    add(new THREE.CylinderGeometry(.03 * U, .03 * U, .14 * U, 12).rotateX(Math.PI / 2), dark, BB[0], BB[1], 0);
+    const cr = .17, ca = .9, P1 = [BB[0] + Math.cos(ca) * cr, BB[1] + Math.sin(ca) * cr], P2 = [BB[0] - Math.cos(ca) * cr, BB[1] - Math.sin(ca) * cr];
+    limb(V(BB[0], BB[1], .08), V(P1[0], P1[1], .08), .014, T === 'road' ? dark : alu); limb(V(BB[0], BB[1], -.08), V(P2[0], P2[1], -.08), .014, T === 'road' ? dark : alu);
+    for (const [p, z] of [[P1, .12], [P2, -.12]]) add(new THREE.BoxGeometry(.09 * U, .02 * U, .08 * U), dark, p[0], p[1], z);
+    { const cm = new THREE.LineBasicMaterial({ color: '#555b61' }), rr = .045, d = Math.hypot(BB[0] - RA[0], BB[1] - RA[1]), ang = Math.atan2(BB[1] - RA[1], BB[0] - RA[0]), nx = -Math.sin(ang), ny = Math.cos(ang);
+      lines([V(BB[0] + nx * .11, BB[1] + ny * .11, .065), V(RA[0] + nx * rr, RA[1] + ny * rr, .065), V(BB[0] - nx * .11, BB[1] - ny * .11, .065), V(RA[0] - nx * rr, RA[1] - ny * rr, .065)], cm, body); }
+    // ---------- колёса ----------
+    const t = { road: .013, city: .02, mtb: .032, bmx: .028 }[T], pivots = [], wheels = [];
+    for (const front of [true, false]) {
+      const pivot = new THREE.Group(); pivot.position.set((front ? A : -A) * U, r, 0); inner.add(pivot);
       const w = new THREE.Group(); pivot.add(w);
-      add(tireGeo, dark, 0, 0, 0, w); add(new THREE.CylinderGeometry(.8, .8, 2, 8).rotateX(Math.PI / 2), chrome, 0, 0, 0, w);
-      for (let k = 0; k < 6; k++) { const sp = add(spokeGeo, chrome, 0, 0, 0, w); sp.rotation.z = k * Math.PI / 6; }
-      if (x > 0) { for (const z of [-1.3, 1.3]) tube(0, 0, HB[0] - wx, HB[1] - r, .45, chrome, z, pivot); const bar = add(new THREE.BoxGeometry(1, 1, spec.id === 'pulya' ? 7 : 11), dark, HT[0] - wx + .5, HT[1] - r + 1.5, 0, pivot); bar.castShadow = true; }
+      const tm = add(new THREE.TorusGeometry((R - t) * U, t * U, 10, 40), tire, 0, 0, 0, w); tm.scale.z = 1.1;
+      const rimR = R - t * 2;
+      add(new THREE.TorusGeometry(rimR * U, (T === 'road' ? .016 : .01) * U, 6, 40), T === 'road' ? dark : alu, 0, 0, 0, w);
+      add(new THREE.CylinderGeometry(.02 * U, .02 * U, .1 * U, 10).rotateX(Math.PI / 2), alu, 0, 0, 0, w);
+      { const pts = [], n = T === 'bmx' ? 36 : 28; for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, z = (k % 2 ? .045 : -.045); pts.push(V(Math.cos(a + .3) * .02, Math.sin(a + .3) * .02, z), V(Math.cos(a) * rimR, Math.sin(a) * rimR, 0)); } lines(pts, spokeM, w); }
+      if (!front) add(new THREE.CylinderGeometry(.045 * U, .045 * U, .03 * U, 14).rotateX(Math.PI / 2), alu, 0, 0, .05, w);            // кассета
+      if (T === 'mtb') add(new THREE.CylinderGeometry(.08 * U, .08 * U, .004 * U, 20).rotateX(Math.PI / 2), alu, 0, 0, -.06, w);       // дисковый тормоз
+      if (T === 'bmx') for (const z of [-.07, .07]) add(new THREE.CylinderGeometry(.018 * U, .018 * U, .09 * U, 10).rotateX(Math.PI / 2), chrome, 0, 0, z + Math.sign(z) * .04, pivot);   // пеги
+      if (front) {
+        const hb = [HB[0] - A, HB[1] - R];
+        if (T === 'mtb') { for (const z of [-.06, .06]) { limb(V(0, 0, z), V(hb[0] * .55, hb[1] * .55, z), .02, dark, pivot); limb(V(hb[0] * .5, hb[1] * .5, z), V(hb[0], hb[1], z), .016, gold(), pivot); } limb(V(hb[0], hb[1], -.07), V(hb[0], hb[1], .07), .02, dark, pivot); }
+        else for (const z of [-.05, .05]) limb(V(0, 0, z), V(hb[0], hb[1], z * .5), .012, T === 'city' ? chrome : paint, pivot);
+        const ht = [HT[0] - A, HT[1] - R], st = T === 'road' ? [ht[0] + .1, ht[1] - .01] : T === 'bmx' ? [ht[0] + .04, ht[1] + .04] : [ht[0] + .06, ht[1] + .03];
+        limb(V(ht[0], ht[1] - .02), V(ht[0] - Math.cos(ha) * .04, ht[1] + Math.sin(ha) * .04), .016, alu, pivot); limb(V(ht[0] - .01, ht[1] + .03), V(st[0], st[1]), .015, alu, pivot);   // вынос
+        const grips = [];
+        if (T === 'road') { for (const s of [-1, 1]) { limb(V(st[0], st[1], 0), V(st[0], st[1], s * .2), .012, dark, pivot); const dr = add(new THREE.TorusGeometry(.06 * U, .012 * U, 6, 12, Math.PI), dark, st[0] + .02, st[1] - .06, s * .2, pivot); dr.rotation.z = -Math.PI / 2; limb(V(st[0], st[1] - .12, s * .2), V(st[0] - .07, st[1] - .13, s * .2), .012, dark, pivot); grips.push(V(st[0] + .07, st[1] - .04, s * .2)); add(new THREE.BoxGeometry(.03 * U, .06 * U, .02 * U), dark, st[0] + .05, st[1] + .01, s * .2, pivot); } }
+        else if (T === 'city') { for (const s of [-1, 1]) { limb(V(st[0], st[1], 0), V(st[0] - .04, st[1] + .02, s * .2), .012, chrome, pivot); limb(V(st[0] - .04, st[1] + .02, s * .2), V(st[0] - .16, st[1] + .02, s * .28), .012, chrome, pivot); limb(V(st[0] - .12, st[1] + .02, s * .27), V(st[0] - .18, st[1] + .02, s * .29), .02, dark, pivot); grips.push(V(st[0] - .15, st[1] + .03, s * .28)); } }
+        else { const wd = T === 'mtb' ? .36 : .3, up = T === 'bmx' ? .1 : .01; for (const s of [-1, 1]) { limb(V(st[0], st[1], 0), V(st[0] - .02, st[1] + up, s * wd), .012, T === 'bmx' ? chrome : dark, pivot); limb(V(st[0] - .02, st[1] + up, s * (wd - .08)), V(st[0] - .02, st[1] + up, s * (wd + .01)), .019, dark, pivot); grips.push(V(st[0] - .02, st[1] + up, s * (wd - .03))); }
+          if (T === 'bmx') limb(V(st[0] - .015, st[1] + up * .6, -.12), V(st[0] - .015, st[1] + up * .6, .12), .01, chrome, pivot); }
+        pivot.userData.grips = grips;
+        if (T === 'city') { const fm = add(new THREE.CylinderGeometry((R + .02) * U, (R + .02) * U, .06 * U, 20, 1, true, Math.PI * .55, Math.PI * .55).rotateX(Math.PI / 2), paint, 0, 0, 0, pivot); fm.material = paint; paint.side = THREE.DoubleSide;
+          add(new THREE.CylinderGeometry(.035 * U, .03 * U, .04 * U, 12).rotateZ(Math.PI / 2), chrome, ht[0] + .07, ht[1] - .06, 0, pivot); add(new THREE.CylinderGeometry(.03 * U, .03 * U, .005 * U, 12).rotateZ(Math.PI / 2), headMat, ht[0] + .093, ht[1] - .06, 0, pivot);   // крыло и фара
+          add(new THREE.CylinderGeometry(.022 * U, .022 * U, .012 * U, 12), chrome, st[0] - .07, st[1] + .04, .1, pivot); }   // звонок
+      }
       wheels.push(w); pivots.push(pivot);
     }
-    const tailMat = new THREE.MeshStandardMaterial({ color: '#8a0d0d', emissive: '#ff1a1a', emissiveIntensity: .3 });
-    add(new THREE.BoxGeometry(.6, 1.2, 2), tailMat, SEAT[0] - 3.5, SEAT[1] - 1, 0);
-    // велосипедист
+    function gold() { return new THREE.MeshStandardMaterial({ color: '#d4a63a', metalness: .85, roughness: .25, envMap: env }); }
+    if (T === 'city') {                                                                            // заднее крыло, багажник, фонарь
+      add(new THREE.CylinderGeometry((R + .02) * U, (R + .02) * U, .06 * U, 20, 1, true, Math.PI * .95, Math.PI * .6).rotateX(Math.PI / 2), paint, RA[0], RA[1], 0);
+      const rk = [RA[0] - .05, R + .2]; for (const z of [-.07, .07]) { limb(V(RA[0], RA[1], z), V(rk[0], rk[1], z), .007, dark); limb(V(SC[0] - .02, SC[1] - .03, z * .6), V(rk[0] + .1, rk[1], z), .007, dark); limb(V(rk[0] - .1, rk[1], z), V(rk[0] + .22, rk[1], z), .007, dark); }
+      add(new THREE.BoxGeometry(.03 * U, .03 * U, .07 * U), tailMat, rk[0] - .11, rk[1] - .01, 0);
+    } else add(new THREE.BoxGeometry(.015 * U, .04 * U, .025 * U), tailMat, ST[0] - .02, ST[1] - .05, 0);
+    // ---------- велосипедист ----------
     const driver = new THREE.Group(); body.add(driver);
-    const lean = spec.id === 'pulya' ? .55 : spec.id === 'bmx' ? .2 : .3;
-    for (const z of [-2.3, 2.3]) { tube(SEAT[0], SEAT[1] + 1, BB[0] + 1.5, BB[1] + 5, 1.2, pants, z, driver); tube(BB[0] + 1.5, BB[1] + 5, BB[0] + (z > 0 ? 1.5 : -1.5), BB[1] - 1, 1, pants, z, driver); }
-    const sh = [SEAT[0] + 2 + lean * 6, SEAT[1] + 11 - lean * 3];
-    tube(SEAT[0], SEAT[1] + 1.5, sh[0], sh[1], 2.6, suit, 0, driver);
-    for (const z of [-3, 3]) tube(sh[0], sh[1] - 1, HT[0] + .5, HT[1] + 2, .9, suit, z, driver);
-    add(new THREE.SphereGeometry(2.6, 12, 10), skin, sh[0] + 1.5, sh[1] + 3.2, 0, driver);
-    add(new THREE.SphereGeometry(2.9, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), helmet, sh[0] + 1.5, sh[1] + 3.6, 0, driver);
+    const lean = { road: 1.0, city: .3, mtb: .7, bmx: .6 }[T], H = V(ST[0] - .01, ST[1] + .09), S = H.clone().add(V(Math.sin(lean) * .5, Math.cos(lean) * .5));
+    limb(H, S, .11, suit, driver, .13); ball(.12, pants, H, driver, 1, .8, 1.3); ball(.13, suit, S, driver, 1, .8, 1.3);
+    const head = S.clone().add(V(.04 + Math.sin(lean) * .1, .17 - Math.sin(lean) * .02));
+    limb(S, head, .045, skin, driver); ball(.1, skin, head, driver, 1.05, 1.1, .95);
+    { const hm = new THREE.Mesh(new THREE.SphereGeometry(.118 * U, 14, 8, 0, Math.PI * 2, 0, Math.PI * .5), helmet); hm.position.copy(head).add(V(-.01, .02)); hm.scale.set(1.25, .9, 1); hm.rotation.z = -.2 - lean * .15; hm.castShadow = true; driver.add(hm);
+      for (const z of [-.04, 0, .04]) { const v = new THREE.Mesh(new THREE.BoxGeometry(.11 * U, .012 * U, .012 * U), dark); v.position.copy(head).add(V(-.02, .12, z)); v.rotation.z = -.15; driver.add(v); } }   // вентиляция шлема
+    if (T === 'road' || T === 'mtb') { const gl = new THREE.Mesh(new THREE.BoxGeometry(.02 * U, .03 * U, .16 * U), new THREE.MeshStandardMaterial({ color: '#0b0f14', metalness: .8, roughness: .1, envMap: env })); gl.position.copy(head).add(V(.1, .01)); driver.add(gl); }   // очки
+    const grips = pivots[0].userData.grips.map(g => g.clone().add(V(A, R)));
+    for (const [i, s] of [[0, -1], [1, 1]]) {
+      const sh = S.clone().add(V(0, -.03, s * .17)), hd = grips[i], el = sh.clone().lerp(hd, .5).add(V(-.03, -.03, s * .04));
+      ball(.045, suit, sh, driver); limb(sh, el, .04, suit, driver, .036); limb(el, hd, .033, T === 'road' ? skin : suit, driver, .03); ball(.03, dark, hd, driver);
+      const p = s > 0 ? P1 : P2, ft = V(p[0] - .01, p[1] + .03, s * .11), hip = H.clone().add(V(.01, -.02, s * .08));
+      const dx = ft.x - hip.x, dy = ft.y - hip.y, dd = Math.hypot(dx, dy) / U, L = .43, kk = Math.sqrt(Math.max(0, L * L - (dd / 2) ** 2));   // колено сгибается вперёд
+      const knee = hip.clone().lerp(ft, .5).add(V(-dy / U / dd * kk, dx / U / dd * kk)); knee.z = s * .11 * U;
+      limb(hip, knee, .065, pants, driver, .055); ball(.055, pants, knee, driver); limb(knee, ft, .048, T === 'road' ? skin : pants, driver, .038);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(.13 * U, .05 * U, .055 * U), shoe); b.position.copy(ft).add(V(.02, -.01)); driver.add(b);
+    }
     return { root, tg, body, wheels, pivots, tailMat, r, driver, paint };
   }
   function buildMoto(spec) {                                             // мотоцикл по настоящим пропорциям (размеры в метрах, U — единиц на метр)
