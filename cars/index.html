@@ -13338,8 +13338,10 @@ vec3 cwarp( vec3 p ) {
       const r = (full ? 11 : 9) / s;
       g.textAlign = 'center'; g.textBaseline = 'middle';
       for (const S of SHOPS) {
-        if (!full && Math.hypot(S.mx - car.x, S.my - car.y) > 900) continue;
+        const hot = wanted > 0 && S.kind === 'paint';                 // в розыске покрасочные видно издалека и они пульсируют
+        if (!full && Math.hypot(S.mx - car.x, S.my - car.y) > (hot ? 2600 : 900)) continue;
         const x = S.x0 + S.w / 2, y = S.y0 + S.h / 2, info = SHOP_INFO[S.kind];
+        if (hot) { const k = (time % 1000) / 1000; g.strokeStyle = `rgba(255,255,255,${1 - k})`; g.lineWidth = 3 / s; g.beginPath(); g.arc(x, y, r * (1.2 + k * 1.6), 0, 7); g.stroke(); }
         g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(x + 1.5 / s, y + 1.5 / s, r, 0, 7); g.fill();
         g.fillStyle = info.sign; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
         g.strokeStyle = '#fff'; g.lineWidth = 2 / s; g.stroke();
@@ -13407,6 +13409,18 @@ vec3 cwarp( vec3 p ) {
     mapOverlay(mmc, s, false, time);
     mapRotInv = 0;
     mmc.setTransform(1, 0, 0, 1, 0, 0);
+    if (wanted > 0) {                                               // в розыске: значок 🎨 на краю карты показывает, где ближайшая покрасочная
+      let B = null, bd = Infinity; for (const S of SHOPS) if (S.kind === 'paint') { const d = Math.hypot(S.mx - car.x, S.my - car.y); if (d < bd) { bd = d; B = S; } }
+      if (B && bd < 20000) {
+        const dx = B.mx - car.x, dy = B.my - car.y, sx = (Math.cos(rot) * dx - Math.sin(rot) * dy) * s, sy = (Math.sin(rot) * dx + Math.cos(rot) * dy) * s;
+        const m = Math.max(Math.abs(sx) / (px / 2 - px * .09), Math.abs(sy) / (sy < 0 ? cyp - px * .09 : px - cyp - px * .09));
+        if (m > 1) {
+          const x = cxp + sx / m, y = cyp + sy / m, rr = px * .07 * (1 + Math.sin(time / 160) * .12);
+          mmc.fillStyle = SHOP_INFO.paint.sign; mmc.strokeStyle = '#fff'; mmc.lineWidth = px * .012; mmc.beginPath(); mmc.arc(x, y, rr, 0, 7); mmc.fill(); mmc.stroke();
+          mmc.font = `${Math.round(rr * 1.2)}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`; mmc.textAlign = 'center'; mmc.textBaseline = 'middle'; mmc.fillStyle = '#000'; mmc.fillText('🎨', x, y + rr * .08);
+        }
+      }
+    }
     // буква N показывает, где север
     const ex = px / 2 + Math.sin(rot) * px * .4, ey = px / 2 - Math.cos(rot) * px * .4;
     mmc.fillStyle = 'rgba(15,20,28,.8)'; mmc.beginPath(); mmc.arc(ex, ey, px * .065, 0, 7); mmc.fill();
