@@ -3755,7 +3755,7 @@ vec3 cwarp( vec3 p ) {
     const topM = spec.top || spec.accent ? new THREE.MeshPhysicalMaterial({ color: spec.top || spec.accent, metalness: .2, roughness: .25, clearcoat: 1, clearcoatRoughness: .03, envMap: env, envMapIntensity: .75 }) : paint;
     const dark = new THREE.MeshStandardMaterial({ color: '#111214', roughness: .55, metalness: .3 });
     const carbon = new THREE.MeshStandardMaterial({ color: '#1b1c1f', roughness: .35, metalness: .5, envMap: env });
-    const glass = new THREE.MeshStandardMaterial({ color: D.auto ? '#1a2630' : '#04070a', metalness: D.auto ? .6 : .35, roughness: .02, envMap: env, envMapIntensity: D.auto ? 1.6 : .9, transparent: true, opacity: D.auto ? .8 : .9, depthWrite: false, side: THREE.DoubleSide });
+    const glass = new THREE.MeshStandardMaterial({ color: D.auto ? '#22323e' : '#04070a', metalness: D.auto ? .45 : .35, roughness: .02, envMap: env, envMapIntensity: D.auto ? 1.6 : .9, transparent: true, opacity: D.auto ? .6 : .9, depthWrite: false, side: THREE.DoubleSide });
     const chrome = new THREE.MeshStandardMaterial({ color: '#eceff1', metalness: 1, roughness: .08, envMap: env });
     const lensM = new THREE.MeshStandardMaterial({ color: '#dfe9f5', emissive: '#eaf2ff', emissiveIntensity: .7, metalness: .9, roughness: .05, envMap: env });
     const clearGlass = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: .2, roughness: 0, transparent: true, opacity: .22, envMap: env, envMapIntensity: 1.4, depthWrite: false });
@@ -3811,7 +3811,17 @@ vec3 cwarp( vec3 p ) {
       const skin = new THREE.MeshStandardMaterial({ color: '#f1c27d', roughness: .7 }), shirt = new THREE.MeshStandardMaterial({ color: '#c62828', roughness: .8 }), hair = new THREE.MeshStandardMaterial({ color: '#3b2314', roughness: .9 });
       const add = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); driver.add(o); };
       add(new THREE.BoxGeometry(3.2, 4.2, 4), shirt, sx - 1.8, by0 + 2.8, -3.6); add(new THREE.SphereGeometry(1.7, 10, 8), skin, sx - 1.4, by0 + 6, -3.6); add(new THREE.SphereGeometry(1.8, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), hair, sx - 1.6, by0 + 6.25, -3.6);
-      add(new THREE.TorusGeometry(1.6, .3, 6, 14).rotateY(Math.PI / 2), dark, sx + 2.2, by0 + 3.8, -3.6); }
+      add(new THREE.TorusGeometry(1.6, .3, 6, 14).rotateY(Math.PI / 2), dark, sx + 2.2, by0 + 3.8, -3.6);
+      if (D.auto && !L2) {
+        for (const z of [-3.6, 3.6]) { const hr = new THREE.Mesh(new THREE.BoxGeometry(.9, 1.5, 2.4), seat); hr.position.set(sx - 4, by0 + 6.3, z); hr.rotation.z = .2; body.add(hr); }   // подголовники
+        add(new THREE.CylinderGeometry(.75, .85, 1, 10), skin, sx - 1.5, by0 + 4.9, -3.6);                                        // шея
+        const limb = (a, b, rad, m) => { const d = new THREE.Vector3().subVectors(b, a), o = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * .9, d.length(), 8), m); o.position.copy(a).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); driver.add(o); };
+        for (const k of [-1, 1]) { const sh = new THREE.Vector3(sx - 1.6, by0 + 4.3, -3.6 + k * 1.75), el = new THREE.Vector3(sx + .2, by0 + 2.9, -3.6 + k * 1.9), hd = new THREE.Vector3(sx + 2, by0 + 4, -3.6 + k * 1.2);
+          limb(sh, el, .55, shirt); limb(el, hd, .45, skin); }                                                                      // руки на руле
+        const dx = cx0 - 1.6, dy = Math.min(belt(dx) - .3, by0 + 4.2);
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, rw(dx) * 1.75), new THREE.MeshStandardMaterial({ color: '#17181a', roughness: .7 })); dash.position.set(dx, dy, 0); body.add(dash);   // приборная панель
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, 3, 8), dark); col.position.set(sx + 3, by0 + 3.4, -3.6); col.rotation.z = Math.PI / 2 + .45; body.add(col); }   // рулевая колонка
+    }
     // накладки по поверхности кузова: полосы, тёмный капот
     const panel = (xa, xb, za, zb, mat, lift = .1) => { const NX = 24, NZ = 8, pos = [], idx = []; const W0 = x => hw(x) * (1 - taper * .6);
       for (let i = 0; i < NX; i++) { const x = xa + (xb - xa) * i / (NX - 1); const sc = Math.min(1, W0(x) * .62 / Math.max(Math.abs(za), Math.abs(zb), .01)); for (let j = 0; j < NZ; j++) { const z = (za + (zb - za) * j / (NZ - 1)) * sc; pos.push(x, surfY(x, z / W0(x)) + lift, z); } }
