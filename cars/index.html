@@ -15254,6 +15254,33 @@ vec3 cwarp( vec3 p ) {
       const flat = (x, y, w, d, h, col, th = 4) => { box(x, y, h - th, w, th, d, col); PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: w, Wd: d, h0: h, h1: h, bot: h - th - 2 }); };
       const lift = (a, b) => { LIFTS.push({ a, b, cd: 0 }); for (const p of [a, b]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 2, 24), new THREE.MeshBasicMaterial({ color: '#29b6f6', transparent: true, opacity: .85 })); m.position.set(p[0], p[2] + 1.3, p[1]); scene.add(m); const bm = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 90, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#29b6f6', transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false, })); bm.position.set(p[0], p[2] + 45, p[1]); scene.add(bm); } };
       const D = DT, extra = [];
+      {   // LED-экраны на перекрёстках Даунтауна: реклама сменяется, внизу бежит строка новостей, ночью светятся
+        const c = document.createElement('canvas'); c.width = 512; c.height = 288; const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+        const SL = [['🥤', 'ТУРБО-КОЛА', 'Заряжает как нитро!', '#d50000', '#ff6d00'], ['🍌', 'БАНАН-БАНК', 'Кредит на суперкар за 5 минут', '#f9a825', '#6d4c41'], ['📻', 'МАШИНКИ FM 101.5', 'Самая громкая музыка в городе', '#4a148c', '#00b8d4'],
+          ['🍕', 'ПИЦЦА «РАКЕТА»', 'Доставим быстрее, чем ты доедешь', '#1b5e20', '#ffab00'], ['🏎', 'СУПЕРКАР «МОЛНИЯ»', 'Уже в гараже — жми G', '#0d47a1', '#00e5ff'], ['🎬', 'ТРЮКИ НАД ФРИВЕЕМ', '11 прыжков · 50 000 € за все', '#212121', '#ffd600']];
+        const NEWS = '   📰 СРОЧНО: над фривеем снова летают машины   ·   🌧 Синоптики обещают дождь — дороги будут скользкими   ·   📸 Фоторадары на фривее платят за скорость   ·   🚕 Таксисты города зарабатывают всё больше   ·   🚁 Полиция подняла вертолёт   ·';
+        let slide = -1, sT = 0, tick = 0, lastDraw = 0;
+        const draw = (now) => {
+          const k = Math.floor(now / 5000) % SL.length; if (k !== slide) { slide = k; sT = now; }
+          const [ic, t1, t2, c1, c2] = SL[slide], gr = g.createLinearGradient(0, 0, 512, 240); gr.addColorStop(0, c1); gr.addColorStop(1, c2); g.fillStyle = gr; g.fillRect(0, 0, 512, 240);
+          const ph = Math.min(1, (now - sT) / 400); g.globalAlpha = ph; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.font = '90px sans-serif'; g.fillText(ic, 256, 70 + (1 - ph) * 30); g.font = '900 44px "Arial Black", Impact, sans-serif'; g.fillText(t1, 256, 150, 490); g.font = 'bold 24px sans-serif'; g.fillText(t2, 256, 200, 490); g.globalAlpha = 1;
+          g.fillStyle = '#000'; g.fillRect(0, 240, 512, 48); g.fillStyle = '#ffd600'; g.font = 'bold 28px sans-serif'; g.textAlign = 'left'; const w = g.measureText(NEWS).width; tick = (now * .09) % w; g.fillText(NEWS, -tick, 265); g.fillText(NEWS, w - tick, 265);
+          for (let y = 0; y < 288; y += 4) { g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, y, 512, 1); }   // строки пикселей
+          tex.needsUpdate = true;
+        };
+        const scrM = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), frameM = new THREE.MeshStandardMaterial({ color: '#263238', roughness: .5, metalness: .5 });
+        const pts = []; for (const ix of [DT_KX - 1, DT_KX]) for (const iy of [DT_KY + 1, DT_KY + 2]) for (const [sx, sy] of [[1, -1], [-1, 1]]) pts.push([ix * 1440, iy * 1440, sx, sy]);
+        for (const [ix, iy, sx, sy] of pts) {
+          const px = ix + sx * 365, py = iy + sy * 268, h = terrainH(px, py), ry = sy > 0 ? Math.PI : 0;
+          for (const o of [-60, 60]) { const pole = new THREE.Mesh(new THREE.BoxGeometry(6, 120, 6), frameM); pole.position.set(px + o, h + 60, py + sy * 4); scene.add(pole); outerObs.push({ x: px + o - 4, y: py + sy * 4 - 4, w: 8, h: 8, top: h + 120, bot: h - 30 }); }
+          const fr = new THREE.Mesh(new THREE.BoxGeometry(180, 106, 6), frameM); fr.position.set(px, h + 140, py + sy * 4); scene.add(fr);
+          const scr = new THREE.Mesh(new THREE.PlaneGeometry(170, 96), scrM); scr.position.set(px, h + 140, py + sy * .5); scr.rotation.y = ry; scene.add(scr);
+        }
+        const cx = (DT_KX - .5) * 1440, cy = (DT_KY + 1.5) * 1440;
+        window.__ledTick = (now) => { if (now - lastDraw < 110 || Math.hypot(camera.position.x - cx, camera.position.z - cy) > 3500) return; lastDraw = now; draw(now); };
+        draw(0);
+      }
       // 1) БАШНЯ «ГЛОБАЛ» — заходи в лобби (и пешком, и на машине), лифт на крышу
       { const [x, y] = D.blocks[0], g0 = terrainH(x, y), W = 440, LH = 80, th = 10;
         const wall = (wx, wy, ww, wd) => { box(x + wx, y + wy, g0, ww, LH, wd, '#cfd8dc'); solid(x + wx, y + wy, ww, wd, g0 + LH, g0 - 10); };
@@ -16770,7 +16797,7 @@ vec3 cwarp( vec3 p ) {
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
     updateVisuals(dt, t);
-    updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateTaxi(dt); updateRadar(); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
+    updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateTaxi(dt); updateRadar(); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__ledTick?.(performance.now()); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
     for (const d of homeDoors) {                         // двери сами открываются, когда ты рядом (пешком или на машине)
       const want = Math.hypot(car.x - d.x, car.y - d.y) < d.r || Math.hypot(vstate.x - d.x, vstate.y - d.y) < 20 ? 1 : 0;
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
