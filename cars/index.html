@@ -3804,8 +3804,8 @@ vec3 cwarp( vec3 p ) {
     const ws = D.ws ?? 6, rs = D.rs ?? 3.5;                           // длина лобового и заднего стекла
     { const fa = D.auto ? Math.max(.002, Math.asin(Math.min(1, Math.pow(.08, (D.nCab || 2.4) / 2)))) : .1;   // угол, при котором рамка занимает ~8% высоты окна (у «квадратного» сечения он очень мал)
       canopy(cx0 - .2, cx1 + .2, 0, fa, .05, dark); canopy(cx0 - .2, cx1 + .2, Math.PI - fa, Math.PI, .05, dark); }   // чёрная окантовка окон
-    { const ra = D.auto ? .8 : 1.0; canopy(cx0 - ws, cx1 + rs, Math.PI * .5 - ra, Math.PI * .5 + ra, .1, topM); }   // крыша во всю ширину
-    for (const sg of [-1, 1]) { const ta = D.auto ? .66 : .5, tb = D.auto ? .78 : .62, th0 = sg > 0 ? ta : Math.PI - tb, th1 = sg > 0 ? tb : Math.PI - ta; canopy(D.auto ? cx0 - .15 : cx0 - ws * .25, D.auto ? cx1 + .15 : cx1 + rs * .3, th0, th1, .09, topM); }   // стойки над дверью
+    { const ra = D.auto ? .68 : 1.0; canopy(cx0 - ws, cx1 + rs, Math.PI * .5 - ra, Math.PI * .5 + ra, .1, topM); }   // крыша во всю ширину
+    for (const sg of [-1, 1]) { const ta = D.auto ? .78 : .5, tb = D.auto ? .9 : .62, th0 = sg > 0 ? ta : Math.PI - tb, th1 = sg > 0 ? tb : Math.PI - ta; canopy(D.auto ? cx0 - .15 : cx0 - ws * .25, D.auto ? cx1 + .15 : cx1 + rs * .3, th0, th1, .09, topM); }   // стойки над дверью
     if (D.auto) {
       const side = (xa, xb, mat, a = .56) => { canopy(xa, xb, 0, a, .08, mat); canopy(xa, xb, Math.PI - a, Math.PI, .08, mat); };
       for (const bx of D.bp || []) side(bx - .7, bx + .7, dark);                                // B-стойки (чёрные, как у настоящих машин)
@@ -3882,7 +3882,7 @@ vec3 cwarp( vec3 p ) {
         pc(new THREE.BoxGeometry(hl * .92, .1, .32), headMat, 0, .14, -sg * hwd * .42);                        // полоса ходовых огней
         for (const k of [-1, 1]) pc(new THREE.CylinderGeometry(.48, .48, .16, 16), lensM, k * hl * .22, .12, sg * .1);   // линзы-прожекторы
         pc(new THREE.BoxGeometry(hl * 1.04, .12, hwd * 1.06), clearGlass, 0, .2, 0); }                       // прозрачное стекло фары
-      const tx = xr + .25, ty = D.tailY ?? belt(xr) + 1.2;
+      const tx = xr + .25, ty = D.auto && D.tailY != null ? Math.min(D.tailY, belt(xr + .5) - (D.tailH ?? 1.4) / 2 - .25) : D.tailY ?? belt(xr) + 1.2;   // фонарь не выше кромки стекла
       if (spec.roundTail) for (const k of [0, 1]) at(new THREE.CylinderGeometry(1.3, 1.3, .8, 18).rotateZ(Math.PI / 2), tailMat, tx - .2, ty, sg * (hw(xr) * .55 + k * 2.9));
       else if (D.auto) { const tl = hw(xr) * (D.tailLen ?? .3), th = D.tailH ?? 1.4, tz = sg * (hw(xr) * (D.tailZ ?? .62)), tx2 = xr + .15;
         const lensR = tailLens || (tailLens = new THREE.MeshPhysicalMaterial({ color: '#6e0a0c', emissive: '#3a0000', emissiveIntensity: .4, roughness: .12, metalness: .2, clearcoat: 1, envMap: env, envMapIntensity: 1.2 }));
@@ -3920,7 +3920,7 @@ vec3 cwarp( vec3 p ) {
         at(new THREE.BoxGeometry(.8, .3, 1.3), dark, mx + .1, my - .4, sg * (mz - 1.15));                                                    // ножка к двери
       } else { at(new THREE.BoxGeometry(1.6, 1.1, 2), paint, mx, my, sg * mz); at(new THREE.BoxGeometry(.8, .3, 1.6), dark, mx + .1, my - .55, sg * (mz - 1.4)); } }   // зеркала у лобового стекла
       if (D.auto && !L2) {                                                    // лючок бензобака (справа сзади) и повторитель поворотника на переднем крыле
-        if (sg > 0) { const fx = Math.min(wxR - .3, (D.doorX ? Math.min(...D.doorX) : wxR) - 1.6), fy = belt(fx) - 1.3, fz = sideZ(fx, fy) + .03; const ring = at(new THREE.TorusGeometry(.8, .06, 4, 22), seamM, fx, fy, fz); ring.castShadow = false; }
+        if (sg > 0) { const fx = Math.max(xr + 3, Math.min(wxR - .3, (D.doorX ? Math.min(...D.doorX) : wxR) - 1.6)), fy = belt(fx) - 1.3, fz = sideZ(fx, fy) + .03; const ring = at(new THREE.TorusGeometry(.8, .06, 4, 22), seamM, fx, fy, fz); ring.castShadow = false; }
         const rx = wxF - AR - 1.3, ry2 = belt(rx) - 1.1; at(new THREE.BoxGeometry(.9, .28, .12), amberM, rx, ry2, sg * (sideZ(rx, ry2) + .02)); }
       if (D.intake) { const ix = D.intake[0], iy = belt(ix) - .6; at(new THREE.BoxGeometry(D.intake[1], D.intake[2] * .7, .4), dark, ix, iy, sg * (sideZ(ix, iy) - .05), 0, 0); }   // воздухозаборник за дверью
       if (D.sideLine) at(new THREE.BoxGeometry(xf - xr - 14, .25, .2), dark, (xf + xr) / 2, belt(0) - .2, sg * (hw(0) + .01));
