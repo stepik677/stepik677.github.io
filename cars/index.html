@@ -3809,6 +3809,13 @@ vec3 cwarp( vec3 p ) {
     const panel = (xa, xb, za, zb, mat, lift = .1) => { const NX = 24, NZ = 8, pos = [], idx = []; const W0 = x => hw(x) * (1 - taper * .6);
       for (let i = 0; i < NX; i++) { const x = xa + (xb - xa) * i / (NX - 1); const sc = Math.min(1, W0(x) * .62 / Math.max(Math.abs(za), Math.abs(zb), .01)); for (let j = 0; j < NZ; j++) { const z = (za + (zb - za) * j / (NZ - 1)) * sc; pos.push(x, surfY(x, z / W0(x)) + lift, z); } }
       for (let i = 0; i < NX - 1; i++) for (let j = 0; j < NZ - 1; j++) { const a = i * NZ + j; idx.push(a, a + 1, a + NZ, a + 1, a + NZ + 1, a + NZ); } return mesh(idx.length ? pos : [], idx, mat); };
+    if (D.auto && !L2) {                                           // стыки капота и крышки багажника
+      const lm = new THREE.MeshStandardMaterial({ color: '#0b0b0c', roughness: .8 }), zh = hw(cx0 + 2) * .6, hx0 = cx0 + .9;
+      for (const sg of [-1, 1]) panel(hx0, xf - 1.4, sg * zh - .07, sg * zh + .07, lm, .03);
+      panel(hx0 - .07, hx0 + .07, -zh, zh, lm, .03);
+      const tx1 = cx1 - rs - .6;
+      if (tx1 - xr > 5 && !D.bed) { const zt = hw(tx1) * .58; for (const sg of [-1, 1]) panel(xr + 1.2, tx1, sg * zt - .07, sg * zt + .07, lm, .03); panel(tx1 - .07, tx1 + .07, -zt, zt, lm, .03); }
+    }
     if (spec.top) { panel(cx0 + .3, xf - 1.2, -hw(xf - 4) * .5, hw(xf - 4) * .5, topM, .12); panel(xr + 1.2, cx1 - .2, -2.6, 2.6, topM, .12); }
     if (spec.stripes) { const sm = new THREE.MeshPhysicalMaterial({ color: spec.stripes, roughness: .3, clearcoat: 1 }); for (const z of [-2.9, 2.9]) { panel(cx0 + .3, xf - .6, z - 1.1, z + 1.1, sm, .14); panel(xr + .6, cx1 - .2, z - 1.1, z + 1.1, sm, .14); canopy(cx0 - ws, cx1 + rs, Math.PI / 2 - .02, Math.PI / 2 + .02, .2, sm); } }
     // фары по изгибу носа, задние фонари, решётки, сплиттер, диффузор, выхлоп, зеркала
@@ -3858,7 +3865,11 @@ vec3 cwarp( vec3 p ) {
         for (let k = 1; k < (D.doorX ? seams.length : 2); k++) { const hx = seams[k] + (D.doorX ? 1.8 : 2.6), hy = belt(hx) + (D.doorX ? -.6 : .6); at(new THREE.BoxGeometry(1.8, .3, .25), D.handle === 'body' ? paint : chrome, hx, hy, zz(hx, hy)); }
         if (D.auto) { const ly = belt(0) + .05; at(new THREE.BoxGeometry(Math.abs(cx0 - cx1) - 1, .3, .14), dark, (cx0 + cx1) / 2, ly, sg * (sideZ((cx0 + cx1) / 2, ly) + .05)); }   // уплотнитель под окнами
         { const mx = (wxF + wxR) / 2, sy = bot(mx) + .9; at(new THREE.BoxGeometry(Math.abs(wxF - wxR) - AR * 2 - 1, .9, .7), carbon, mx, sy, sg * (sideZ(mx, sy) - .15)); } }
-      { const mx = cx0 - ws * .55, my = surfY(mx, .8) + .9, mz = rw(mx) * (1 - .1) + 1.4; at(new THREE.BoxGeometry(1.6, 1.1, 2), paint, mx, my, sg * mz); at(new THREE.BoxGeometry(.8, .3, 1.6), dark, mx + .1, my - .55, sg * (mz - 1.4)); }   // зеркала у лобового стекла
+      { const mx = cx0 - ws * .55, my = surfY(mx, .8) + .9, mz = rw(mx) * (1 - .1) + 1.4; if (D.auto) {                                                  // обтекаемый корпус зеркала, тёмная ножка и стекло
+        const h = at(new THREE.SphereGeometry(1, 14, 10), paint, mx, my, sg * mz); h.scale.set(.85, .62, 1.15);
+        const g = at(new THREE.SphereGeometry(1, 12, 8, Math.PI / 2, Math.PI), chrome, mx - .55, my, sg * mz); g.scale.set(.25, .5, 1); g.rotation.y = Math.PI;
+        at(new THREE.BoxGeometry(.9, .35, 1.5), dark, mx + .1, my - .5, sg * (mz - 1.2));
+      } else { at(new THREE.BoxGeometry(1.6, 1.1, 2), paint, mx, my, sg * mz); at(new THREE.BoxGeometry(.8, .3, 1.6), dark, mx + .1, my - .55, sg * (mz - 1.4)); } }   // зеркала у лобового стекла
       if (D.intake) { const ix = D.intake[0], iy = belt(ix) - .6; at(new THREE.BoxGeometry(D.intake[1], D.intake[2] * .7, .4), dark, ix, iy, sg * (sideZ(ix, iy) - .05), 0, 0); }   // воздухозаборник за дверью
       if (D.sideLine) at(new THREE.BoxGeometry(xf - xr - 14, .25, .2), dark, (xf + xr) / 2, belt(0) - .2, sg * (hw(0) + .01));
     }
@@ -3916,13 +3927,15 @@ vec3 cwarp( vec3 p ) {
     if (spec.spoiler) { const sx = xr + 1.6; at(new THREE.BoxGeometry(3, .5, hw(xr) * 1.6), paint, sx, top(sx) + .5, 0, -.12); }
     // колёса: скруглённые шины, диски со спицами, суппорты
     const tireG = new THREE.LatheGeometry([[r * .72, -2.2], [r * .93, -2.2], [r, -1.5], [r, 1.5], [r * .93, 2.2], [r * .72, 2.2]].map(([a, b]) => new THREE.Vector2(a, b)), L2 ? 8 : LOD ? 12 : 26).rotateX(Math.PI / 2);
-    const hubMat = new THREE.MeshStandardMaterial({ color: spec.rims || '#c9ccd0', metalness: .85, roughness: .18, envMap: env });
+    const hubMat = new THREE.MeshStandardMaterial({ color: spec.rims || (D.auto ? '#d4d8dd' : '#c9ccd0'), metalness: D.auto ? .65 : .85, roughness: D.auto ? .22 : .18, envMap: env, envMapIntensity: D.auto ? 1.3 : 1 });
+    const linerM = new THREE.MeshStandardMaterial({ color: '#0c0c0d', roughness: .95, side: THREE.DoubleSide }), linerG = D.auto && !L2 ? new THREE.CylinderGeometry(AR - .05, AR - .05, 5.4, LOD ? 8 : 16, 1, true, Math.PI / 2 - .3, Math.PI + .6).rotateX(Math.PI / 2) : null;
     const tireM = new THREE.MeshStandardMaterial({ color: '#ffffff', map: dcTex().tread, roughness: .9 }), sideM = new THREE.MeshStandardMaterial({ map: dcTex().side, roughness: .85 }), calM = new THREE.MeshStandardMaterial({ color: D.caliper || (D.auto ? '#5a5d61' : '#d32f2f'), roughness: .4, metalness: .3 });
     const NS = L2 ? 3 : LOD ? 5 : D.spokes || 10, spokeG = new THREE.BoxGeometry(r * .62, .55, .45).translate(r * .34, 0, 0), lipG = new THREE.TorusGeometry(r * .7, .22, LOD ? 3 : 6, LOD ? 12 : 26), capG = new THREE.CylinderGeometry(r * .17, r * .17, .5, 12).rotateX(Math.PI / 2), discG = new THREE.CylinderGeometry(r * .6, r * .6, .3, 20).rotateX(Math.PI / 2);
     const discM = new THREE.MeshStandardMaterial({ color: '#7d8084', metalness: .9, roughness: .4 });
     const wheels = [], pivots = [], W = hw(0) * 2;
     for (const [x, sg] of [[wxF, -1], [wxF, 1], [wxR, -1], [wxR, 1]]) {
       const pivot = new THREE.Group(); pivot.position.set(x, r, sg * (hw(x) - 2.7)); inner.add(pivot);
+      if (linerG) { const ln = new THREE.Mesh(linerG, linerM); ln.position.set(x, r, sg * (hw(x) - 3)); inner.add(ln); }   // тёмный подкрылок: арка глубокая
       const w = new THREE.Group(); pivot.add(w);
       const ti = new THREE.Mesh(tireG, tireM); ti.castShadow = true; w.add(ti);
       const sw = new THREE.Mesh(new THREE.RingGeometry(r * .73, r * .97, 30), sideM); sw.position.z = sg * 2.21; if (sg < 0) sw.rotation.y = Math.PI; w.add(sw);   // боковина с надписью
