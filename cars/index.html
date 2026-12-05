@@ -2726,7 +2726,7 @@ vec3 cwarp( vec3 p ) {
 
   // ================== 3D-сцена ==================
   const scene = new THREE.Scene();
-  const HORIZON = new THREE.Color('#c4dcec');
+  const HORIZON = new THREE.Color('#adc8de');
   const SUN_DIR = new THREE.Vector3(-420, 700, -320).normalize();
   // небо с рассеянием света (как настоящее) — солнце в том же месте, откуда падают тени
   const sky = new Sky();
@@ -13740,7 +13740,7 @@ vec3 cwarp( vec3 p ) {
         new THREE.MeshStandardMaterial({ map: roadTx4, color: '#ffffff', roughness: .92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
         new THREE.MeshStandardMaterial({ map: roadTx4, color: '#f0f0f0', roughness: .85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })];
       const paveTx = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#c4c0b8'; g.fillRect(0, 0, 64, 128); for (let i = 0; i < 500; i++) { g.fillStyle = ['#b8b4ab', '#cfcbc3', '#bdb9b0'][i % 3]; g.fillRect(Math.random() * 64, Math.random() * 128, 2, 2); } g.strokeStyle = '#9d9991'; g.lineWidth = 2; for (const y of [0, 64]) g.strokeRect(1, y + 1, 62, 62); g.beginPath(); g.moveTo(32, 0); g.lineTo(32, 64); g.moveTo(0, 96); g.lineTo(64, 96); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; })();
-      const SWM = new THREE.MeshStandardMaterial({ map: paveTx, color: '#ffffff', roughness: .95 });   // тротуары из плитки, выше дороги
+      const SWM = new THREE.MeshStandardMaterial({ map: paveTx, color: '#ffffff', roughness: .95, side: THREE.DoubleSide });   // тротуары из плитки, выше дороги
       const CURBW = new THREE.MeshStandardMaterial({ color: '#d9d6cf', roughness: .8, side: THREE.DoubleSide });   // бордюр
       const DM = new THREE.MeshBasicMaterial({ map: dashTx, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
       const UBOX = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), UDOME = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -13794,6 +13794,10 @@ vec3 cwarp( vec3 p ) {
         mat.userData.glow = k === 'tower' ? 1.1 : .9; nightFacades.push(mat); return [k, mat];
       }));
       const facKind = p => p[6] === 1 ? 'tower' : p[6] === 2 ? 'house' : p[4] > 48 ? 'block' : 'low';
+      const PERIM_NO = new Set(['Пригород', 'Холмы миллионеров', 'Западные ранчо', 'Озёрный район', 'Лесопарк', 'Рабочий посёлок', 'Спальный район', 'Студенческий городок', 'Промзона', 'Портовый район']);   // тут дома с газонами
+      const PERIM_PAL = { west: ['#b5654a', '#c8b49a', '#d6cdbb', '#a9a397', '#9a6b54', '#8d5b45', '#cbbfa8', '#e0d6c4', '#9e9e9e', '#b7aa92'], east: ['#c9c5bb', '#b9b4aa', '#d8d2c4', '#a7b1b8', '#c2b59b', '#e0d9c8', '#b08068'],
+        asia: ['#d7ccc8', '#bcaaa4', '#e0e0e0', '#ef9a9a', '#ffe082', '#c62828', '#8d6e63'], arab: ['#e8dcc0', '#f2ede0', '#d9c7a0', '#efe6d2', '#e0cda4'], africa: ['#a1887f', '#b08d62', '#9c7a54', '#c2a27c', '#8d6e4a'],
+        india: ['#e57373', '#ffb74d', '#fff176', '#81c784', '#64b5f6', '#ba68c8', '#f0e6d2'], latam: ['#ffcc80', '#80cbc4', '#f48fb1', '#fff59d', '#a5d6a7', '#90caf9', '#ef9a9a'] };
       // ---------- деловой центр: высокие стеклянные небоскрёбы с окнами в настоящий размер ----------
       const SKYM = [['#25506e', '#ffe6a0', '#9fc4dd'], ['#33434c', '#fff1c2', '#b0bec5'], ['#163f63', '#d4ecff', '#7fb3d5'], ['#4a5866', '#ffdcae', '#c7d0d8'], ['#2e4a3e', '#e9ffd8', '#a5c9b5'], ['#5a4632', '#ffe0b0', '#d8c3a5']].map(([base, lit, hi], n) => {
         const c = document.createElement('canvas'); c.width = 128; c.height = 256; const q = c.getContext('2d'); q.fillStyle = base; q.fillRect(0, 0, 128, 256);
@@ -13979,8 +13983,10 @@ vec3 cwarp( vec3 p ) {
         const ribbon = (B, P, w, yOff) => { const base = B.pos.length / 3; let acc = 0; for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); B.pos.push(P[i][0] + nx * w / 2, P[i][2] + yOff, P[i][1] + ny * w / 2, P[i][0] - nx * w / 2, P[i][2] + yOff, P[i][1] - ny * w / 2); B.uv.push(0, acc / 120, 1, acc / 120); if (i) { const k = base + i * 2; B.idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } } };
         for (const vert of [true, false]) for (let k = Math.ceil((vert ? xa : ya) / UG); k * UG < (vert ? xb : yb); k++) {
           const c = k * UG; let run = [];
-          const flush = () => { if (run.length > 6) { const m = run[run.length >> 1], id = wmCountry(m[0], m[1]), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(m[0]), wmLat(m[1]))); ribbon(RB[wl], run, RW2 * 2, 1.4); { let seg = []; const fl2 = () => { if (seg.length > 1) { strip(SWB, seg, RW2 + 1, 4.2, RW2 + 24, 4.2); strip(CUB, seg, RW2, 1.4, RW2 + 1, 4.4, .2); } seg = []; };   // тротуар с бордюром, на перекрёстках разрыв
-              for (const q of run) { const al = vert ? q[1] : q[0], m3 = ((al % UG) + UG) % UG; if (m3 < RW2 + 20 || m3 > UG - RW2 - 20) fl2(); else seg.push(q); } fl2(); } const ln = { P: run, wl, vert, c, U }; U.lines.push(ln); wIdxAdd(ln);
+          const flush = () => { if (run.length > 6) { const m = run[run.length >> 1], id = wmCountry(m[0], m[1]), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(m[0]), wmLat(m[1]))); ribbon(RB[wl], run, RW2 * 2, 1.4); { const al0 = vert ? run[0][1] : run[0][0], al1 = vert ? run[run.length - 1][1] : run[run.length - 1][0];   // широкий тротуар с бордюром — ровно до края поперечной улицы, углы закрыты
+              for (let k2 = Math.floor(al0 / UG) - 1; k2 * UG <= al1; k2++) { const a2 = Math.max(al0, k2 * UG + RW2), b2 = Math.min(al1, (k2 + 1) * UG - RW2); if (b2 - a2 < 30) continue;
+                const seg = [], n2 = Math.ceil((b2 - a2) / 60); for (let i = 0; i <= n2; i++) { const t2 = a2 + (b2 - a2) * i / n2, x = vert ? c : t2, y = vert ? t2 : c; seg.push([x, y, terrainH(x, y)]); }
+                strip(SWB, seg, RW2 + 1, 4.2, RW2 + 64, 4.2); strip(CUB, seg, RW2, 1.4, RW2 + 1, 4.4, .2); } } const ln = { P: run, wl, vert, c, U }; U.lines.push(ln); wIdxAdd(ln);
             if (run.length > 30 && U.ramps.length < 3 && r() < .35) {   // трамплин посреди улицы
               const i = 8 + Math.floor(r() * (run.length - 16)), a = run[i - 1], b = run[i + 1], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dir = r() < .5 ? 1 : -1;
               addRamp(U, grp, run[i][0], run[i][1], run[i][2], (b[0] - a[0]) / L2 * dir, (b[1] - a[1]) / L2 * dir, 110, 34, 70);
@@ -14046,6 +14052,24 @@ vec3 cwarp( vec3 p ) {
           const lat = wmLat(by), treeKind = nm === 'Japan' || nm === 'South Korea' ? 3 : nm === 'Canada' && lat < 52 ? 4 : WM_SNOWY.has(nm) || lat > 55 ? 0 : Math.abs(lat) < 32 && region !== 'east' ? 2 : 1;   // ели, лиственные, пальмы, сакура, клёны
           for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) if (region !== 'africa' || r() < .4) extras.push(['tree', bx + sx * (UG / 2 - RW2 - 30), by + sy * (UG / 2 - RW2 - 30), treeKind]);   // деревья вдоль улиц
           if (r() < .07) continue;                                     // сквер
+          const dName = districtAt(bx, by).name, perim = !PERIM_NO.has(dName);
+          if (perim) {                                                 // городской квартал: дома сплошной стеной вдоль тротуара, внутри — двор
+            const E = UG / 2 - RW2 - 68, D2 = 100 + r() * 30, core = skyCore(bx, by) < 6500, PAL = PERIM_PAL[region] || PERIM_PAL.west;
+            for (let side = 0; side < 4; side++) {
+              let t = -E + (side % 2 ? D2 : 0), tEnd = E - (side % 2 ? D2 : 0);   // боковые стороны не заходят на углы
+              while (t < tEnd - 30) {
+                const w = Math.min(tEnd - t, 110 + r() * 160), mid = t + w / 2;
+                if (r() < .08) { t += w; continue; }                   // проулок
+                const h = core ? 30 + r() * 26 : wl === 2 ? 70 + r() * 120 : wl ? 44 + r() * 80 : 26 + r() * 34, glassy = wl === 2 && !core && r() < .3;
+                const off = E - D2 / 2, fx = side === 0 ? mid : side === 2 ? -mid : side === 1 ? off : -off, fy = side === 0 ? -off : side === 2 ? off : side === 1 ? mid : -mid;
+                parts.push([bx + fx, by + fy, side % 2 ? D2 : w, side % 2 ? w : D2, h, glassy ? pk(r, ['#7f9bb3', '#6b8fa8', '#9fb3c8', '#5d7f9e']) : pk(r, PAL), glassy ? 1 : 0]);
+                t += w + (r() < .25 ? 14 : 0);
+              }
+            }
+            plates.push([bx, by, '#a9a59c']);                           // двор
+            if (r() < .5) extras.push(['tree', bx + (r() - .5) * 200, by + (r() - .5) * 200, treeKind]);
+            continue;
+          }
           for (const [lx, ly] of [[-UG * .165, -UG * .165], [UG * .165, -UG * .165], [-UG * .165, UG * .165], [UG * .165, UG * .165]]) {
             if ((region === 'africa' || region === 'india') && r() < .18) { for (let m2 = 0; m2 < 6; m2++) extras.push(['stall', bx + lx + (m2 % 3 - 1) * 70, by + ly + (m2 < 3 ? -40 : 40), pk(r, ['#e53935', '#fdd835', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa'])]); continue; }   // рынок
             { const cd = skyCore(bx + lx, by + ly); if (cd < 6500 && r() < .9 - cd / 8000) { const k = 1 - cd / 6500; sky.push([bx + lx, by + ly, 250 + r() * 60, 250 + r() * 60, 180 + k * (220 + r() * 520), Math.floor(r() * SKYM.length)]); continue; } }   // деловой центр — небоскрёбы
