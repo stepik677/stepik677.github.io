@@ -1427,6 +1427,12 @@ vec3 cwarp( vec3 p ) {
   const NC_ZONES = { park: { x: NCC[0] + 1500, y: NCC[1] - 2400, R: 420, h: 20 }, sky: { x: NCC[0] + 5500, y: NCC[1] - 5000, R: 360, h: 20 },
     bridge: { y: Math.round((NCC[1] + 9000) / 1440) * 1440, x0: NCC[0] + 15200, x1: NCC[0] + 26800 } };
   const NC_FLAT = [FUNZ, NC_ZONES.park, NC_ZONES.sky];                     // ровные площадки без домов и деревьев
+  const DT_KX = Math.floor(NCC[0] / 1440), DT_KY = Math.floor(NCC[1] / 1440);
+  const DT = { blocks: [[DT_KX - .5, DT_KY + .5], [DT_KX + .5, DT_KY + .5], [DT_KX - .5, DT_KY + 1.5], [DT_KX + .5, DT_KY + 1.5]].map(([a, b]) => [a * 1440, b * 1440]),   // кварталы небоскрёбов
+    ring: [(DT_KX - 2) * 1440, (DT_KX + 1) * 1440, DT_KY * 1440, (DT_KY + 3) * 1440],                                                   // эстакада: x0, x1, y0, y1 (по улицам)
+    tun: { y: Math.round((NCC[1] - 21280) / 1440) * 1440, x0: NCC[0] - 3000, x1: NCC[0] + 9000, ramp: 760, d: 72 } };                       // тоннель под холмами
+  const tunDepth = (x, y) => { const T = DT.tun, dy = Math.abs(y - T.y); if (dy > 150 || x < T.x0 || x > T.x1) return 0; const fx = Math.min(1, (x - T.x0) / T.ramp, (T.x1 - x) / T.ramp); return T.d * fx * (dy < 136 ? 1 : 1 - (dy - 136) / 14); };
+  const ncOrig = (x, y) => terrainH(x, y) + tunDepth(x, y);
   const ncHill = (x, y) => { let h = 0; for (const [hx, hy, hr, hh] of NC_HILLS) { const d = Math.hypot(x - hx, y - hy) / hr; if (d < 1) h += hh * (.5 + .5 * Math.cos(d * Math.PI)); } return h; };
   // районы: у каждого свой стиль домов, богатство и машины
   const DISTRICT_TYPES = [
@@ -1478,6 +1484,7 @@ vec3 cwarp( vec3 p ) {
     if (m >= .5) h += ncHill(x, y) * Math.min(1, (m - .5) * 2.5);
     for (const C of WM_CITIES) { if (Math.abs(x - C.x) > 1500 || Math.abs(y - C.y) > 1500) continue; const dd = Math.hypot(x - C.x, y - C.y); if (dd < 1500) { const q = dd < 1200 ? 1 : 1 - (dd - 1200) / 300; h = h * (1 - q) + C.h * q; } }
     for (const Z of NC_FLAT) { const dd = Math.max(Math.abs(x - Z.x), Math.abs(y - Z.y)); if (dd < Z.R + 700) { const q = dd < Z.R + 250 ? 1 : 1 - (dd - Z.R - 250) / 450; h = h * (1 - q) + Z.h * q; } }
+    h -= tunDepth(x, y);                                                       // тоннель: улица уходит под землю
     for (const B of WM_BASES) { const dd = Math.max(Math.abs(x - B.x), Math.abs(y - B.y)); if (dd < B.R + 700) { const q = dd < B.R + 250 ? 1 : 1 - (dd - B.R - 250) / 450; h = h * (1 - q) + B.h * q; } }   // ровная площадка под город (и на берегу тоже)
     return h;
   }
@@ -1501,6 +1508,7 @@ vec3 cwarp( vec3 p ) {
   }
   function wmWealth(nm, region) { if (_lastD) return _lastD.wl; if (WM_RICH.has(nm)) return 2; if (WM_POOR.has(nm) || region === 'africa') return 0; return 1; }
   function urbanAt(x, y, h) {                                       // здесь стоят кварталы (вся суша страны, кроме гор, тундры и наших старых мест)
+    h += tunDepth(x, y);
     if (h < 8 || h > 650) return false;
     if (oldW(x, y) > .25 && !(oldBaseH(x, y) < -6 && !keepSea(x, y))) return false;   // старые места не трогаем, а бывшее море застраиваем
     const lat = wmLat(y);
@@ -13863,6 +13871,7 @@ vec3 cwarp( vec3 p ) {
           if (inTrack(bx, by)) continue;
           const h0 = terrainH(bx, by); if (!urbanAt(bx, by, h0)) continue;
           if (oldRoadIn(bx - UG / 2 - 150, by - UG / 2 - 150, bx + UG / 2 + 150, by + UG / 2 + 150)) continue;   // квартал не ставим на старую дорогу
+          if (DT.blocks.some(([qx, qy]) => Math.abs(qx - bx) < 10 && Math.abs(qy - by) < 10)) continue;   // тут стоят небоскрёбы Даунтауна
           const id = wmCountry(bx, by), nm = id ? WM.names[id - 1] : '', region = wmRegion(nm, wmLon(bx), wmLat(by)), wl = wmWealth(nm, region);
           if ((U.malls || 0) < 1 && r() < .14) {                       // магазины: можно зайти и купить еду, одежду, краску и оружие
             U.malls = (U.malls || 0) + 1; buildSpecial(acc, labels, sobs, 'mall', bx, by, region, nm, wl, r);
@@ -14447,7 +14456,7 @@ vec3 cwarp( vec3 p ) {
     // ---------- анимация: только рядом с тобой ----------
     let snowT = 0;
     window.__worldFrame = (dt) => {
-      window.__basesFrame?.(dt); window.__funFrame?.(); window.__ncLiftFrame?.(); window.__starFrame?.();
+      window.__basesFrame?.(dt); window.__funFrame?.(); window.__ncLiftFrame?.(); window.__liftsFrame?.(); window.__starFrame?.();
       { const W = window.__ncSights?.wheel; if (W && Math.abs(car.x - W.x) < 9000 && Math.abs(car.y - W.yy) < 9000) { const a0 = performance.now() / 1000 * .12; W.wheel.rotation.z = a0; for (const [cb, a] of W.cabs) cb.position.set(Math.cos(a + a0) * W.R, W.y + Math.sin(a + a0) * W.R - 16, W.z + 15); } }
       if (!inWM(car.x, car.y)) return;
       const id = wmCountry(car.x, car.y), nm = id ? WM.names[id - 1] : '';
@@ -14523,7 +14532,8 @@ vec3 cwarp( vec3 p ) {
     window.__worldLabels = (g, s, mapLabelFn) => {
       for (const D of DISTRICTS) mapLabelFn(g, s, D.ico + ' ' + D.name, D.x, D.y, 15, D.wl === 2 ? '#fff8e1' : D.wl ? '#e8f5d0' : '#ffccbc');
       mapLabelFn(g, s, '🏙 НОВЫЙ ГОРОД', NCC[0] - 15000, NCC[1] - 36000, 28, '#ffffff');
-      { const S = window.__ncSights || {}; if (S.ski) mapLabelFn(g, s, '⛷ Трамплин на холме', S.ski[0], S.ski[1], 12, '#ffd54f'); if (S.park) mapLabelFn(g, s, '🅿️ Паркинг-спираль', S.park.x, S.park.y, 12, '#ffd54f'); if (S.sky) mapLabelFn(g, s, '🏢 Небоскрёб с лифтом', S.sky.x, S.sky.y, 12, '#ffd54f'); if (S.bridge) mapLabelFn(g, s, '🌉 Мост над бухтой', (S.bridge.x0 + S.bridge.x1) / 2, S.bridge.y - 500, 12, '#ffd54f'); if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
+      { const S = window.__ncSights || {}; if (S.dt) { const D = S.dt; mapLabelFn(g, s, '🏙 Башня «Глобал» (лобби, лифт)', D.blocks[0][0], D.blocks[0][1], 12, '#fff59d'); mapLabelFn(g, s, '🅿️ Тауэр-гараж', D.blocks[1][0], D.blocks[1][1], 12, '#fff59d'); mapLabelFn(g, s, '🌉 Башни-близнецы', D.blocks[3][0], D.blocks[3][1], 12, '#fff59d'); mapLabelFn(g, s, '🛣 Хайвей', D.ring[0], D.ring[2] - 300, 12, '#a5d6a7'); if (D.tunMid) mapLabelFn(g, s, '🚇 Тоннель под холмами', D.tunMid[0], D.tunMid[1] - 400, 12, '#a5d6a7'); }
+        if (S.ski) mapLabelFn(g, s, '⛷ Трамплин на холме', S.ski[0], S.ski[1], 12, '#ffd54f'); if (S.park) mapLabelFn(g, s, '🅿️ Паркинг-спираль', S.park.x, S.park.y, 12, '#ffd54f'); if (S.sky) mapLabelFn(g, s, '🏢 Небоскрёб с лифтом', S.sky.x, S.sky.y, 12, '#ffd54f'); if (S.bridge) mapLabelFn(g, s, '🌉 Мост над бухтой', (S.bridge.x0 + S.bridge.x1) / 2, S.bridge.y - 500, 12, '#ffd54f'); if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
       if (false && !CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
       if (CENT) for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
       for (const C of WM_CITIES) mapLabelFn(g, s, '● ' + C.name, C.x, C.y, 11, '#ffe082');
@@ -14699,6 +14709,109 @@ vec3 cwarp( vec3 p ) {
         } }
       NC_SIGHTS.park = NC_ZONES.park; NC_SIGHTS.sky = NC_ZONES.sky; NC_SIGHTS.bridge = NC_ZONES.bridge;
     }
+    // ---------- ДАУНТАУН как в GTA: небоскрёбы (в некоторые можно зайти и заехать), эстакада-хайвей, тоннель ----------
+    const LIFTS = [];                                                        // лифты: встань на голубой круг — перенесёт на другой этаж
+    {
+      const M3 = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .6, metalness: .2, ...o });
+      const glassTex = (base, lit) => { const c = document.createElement('canvas'); c.width = 128; c.height = 256; const q = c.getContext('2d'); q.fillStyle = base; q.fillRect(0, 0, 128, 256);
+        for (let r = 0; r < 16; r++) for (let k = 0; k < 4; k++) { const v = Math.random(); q.fillStyle = v < .18 ? lit : v < .5 ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.12)'; q.fillRect(k * 32 + 2, r * 16 + 2, 28, 12); }
+        q.fillStyle = 'rgba(220,230,240,.55)'; for (let r = 0; r <= 16; r++) q.fillRect(0, r * 16, 128, 1.5); for (let k = 0; k <= 4; k++) q.fillRect(k * 32, 0, 1.5, 256);
+        const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+      const GLASS = [['#2b5876', '#ffe8a3'], ['#37474f', '#fff3c4'], ['#1b4f72', '#cfe8ff'], ['#4e5d6c', '#ffe0b2']].map(([b, l]) => { const t = glassTex(b, l); return M3('#ffffff', { map: t, roughness: .12, metalness: .55, envMap: scene.userData.env || null, envMapIntensity: 1, emissive: '#ffe8b0', emissiveMap: t, emissiveIntensity: .06 }); });
+      const tower = (x, y, g0, w, d, h0, h1, mat, rep = 1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h1 - h0, d), mat.clone()); m.material.map = mat.map.clone(); m.material.map.needsUpdate = true; m.material.map.repeat.set(Math.max(1, Math.round(w / 90)) * rep, Math.max(1, Math.round((h1 - h0) / 90))); m.material.emissiveMap = m.material.map; m.position.set(x, g0 + (h0 + h1) / 2, y); m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
+      const solid = (x, y, w, d, top, bot) => outerObs.push({ x: x - w / 2, y: y - d / 2, w, h: d, top, bot, tall: true });
+      const box = (x, y, z, w, h, d, col, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof col === 'string' ? M3(col, o) : col); m.position.set(x, z + h / 2, y); m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
+      const flat = (x, y, w, d, h, col, th = 4) => { box(x, y, h - th, w, th, d, col); PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: w, Wd: d, h0: h, h1: h, bot: h - th - 2 }); };
+      const lift = (a, b) => { LIFTS.push({ a, b, cd: 0 }); for (const p of [a, b]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 2, 24), new THREE.MeshBasicMaterial({ color: '#29b6f6', transparent: true, opacity: .85 })); m.position.set(p[0], p[2] + 1.3, p[1]); scene.add(m); const bm = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 90, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#29b6f6', transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false, })); bm.position.set(p[0], p[2] + 45, p[1]); scene.add(bm); } };
+      const D = DT, extra = [];
+      // 1) БАШНЯ «ГЛОБАЛ» — заходи в лобби (и пешком, и на машине), лифт на крышу
+      { const [x, y] = D.blocks[0], g0 = terrainH(x, y), W = 440, LH = 80, th = 10;
+        const wall = (wx, wy, ww, wd) => { box(x + wx, y + wy, g0, ww, LH, wd, '#cfd8dc'); solid(x + wx, y + wy, ww, wd, g0 + LH, g0 - 10); };
+        wall(0, -W / 2, W, th); wall(-W / 2, 0, th, W); wall(W / 2, 0, th, W); wall(-W / 4 - 60, W / 2, W / 2 - 120, th); wall(W / 4 + 60, W / 2, W / 2 - 120, th);   // спереди — широкий проём 240
+        box(x, y + W / 2 + 2, g0 + LH - 14, 260, 14, 6, '#ffd54f', { emissive: '#ffd54f', emissiveIntensity: .6 });   // вывеска-козырёк
+        { let gm = g0; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) gm = Math.max(gm, terrainH(x + i * 55, y + j * 55)); box(x, y, gm - 6, W - 20, 8, W - 20, '#eceff1', { roughness: .2, metalness: .1, envMap: scene.userData.env || null }); PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: W - 20, Wd: W - 20, h0: gm + 2, h1: gm + 2, bot: gm - 8 }); }   // блестящий пол
+        for (const [cx, cy] of [[-110, -110], [110, -110], [-110, 110], [110, 110]]) { box(x + cx, y + cy, g0, 18, LH, 18, '#90a4ae'); solid(x + cx, y + cy, 18, 18, g0 + LH, g0 - 10); }
+        box(x, y - 140, g0, 160, 24, 40, '#5d4037'); solid(x, y - 140, 160, 40, g0 + 24, g0 - 10);   // ресепшен
+        for (let k = 0; k < 4; k++) box(x - 150 + k * 100, y - 205, g0 + 40, 60, 4, 4, '#fff8e1', { emissive: '#fff8e1', emissiveIntensity: 1.2 });
+        tower(x, y, g0, W, W, LH, 600, GLASS[0]); tower(x, y, g0, W - 80, W - 80, 600, 900, GLASS[0]); tower(x, y, g0, W - 180, W - 180, 900, 1150, GLASS[0]);   // ступени, как у настоящих небоскрёбов
+        solid(x, y, W, W, g0 + 1150, g0 + LH);
+        box(x, y, g0 + 1150, 30, 220, 30, '#cfd8dc'); box(x, y, g0 + 1370, 8, 20, 8, '#ff1744', { emissive: '#ff1744', emissiveIntensity: 2 });   // шпиль с огоньком
+        flat(x, y, W - 180, W - 180, g0 + 1150, '#455a64', 6); flat(x, y, W - 80, W - 80, g0 + 900, '#546e7a', 6);
+        lift([x + 120, y + 60, g0], [x - 60, y + 60, g0 + 1150]);
+        extra.push([x, y - 60, g0 + 14], [x + 50, y - 50, g0 + 1150 + 14]);
+        D.lobby = [x, y + W / 2 + 120]; D.globalTop = [x, y, g0 + 1150]; }
+      // 2) ТАУЭР-ГАРАЖ — заезжай внутрь и поднимайся по пандусам на 10 этажей, сверху трамплин
+      { const [x, y] = D.blocks[1], g0 = terrainH(x, y), W = 520, Dp = 340, H = 40, N = 10;
+        for (let k = 1; k <= N; k++) { flat(x, y, W, Dp, g0 + k * H, k === N ? '#90a4ae' : '#b0bec5'); const dir = k % 2 ? 1 : -1; const P = { cx: x, cy: y + Dp / 2 + 36, ux: dir, uy: 0, L: W, Wd: 68, h0: g0 + (k - 1) * H, h1: g0 + k * H, bot: g0 + (k - 1) * H - 6 }; PLATS.push(P);
+          const sl = Math.hypot(W, H), g = new THREE.Group(); g.position.set(x, g0 + (k - .5) * H - 2, P.cy); g.rotation.y = dir > 0 ? 0 : Math.PI; scene.add(g); const m = new THREE.Mesh(new THREE.BoxGeometry(sl, 4, 68), M3('#ffb74d')); m.rotation.z = Math.atan2(H, W); g.add(m); }
+        const gl = new THREE.MeshStandardMaterial({ color: '#90caf9', transparent: true, opacity: .25, roughness: .05, metalness: .3, depthWrite: false, side: THREE.DoubleSide });
+        for (const [wx, wy, ww, wd] of [[0, -Dp / 2 - 6, W + 12, 4], [-W / 2 - 6, 36, 4, Dp + 84], [W / 2 + 6, 36, 4, Dp + 84]]) { box(x + wx, y + wy, g0 + H, ww, (N - 1) * H, wd, gl); }   // стеклянные стены (въезд — снизу открыт)
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) { box(x + sx * (W / 2 - 8), y + sy * (Dp / 2 - 8), g0, 14, N * H, 14, '#78909c'); solid(x + sx * (W / 2 - 8), y + sy * (Dp / 2 - 8), 14, 14, g0 + N * H, g0 - 10); }
+        const R2 = { kick: true, base: g0 + N * H, cx: x + W / 2 - 60, cy: y, d: 0, ux: 1, uy: 0, L: 100, H: 30, Wd: 120, vzCap: 240, minVz: 175, boost: 640 }; RAMPS.push(R2);
+        const kg = box(R2.cx, y, R2.base, 104, 4, 120, '#e53935'); kg.rotation.z = Math.atan2(30, 100); kg.position.y = R2.base + 15;
+        const sgc = document.createElement('canvas'); sgc.width = 512; sgc.height = 96; const q = sgc.getContext('2d'); q.fillStyle = '#0d47a1'; q.fillRect(0, 0, 512, 96); q.fillStyle = '#fff'; q.font = 'bold 56px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🅿️ ТАУЭР-ГАРАЖ', 256, 52);
+        const st = new THREE.CanvasTexture(sgc); st.colorSpace = THREE.SRGBColorSpace; const sg = new THREE.Mesh(new THREE.PlaneGeometry(300, 56), new THREE.MeshBasicMaterial({ map: st, })); sg.position.set(x, g0 + N * H + 60, y + Dp / 2 + 80); scene.add(sg); { const sb = sg.clone(); sb.rotation.y += Math.PI; scene.add(sb); }
+        extra.push([x - 120, y, g0 + N * H + 14]); D.garTop = [x - 120, y, g0 + N * H]; }
+      // 3) КРУГЛАЯ БАШНЯ со шпилем
+      { const [x, y] = D.blocks[2], g0 = terrainH(x, y), t = glassTex('#263b4f', '#ffe8a3'); t.repeat.set(12, 14);
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(170, 210, 1300, 40), M3('#ffffff', { map: t, roughness: .1, metalness: .6, envMap: scene.userData.env || null, emissive: '#ffe8b0', emissiveMap: t, emissiveIntensity: .06 })); m.position.set(x, g0 + 650, y); m.castShadow = true; scene.add(m);
+        solid(x, y, 400, 400, g0 + 1300, g0 - 10);
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(40, 300, 16), M3('#cfd8dc', { metalness: .8, roughness: .2 })); sp.position.set(x, g0 + 1450, y); scene.add(sp);
+        for (let k = 1; k < 13; k++) box(x, y, g0 + k * 100 - 3, 1, 1, 1, '#000'); }
+      // 4) БАШНИ-БЛИЗНЕЦЫ со стеклянным мостом на высоте 500 (лифт в левой башне)
+      { const [x, y] = D.blocks[3], g0 = terrainH(x, y), S = 200;
+        for (const sx of [-1, 1]) { tower(x + sx * 190, y, g0, S, S, 0, 900, GLASS[sx > 0 ? 2 : 3]); solid(x + sx * 190, y, S, S, g0 + 900, g0 - 10); box(x + sx * 190, y, g0 + 900, 60, 120, 60, '#cfd8dc'); }
+        flat(x, y, 180, 70, g0 + 500, '#eceff1', 6);                                      // мост
+        const gb = new THREE.Mesh(new THREE.BoxGeometry(180, 40, 70), new THREE.MeshStandardMaterial({ color: '#b3e5fc', transparent: true, opacity: .3, depthWrite: false })); gb.position.set(x, g0 + 520, y); scene.add(gb);
+        flat(x - 190, y + S / 2 + 40, 120, 80, g0 + 500, '#cfd8dc'); flat(x + 190, y + S / 2 + 40, 120, 80, g0 + 500, '#cfd8dc');   // балконы
+        flat(x, y + S / 2 + 40, 260, 80, g0 + 500, '#eceff1');
+        lift([x - 190, y + S / 2 + 60, g0], [x - 190, y + S / 2 + 40, g0 + 500]);
+        extra.push([x, y, g0 + 514]); D.twinsBridge = [x, y, g0 + 500]; }
+      // ЭСТАКАДА-ХАЙВЕЙ: кольцо на опорах над улицами вокруг Даунтауна, въезд и съезд
+      { const [X0, X1, Y0, Y1] = D.ring, HH = 95, WD = 280, SEG = 480;
+        const aTex = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const q = c.getContext('2d'); q.fillStyle = '#4b4e53'; q.fillRect(0, 0, 64, 256); for (let i = 0; i < 700; i++) { q.fillStyle = ['#44474c', '#55585d'][i % 2]; q.fillRect(Math.random() * 64, Math.random() * 256, 2, 2); } q.fillStyle = '#fafafa'; q.fillRect(3, 0, 2, 256); q.fillRect(59, 0, 2, 256); q.fillRect(31, 0, 2, 120); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
+        const hAt = (x, y) => terrainH(x, y) + HH;
+        const seg = (xa, ya, xb, yb, ha, hb, rail = true) => {
+          const L = Math.hypot(xb - xa, yb - ya), ux = (xb - xa) / L, uy = (yb - ya) / L, cx = (xa + xb) / 2, cy = (ya + yb) / 2;
+          PLATS.push({ cx, cy, ux, uy, L, Wd: WD, h0: ha, h1: hb, bot: Math.min(ha, hb) - 12 });
+          const g = new THREE.Group(); g.position.set(cx, (ha + hb) / 2, cy); g.rotation.y = -Math.atan2(uy, ux); scene.add(g);
+          const t = aTex.clone(); t.needsUpdate = true; t.repeat.set(1, L / 256); t.rotation = Math.PI / 2; t.center.set(.5, .5);
+          const m = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(L, hb - ha), 10, WD), [M3('#90a4ae'), M3('#90a4ae'), new THREE.MeshStandardMaterial({ map: t, roughness: .9 }), M3('#78909c'), M3('#90a4ae'), M3('#90a4ae')]); m.position.y = -5; m.rotation.z = Math.atan2(hb - ha, L); m.castShadow = m.receiveShadow = true; g.add(m);
+          if (rail) for (const sz of [-1, 1]) { const r = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(L, hb - ha), 10, 4), M3('#cfd8dc')); r.position.set(0, 5, sz * (WD / 2 - 2)); r.rotation.z = m.rotation.z; g.add(r); }
+          if (Math.min(ha, hb) - terrainH(cx, cy) > 30) for (const sz of [-1, 1]) { const px = cx - uy * sz * 300, py = cy + ux * sz * 300, ph = (ha + hb) / 2 - 10, gz = terrainH(px, py); box(px, py, gz, 18, ph - gz, 18, '#9e9e9e'); solid(px, py, 18, 18, ph, gz - 10); }
+          if (Math.min(ha, hb) - terrainH(cx, cy) > 30) { const cb = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 620), M3('#9e9e9e')); cb.position.set(0, -17, 0); g.add(cb); }   // опоры — за краем дороги, под настилом — ригель
+        };
+        const side = (xa, ya, xb, yb) => { const L = Math.hypot(xb - xa, yb - ya), n = Math.ceil(L / SEG); for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n, x0 = xa + (xb - xa) * a, y0 = ya + (yb - ya) * a, x1 = xa + (xb - xa) * b, y1 = ya + (yb - ya) * b; seg(x0, y0, x1, y1, hAt(x0, y0), hAt(x1, y1)); } };
+        side(X0 - WD / 2, Y0, X1 + WD / 2, Y0); side(X1, Y0, X1, Y1); side(X1 + WD / 2, Y1, X0 - WD / 2, Y1); side(X0, Y1, X0, Y0);
+        seg(X0 - 1300, Y0, X0 - WD / 2, Y0, terrainH(X0 - 1300, Y0), hAt(X0 - WD / 2, Y0), false);   // въезд с запада
+        seg(X1 + WD / 2, Y1, X1 + 1300, Y1, hAt(X1 + WD / 2, Y1), terrainH(X1 + 1300, Y1), false);   // съезд на восток
+        const sgc = document.createElement('canvas'); sgc.width = 512; sgc.height = 128; const q = sgc.getContext('2d'); q.fillStyle = '#1b5e20'; q.fillRect(0, 0, 512, 128); q.strokeStyle = '#fff'; q.lineWidth = 6; q.strokeRect(6, 6, 500, 116); q.fillStyle = '#fff'; q.font = 'bold 52px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('⬆ ХАЙВЕЙ  •  ДАУНТАУН', 256, 66);
+        const st = new THREE.CanvasTexture(sgc); st.colorSpace = THREE.SRGBColorSpace;
+        for (const [sx, sy] of [[X0 - 1100, Y0], [X1 + 1100, Y1]]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(260, 64), new THREE.MeshBasicMaterial({ map: st, })); sg.position.set(sx, terrainH(sx, sy) + 150, sy); sg.rotation.y = Math.PI / 2; scene.add(sg); { const sb = sg.clone(); sb.rotation.y += Math.PI; scene.add(sb); } for (const o of [-140, 140]) box(sx, sy + o, terrainH(sx, sy + o), 8, 182, 8, '#78909c'); }
+        extra.push([X1, (Y0 + Y1) / 2, hAt(X1, (Y0 + Y1) / 2) + 14]); D.ringMid = [(X0 + X1) / 2, Y0, hAt((X0 + X1) / 2, Y0)]; }
+      // ТОННЕЛЬ: улица уходит под землю и идёт под перекрёстками; сверху — плиты, по ним можно проехать
+      { const T = D.tun, y = T.y, x0 = T.x0, x1 = T.x1, R = T.ramp;
+        const lightM = M3('#fff8e1', { emissive: '#fff3c4', emissiveIntensity: 1.8 }), wallM = M3('#b0a99f'), roofM = M3('#8d8d8d');
+        for (let x = x0 + R; x < x1 - R; x += 480) {
+          const xe = Math.min(x + 480, x1 - R), cx = (x + xe) / 2, L = xe - x, gTop = ncOrig(cx, y), fl = terrainH(cx, y);
+          PLATS.push({ cx, cy: y, ux: 1, uy: 0, L, Wd: 310, h0: gTop, h1: gTop, bot: gTop - 8 });
+          box(cx, y, gTop - 8, L, 8, 310, roofM);                                                 // крыша-плита
+          for (const sz of [-1, 1]) box(cx, y + sz * 140, fl - 2, L, gTop - fl + 2, 12, wallM);   // стены тоннеля
+          for (let k = x; k < xe; k += 120) for (const sz of [-1, 1]) box(k, y + sz * 60, gTop - 11, 60, 2, 8, lightM);   // лампы
+        }
+        for (const ex of [x0 + R, x1 - R]) { const gTop = ncOrig(ex, y); box(ex, y, gTop - 30, 10, 30, 310, '#455a64'); const c = document.createElement('canvas'); c.width = 512; c.height = 64; const q = c.getContext('2d'); q.fillStyle = '#263238'; q.fillRect(0, 0, 512, 64); q.fillStyle = '#ffd54f'; q.font = 'bold 40px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('ТОННЕЛЬ ДАУНТАУН', 256, 34); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const sg = new THREE.Mesh(new THREE.PlaneGeometry(290, 40), new THREE.MeshBasicMaterial({ map: tx, })); sg.position.set(ex + (ex < (x0 + x1) / 2 ? -6 : 6), gTop - 15, y); sg.rotation.y = Math.PI / 2; scene.add(sg); { const sb = sg.clone(); sb.rotation.y += Math.PI; scene.add(sb); } }
+        extra.push([(x0 + x1) / 2, y, terrainH((x0 + x1) / 2, y) + 14]); D.tunMid = [(x0 + x1) / 2, y]; }
+      NC_SIGHTS.dt = D; NC_SIGHTS.extraStars = extra;
+    }
+    window.__liftsFrame = () => {
+      if (!car.onFoot) return; const now = performance.now();
+      for (const L of LIFTS) {
+        if (L.cd > now) continue;
+        for (const [p, q] of [[L.a, L.b], [L.b, L.a]]) if (Math.hypot(car.x - p[0], car.y - p[1]) < 20 && Math.abs((car.z || 0) - p[2]) < 15) {
+          L.cd = now + 2500; car.x = q[0] + 40; car.y = q[1] + 40; car.z = q[2] + 1; foot.vz = 0; updateCamera(0, true); showMsg(t(q[2] > p[2] ? 'ncLiftUp2' : 'ncLiftDown'), 2500); return;
+        }
+      }
+    };
     // ---------- 24 спрятанные звезды каскадёра: на крышах, вершинах, мостах и в районах ----------
     {
       if (!Array.isArray(save.stars)) save.stars = [];
@@ -14713,7 +14826,8 @@ vec3 cwarp( vec3 p ) {
       if (S.wheel && S.wheel.top) pts.push([S.wheel.top[0], S.wheel.top[1], S.wheel.top[2] + 14]);   // конец пирса
       if (S.ski) pts.push([S.ski[0], S.ski[1] + 900, S.ski[2] + 160]);     // высоко в воздухе после трамплина на холме
       if (S.sign) pts.push([S.sign[0] + 900, S.sign[1] + 60, terrainH(S.sign[0] + 900, S.sign[1] + 60) + 14]);   // у надписи на холмах
-      for (const D of DISTRICTS) { const x = Math.round(D.x / 1440) * 1440, y = Math.round(D.y / 1440) * 1440; pts.push([x, y, terrainH(x, y) + 14]); }   // перекрёсток в каждом районе
+      for (const D of DISTRICTS) { const x = Math.round(D.x / 1440) * 1440, y = Math.round(D.y / 1440) * 1440; pts.push([x, y, terrainH(x, y) + 14]); }
+      for (const q of S.extraStars || []) pts.push(q);   // перекрёсток в каждом районе
       const tex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.font = '110px "Segoe UI Emoji","Apple Color Emoji",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🌟', 64, 70); return new THREE.CanvasTexture(c); })();
       const STARS = pts.map((p, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false })); sp.scale.set(30, 30, 1); sp.position.set(p[0], p[2], p[1]); sp.visible = !save.stars.includes(i); scene.add(sp); return { i, x: p[0], y: p[1], z: p[2], sp }; });
       window.__ncStars = STARS;
@@ -14731,8 +14845,8 @@ vec3 cwarp( vec3 p ) {
         }
       };
     }
-    Object.entries({ ru: { ncStar: '🌟 Звезда каскадёра: {n} / {m} · +5 000 €', ncStarAll: '🏆 Ты собрал ВСЕ звёзды каскадёра! +250 000 €', ncLiftUp: '🛗 Лифт: ты на крыше небоскрёба! Там вертолёт.', ncLiftDown: '🛗 Лифт: ты внизу.' },
-      en: { ncStar: '🌟 Stunt star: {n} / {m} · +5,000 €', ncStarAll: '🏆 You collected ALL stunt stars! +250,000 €', ncLiftUp: '🛗 Elevator: you are on the skyscraper roof! There is a helicopter.', ncLiftDown: '🛗 Elevator: you are downstairs.' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+    Object.entries({ ru: { ncStar: '🌟 Звезда каскадёра: {n} / {m} · +5 000 €', ncStarAll: '🏆 Ты собрал ВСЕ звёзды каскадёра! +250 000 €', ncLiftUp: '🛗 Лифт: ты на крыше небоскрёба! Там вертолёт.', ncLiftDown: '🛗 Лифт: ты внизу.', ncLiftUp2: '🛗 Лифт: ты наверху!' },
+      en: { ncStar: '🌟 Stunt star: {n} / {m} · +5,000 €', ncStarAll: '🏆 You collected ALL stunt stars! +250,000 €', ncLiftUp: '🛗 Elevator: you are on the skyscraper roof! There is a helicopter.', ncLiftDown: '🛗 Elevator: you are downstairs.', ncLiftUp2: '🛗 Elevator: you are upstairs!' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     window.__ncSights = NC_SIGHTS;
     // сообщение при въезде в страну
     let lastCountry = null, lcT = 0;
@@ -15179,6 +15293,23 @@ vec3 cwarp( vec3 p ) {
       { id: 'ncx_bridge', type: 'race', key: 'ncxBridge', money: 70000, cps: [at(3, 0), [B.x0 - 300, B.y], [bx, B.y], [B.x1 + 300, B.y], [bx, B.y], [B.x0 - 300, B.y], at(3, 0)], at: at(3, 0) },
       { id: 'ncx_pizza', type: 'story', key: 'ncxPizza', money: 45000, at: at(0, 1), steps: ['Чайнатаун', 'Холмы миллионеров', 'Гетто', 'Латинский квартал'].map((n, i) => { const D = DISTRICTS.find(q => q.name === n); return { k: 'goto', at: [Math.round(D.x / 1440) * 1440, Math.round(D.y / 1440) * 1440], time: 150 + i * 20, say: 'ncxZ' + (i + 1), obj: 'oNcxZ' }; }) });
   }
+  {
+    const [b0, b1, , b3] = DT.blocks, [X0, X1, Y0, Y1] = DT.ring, T = DT.tun, g = (q, dz) => [q[0], q[1], terrainH(q[0], q[1]) + dz];
+    MISSIONS.push(
+      { id: 'dt_global', type: 'story', key: 'dtGlobal', money: 60000, at: [b0[0], b0[1] + 900], steps: [{ k: 'goto', at: [b0[0], b0[1]], time: 120, say: 'dtG1', obj: 'oDtG1' }, { k: 'reach', at: g([b0[0] - 20, b0[1] + 100], 1150), z: terrainH(b0[0], b0[1]) + 1150, time: 120, say: 'dtG2', obj: 'oDtG2' }] },
+      { id: 'dt_garage', type: 'story', key: 'dtGarage', money: 55000, at: [b1[0] - 700, b1[1] + 206], steps: [{ k: 'reach', at: g([b1[0] - 120, b1[1]], 400), z: terrainH(b1[0], b1[1]) + 400, time: 180, say: 'dtP1', obj: 'oDtP1' }, { k: 'air', h: 150, time: 60, say: 'dtP2', obj: 'oDtP2' }] },
+      { id: 'dt_twins', type: 'story', key: 'dtTwins', money: 50000, at: [b3[0], b3[1] + 900], steps: [{ k: 'reach', at: g(b3, 500), z: terrainH(b3[0], b3[1]) + 500, time: 150, say: 'dtT1', obj: 'oDtT1' }] },
+      { id: 'dt_hwy', type: 'race', key: 'dtHwy', money: 65000, cps: [[X0 - 1500, Y0], [X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1], [X0, Y0], [X1, Y0], [X1, Y1], [X1 + 1500, Y1]], at: [X0 - 1500, Y0] },
+      { id: 'dt_tun', type: 'race', key: 'dtTun', money: 45000, cps: [[T.x0 - 400, T.y], [T.x0 + T.ramp + 400, T.y], [(T.x0 + T.x1) / 2, T.y], [T.x1 - T.ramp - 400, T.y], [T.x1 + 400, T.y]], at: [T.x0 - 400, T.y] });
+  }
+  Object.entries({ ru: { dtGlobal: '🏙 Башня «Глобал»', dtGarage: '🅿️ Тауэр-гараж', dtTwins: '🌉 Мост между близнецами', dtHwy: '🛣 Гонка по хайвею', dtTun: '🚇 Гонка через тоннель',
+      dtG1: '📞 «Заезжай прямо в лобби башни «Глобал» — двери открыты!»', oDtG1: 'Заедь в лобби', dtG2: '📞 «Выходи из машины и встань на голубой круг — лифт на крышу!»', oDtG2: 'Поднимись на крышу башни',
+      dtP1: '📞 «Заедь в Тауэр-гараж и поднимись по пандусам на крышу — 10 этажей!»', oDtP1: 'Заедь на крышу гаража', dtP2: '📞 «Красный трамплин — прыгай вниз!»', oDtP2: 'Прыгни с крыши',
+      dtT1: '📞 «Поднимись на лифте в левой башне и выйди на стеклянный мост!»', oDtT1: 'Выйди на мост' },
+    en: { dtGlobal: '🏙 Global Tower', dtGarage: '🅿️ Tower Garage', dtTwins: '🌉 Bridge between the twins', dtHwy: '🛣 Highway race', dtTun: '🚇 Tunnel race',
+      dtG1: '📞 “Drive straight into the Global Tower lobby — the doors are open!”', oDtG1: 'Drive into the lobby', dtG2: '📞 “Get out and step on the blue circle — elevator to the roof!”', oDtG2: 'Get to the tower roof',
+      dtP1: '📞 “Drive into the Tower Garage and climb the ramps to the roof — 10 floors!”', oDtP1: 'Drive to the garage roof', dtP2: '📞 “Red ramp — jump down!”', oDtP2: 'Jump off the roof',
+      dtT1: '📞 “Take the elevator in the left tower and walk onto the glass bridge!”', oDtT1: 'Walk onto the bridge' } }).forEach(([l, o]) => Object.assign(I18N[l], o));
   Object.entries({ ru: { ncxTower: '🗼 Покори башню-лесенку', ncxMega: '🚀 Мега-прыжок', ncxPark: '🅿️ Штурм паркинга', ncxSky: '🚁 Небоскрёб и вертолёт', ncxBridge: '🌉 Гонка через мост', ncxPizza: '🍕 Пицца по районам',
       ncxT1: '📞 «Запрыгни на самый верх башни в Парке экстрима — по площадкам, пробелом!»', oNcxT1: 'Залезь на вершину башни',
       ncxM1: '📞 «Езжай к мега-рампе в Парке экстрима.»', oNcxM1: 'Езжай к мега-рампе', ncxM2: '📞 «Разгонись и улети выше 160! Жми газ до упора!»', oNcxM2: 'Взлети выше 160',
