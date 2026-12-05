@@ -13946,6 +13946,17 @@ vec3 cwarp( vec3 p ) {
           g.strokeStyle = '#eceff1'; g.lineWidth = 10; g.strokeRect(x + 5, y + 5, 502, 246); });
         const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
         const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 0, roughness: .6 }); m.userData.glow = .9; nightFacades.push(m); return { m, n: A.length, cols: 2, rows: 4 }; })();
+      const GRAF_ATL = (() => {                                       // граффити: яркие теги с обводкой и подтёками (прозрачный фон)
+        const N = ['TURBO', 'DRIFT', 'NITRO', 'KING', 'ZONA', 'BOMB', 'GANG', 'WOW!', 'RAP', 'CREW', 'FAST', 'BOSS', 'MAX', 'ZOOM', 'STREET', 'HYPE'];
+        const C = [['#ff1744', '#ffea00'], ['#00e5ff', '#2962ff'], ['#76ff03', '#1b5e20'], ['#ff9100', '#4a148c'], ['#f50057', '#00e5ff'], ['#ffea00', '#d50000'], ['#e040fb', '#1a237e'], ['#ffffff', '#c51162']];
+        const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
+        N.forEach((t, i) => { const x = (i % 4) * 256, y = Math.floor(i / 4) * 128, [f, o] = C[i % C.length];
+          g.save(); g.translate(x + 128, y + 64); g.rotate((i % 3 - 1) * .08); g.font = 'italic 900 ' + (t.length > 5 ? 50 : 64) + 'px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.lineJoin = 'round'; g.lineWidth = 14; g.strokeStyle = '#111'; g.strokeText(t, 0, 0, 230); g.lineWidth = 7; g.strokeStyle = o; g.strokeText(t, 0, 0, 230); g.fillStyle = f; g.fillText(t, 0, 0, 230);
+          g.fillStyle = f; for (let k = 0; k < 5; k++) { const dx = -90 + ((k * 47 + i * 13) % 180); g.fillRect(dx, 18, 3, 12 + ((k * 7 + i) % 22)); }   // подтёки краски
+          g.restore(); });
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+        return { m: new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: .35, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2 }), n: N.length, cols: 4, rows: 4 }; })();
       const STREET_ATL = (() => {                                     // таблички с названиями улиц на светофорах
         const N = ['ул. Садовая', 'ул. Лесная', 'ул. Морская', 'ул. Солнечная', 'ул. Речная', 'ул. Парковая', 'ул. Школьная', 'ул. Звёздная', 'ул. Вишнёвая', 'ул. Космическая', 'ул. Гоночная', 'ул. Мостовая', 'ул. Радужная', 'ул. Кленовая', 'ул. Портовая', 'ул. Весёлая',
           'пр. Мира', 'пр. Турбо', 'пр. Дрифта', 'пр. Победы', 'пр. Ракетный', 'пр. Неоновый', 'пр. Океанский', 'пр. Северный', 'пр. Южный', 'пр. Небоскрёбов', 'пр. Молний', 'пр. Чемпионов', 'пр. Закатный', 'пр. Гаражный', 'пр. Скоростной', 'пр. Звёздный'];
@@ -14198,7 +14209,7 @@ vec3 cwarp( vec3 p ) {
         }
         for (const [i, B] of [...RB.entries(), [3, DB], [4, SWB], [5, CUB]]) { if (!B.idx.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2)); g.setIndex(B.idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, i === 5 ? CURBW : i === 4 ? SWM : i === 3 ? DM : RM[i]); m.receiveShadow = true; grp.add(m); U.meshes.push(m); }
         // кварталы
-        const parts = [], extras = [], acc = mergeAcc(), labels = [], sobs = [], plates = [], sky = [], signs = [], ads = [];
+        const parts = [], extras = [], acc = mergeAcc(), labels = [], sobs = [], plates = [], sky = [], signs = [], ads = [], graf = [];
         for (const seg of meds) for (let i = 2; i < seg.length - 2; i++) {   // разделительная полоса на проспектах: бордюр, газон, кусты и цветы
           const a = seg[i], b = seg[i + 1], L = b[0] - a[0], mx = (a[0] + b[0]) / 2, mh = (a[2] + b[2]) / 2, rz = Math.atan2(b[2] - a[2], L);
           mput(acc, MG.box, '#b0b4b8', mx, mh, a[1], Math.hypot(L, b[2] - a[2]) + .5, 4.2, 40, 0, rz); mput(acc, MG.box, '#4a7a33', mx, mh + .4, a[1], Math.hypot(L, b[2] - a[2]) + .5, 4.1, 36, 0, rz);
@@ -14293,9 +14304,19 @@ vec3 cwarp( vec3 p ) {
             const E = UG / 2 - RW2 - 68, D2 = 100 + r() * 30, core = skyCore(bx, by) < 6500, PAL = PERIM_PAL[region] || PERIM_PAL.west;
             for (let side = 0; side < 4; side++) {
               let t = -E + (side % 2 ? D2 : 0), tEnd = E - (side % 2 ? D2 : 0);   // боковые стороны не заходят на углы
+              let prevEnd = -1e9;                                      // где кончился предыдущий дом (граффити в проулке — на его торце)
               while (t < tEnd - 30) {
                 const w = Math.min(tEnd - t, 110 + r() * 160), mid = t + w / 2;
-                if (r() < .08) { t += w; continue; }                   // проулок
+                if (r() < .08) {                                       // проулок: мусорные баки, мешки и граффити на торцах домов
+                  const off = E - D2 / 2, ax = side === 0 ? mid : side === 2 ? -mid : side === 1 ? off : -off, ay = side === 0 ? -off : side === 2 ? off : side === 1 ? mid : -mid, px = bx + ax, py = by + ay, alongX = side % 2 === 0;
+                  const ga = terrainH(px, py) - 4, ux = alongX ? 1 : 0, uy = alongX ? 0 : 1, sd = dh(px, py, 31) < .5 ? 1 : -1, hw = w / 2 - 12;
+                  if (w > 40) { const dx = px + ux * sd * (hw - 8), dy = py + uy * sd * (hw - 8), dg = terrainH(dx, dy);
+                    mput(acc, MG.box, '#2e7d32', dx, dg - 1, dy, alongX ? 12 : 22, 13, alongX ? 22 : 12); mput(acc, MG.box, '#1b5e20', dx, dg + 12, dy, alongX ? 13 : 23, 1.6, alongX ? 23 : 13);
+                    for (let q = 0; q < 3; q++) { const bx3 = dx - ux * sd * (12 + q * 6) + uy * (q - 1) * 7, by3 = dy - uy * sd * (12 + q * 6) + ux * (q - 1) * 7; mput(acc, MG.sph, '#1c1c1c', bx3, terrainH(bx3, by3) + 2.5, by3, 4.5, 3.6, 4.5); } }
+                  for (const s2 of [side >= 2 ? 1 : -1]) if (prevEnd === t && dh(px, py, 32 + s2) < .85) { const gx = px + ux * s2 * (w / 2 - .3), gy = py + uy * s2 * (w / 2 - .3);   // торцы соседних домов смотрят в проулок
+                    graf.push([gx, ga + 18, gy, alongX ? (s2 > 0 ? -Math.PI / 2 : Math.PI / 2) : (s2 > 0 ? Math.PI : 0), Math.min(D2 - 20, 70), 35, Math.floor(dh(gx, gy, 34) * GRAF_ATL.n)]); }
+                  t += w; continue;
+                }
                 const h = core ? 30 + r() * 26 : wl === 2 ? 70 + r() * 120 : wl ? 44 + r() * 80 : 26 + r() * 34, glassy = wl === 2 && !core && r() < .3;
                 const off = E - D2 / 2, fx = side === 0 ? mid : side === 2 ? -mid : side === 1 ? off : -off, fy = side === 0 ? -off : side === 2 ? off : side === 1 ? mid : -mid;
                 parts.push([bx + fx, by + fy, side % 2 ? D2 : w, side % 2 ? w : D2, h, glassy ? pk(r, ['#7f9bb3', '#6b8fa8', '#9fb3c8', '#5d7f9e']) : pk(r, PAL), glassy ? 1 : 0]);
@@ -14313,6 +14334,8 @@ vec3 cwarp( vec3 p ) {
                   if (dh(cx2, cy2, 4) < .5) mput(acc, MG.box, '#78716c', cx2 + (dh(cx2, cy2, 5) * 2 - 1) * ww * .6, top2, cy2 + (dh(cx2, cy2, 6) * 2 - 1) * dd * .6, 16, 12, 14);
                   if (h > 40 && dh(cx2, cy2, 7) < .22) { const tx = cx2 + (dh(cx2, cy2, 8) * 2 - 1) * ww * .5, ty = cy2 + (dh(cx2, cy2, 9) * 2 - 1) * dd * .5; for (const [lx, ly] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) mput(acc, MG.box, '#4e342e', tx + lx, top2, ty + ly, 1.4, 9, 1.4);
                     mput(acc, MG.cyl, '#8d6e63', tx, top2 + 9, ty, 8, 14, 8); mput(acc, MG.cone, '#5d4037', tx, top2 + 23, ty, 8.6, 6, 8.6); }
+                  if (wl === 0 && w > 90 && dh(cx2, cy2, 35) < .45) { const ox = side === 1 ? 1 : side === 3 ? -1 : 0, oy = side === 0 ? -1 : side === 2 ? 1 : 0, a2 = (dh(cx2, cy2, 36) - .5) * (w - 80), gx = cx2 + ox * (D2 / 2 + 1.4) + (oy ? a2 : 0), gy = cy2 + oy * (D2 / 2 + 1.4) + (ox ? a2 : 0);   // в бедных районах — граффити на первом этаже
+                    graf.push([gx, top2 - h + 12, gy, side === 0 ? Math.PI : side === 1 ? Math.PI / 2 : side === 2 ? 0 : -Math.PI / 2, 52, 26, Math.floor(dh(gx, gy, 37) * GRAF_ATL.n)]); }
                   {   // фасад: карниз под крышей, тёмный цоколь первого этажа и пилястры — дом не выглядит гладкой коробкой
                     const bc = parts[parts.length - 1][5], dk = _tc.set(bc).multiplyScalar(.72).getHex(), lt = _tc.set(bc).lerp(_tw, .28).getHex(), sxw = side % 2 ? D2 : w, syw = side % 2 ? w : D2, bot = top2 - h;
                     mput(acc, MG.box, lt, cx2, top2 - 4, cy2, sxw + 5, 4, syw + 5); mput(acc, MG.box, dk, cx2, top2 - 1, cy2, sxw + 2, 2.4, syw + 2);
@@ -14320,7 +14343,7 @@ vec3 cwarp( vec3 p ) {
                     mput(acc, MG.box, dk, fx2 + ox * .8, bot, fy2 + oy * .8, ox ? 2.2 : w + 1, 4 + 13, oy ? 2.2 : w + 1);
                     const np = Math.max(2, Math.round(w / 48)); for (let k2 = 0; k2 <= np; k2++) { const a2 = -w / 2 + 2 + k2 * (w - 4) / np; mput(acc, MG.box, lt, fx2 + ox * .5 + (oy ? a2 : 0), bot + 17, fy2 + oy * .5 + (ox ? a2 : 0), ox ? 1.5 : 3.2, h - 21, oy ? 1.5 : 3.2); }
                   } }
-                t += w + (r() < .25 ? 14 : 0);
+                prevEnd = t + w; t += w + (r() < .25 ? 14 : 0);
               }
             }
             plates.push([bx, by, '#a9a59c']);                           // двор
@@ -14445,7 +14468,7 @@ vec3 cwarp( vec3 p ) {
           U.track = { P, start: s0, best: 0, t0: 0, cd: 0 };
         }
         if (sky.length) buildSky(U, grp, sky);
-        for (const [L, A] of [[signs, SIGN_ATL], [ads, AD_ATL]]) if (L.length) { const m = quadMesh(L, A); grp.add(m); U.meshes.push(m); }
+        for (const [L, A] of [[signs, SIGN_ATL], [ads, AD_ATL], [graf, GRAF_ATL]]) if (L.length) { const m = quadMesh(L, A); grp.add(m); U.meshes.push(m); }
         if (acc.pos.length) {                                         // свои здания — одной сеткой
           const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(acc.nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(acc.col, 3));
           const m = new THREE.Mesh(g, VCM); m.castShadow = m.receiveShadow = true; grp.add(m); U.meshes.push(m);
