@@ -14914,7 +14914,8 @@ vec3 cwarp( vec3 p ) {
         return T >= 8 && T < 14.5 ? 2 : T >= 14.5 ? 1 : 0;
       }
       let lightKey = -1;
-      const WT = [], WT_N = IS_TOUCH ? 20 : 34, MODELS = new Map(); let cashMsgT = -1e9;
+      const WT = [], WT_N = IS_TOUCH ? 20 : 34, MODELS = new Map(); let cashMsgT = -1e9; const nearMiss = { n: 0, t: -1e9 };
+      Object.entries({ ru: { nmT: '💨 Чуть не задел!', nmCombo: '💨 Впритирку ×{n}!' }, en: { nmT: '💨 Near miss!', nmCombo: '💨 Near miss ×{n}!' }, uk: { nmT: '💨 Ледь не зачепив!', nmCombo: '💨 Впритул ×{n}!' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
       Object.entries({ ru: { cashT: 'Инкассатор', cashNear: '💰 Рядом едет инкассатор — протарань его на скорости, и деньги твои!', cashHit: '💰 Ты протаранил инкассатора: +{m}! Полиция уже едет!' },
         en: { cashT: 'Cash truck', cashNear: '💰 A cash truck is nearby — ram it at speed and the money is yours!', cashHit: '💰 You rammed the cash truck: +{m}! The police are coming!' },
         uk: { cashT: 'Інкасатор', cashNear: '💰 Поруч їде інкасатор — протарань його на швидкості, і гроші твої!', cashHit: '💰 Ти протаранив інкасатора: +{m}! Поліція вже їде!' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
@@ -15028,6 +15029,10 @@ vec3 cwarp( vec3 p ) {
           if (Math.hypot(px - c.x, py - c.y) > 200) { c.x = px; c.y = py; }
           c.m.root.position.set(c.x, h + 1.4, c.y); c.m.root.rotation.y = -c.ang;
           if (c.m.flash) { const on = wanted > 0, ph = (flashT + c.x * .01) % 500 < 250; c.m.flash[0].visible = on && ph; c.m.flash[1].visible = on && !ph; }
+          // впритирку на большой скорости — бонус «чуть не задел», подряд — комбо
+          if (!car.onFoot && !car.air && sp > 400 && !(c.nmT > flashT)) { const dd = Math.hypot(car.x - c.x, car.y - c.y); if (dd > 27 && dd < 44 && Math.abs((car.z || 0) - h) < 20) {
+            c.nmT = flashT + 4000; nearMiss.n = flashT - nearMiss.t < 4000 ? nearMiss.n + 1 : 1; nearMiss.t = flashT; const m2 = 50 * nearMiss.n; save.money += m2; persist();
+            popMoney((nearMiss.n > 1 ? t('nmCombo', { n: nearMiss.n }) : t('nmT')) + ' +' + m2 + ' €', '#80d8ff'); } }
           // авария: врезался в машину на скорости
           if (!car.onFoot && sp > 70 && Math.hypot(car.x - c.x, car.y - c.y) < 26 && Math.abs((car.z || 0) - h) < 20) {
             const nx = (car.x - c.x), ny = (car.y - c.y), nl = Math.hypot(nx, ny) || 1;
