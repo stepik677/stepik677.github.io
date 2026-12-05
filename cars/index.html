@@ -2831,7 +2831,7 @@ vec3 cwarp( vec3 p ) {
       if (P.z - cz > 7000) P.z -= 14000; else if (cz - P.z > 7000) P.z += 14000;
     }
     for (const m of nightFacades) m.emissiveIntensity = night * m.userData.glow;
-    if (NIGHT.poolMat2) { NIGHT.poolMat2.opacity = .8 * night; NIGHT.poolMat2.visible = night > .05; }   // пятна света фонарей в городе
+    for (const pm of [NIGHT.poolMat2, NIGHT.poolMat3]) if (pm) { pm.opacity = .8 * night; pm.visible = night > .05; }   // пятна света фонарей в городе
     if (NIGHT.headMat) { NIGHT.headMat.emissiveIntensity = 1.8 + 3.5 * night; if (NIGHT.poolMat) NIGHT.poolMat.opacity = .75 * night; if (NIGHT.beamMat) NIGHT.beamMat.opacity = .55 * night; if (NIGHT.tMat) { NIGHT.tMat.head.emissiveIntensity = 2 + 3 * night; NIGHT.tMat.tail.emissiveIntensity = .5 + 2 * night; } NIGHT.pools.visible = night > .02; if (NIGHT.pools2) NIGHT.pools2.visible = night > .02; }
     if (!envMats.length) scene.traverse(o => { const ms = o.material ? [].concat(o.material) : []; for (const m of ms) if (m.envMap && !envMats.includes(m)) { m.userData.env0 = m.envMapIntensity; envMats.push(m); } });
     for (const m of envMats) m.envMapIntensity = m.userData.env0 * (.12 + .88 * day);
@@ -15165,6 +15165,22 @@ vec3 cwarp( vec3 p ) {
               const ex = px - S.uy * sz * (WD / 2 + 3), ey = py + S.ux * sz * (WD / 2 + 3), w = Math.abs(S.ux) * Lp + Math.abs(S.uy) * 12, h = Math.abs(S.uy) * Lp + Math.abs(S.ux) * 12;
               outerObs.push({ x: ex - w / 2, y: ey - h / 2, w, h, top: Math.max(h0, h1) + 14, bot: Math.min(h0, h1) - 6, fence: true }); }
             i0 = -1; } }
+        }
+        {   // фонари вдоль эстакад: высокие опоры за отбойником, светильник над полосами, ночью — пятно света на полотне
+          const L = []; HW.forEach((S, i) => { if (S.rail !== true || S.L < 300) return; const sz = i % 2 ? 1 : -1, h = (S.ha + S.hb) / 2, nx = -S.uy * sz, ny = S.ux * sz;
+            L.push({ x: S.cx + nx * (WD / 2 + 7), y: S.cy + ny * (WD / 2 + 7), h, nx, ny, ry: Math.atan2(-ny, nx) }); });
+          if (L.length) {
+            const poleG = new THREE.CylinderGeometry(1.3, 1.9, 74, 6).translate(0, 37, 0), armG = new THREE.BoxGeometry(46, 1.6, 1.6).translate(-23, 0, 0), headG = new THREE.BoxGeometry(16, 2.6, 7).translate(-44, -2, 0);
+            const pm = M3('#5f666d', { metalness: .5, roughness: .5 }), hm = NIGHT.headMat || new THREE.MeshStandardMaterial({ color: '#fff6cf', emissive: '#ffe9a0', emissiveIntensity: 2 });
+            const pc = document.createElement('canvas'); pc.width = pc.height = 128; { const g = pc.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,205,140,.85)'); gr.addColorStop(.4, 'rgba(255,190,110,.45)'); gr.addColorStop(.75, 'rgba(255,170,90,.12)'); gr.addColorStop(1, 'rgba(255,160,80,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }
+            const pt = new THREE.CanvasTexture(pc); pt.colorSpace = THREE.SRGBColorSpace; const nk = Math.max(0, NIGHT.k || 0);
+            const plM = NIGHT.poolMat3 = new THREE.MeshBasicMaterial({ map: pt, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .8 * nk, polygonOffset: true, polygonOffsetFactor: -2 }); plM.visible = nk > .05;
+            const poles = new THREE.InstancedMesh(poleG, pm, L.length), arms = new THREE.InstancedMesh(armG, pm, L.length), heads = new THREE.InstancedMesh(headG, hm, L.length), pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(220, 220).rotateX(-Math.PI / 2), plM, L.length);
+            const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+            L.forEach((l, i) => { q.setFromAxisAngle(Y, l.ry); m4.compose(v.set(l.x, l.h - 2, l.y), q, one); poles.setMatrixAt(i, m4); m4.compose(v.set(l.x, l.h + 71, l.y), q, one); arms.setMatrixAt(i, m4); heads.setMatrixAt(i, m4);
+              q.identity(); m4.compose(v.set(l.x - l.nx * 52, l.h + .9, l.y - l.ny * 52), q, one); pools.setMatrixAt(i, m4); });
+            poles.castShadow = true; pools.renderOrder = 1; for (const o of [poles, arms, heads, pools]) { o.computeBoundingSphere(); scene.add(o); }
+          }
         }
         { const aT = aTex.clone(); aT.needsUpdate = true;
           for (const [k, mat] of [['deck', new THREE.MeshStandardMaterial({ map: aT, roughness: .9 })], ['conc', M3('#9aa5ab', { roughness: .85, metalness: 0 })], ['rail', M3('#d7dde0', { roughness: .5 })]]) {
