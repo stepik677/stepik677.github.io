@@ -5750,9 +5750,13 @@ vec3 cwarp( vec3 p ) {
   function pickTrafficVar(van) { if (van) return T_VARS.length - 1; let r = Math.random(); for (let i = 0; i < T_VARS.length; i++) { r -= T_VARS[i].w; if (r <= 0) return i; } return 0; }
   {  // свет фар машин на дороге — ночью видно, где едут машины
     const c = document.createElement('canvas'); c.width = 128; c.height = 64;
-    const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 128, 0);
-    gr.addColorStop(0, 'rgba(255,246,220,.95)'); gr.addColorStop(.5, 'rgba(255,240,200,.45)'); gr.addColorStop(1, 'rgba(255,240,200,0)');
-    g.fillStyle = gr; g.beginPath(); g.moveTo(0, 22); g.lineTo(128, 0); g.lineTo(128, 64); g.lineTo(0, 42); g.closePath(); g.fill();
+    const g = c.getContext('2d'), id = g.createImageData(128, 64), sm = (a, b, v) => { const q = Math.max(0, Math.min(1, (v - a) / (b - a))); return q * q * (3 - 2 * q); };
+    for (let x = 0; x < 128; x++) for (let y = 0; y < 64; y++) {         // мягкое пятно: плавно по краям, ярче в середине, гаснет вдали
+      const u = x / 127, hw = 10 + 22 * u, d = Math.abs(y - 31.5) / hw, k = (y * 128 + x) * 4;
+      const a = sm(0, .12, u) * (1 - sm(.35, 1, u)) * (1 - sm(.35, 1, d)) * .95;
+      id.data[k] = 255; id.data[k + 1] = 243; id.data[k + 2] = 212; id.data[k + 3] = a * 255;
+    }
+    g.putImageData(id, 0, 0);
     const beamTex = new THREE.CanvasTexture(c); beamTex.colorSpace = THREE.SRGBColorSpace;
     const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
     const beamGeo = new THREE.PlaneGeometry(130, 60).rotateX(-Math.PI / 2).translate(23 + 65, .9, 0);
