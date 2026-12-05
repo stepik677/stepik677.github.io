@@ -14747,7 +14747,9 @@ vec3 cwarp( vec3 p ) {
         const key = kind === 'bus' ? 'bus:' + cnm : kind === 'tuk' ? 'tuk' : kind + ':' + spec.id + ':' + spec.color;
         const m = getModel(key, () => {
           const m = kind === 'bus' ? makeBus(l) : kind === 'tuk' ? makeTuk() : buildVehicle(spec);
-          if (kind === 'police') { const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 18), Mt('#e53935')); bar.position.set(-2, 24, -5); m.root.add(bar); const bar2 = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#1e88e5')); bar2.position.set(-2, 24.2, 5); m.root.add(bar2); }
+          if (kind === 'police') { const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#e53935')); bar.position.set(-2, 24, -5); m.root.add(bar); const bar2 = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#1e88e5')); bar2.position.set(-2, 24.2, 5); m.root.add(bar2);
+            const fl = (c, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(7, 3.6, 9.6), new THREE.MeshBasicMaterial({ color: c })); o.position.set(-2, 24.1, z); o.visible = false; m.root.add(o); return o; };
+            m.flash = [fl('#ff1744', -5), fl('#2979ff', 5)]; }   // мигалки: горят, когда ты в розыске
           if (kind === 'cash') { m.cashLbl = label('💰 ' + t('cashT'), '#a5d6a7'); m.cashLbl.scale.set(110, 14, 1); m.cashLbl.position.set(0, 52, 0); m.root.add(m.cashLbl); }
           if (kind === 'taxi') { const sg = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 10), Mt('#fff59d')); sg.position.set(-2, 24, 0); m.root.add(sg); }
           if (m.driver) m.driver.visible = true; return m;
@@ -14801,7 +14803,7 @@ vec3 cwarp( vec3 p ) {
             spawnCar(l, i, road); made++;
           }
         }
-        const sp = Math.hypot(car.vx, car.vy);
+        const sp = Math.hypot(car.vx, car.vy), flashT = performance.now();
         for (const c of WT) {
           const P = c.l.P;
           if (c.crash > 0) { c.crash -= dt; c.v = 0; continue; }
@@ -14831,6 +14833,7 @@ vec3 cwarp( vec3 p ) {
           c.x += (px - c.x) * Math.min(1, dt * 5); c.y += (py - c.y) * Math.min(1, dt * 5); c.h = h;
           if (Math.hypot(px - c.x, py - c.y) > 200) { c.x = px; c.y = py; }
           c.m.root.position.set(c.x, h + 1.4, c.y); c.m.root.rotation.y = -c.ang;
+          if (c.m.flash) { const on = wanted > 0, ph = (flashT + c.x * .01) % 500 < 250; c.m.flash[0].visible = on && ph; c.m.flash[1].visible = on && !ph; }
           // авария: врезался в машину на скорости
           if (!car.onFoot && sp > 70 && Math.hypot(car.x - c.x, car.y - c.y) < 26 && Math.abs((car.z || 0) - h) < 20) {
             const nx = (car.x - c.x), ny = (car.y - c.y), nl = Math.hypot(nx, ny) || 1;
