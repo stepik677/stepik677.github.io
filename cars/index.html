@@ -3780,10 +3780,11 @@ vec3 cwarp( vec3 p ) {
     const limb = (a, b, rad, m, parent = body, rad2 = rad, seg = 10) => { const d = new THREE.Vector3().subVectors(b, a), o = new THREE.Mesh(new THREE.CylinderGeometry(rad2 * U, rad * U, d.length(), seg), m);
       o.position.copy(a).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); o.castShadow = true; parent.add(o); return o; };
     const ball = (rad, m, p, parent = body, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.SphereGeometry(rad * U, 14, 10), m); o.position.copy(p); o.scale.set(sx, sy, sz); o.castShadow = true; parent.add(o); return o; };
-    const ext = (pts, w, m, z = 0, bev = .04, parent = body) => {                  // боковой профиль детали, выдавленный в ширину, со скруглёнными краями
+    const ext = (pts, w, m, z = 0, bev = .04, parent = body, taper = null) => {    // боковой профиль детали, выдавленный в ширину, со скруглёнными краями; taper(x, y) сужает деталь
       const s = new THREE.Shape(); s.moveTo(pts[0][0] * U, pts[0][1] * U); for (const p of pts.slice(1)) s.lineTo(p[0] * U, p[1] * U);
       const dep = Math.max(.01, w - bev * 2) * U, g = new THREE.ExtrudeGeometry(s, { depth: dep, bevelEnabled: true, bevelThickness: bev * U, bevelSize: bev * U * .7, bevelSegments: 3, curveSegments: 4 });
-      g.translate(0, 0, -dep / 2 + z * U); g.computeVertexNormals(); const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
+      g.translate(0, 0, -dep / 2); if (taper) { const P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setZ(i, P.getZ(i) * taper(P.getX(i) / U, P.getY(i) / U)); }
+      g.translate(0, 0, z * U); g.computeVertexNormals(); const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
     const arc = (rad, w, a0, a1, m, parent, x = 0, y = 0) => { const g = new THREE.CylinderGeometry(rad * U, rad * U, w * U, 20, 1, true, a0, a1 - a0); g.rotateX(Math.PI / 2); const o = new THREE.Mesh(g, m); o.position.set(x * U, y * U, 0); m.side = THREE.DoubleSide; o.castShadow = true; parent.add(o); return o; };
     const pivots = [], wheels = [];
     // ---------- колёса: шина, обод, спицы, тормозные диски ----------
@@ -3833,19 +3834,20 @@ vec3 cwarp( vec3 p ) {
     else { limb(V(.24, .4, .07), V(.12, .14, .1), .022, chrome); limb(V(.12, .14, .1), V(-.3, .22, .14), .024, chrome); limb(V(-.3, .22, .14), V(-.72, .3, .14), .05, chrome, body, .045, 16); }
     // ---------- кузов ----------
     if (SP) {
-      ext([[.93, .8], [.86, .7], [.62, .66], [.5, .56], [.42, .46], [.22, .44], [.04, .52], [-.04, .6], [.18, .78], [.5, .9], [.8, .89]], .34, paint);   // верхний обтекатель
+      const cl = v => Math.max(0, Math.min(1, v)), nose = (x, y) => 1 - .45 * cl((x - .55) / .38) - .25 * cl((.5 - y) / .35), tailT = (x, y) => 1 - .6 * cl((-x - .3) / .5), tankT = (x, y) => .82 + .18 * cl((y - .8) / .18);
+      ext([[.93, .8], [.86, .7], [.62, .66], [.5, .56], [.42, .46], [.22, .44], [.04, .52], [-.04, .6], [.18, .78], [.5, .9], [.8, .89]], .36, paint, 0, .06, body, nose);   // верхний обтекатель
       ext([[.36, .3], [.3, .13], [-.08, .13], [-.15, .24], [.08, .33]], .27, paint);                                   // нижний обтекатель
       ext([[.4, .44], [.36, .3], [.08, .33], [.04, .5], [.22, .44]], .2, dark, 0, .02);                                    // радиатор в просвете
-      ext([[.8, .885], [.63, 1.02], [.59, 1.0], [.7, .87]], .25, screen, 0, .02);                                       // ветровое стекло
-      ext([[.43, .9], [.3, 1.0], [.04, 1.02], [-.13, .93], [-.12, .78], [.4, .8]], .34, paint);                          // бак
+      ext([[.8, .885], [.63, 1.02], [.59, 1.0], [.7, .87]], .22, screen, 0, .02);                                       // ветровое стекло
+      ext([[.43, .9], [.3, 1.0], [.04, 1.02], [-.13, .93], [-.12, .78], [.4, .8]], .36, paint, 0, .06, body, tankT);                          // бак
       ext([[-.1, .88], [-.42, .855], [-.45, .8], [-.1, .8]], .25, dark, 0, .035);                                         // сиденье
-      ext([[-.1, .8], [-.4, .855], [-.78, .98], [-.8, .93], [-.5, .74], [-.14, .68]], .24, paint);                        // хвост
-      box(.04, .05, .17, tailMat, -.8, .945, 0, body, .4);
-      for (const s of [-1, 1]) { box(.05, .025, .075, headMat, .885, .765, s * .075, body, -.35); box(.04, .02, .04, amber, .72, .8, s * .175); }   // LED-фары, поворотники
+      ext([[-.1, .8], [-.4, .855], [-.78, .98], [-.8, .93], [-.5, .74], [-.14, .68]], .26, paint, 0, .05, body, tailT);                        // хвост
+      box(.04, .05, .1, tailMat, -.8, .945, 0, body, .4);
+      for (const s of [-1, 1]) { box(.05, .025, .06, headMat, .885, .765, s * .06, body, -.35); box(.04, .02, .04, amber, .72, .8, s * .175); }   // LED-фары, поворотники
       box(.03, .05, .06, dark, .925, .73, 0);                                                                      // воздухозаборник
       for (const s of [-1, 1]) { limb(V(.68, .9, s * .14), V(.66, .95, s * .2), .008, dark); box(.06, .04, .1, dark, .66, .965, s * .22); box(.004, .03, .08, chrome, .63, .965, s * .22); }   // зеркала
       // светлая полоса-ливрея на обтекателе
-      ext([[.86, .74], [.62, .7], [.48, .54], [.52, .52], [.66, .66], [.88, .7]], .36, trim, 0, .02);
+      ext([[.86, .74], [.62, .7], [.48, .54], [.52, .52], [.66, .66], [.88, .7]], .375, trim, 0, .02, body, nose);
     } else {
       ext([[.44, .86], [.32, .97], [.02, .97], [-.13, .88], [-.11, .74], [.4, .76]], .32, paint);                         // бак
       ext([[-.1, .87], [-.64, .87], [-.67, .81], [-.1, .8]], .27, dark, 0, .04);                                          // длинное сиденье
@@ -3872,7 +3874,7 @@ vec3 cwarp( vec3 p ) {
     for (const s of [-1, 1]) {
       const sh = S.clone().add(V(0, -.04, s * .19)), hd = V(grip[0], grip[1], s * grip[2]), el = sh.clone().lerp(hd, .5).add(SP ? V(-.02, -.07, s * .08) : V(-.04, -.08, s * .05));
       ball(.055, suit, sh, driver); limb(sh, el, .052, suit, driver, .048); ball(.045, suit, el, driver); limb(el, hd, .044, suit, driver, .038); ball(.042, boot, hd, driver, 1.2, 1, 1);
-      const hip = H.clone().add(V(.02, -.03, s * .1)), knee = SP ? V(.12, .79, s * .19) : V(.16, .75, s * .17), ft = SP ? V(-.18, .41, s * .18) : V(-.17, .4, s * .19);
+      const hip = H.clone().add(V(.02, -.03, s * .1)), knee = SP ? V(.1, .78, s * .225) : V(.16, .75, s * .17), ft = SP ? V(-.18, .41, s * .18) : V(-.17, .4, s * .19);
       limb(hip, knee, .075, suit, driver, .065); ball(.065, suit, knee, driver); limb(knee, ft, .06, suit, driver, .05);
       const bt = box(.16, .07, .07, boot, 0, 0, 0, driver); bt.position.copy(ft).add(V(.04, -.02, 0));
     }
