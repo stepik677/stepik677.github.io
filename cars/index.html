@@ -3685,8 +3685,9 @@ vec3 cwarp( vec3 p ) {
     add(new THREE.TorusGeometry(.1 * U, .01 * U, 4, 32), alu, BB[0], BB[1], .065); for (let k = 0; k < 5; k++) { const a = k * Math.PI * 2 / 5; limb(V(BB[0], BB[1], .065), V(BB[0] + Math.cos(a) * .095, BB[1] + Math.sin(a) * .095, .065), .008, alu); }   // звезда с пауком
     add(new THREE.CylinderGeometry(.03 * U, .03 * U, .14 * U, 12).rotateX(Math.PI / 2), dark, BB[0], BB[1], 0);
     const cr = .17, ca = .9, P1 = [BB[0] + Math.cos(ca) * cr, BB[1] + Math.sin(ca) * cr], P2 = [BB[0] - Math.cos(ca) * cr, BB[1] - Math.sin(ca) * cr];
-    limb(V(BB[0], BB[1], .08), V(P1[0], P1[1], .08), .014, T === 'road' ? dark : alu); limb(V(BB[0], BB[1], -.08), V(P2[0], P2[1], -.08), .014, T === 'road' ? dark : alu);
-    for (const [p, z] of [[P1, .12], [P2, -.12]]) add(new THREE.BoxGeometry(.09 * U, .02 * U, .08 * U), dark, p[0], p[1], z);
+    const crank = new THREE.Group(); crank.position.copy(V(BB[0], BB[1])); body.add(crank);              // шатуны вращаются, когда едешь
+    limb(V(0, 0, .08), V(cr, 0, .08), .014, T === 'road' ? dark : alu, crank); limb(V(0, 0, -.08), V(-cr, 0, -.08), .014, T === 'road' ? dark : alu, crank);
+    const pedals = [-1, 1].map(s => { const pd = add(new THREE.BoxGeometry(.09 * U, .02 * U, .08 * U), dark, s * cr, 0, s * .12, crank); return pd; });
     { const cm = new THREE.LineBasicMaterial({ color: '#555b61' }), rr = .045, d = Math.hypot(BB[0] - RA[0], BB[1] - RA[1]), ang = Math.atan2(BB[1] - RA[1], BB[0] - RA[0]), nx = -Math.sin(ang), ny = Math.cos(ang);
       lines([V(BB[0] + nx * .11, BB[1] + ny * .11, .065), V(RA[0] + nx * rr, RA[1] + ny * rr, .065), V(BB[0] - nx * .11, BB[1] - ny * .11, .065), V(RA[0] - nx * rr, RA[1] - ny * rr, .065)], cm, body); }
     // ---------- колёса ----------
@@ -3736,16 +3737,25 @@ vec3 cwarp( vec3 p ) {
       const rim = new THREE.Mesh(new THREE.TorusGeometry(.118 * U, .008 * U, 4, 24), dark); rim.position.copy(head).add(V(-.01, .02)); rim.rotation.x = Math.PI / 2; rim.scale.set(1.25, 1, 1); driver.add(rim); }   // кромка шлема
     if (T === 'road' || T === 'mtb') { const gl = new THREE.Mesh(new THREE.BoxGeometry(.02 * U, .03 * U, .16 * U), new THREE.MeshStandardMaterial({ color: '#0b0f14', metalness: .8, roughness: .1, envMap: env })); gl.position.copy(head).add(V(.1, .01)); driver.add(gl); }   // очки
     const grips = pivots[0].userData.grips.map(g => g.clone().add(V(A, R)));
+    const legs = [];
     for (const [i, s] of [[0, -1], [1, 1]]) {
       const sh = S.clone().add(V(0, -.03, s * .17)), hd = grips[i], el = sh.clone().lerp(hd, .5).add(V(-.03, -.03, s * .04));
       ball(.045, suit, sh, driver); limb(sh, el, .04, suit, driver, .036); limb(el, hd, .033, T === 'road' ? skin : suit, driver, .03); ball(.03, dark, hd, driver);
-      const p = s > 0 ? P1 : P2, ft = V(p[0] - .01, p[1] + .03, s * .11), hip = H.clone().add(V(.01, -.02, s * .08));
-      const dx = ft.x - hip.x, dy = ft.y - hip.y, dd = Math.hypot(dx, dy) / U, L = .43, kk = Math.sqrt(Math.max(0, L * L - (dd / 2) ** 2));   // колено сгибается вперёд
-      const knee = hip.clone().lerp(ft, .5).add(V(-dy / U / dd * kk, dx / U / dd * kk)); knee.z = s * .11 * U;
-      limb(hip, knee, .065, pants, driver, .055); ball(.055, pants, knee, driver); limb(knee, ft, .048, T === 'road' ? skin : pants, driver, .038);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(.13 * U, .05 * U, .055 * U), shoe); b.position.copy(ft).add(V(.02, -.01)); driver.add(b);
+      const hip = H.clone().add(V(.01, -.02, s * .08)), mk = (rad, rad2, m) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(rad2 * U, rad * U, 1, 8), m); o.castShadow = true; driver.add(o); return o; };
+      const leg = { s, hip, th: mk(.065, .055, pants), kn: ball(.055, pants, hip, driver), sh: mk(.048, .038, T === 'road' ? skin : pants), sb: new THREE.Mesh(new THREE.BoxGeometry(.13 * U, .05 * U, .055 * U), shoe) };
+      driver.add(leg.sb); legs.push(leg);
     }
-    return { root, tg, body, wheels, pivots, tailMat, r, driver, paint };
+    const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3();
+    const put = (o, a, b) => { tmp.subVectors(b, a); o.position.copy(a).addScaledVector(tmp, .5); o.scale.set(1, tmp.length(), 1); o.quaternion.setFromUnitVectors(up, tmp.normalize()); };
+    let ang = ca;
+    const pose = () => { crank.rotation.z = ang;
+      for (const g of legs) { const a = g.s > 0 ? ang : ang + Math.PI, ft = V(BB[0] + Math.cos(a) * cr - .01, BB[1] + Math.sin(a) * cr + .03, g.s * .11);   // нога на педали, колено сгибается вперёд
+        const dx = ft.x - g.hip.x, dy = ft.y - g.hip.y, dd = Math.hypot(dx, dy) / U, L = .43, kk = Math.sqrt(Math.max(0, L * L - (dd / 2) ** 2));
+        const knee = g.hip.clone().lerp(ft, .5).add(V(-dy / U / dd * kk, dx / U / dd * kk)); knee.z = g.s * .11 * U;
+        put(g.th, g.hip, knee); g.kn.position.copy(knee); put(g.sh, knee, ft); g.sb.position.copy(ft).add(V(.02, -.01)); } };
+    pose();
+    const anim = d => { ang -= d / r * .45; pose(); };                          // педали крутятся медленнее колеса (передача)
+    return { root, tg, body, wheels, pivots, tailMat, r, driver, paint, anim };
   }
   function buildMoto(spec) {                                             // мотоцикл по настоящим пропорциям (размеры в метрах, U — единиц на метр)
     if (spec.bicycle) return buildBicycle(spec);
@@ -13668,6 +13678,7 @@ vec3 cwarp( vec3 p ) {
     player.body.rotation.x = spec.kind === 'moto' ? 0 : roll;
     player.body.rotation.z = pitch;
     for (const w of player.wheels) w.rotation.z -= curFwd * dt / player.r;
+    if (player.anim) player.anim(curFwd * dt);                                  // велосипедист крутит педали
     tuneAnim(player, performance.now());
     for (const pv of player.pivots) if (pv.position.x > 0) pv.rotation.y = -car.steer * .5;
     { const nk = Math.max(0, NIGHT.k || 0); player.tailMat.emissiveIntensity = (keys.down || keys.brake) ? 2.5 + 1.5 * nk : .3 + 1.4 * nk; }   // ночью габариты горят ярче
