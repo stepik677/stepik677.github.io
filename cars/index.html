@@ -14606,7 +14606,10 @@ vec3 cwarp( vec3 p ) {
                   const ga = terrainH(px, py) - 4, ux = alongX ? 1 : 0, uy = alongX ? 0 : 1, sd = dh(px, py, 31) < .5 ? 1 : -1, hw = w / 2 - 12;
                   if (w > 40) { const dx = px + ux * sd * (hw - 8), dy = py + uy * sd * (hw - 8), dg = terrainH(dx, dy);
                     mput(acc, MG.box, '#2e7d32', dx, dg - 1, dy, alongX ? 12 : 22, 13, alongX ? 22 : 12); mput(acc, MG.box, '#1b5e20', dx, dg + 12, dy, alongX ? 13 : 23, 1.6, alongX ? 23 : 13);
-                    for (let q = 0; q < 3; q++) { const bx3 = dx - ux * sd * (12 + q * 6) + uy * (q - 1) * 7, by3 = dy - uy * sd * (12 + q * 6) + ux * (q - 1) * 7; mput(acc, MG.lsph, '#1c1c1c', bx3, terrainH(bx3, by3) + 2.5, by3, 4.5, 3.6, 4.5); } }
+                    for (let q = 0; q < 3; q++) { const bx3 = dx - ux * sd * (12 + q * 6) + uy * (q - 1) * 7, by3 = dy - uy * sd * (12 + q * 6) + ux * (q - 1) * 7; mput(acc, MG.lsph, '#1c1c1c', bx3, terrainH(bx3, by3) + 2.5, by3, 4.5, 3.6, 4.5); }
+                    if (wl === 0 && dh(px, py, 35) < .6) { const fx = px - ux * sd * (hw - 14), fy = py - uy * sd * (hw - 14), fg = terrainH(fx, fy);   // в бедном районе — бочка с огнём
+                      mput(acc, MG.cyl, '#5d4037', fx, fg - 1, fy, 5.5, 15, 5.5); mput(acc, MG.cyl, '#3e2723', fx, fg + 4, fy, 5.8, 1.2, 5.8); mput(acc, MG.cyl, '#3e2723', fx, fg + 10, fy, 5.8, 1.2, 5.8); mput(acc, MG.disc, '#ff6d00', fx, fg + 13.6, fy, 4.6, .6, 4.6);
+                      (U.fires = U.fires || []).push([fx, fy, fg + 14]); } }
                   for (const s2 of [side >= 2 ? 1 : -1]) if (prevEnd === t && dh(px, py, 32 + s2) < .85) { const gx = px + ux * s2 * (w / 2 - .3), gy = py + uy * s2 * (w / 2 - .3);   // торцы соседних домов смотрят в проулок
                     graf.push([gx, ga + 18, gy, alongX ? (s2 > 0 ? -Math.PI / 2 : Math.PI / 2) : (s2 > 0 ? Math.PI : 0), Math.min(D2 - 20, 70), 35, Math.floor(dh(gx, gy, 34) * GRAF_ATL.n)]); }
                   t += w; continue;
@@ -15006,6 +15009,11 @@ vec3 cwarp( vec3 p ) {
         }
         const sp = Math.hypot(car.vx, car.vy), flashT = performance.now();
         for (const U of URB.values()) for (const C of U.cranes || []) if (Math.abs(C.m.position.x - car.x) < 3000 && Math.abs(C.m.position.z - car.y) < 3000) C.m.rotation.y = C.r0 + Math.sin(flashT / 1000 * C.sp + C.ph) * 1.1;   // краны работают: стрела ходит туда-обратно
+        { let n = 0; for (const U of URB.values()) for (const [x, y, h] of U.fires || []) {        // бочки с огнём: языки пламени и дым
+          if (n > 3 || Math.abs(x - car.x) > 520 || Math.abs(y - car.y) > 520) continue; n++;
+          if (Math.random() < dt * 18) emit(x + (Math.random() - .5) * 6, h, y + (Math.random() - .5) * 6, Math.random() < .5 ? '#ff9100' : '#ffd54f', 6, .5, (Math.random() - .5) * 8, 34 + Math.random() * 20, (Math.random() - .5) * 8, -6, .85);
+          if (Math.random() < dt * 3) emit(x, h + 10, y, '#4e4e4e', 6, 2.2, (Math.random() - .5) * 8 + 4, 22 + Math.random() * 8, (Math.random() - .5) * 8, 14, .3);
+        } }
         { let n = 0; for (const U of URB.values()) for (const [x, y, h] of U.steam || []) {           // пар из люков рядом с тобой (сильнее в холод и дождь)
           if (n > 3 || Math.abs(x - car.x) > 480 || Math.abs(y - car.y) > 480) continue; n++;
           for (let q = 0; q < 2; q++) if (Math.random() < dt * (6 + WEATHER.k * 5)) emit(x + (Math.random() - .5) * 12, h + 4, y + (Math.random() - .5) * 12, '#f4f7f9', 10, 2.6, (Math.random() - .5) * 12 + 7, 20 + Math.random() * 14, (Math.random() - .5) * 12, 22, .55);
