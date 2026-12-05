@@ -3795,7 +3795,8 @@ vec3 cwarp( vec3 p ) {
       return mesh(pos, idx, mat); };
     canopy(cx0, cx1, 0, Math.PI, 0, glass);
     const ws = D.ws ?? 6, rs = D.rs ?? 3.5;                           // длина лобового и заднего стекла
-    canopy(cx0 - .2, cx1 + .2, 0, .1, .05, dark); canopy(cx0 - .2, cx1 + .2, Math.PI - .1, Math.PI, .05, dark);   // чёрная окантовка окон
+    { const fa = D.auto ? Math.max(.002, Math.asin(Math.min(1, Math.pow(.08, (D.nCab || 2.4) / 2)))) : .1;   // угол, при котором рамка занимает ~8% высоты окна (у «квадратного» сечения он очень мал)
+      canopy(cx0 - .2, cx1 + .2, 0, fa, .05, dark); canopy(cx0 - .2, cx1 + .2, Math.PI - fa, Math.PI, .05, dark); }   // чёрная окантовка окон
     { const ra = D.auto ? .8 : 1.0; canopy(cx0 - ws, cx1 + rs, Math.PI * .5 - ra, Math.PI * .5 + ra, .1, topM); }   // крыша во всю ширину
     for (const sg of [-1, 1]) { const ta = D.auto ? .66 : .5, tb = D.auto ? .78 : .62, th0 = sg > 0 ? ta : Math.PI - tb, th1 = sg > 0 ? tb : Math.PI - ta; canopy(D.auto ? cx0 - .15 : cx0 - ws * .25, D.auto ? cx1 + .15 : cx1 + rs * .3, th0, th1, .09, topM); }   // стойки над дверью
     if (D.auto) {
@@ -3823,8 +3824,8 @@ vec3 cwarp( vec3 p ) {
         const col = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, 3, 8), dark); col.position.set(sx + 3, by0 + 3.4, -3.6); col.rotation.z = Math.PI / 2 + .45; body.add(col); }   // рулевая колонка
     }
     // накладки по поверхности кузова: полосы, тёмный капот
-    const panel = (xa, xb, za, zb, mat, lift = .1) => { const NX = 24, NZ = 8, pos = [], idx = []; const W0 = x => hw(x) * (1 - taper * .6);
-      for (let i = 0; i < NX; i++) { const x = xa + (xb - xa) * i / (NX - 1); const sc = Math.min(1, W0(x) * .62 / Math.max(Math.abs(za), Math.abs(zb), .01)); for (let j = 0; j < NZ; j++) { const z = (za + (zb - za) * j / (NZ - 1)) * sc; pos.push(x, surfY(x, z / W0(x)) + lift, z); } }
+    const panel = (xa, xb, za, zb, mat, lift = .1, lim = .62) => { const NX = 24, NZ = 8, pos = [], idx = []; const W0 = x => hw(x) * (1 - taper * .6);
+      for (let i = 0; i < NX; i++) { const x = xa + (xb - xa) * i / (NX - 1); const sc = Math.min(1, W0(x) * lim / Math.max(Math.abs(za), Math.abs(zb), .01)); for (let j = 0; j < NZ; j++) { const z = (za + (zb - za) * j / (NZ - 1)) * sc; pos.push(x, surfY(x, z / W0(x)) + lift, z); } }
       for (let i = 0; i < NX - 1; i++) for (let j = 0; j < NZ - 1; j++) { const a = i * NZ + j; idx.push(a, a + 1, a + NZ, a + 1, a + NZ + 1, a + NZ); } return mesh(idx.length ? pos : [], idx, mat); };
     if (D.auto && !L2) {                                           // стыки капота и крышки багажника
       const lm = new THREE.MeshStandardMaterial({ color: '#0b0b0c', roughness: .8 }), zh = hw(cx0 + 2) * .6, hx0 = cx0 + .9;
@@ -3833,7 +3834,7 @@ vec3 cwarp( vec3 p ) {
       const tx1 = cx1 - rs - .6;
       if (tx1 - xr > 5 && !D.bed) { const zt = hw(tx1) * .58; for (const sg of [-1, 1]) panel(xr + 1.2, tx1, sg * zt - .07, sg * zt + .07, lm, .03); panel(tx1 - .07, tx1 + .07, -zt, zt, lm, .03); }
     }
-    if (D.auto) { const trim = new THREE.MeshStandardMaterial({ color: '#141416', roughness: .95 }); panel(cx1 + .2, cx0 - .2, -hw(0) * .62, hw(0) * .62, trim, .06); }   // тёмная обивка салона под стёклами (а не крашеный кузов)
+    if (D.auto) { const trim = new THREE.MeshStandardMaterial({ color: '#141416', roughness: .95 }); panel(cx1 + .2, cx0 - .2, -hw(0), hw(0), trim, .06, (D.roofW || .74) + .06); }   // тёмная обивка салона под стёклами (а не крашеный кузов)
     if (spec.top) { panel(cx0 + .3, xf - 1.2, -hw(xf - 4) * .5, hw(xf - 4) * .5, topM, .12); panel(xr + 1.2, cx1 - .2, -2.6, 2.6, topM, .12); }
     if (spec.stripes) { const sm = new THREE.MeshPhysicalMaterial({ color: spec.stripes, roughness: .3, clearcoat: 1 }); for (const z of [-2.9, 2.9]) { panel(cx0 + .3, xf - .6, z - 1.1, z + 1.1, sm, .14); panel(xr + .6, cx1 - .2, z - 1.1, z + 1.1, sm, .14); canopy(cx0 - ws, cx1 + rs, Math.PI / 2 - .02, Math.PI / 2 + .02, .2, sm); } }
     // фары по изгибу носа, задние фонари, решётки, сплиттер, диффузор, выхлоп, зеркала
