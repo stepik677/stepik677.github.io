@@ -12097,6 +12097,14 @@ vec3 cwarp( vec3 p ) {
     }, 1700);
     setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg(t('shMorning'), 3000); }, 3300);
   }
+  const ROB = new Map();                                      // когда в этом магазине снова будут деньги в кассе
+  Object.entries({ ru: { robT: 'Касса', robHint: 'Ограбить кассу — приедет полиция!', robEmpty: 'Касса пуста, приходи позже', robBtn: 'Ограбить', robDone: '💰 Ограбил кассу! +{p} — уходи от полиции!' },
+    en: { robT: 'Cash register', robHint: 'Rob the register — the police will come!', robEmpty: 'The register is empty, come back later', robBtn: 'Rob', robDone: '💰 You robbed the register! +{p} — lose the cops!' },
+    uk: { robT: 'Каса', robHint: 'Пограбувати касу — приїде поліція!', robEmpty: 'Каса порожня, приходь пізніше', robBtn: 'Пограбувати', robDone: '💰 Пограбував касу! +{p} — тікай від поліції!' },
+    de: { robT: 'Kasse', robHint: 'Kasse ausrauben — die Polizei kommt!', robEmpty: 'Die Kasse ist leer, komm später wieder', robBtn: 'Ausrauben', robDone: '💰 Kasse ausgeraubt! +{p} — häng die Polizei ab!' },
+    fr: { robT: 'Caisse', robHint: 'Braquer la caisse — la police va venir !', robEmpty: 'La caisse est vide, reviens plus tard', robBtn: 'Braquer', robDone: '💰 Caisse braquée ! +{p} — sème la police !' },
+    es: { robT: 'Caja', robHint: '¡Roba la caja — vendrá la policía!', robEmpty: 'La caja está vacía, vuelve más tarde', robBtn: 'Robar', robDone: '💰 ¡Robaste la caja! +{p} — ¡escapa de la policía!' }
+  }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   function openShop(kind) {
     shopKind = kind; shopOpen = true; car.vx = car.vy = 0;
     held.clear(); touchHeld.clear(); refreshKeys();
@@ -12147,6 +12155,10 @@ vec3 cwarp( vec3 p ) {
         }
       } else html += `<h4>🔧 ${esc(t('tnOnlyCars'))}</h4>`;
     }
+    {   // как в GTA: можно ограбить кассу — деньги сразу, но приедет полиция (две звезды); в одном магазине — раз в 3 минуты
+      const S = shopHere(), cd = S ? (ROB.get(S) || 0) - performance.now() : 0;
+      if (S) html += `<h4>💰 ${esc(t('robT'))}</h4><div class="sitem"><div class="ic">💰</div><h3>${esc(t(cd > 0 ? 'robEmpty' : 'robHint'))}</h3><div class="price">${cd > 0 ? Math.ceil(cd / 1000) + ' s' : '★★'}</div><button data-act="rob" style="background:linear-gradient(#e53935,#b71c1c)"${cd > 0 ? ' disabled' : ''}>${esc(t('robBtn'))}</button></div>`;
+    }
     shopItemsEl.innerHTML = html;
     const pv = shopKind === 'paint' || shopKind === 'clothes';
     document.getElementById('tprev').style.display = pv ? '' : 'none';
@@ -12156,6 +12168,12 @@ vec3 cwarp( vec3 p ) {
   shopItemsEl.addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
     const [kind, si, si2] = b.dataset.act.split(':'), i = +si;
+    if (kind === 'rob') {                                      // ограбление кассы
+      const S = shopHere(); if (!S || (ROB.get(S) || 0) > performance.now()) return;
+      const sum = Math.round((600 + Math.random() * 1900) * (shopKind === 'guns' ? 1.8 : 1) / 10) * 10;
+      ROB.set(S, performance.now() + 180000); save.money += sum; persist(); closeShop();
+      popMoney(t('robDone', { p: fmt(sum) }), '#ffd54f'); addWanted(5); return;
+    }
     if (kind === 'repair') {                                   // ремонт кузова и мотора (тушит пожар)
       const pr = repairPrice(); if (save.money < pr) { showMsg(t('shNoMoney'), 2200); return; }
       save.money -= pr; repairCar(); showMsg(t('repairDone'), 1800); persist(); renderShop(); return;
