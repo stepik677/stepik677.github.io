@@ -12399,13 +12399,13 @@ vec3 cwarp( vec3 p ) {
       if (save.money < pr) { showMsg(t('shNoMoney'), 2200); return; }
       save.money -= pr;
       if (!isAirSpec(spec) && !isBoatSpec(spec)) { const L = PAINTS.filter(c => c !== save.paint[spec.id]); save.paint[spec.id] = L[Math.floor(Math.random() * L.length)]; applyPaint(); }
-      endChase(); persist(); closeShop(); showMsg(t('sprayDone'), 4000); return;
+      endChase(); persist(); closeShop(); showMsg(t('sprayDone'), 4000); window.__ledNews?.('Полиция потеряла след преступника — машина бесследно исчезла'); return;
     }
     if (kind === 'rob') {                                      // ограбление кассы
       const S = shopHere(); if (!S || (ROB.get(S) || 0) > performance.now()) return;
       const sum = Math.round((600 + Math.random() * 1900) * (shopKind === 'guns' ? 1.8 : 1) / 10) * 10;
       ROB.set(S, performance.now() + 180000); save.money += sum; persist(); closeShop();
-      popMoney(t('robDone', { p: fmt(sum) }), '#ffd54f'); addWanted(5); return;
+      popMoney(t('robDone', { p: fmt(sum) }), '#ffd54f'); addWanted(5); window.__ledNews?.('СРОЧНО: ограблена касса магазина, похищено ' + fmt(sum) + ' — полиция ищет грабителя'); return;
     }
     if (kind === 'repair') {                                   // ремонт кузова и мотора (тушит пожар)
       const pr = repairPrice(); if (save.money < pr) { showMsg(t('shNoMoney'), 2200); return; }
@@ -15061,7 +15061,7 @@ vec3 cwarp( vec3 p ) {
             if (c.kind === 'cash' && !c.looted) {                       // инкассатор: мешки с деньгами вылетают, полиция — сразу три звезды
               c.looted = true; c.m.cashLbl.visible = false; c.vmax *= 1.5;
               const m2 = 2500 + Math.round(Math.random() * 45) * 100; save.money += m2; persist();
-              popMoney('💰 +' + m2.toLocaleString(t('locale')) + ' €', '#7CFFB2'); showMsg(t('cashHit', { m: fmt(m2) }), 6000);
+              popMoney('💰 +' + m2.toLocaleString(t('locale')) + ' €', '#7CFFB2'); showMsg(t('cashHit', { m: fmt(m2) }), 6000); window.__ledNews?.('СРОЧНО: протаранен инкассатор — неизвестные похитили ' + fmt(m2));
               for (let k = 0; k < 30; k++) { const a2 = Math.random() * 6.28, v2 = 40 + Math.random() * 110; emit(c.x, h + 16, c.y, k % 3 ? '#66bb6a' : '#ffd54f', 3, 1.1, Math.cos(a2) * v2, 70 + Math.random() * 90, Math.sin(a2) * v2, 0, 1); }
               addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, Math.max(3, wanted + 1))] - heat));
             }
@@ -15566,8 +15566,9 @@ vec3 cwarp( vec3 p ) {
         const c = document.createElement('canvas'); c.width = 512; c.height = 288; const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
         const SL = [['🥤', 'ТУРБО-КОЛА', 'Заряжает как нитро!', '#d50000', '#ff6d00'], ['🍌', 'БАНАН-БАНК', 'Кредит на суперкар за 5 минут', '#f9a825', '#6d4c41'], ['📻', 'МАШИНКИ FM 101.5', 'Самая громкая музыка в городе', '#4a148c', '#00b8d4'],
           ['🍕', 'ПИЦЦА «РАКЕТА»', 'Доставим быстрее, чем ты доедешь', '#1b5e20', '#ffab00'], ['🏎', 'СУПЕРКАР «МОЛНИЯ»', 'Уже в гараже — жми G', '#0d47a1', '#00e5ff'], ['🎬', 'ТРЮКИ НАД ФРИВЕЕМ', '11 прыжков · 50 000 € за все', '#212121', '#ffd600']];
-        const NEWS = '   📰 СРОЧНО: над фривеем снова летают машины   ·   🌧 Синоптики обещают дождь — дороги будут скользкими   ·   📸 Фоторадары на фривее платят за скорость   ·   🚕 Таксисты города зарабатывают всё больше   ·   🚁 Полиция подняла вертолёт   ·';
-        let slide = -1, sT = 0, tick = 0, lastDraw = 0;
+        const NEWS0 = '   📰 СРОЧНО: над фривеем снова летают машины   ·   🌧 Синоптики обещают дождь — дороги будут скользкими   ·   📸 Фоторадары на фривее платят за скорость   ·   🚕 Таксисты города зарабатывают всё больше   ·   🚁 Полиция подняла вертолёт   ·';
+        let slide = -1, sT = 0, tick = 0, lastDraw = 0, NEWS = NEWS0; const EV = [];
+        window.__ledNews = s => { EV.unshift(s); EV.length = Math.min(EV.length, 3); NEWS = '   🔴 ' + EV.join('   ·   🔴 ') + '   ·' + NEWS0; };   // твои подвиги попадают в новости на экранах
         const draw = (now) => {
           const k = Math.floor(now / 5000) % SL.length; if (k !== slide) { slide = k; sT = now; }
           const [ic, t1, t2, c1, c2] = SL[slide], gr = g.createLinearGradient(0, 0, 512, 240); gr.addColorStop(0, c1); gr.addColorStop(1, c2); g.fillStyle = gr; g.fillRect(0, 0, 512, 240);
@@ -16565,7 +16566,7 @@ vec3 cwarp( vec3 p ) {
       RADAR.flash.style.transition = 'none'; RADAR.flash.style.opacity = '.55'; requestAnimationFrame(() => { RADAR.flash.style.transition = 'opacity .5s'; RADAR.flash.style.opacity = '0'; });
       const B = save.radar || (save.radar = []), best = B[i] || 0;
       if (v < 120) { showMsg(t('rdSlow', { n: i + 1, v }), 2600); return; }
-      if (v > best) { const pay = Math.min(5000, Math.round((v - 100) * 12 / 10) * 10 + (best ? 0 : 1000)); B[i] = v; save.money += pay; persist(); popMoney(t('rdRec', { n: i + 1, v, p: fmt(pay) }), '#ffd54f'); }
+      if (v > best) { const pay = Math.min(5000, Math.round((v - 100) * 12 / 10) * 10 + (best ? 0 : 1000)); B[i] = v; save.money += pay; persist(); popMoney(t('rdRec', { n: i + 1, v, p: fmt(pay) }), '#ffd54f'); window.__ledNews?.('РЕКОРД: фоторадар №' + (i + 1) + ' на фривее поймал машину на ' + v + ' км/ч'); }
       else showMsg(t('rdShot', { n: i + 1, v }) + ' · 🏆 ' + best, 2600);
     });
   }
