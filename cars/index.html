@@ -6268,6 +6268,38 @@ vec3 cwarp( vec3 p ) {
     emit(ax, az, ay, hit ? '#ffffff' : '#bdbdbd', 1.4, .25, (Math.random() - .5) * 80, Math.random() * 60, (Math.random() - .5) * 80, 0, .9);
     if (hit) shotPlayer(15, gx, gy);
   }
+  // ===== полицейский вертолёт: при 3+ звёздах кружит над тобой, ночью светит прожектором; пока он рядом, оторваться труднее =====
+  const COPHELI = { m: null, on: false, x: 0, y: 0, z: 0, a: 0, h: 0, v: 0 };
+  function updateCopHeli(dt) {
+    const want = chase.active && wanted >= 3 && !window.__shopIn, H = COPHELI;
+    if (want && !H.m) {
+      const base = CARS.find(c => c.id === 'kasatka') || CARS.find(c => c.kind === 'heli'); if (!base) return;
+      H.m = buildVehicle({ ...base, color: '#0d2a6b' }); if (H.m.driver) H.m.driver.visible = true; scene.add(H.m.root);
+      H.light = new THREE.SpotLight('#e3ecff', 0, 1400, .16, .45, 1); scene.add(H.light, H.light.target);
+      const cg = new THREE.ConeGeometry(1, 1, 20, 1, true).translate(0, -.5, 0);
+      H.cone = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: '#dfe8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false })); H.cone.frustumCulled = false; scene.add(H.cone);
+    }
+    if (!H.m) return;
+    if (want && !H.on) { const a = Math.random() * 6.3; H.on = true; H.x = car.x + Math.cos(a) * 1800; H.y = car.y + Math.sin(a) * 1800; H.z = (car.z || 0) + 500; H.m.root.visible = true; showMsg(t('heliCome'), 2600); }
+    if (!H.on) return;
+    H.a += dt * .4; const cz = car.z || 0;
+    const tx = want ? car.x + Math.cos(H.a) * 240 : H.x + (H.x - car.x), ty = want ? car.y + Math.sin(H.a) * 240 : H.y + (H.y - car.y), tz = want ? cz + 210 : H.z + 400;
+    const dx = tx - H.x, dy = ty - H.y, dz = tz - H.z, dd = Math.hypot(dx, dy), sp = Math.min(dd, (want ? 420 : 300) * dt);
+    if (dd > .1) { H.x += dx / dd * sp; H.y += dy / dd * sp; H.h += angDiff(Math.atan2(dy, dx), H.h) * Math.min(1, dt * 2); }
+    H.z += dz * Math.min(1, dt * .8);
+    const tilt = Math.min(.25, dd / 1500);
+    H.m.root.position.set(H.x, H.z, H.y); H.m.root.rotation.set(0, -H.h, 0); if (H.m.body) H.m.body.rotation.z = -tilt;
+    for (const r of H.m.rotors || []) r.rotation.y += dt * 32; if (H.m.tailRotor) H.m.tailRotor.rotation.x += dt * 40;
+    const nightK = Math.max(0, NIGHT.k), lit = want && nightK > .25;   // прожектор: ночью ярко, днём не нужен
+    H.light.intensity = lit ? 3800 * nightK : 0; H.light.position.set(H.x, H.z - 8, H.y); H.light.target.position.set(car.x, cz, car.y); H.light.target.updateMatrixWorld();
+    const lx = car.x - H.x, ly = cz - (H.z - 8), lz = car.y - H.y, L = Math.hypot(lx, ly, lz) || 1;
+    const cp = camera.position, qx = cp.x - H.x, qy = cp.y - (H.z - 8), qz = cp.z - H.y, al = (qx * lx + qy * ly + qz * lz) / L, off = Math.hypot(qx - lx / L * al, qy - ly / L * al, qz - lz / L * al), inCone = off < Math.max(0, al) * .11 + 25;   // камера внутри луча — луч не рисуем, иначе весь экран белый
+    H.cone.visible = lit && !inCone; if (H.cone.visible) { H.cone.position.set(H.x, H.z - 8, H.y); H.cone.scale.set(L * .1, L, L * .1); H.cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(lx / L, ly / L, lz / L)); H.cone.material.opacity = .06 * nightK; }
+    if (!want && Math.hypot(H.x - car.x, H.y - car.y) > 2600) { H.on = false; H.m.root.visible = false; H.light.intensity = 0; H.cone.visible = false; }
+  }
+  Object.entries({ ru: { heliCome: '🚁 Полицейский вертолёт! Спрячься в тоннель' }, en: { heliCome: '🚁 Police helicopter! Hide in a tunnel' },
+    uk: { heliCome: '🚁 Поліцейський гелікоптер! Сховайся в тунель' }, de: { heliCome: '🚁 Polizeihubschrauber! Versteck dich im Tunnel' },
+    fr: { heliCome: '🚁 Hélicoptère de police ! Cache-toi dans un tunnel' }, es: { heliCome: '🚁 ¡Helicóptero de policía! Escóndete en un túnel' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   function updatePolice(dt, time) {
     chase.cool -= dt; chase.hitCd = (chase.hitCd || 0) - dt;
     for (const tr of tracers) if (tr.life > 0) { tr.life -= dt; if (tr.life <= 0) tr.m.visible = false; }
@@ -6366,7 +6398,8 @@ vec3 cwarp( vec3 p ) {
       if (p.m.lights) { p.m.lights[0].emissiveIntensity = flash ? 3 : .2; p.m.lights[1].emissiveIntensity = flash ? .2 : 3; }
     }
     // оторвался: далеко и не видно — звёзды мигают и гаснут
-    if (minD > 1100 && !seen) chase.farT += dt; else chase.farT = Math.max(0, chase.farT - dt * 2);
+    const hidden = inTunnel(car.x, car.y, car.z || 0);   // от вертолёта прячет тоннель
+    if (minD > 1100 && !seen) chase.farT += dt * (COPHELI.on && !hidden ? .5 : 1); else chase.farT = Math.max(0, chase.farT - dt * 2);
     drawStars(chase.farT > .3 && Math.floor(time / 250) % 2);
     if (chase.farT > 3 + wanted * 1.5) {
       const reward = 150 * wanted;
@@ -16730,7 +16763,7 @@ vec3 cwarp( vec3 p ) {
     const subs = dt > .018 ? 2 : 1;                       // когда игра подтормаживает — считаем движение мелкими шагами, чтобы не пролетать сквозь стены
     for (let i = 0; i < subs; i++) update(dt / subs);
     if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
-    if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateBoard(dt); window.__tankTick(dt); updateFriends(dt); updateWeapons(dt); updateOuter(dt); updateIsles(dt); updateAirTraffic(dt); }
+    if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); updateCopHeli(dt); collideVehicles(); updateBoard(dt); window.__tankTick(dt); updateFriends(dt); updateWeapons(dt); updateOuter(dt); updateIsles(dt); updateAirTraffic(dt); }
     netUpdate(dt, t);
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
