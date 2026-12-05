@@ -5314,6 +5314,7 @@ vec3 cwarp( vec3 p ) {
     car.air = false; car.z = gh; car.vz = 0;
     const ok = Math.abs(trick.pitch - trick.pitchT) < .55 && Math.abs(trick.roll - trick.rollT) < .55;
     const flips = Math.round(Math.abs(trick.pitchT) / TAU), rolls = Math.round(Math.abs(trick.rollT) / TAU);
+    if (window.__usjAct) window.__usjEnd(ok);
     if (ok) {
       let reward = 0; const names = [];
       const inPark = inSkatePark(car.x, car.y);
@@ -5561,6 +5562,7 @@ vec3 cwarp( vec3 p ) {
           car.vx += r.ux * (r.boost - along); car.vy += r.uy * (r.boost - along); along = r.boost;
         }
         launch(along > 40 ? Math.min(r.vzCap || 1e9, Math.max(r.minVz || 95, along * (r.curve ? .8 : .5))) : 0);   // с изогнутой рампы — высоко вверх и вперёд
+        if (r.usj !== undefined && along > 300) window.__usjStart?.(r);
       } else if (g < car.z - 8) {                   // съехал с края моста / крыши / в дырку
         car.ramp = null; launch(Math.max(0, car.climb || 0));
       } else { car.z = g; car.ramp = null; }
@@ -13305,6 +13307,7 @@ vec3 cwarp( vec3 p ) {
     const sh = shake * shakeK;
     camera.position.set(camPos.x + (Math.random() - .5) * sh, camPos.y + (Math.random() - .5) * sh, camPos.z + (Math.random() - .5) * sh);
     camera.lookAt(camLook);
+    if (!snap && !car.onFoot && window.__usjCam?.(dt)) {}   // кинокамера на уникальном трюке
     const asp = camera.aspect, fov = 60 + speed * .03 + (asp < 1.2 ? (1.2 - asp) * 30 : 0);   // в портрете — шире обзор
     if (Math.abs(camera.fov - fov) > .05) { camera.fov = fov; camera.updateProjectionMatrix(); }
     const snapT = 16, fx = Math.round((car.x + cx * 160) / snapT) * snapT, fz = Math.round((car.y + cy * 160) / snapT) * snapT;
@@ -14786,7 +14789,7 @@ vec3 cwarp( vec3 p ) {
     window.__worldLabels = (g, s, mapLabelFn) => {
       for (const D of DISTRICTS) mapLabelFn(g, s, D.ico + ' ' + D.name, D.x, D.y, 15, D.wl === 2 ? '#fff8e1' : D.wl ? '#e8f5d0' : '#ffccbc');
       mapLabelFn(g, s, '🏙 НОВЫЙ ГОРОД', NCC[0] - 15000, NCC[1] - 36000, 28, '#ffffff');
-      { const S = window.__ncSights || {}; if (S.dt) { const D = S.dt; mapLabelFn(g, s, '🏙 Башня «Глобал» (лобби, лифт)', D.blocks[0][0], D.blocks[0][1], 12, '#fff59d'); mapLabelFn(g, s, '🅿️ Тауэр-гараж', D.blocks[1][0], D.blocks[1][1], 12, '#fff59d'); mapLabelFn(g, s, '🌉 Башни-близнецы', D.blocks[3][0], D.blocks[3][1], 12, '#fff59d'); mapLabelFn(g, s, '🛣 Хайвей', D.ring[0], D.ring[2] - 300, 12, '#a5d6a7'); if (D.fwy) mapLabelFn(g, s, '🛣 Фривей', (D.fwy.x0 + D.fwy.x1) / 2, D.fwy.y - 400, 12, '#a5d6a7'); if (D.tunMid) mapLabelFn(g, s, '🚇 Тоннель под холмами', D.tunMid[0], D.tunMid[1] - 400, 12, '#a5d6a7'); }
+      { const S = window.__ncSights || {}; if (S.dt) { const D = S.dt; mapLabelFn(g, s, '🏙 Башня «Глобал» (лобби, лифт)', D.blocks[0][0], D.blocks[0][1], 12, '#fff59d'); mapLabelFn(g, s, '🅿️ Тауэр-гараж', D.blocks[1][0], D.blocks[1][1], 12, '#fff59d'); mapLabelFn(g, s, '🌉 Башни-близнецы', D.blocks[3][0], D.blocks[3][1], 12, '#fff59d'); mapLabelFn(g, s, '🛣 Хайвей', D.ring[0], D.ring[2] - 300, 12, '#a5d6a7'); if (D.fwy) mapLabelFn(g, s, '🛣 Фривей', (D.fwy.x0 + D.fwy.x1) / 2, D.fwy.y - 400, 12, '#a5d6a7'); if (D.tunMid) mapLabelFn(g, s, '🚇 Тоннель под холмами', D.tunMid[0], D.tunMid[1] - 400, 12, '#a5d6a7'); if (D.usj) { const dn = save.usj || []; for (const U of D.usj) mapLabelFn(g, s, dn.includes(U.id) ? '✅' : '🎬', U.x, U.y, 12, '#ffd54f'); } }
         if (S.ski) mapLabelFn(g, s, '⛷ Трамплин на холме', S.ski[0], S.ski[1], 12, '#ffd54f'); if (S.park) mapLabelFn(g, s, '🅿️ Паркинг-спираль', S.park.x, S.park.y, 12, '#ffd54f'); if (S.sky) mapLabelFn(g, s, '🏢 Небоскрёб с лифтом', S.sky.x, S.sky.y, 12, '#ffd54f'); if (S.bridge) mapLabelFn(g, s, '🌉 Мост над бухтой', (S.bridge.x0 + S.bridge.x1) / 2, S.bridge.y - 500, 12, '#ffd54f'); if (S.fun) mapLabelFn(g, s, '🤸 Парк экстрима', S.fun[0], S.fun[1], 14, '#ffd54f'); if (S.sign) mapLabelFn(g, s, '🪧 Надпись на холмах', S.sign[0], S.sign[1], 12, '#fff59d'); if (S.wheel) mapLabelFn(g, s, '🎡 Колесо обозрения', S.wheel.x, S.wheel.yy + 500, 12, '#fff59d'); if (S.port) mapLabelFn(g, s, '🏗 Порт', S.port[0], S.port[1], 12, '#fff59d'); }
       if (false && !CENT) { CENT = new Map(); for (let j = 0; j < WM.NY; j++) for (let i = 0; i < WM.NX; i++) { const id = WMGRID[j * WM.NX + i]; if (!id) continue; const q = CENT.get(id) || [0, 0, 0]; q[0] += i; q[1] += j; q[2]++; CENT.set(id, q); } }
       if (CENT) for (const [id, q] of CENT) { if (q[2] < 30) continue; const nm = WM.names[id - 1], ru = RU_NAMES[nm]; mapLabelFn(g, s, ru || nm, GX0 + (q[0] / q[2] + .5) * WM.RES * WMDEG, GY0 + (q[1] / q[2] + .5) * WM.RES * WMDEG, ru ? 15 : 11, ru ? '#fff8e1' : 'rgba(255,255,255,.75)'); }
@@ -15071,6 +15074,46 @@ vec3 cwarp( vec3 p ) {
         const sgc = document.createElement('canvas'); sgc.width = 512; sgc.height = 128; const q = sgc.getContext('2d'); q.fillStyle = '#1b5e20'; q.fillRect(0, 0, 512, 128); q.strokeStyle = '#fff'; q.lineWidth = 6; q.strokeRect(6, 6, 500, 116); q.fillStyle = '#fff'; q.font = 'bold 52px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('⬆ ХАЙВЕЙ  •  ДАУНТАУН', 256, 66);
         const st = new THREE.CanvasTexture(sgc); st.colorSpace = THREE.SRGBColorSpace;
         for (const [sx, sy, ns] of [[X0 - 1100, Y0], [X1 + FL + 1100, Y1], ...D.fwy.exits.map(([ex, ey]) => [ex, ey + Math.sign(ey - Y1) * 200, 1])]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(260, 64), new THREE.MeshBasicMaterial({ map: st, })); sg.position.set(sx, terrainH(sx, sy) + 150, sy); sg.rotation.y = ns ? 0 : Math.PI / 2; scene.add(sg); { const sb = sg.clone(); sb.rotation.y += Math.PI; scene.add(sb); } for (const o of [-140, 140]) { const px = ns ? sx + o : sx, py = ns ? sy : sy + o; box(px, py, terrainH(px, py), 8, 182, 8, '#78909c'); } }
+        // УНИКАЛЬНЫЕ ТРЮКИ: большие трамплины на поперечных улицах — прыжок через фривей (замедление, кинокамера, награда)
+        { const USJ = [], H = 38, L = 110, LIP = 460, VZ = 280, VB = 640;
+          const tex = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 256; const q = c.getContext('2d'); q.fillStyle = '#ffd600'; q.fillRect(0, 0, 128, 256); q.fillStyle = '#212121'; for (let i = -4; i < 12; i++) { q.beginPath(); q.moveTo(0, i * 32); q.lineTo(128, i * 32 + 64); q.lineTo(128, i * 32 + 80); q.lineTo(0, i * 32 + 16); q.fill(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+          const topM = new THREE.MeshStandardMaterial({ map: tex, roughness: .6 }), sideM = M3('#5d4037', { roughness: .9 });
+          let n = 0;
+          for (let k = 1; k * 1440 < FL - 300; k++) { if (EX[k]) continue;
+            const s = n % 2 ? 1 : -1, x = X1 + k * 1440, lipY = Y1 + s * LIP, cy = lipY + s * L / 2, base = terrainH(x, cy + s * L / 2);
+            // проверяем, что траектория проходит над фривеем
+            let okT = true; for (let tt = 0; tt < 2.4; tt += .02) { const yy = lipY - s * VB * tt, zz = base + H + VZ * tt - 165 * tt * tt; if (Math.abs(yy - Y1) < 160 && zz < hAt(x, Y1) + 34) okT = false; if (zz < terrainH(x, yy) - 1 && Math.abs(yy - Y1) > 160) break; }
+            if (!okT) continue;
+            const r = { kick: true, custom: true, usj: n, base, cx: x, cy, d: Math.atan2(-s, 0), ux: 0, uy: -s, L, H, Wd: 150, vzCap: VZ, minVz: VZ, boost: VB };
+            RAMPS.push(r);
+            const grp = new THREE.Group(); grp.position.set(x, base, cy); grp.rotation.y = -r.d;
+            const geo = new THREE.ExtrudeGeometry(new THREE.Shape([[-L / 2, -6], [L / 2, -6], [L / 2, H], [-L / 2, 0]].map(([a, b]) => new THREE.Vector2(a, b))), { depth: r.Wd, bevelEnabled: false }); geo.translate(0, 0, -r.Wd / 2);
+            const sm = new THREE.Mesh(geo, sideM); sm.castShadow = sm.receiveShadow = true; grp.add(sm);
+            const tp = new THREE.Mesh(new THREE.PlaneGeometry(Math.hypot(L, H), r.Wd), topM); tp.rotation.order = 'YXZ'; tp.rotation.set(-Math.PI / 2, 0, 0);
+            const tg = new THREE.Group(); tg.position.set(0, H / 2 + .3, 0); tg.rotation.z = Math.atan2(H, L); tg.add(tp); grp.add(tg);
+            for (const sz of [-1, 1]) { const f = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 70, 6), M3('#eceff1')); f.position.set(L / 2 - 4, H + 35, sz * (r.Wd / 2 + 6)); grp.add(f);
+              const fl = new THREE.Mesh(new THREE.PlaneGeometry(30, 18), new THREE.MeshStandardMaterial({ color: '#ff3d00', emissive: '#ff3d00', emissiveIntensity: .4, side: THREE.DoubleSide })); fl.position.set(L / 2 - 4 + 15, H + 60, sz * (r.Wd / 2 + 6)); grp.add(fl); }
+            scene.add(grp);
+            USJ.push({ id: n, x, y: cy, s, r }); n++; }
+          D.usj = USJ;
+          let act = null;
+          window.__usjSlow = 1;
+          window.__usjStart = r => { const U = USJ[r.usj]; if (!U) return;
+            act = { U, y0: car.y, t: 0, cam: [U.x + 210, Y1, hAt(U.x, Y1) + 45] };
+            window.__usjAct = act; showMsg('🎬 <b>УНИКАЛЬНЫЙ ТРЮК!</b>', 1400); };
+          window.__usjEnd = ok => { const a = act; act = null; window.__usjAct = null; window.__usjSlow = 1; if (!a) return;
+            const crossed = Math.sign(car.y - Y1) === -a.U.s && Math.abs(car.y - Y1) > 170 && car.z < hAt(car.x, Y1) - 40;
+            if (!ok || !crossed) { showMsg('❌ Трюк не засчитан', 1800); return; }
+            save.usj = save.usj || []; const first = !save.usj.includes(a.U.id); if (first) save.usj.push(a.U.id);
+            const reward = first ? 5000 : 500; save.money += reward; persist();
+            popMoney(`УНИКАЛЬНЫЙ ТРЮК ${save.usj.length}/${USJ.length}! +${reward} €`, '#ffd54f'); shake = 4;
+            if (first && save.usj.length === USJ.length) setTimeout(() => { save.money += 50000; persist(); showMsg('🏆 Все уникальные трюки! +50 000 €', 4000); }, 1500); };
+          window.__usjCam = dt => { const a = act; if (!a) return false;
+            a.t += dt; if (!car.air || a.t > 4) { window.__usjEnd(false); return false; }
+            const vz = car.vz || 0; window.__usjSlow = a.t < .15 ? 1 - a.t / .15 * .65 : vz < -150 ? Math.min(1, .35 + (-vz - 150) / 300) : .35;
+            const cy = a.cam[1] + (car.y - a.cam[1]) * .45; camera.position.set(a.cam[0], a.cam[2], cy); camera.lookAt(car.x, car.z + 6, car.y); return true; };
+          window.__usjInfo = () => ({ done: (save.usj || []).length, total: USJ.length });
+        }
         extra.push([X1, (Y0 + Y1) / 2, hAt(X1, (Y0 + Y1) / 2) + 14]); D.ringMid = [(X0 + X1) / 2, Y0, hAt((X0 + X1) / 2, Y0)]; }
       // ТОННЕЛЬ: улица уходит под землю и идёт под перекрёстками; сверху — плиты, по ним можно проехать
       { const T = D.tun, y = T.y, x0 = T.x0, x1 = T.x1, R = T.ramp;
@@ -16245,7 +16288,7 @@ vec3 cwarp( vec3 p ) {
 
   let last = performance.now();
   function loop(t) {
-    const dt = Math.min(.033, (t - last) / 1000);
+    const dt = Math.min(.033, (t - last) / 1000) * (window.__usjSlow || 1);   // уникальный трюк — замедление
     last = t;
     const subs = dt > .018 ? 2 : 1;                       // когда игра подтормаживает — считаем движение мелкими шагами, чтобы не пролетать сквозь стены
     for (let i = 0; i < subs; i++) update(dt / subs);
