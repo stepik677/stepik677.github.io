@@ -3070,6 +3070,21 @@ vec3 cwarp( vec3 p ) {
   const secGroup = new THREE.Group(); secGroup.position.set(SEC_DX, SEC_H, SEC_DY); scene.add(secGroup);
   for (const o of tall) meshTall(o);
   const CHI_TILE = { glass: [18, 16], grid: [16, 16], stone: [18, 17], brick: [15, 16], dark: [11, 16], mies: [10, 16] };
+  const storeTexC = {};
+  function storeTex(vk, mask) {                                 // витрина: рамы, большие стёкла, вывеска; mask — что светится ночью
+    const key = vk + (mask ? 'm' : ''); if (storeTexC[key]) return storeTexC[key];
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d'), sign = ['#7a1f1f', '#1f3f6e', '#2d4a2b', '#3a3a3a', '#6b4a1e'][vk];
+    g.fillStyle = mask ? '#000' : '#2e3236'; g.fillRect(0, 0, 128, 64);
+    if (!mask) { g.fillStyle = sign; g.fillRect(0, 0, 128, 12); g.fillStyle = 'rgba(255,255,255,.55)'; for (let x = 10; x < 120; x += 9) g.fillRect(x, 4, 5, 4); }
+    for (const x0 of [4, 68]) {
+      if (mask) { g.fillStyle = '#ffffff'; g.fillRect(x0 + 2, 16, 52, 44); continue; }
+      const gr = g.createLinearGradient(0, 14, 0, 62); gr.addColorStop(0, '#5d7385'); gr.addColorStop(1, '#1f2a33'); g.fillStyle = gr; g.fillRect(x0 + 2, 16, 52, 44);
+      g.fillStyle = '#2e3236'; g.fillRect(x0 + 27, 16, 2, 44); g.fillRect(x0 + 2, 34, 52, 2);
+      g.fillStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.moveTo(x0 + 8, 16); g.lineTo(x0 + 20, 16); g.lineTo(x0 + 2, 44); g.lineTo(x0 + 2, 30); g.fill();
+    }
+    if (!mask && vk % 2) { g.fillStyle = sign; g.beginPath(); g.moveTo(0, 12); g.lineTo(128, 12); g.lineTo(124, 20); g.lineTo(4, 20); g.fill(); }   // козырёк
+    const t = new THREE.CanvasTexture(c); t.colorSpace = mask ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return storeTexC[key] = t;
+  }
   function buildChi(target, keep) {                            // Чикаго: все здания слиты в несколько сеток (по материалу) — быстро и на телефоне
     const G = new Map();
     const put = (key, mk, arr) => { let e = G.get(key); if (!e) G.set(key, e = { mk, pos: [], nor: [], uv: [] }); e.pos.push(...arr.pos); e.nor.push(...arr.nor); e.uv.push(...arr.uv); };
@@ -3086,6 +3101,13 @@ vec3 cwarp( vec3 p ) {
         m.userData.glow = .6 + ((o.base.charCodeAt(1) * 7 + o.base.charCodeAt(3)) % 10) / 12; nightFacades.push(m); return m; }), side);
       put('r' + o.roof, () => mat('r' + o.roof, () => new THREE.MeshStandardMaterial({ color: o.roof, roughness: .9 })), top);
       geo.dispose(); g2.dispose();
+      if (o.H >= 40) {   // первый этаж: витрины магазинов и лобби (как на улицах Лупа)
+        const sg = new THREE.BoxGeometry(o.w + 1.2, 18, o.h + 1.2); scaleBoxUV(sg, o.w + 1.2, 18, o.h + 1.2, 30, 18); sg.translate(o.x + o.w / 2, 9, o.y + o.h / 2);
+        const s3 = sg.toNonIndexed(), SP = s3.attributes.position.array, SN = s3.attributes.normal.array, SU = s3.attributes.uv.array, band = { pos: [], nor: [], uv: [] };
+        for (const f of [0, 1, 4, 5]) for (let v = f * 6; v < f * 6 + 6; v++) { band.pos.push(SP[v * 3], SP[v * 3 + 1], SP[v * 3 + 2]); band.nor.push(SN[v * 3], SN[v * 3 + 1], SN[v * 3 + 2]); band.uv.push(SU[v * 2], SU[v * 2 + 1]); }
+        const vk = o.lit % 5; put('store' + vk, () => mat('store' + vk, () => { const m = new THREE.MeshStandardMaterial({ map: storeTex(vk, false), roughness: .3, metalness: .3, envMap: scene.userData.env, emissive: '#ffd9a0', emissiveMap: storeTex(vk, true), emissiveIntensity: 0 }); m.userData.glow = 1.1; nightFacades.push(m); return m; }), band);
+        sg.dispose(); s3.dispose();
+      }
       if (o.H > 110 && o.w > 48 && o.h > 48 && !tall.some(q => q.chi && q !== o && q.H > o.H && q.x < o.x + o.w && q.x + q.w > o.x && q.y < o.y + o.h && q.y + q.h > o.y)) {   // техэтаж на крыше
         const pw = o.w * .45, ph = o.h * .45, pH = 10 + (o.lit % 3) * 5, pg = new THREE.BoxGeometry(pw, pH, ph); pg.translate(o.x + o.w / 2 + (o.lit % 5 - 2) * o.w * .05, o.H + pH / 2, o.y + o.h / 2);
         const p3 = pg.toNonIndexed(), A = p3.attributes; const box = { pos: [...A.position.array], nor: [...A.normal.array], uv: [...A.uv.array] };
@@ -9256,6 +9278,18 @@ vec3 cwarp( vec3 p ) {
     for (let s = -PL / 2; s <= PL / 2; s += 80) for (const x of [-40, 40]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 40, 6), new THREE.MeshStandardMaterial({ color: '#5d4037' })); p.position.set(GC + x, -12, cy + s); scene.add(p); }
     for (const x of [-44, 44]) { const r = new THREE.Mesh(new THREE.BoxGeometry(2, 8, PL), new THREE.MeshStandardMaterial({ color: '#efebe9' })); r.position.set(GC + x, 13, cy); scene.add(r); }
   }
+  if (CHI) {   // гавань Монро напротив Лупа: стоящие на якоре парусные яхты
+    const hullG = new THREE.CylinderGeometry(5, 3, 30, 8, 1); hullG.rotateZ(Math.PI / 2); hullG.scale(1, .55, 1); hullG.translate(0, 4.5, 0);
+    const mastG = new THREE.CylinderGeometry(.4, .5, 44, 4).translate(2, 24, 0), cabG = new THREE.BoxGeometry(10, 4, 6).translate(-2, 8, 0);
+    const pts = [], rnd2 = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(9157);
+    for (let i = 0; i < 140 && pts.length < 90; i++) { const x = 300 + rnd2() * 4500, y = SHORE + 160 + rnd2() * 520; if (Math.abs(x - GC) < 200 || pts.some(([a, b]) => Math.hypot(a - x, b - y) < 60)) continue; pts.push([x, y, rnd2() * .5 - .25]); }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+    for (const [g, c] of [[hullG, '#f4f4f2'], [mastG, '#cfd3d6'], [cabG, '#e9e4d8']]) {
+      const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: c, roughness: .5 }), pts.length);
+      pts.forEach(([x, y, a], k) => { q.setFromAxisAngle(Y, a); im.setMatrixAt(k, m4.compose(new THREE.Vector3(x, SEA, y), q, one)); }); im.castShadow = true; scene.add(im);
+    }
+    for (const [x, y] of pts) outerObs.push({ x: x - 15, y: y - 6, w: 30, h: 12, top: SEA + 10, bot: SEA - 4 });
+  }
   // --- особняк Степана Банана: самый большой дом, 2 этажа, пандус наверх, крыша с вертолётной площадкой ---
   const MANSION = (() => {
     const B = MZ.h, F2 = B + 64, RF = B + 128, x0 = MZ.x0, y0 = MZ.y0, W = MZ.x1 - MZ.x0, D = MZ.y1 - MZ.y0, T = 10;
@@ -13885,9 +13919,14 @@ vec3 cwarp( vec3 p ) {
         if (key && z >= 1.7) mapLabel(g, s, t(key), b.x + BS / 2, b.y + BS / 2, Math.min(22, 11 + z * 2), key === 'dLake' ? '#d6f0ff' : key === 'dShops' ? '#ffe0b2' : '#e8f5d0');
         if (!CHI && bi === Math.floor(CCi) && bj === Math.floor(CCi)) { g.globalAlpha = .85; mapLabel(g, s, t('dCenter'), b.x + BS / 2, b.y + BS / 2 - 36 / s, 30, '#fffde7'); g.globalAlpha = 1; }
       }
-      const deck = PLATS[1];
-      mapLabel(g, s, '🌉 ' + t('lgBridge'), deck.cx + 120, deck.cy - ROAD_W * .9, 15, '#ffcdd2');
+      if (!CHI) { const deck = PLATS[1]; mapLabel(g, s, '🌉 ' + t('lgBridge'), deck.cx + 120, deck.cy - ROAD_W * .9, 15, '#ffcdd2'); }   // в Чикаго трюк-моста нет
       for (const [k, x, y] of OUTER_LABELS) mapLabel(g, s, t(k), x, y, k === 'lgOcean' ? 22 : 17, k === 'lgOcean' ? '#bfe3ff' : '#fff8e1');
+      if (CHI) {   // линии надземки «L» (коричнево-серые, как на схемах CTA)
+        const C2 = k => roadPos(k) + ROAD_W / 2; g.strokeStyle = 'rgba(70,60,52,.85)'; g.lineWidth = 46; g.lineCap = 'square';
+        for (const [ax, c, a0, a1] of [['h', C2(5), -420, C2(9)], ['v', C2(4), C2(2), C2(11)], ['v', C2(9), C2(5), C2(11)], ['h', C2(11), C2(4), C2(9)], ['h', C2(2), C2(3), C2(4)], ['v', C2(3), -100, C2(2)]]) {
+          const [x0, y0] = ax === 'h' ? [a0, c] : [c, a0], [x1, y1] = ax === 'h' ? [a1, c] : [c, a1]; g.beginPath(); g.moveTo(WORLD - y0, x0); g.lineTo(WORLD - y1, x1); g.stroke(); }
+        g.lineCap = 'butt';
+      }
       if (CHI && z >= 1.4) for (const [n2, x0, y0] of CHI_LM) mapLabel(g, s, n2, WORLD - y0, x0, Math.min(17, 9 + z * 1.6), '#fff3c4');   // Чикаго: достопримечательности
       window.__worldLabels?.(g, s, mapLabel);
       for (const pv of parkedVeh) mapLabel(g, s, pv.zone ? (pv.spec.kind === 'heli' ? '🚁' : '✈️') : '🚗', pv.x, pv.y, 14);
@@ -14040,7 +14079,7 @@ vec3 cwarp( vec3 p ) {
   ];
   function renderLegend() {
     document.getElementById('legend').innerHTML = '<h4>' + t('lgTitle') + '</h4>' +
-      LEGEND.map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
+      LEGEND.filter(([k]) => !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
   }
   renderLegend(); langHooks.push(renderLegend);
   function drawBigMap(time) {
