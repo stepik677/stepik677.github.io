@@ -2842,6 +2842,7 @@ vec3 cwarp( vec3 p ) {
   }
   function placeNightLights() {
     const cp = camera.position;
+    if (NIGHT.redM) NIGHT.redM.visible = NIGHT.k > .3 && performance.now() % 1800 < 1000;   // мигалки на небоскрёбах
     stars.position.copy(cp); moon.position.set(cp.x + 1500, cp.y + 1900, cp.z + 1700);
     if (headSpot.intensity > 0) {
       const vx = car.onFoot ? vstate : car, ca = Math.cos(vx.angle), sa = Math.sin(vx.angle);
@@ -13929,6 +13930,13 @@ vec3 cwarp( vec3 p ) {
           addOb(U, { x: x - w / 2, y: y - d / 2, w, h: d, top: gz + podium, bot: gz - 30 });
           addOb(U, { x: x - w1 * .39, y: y - d1 * .39, w: w1 * .78, h: d1 * .78, top: gz + h, bot: gz + h1 - 10 });
         }
+        {   // красные огни на крышах небоскрёбов: ночью мигают, как в настоящем мегаполисе
+          if (!NIGHT.redM) { NIGHT.redM = new THREE.MeshBasicMaterial({ color: '#ff2a1a', fog: false }); NIGHT.redM.visible = false; NIGHT.redG = new THREE.BoxGeometry(9, 9, 9); }
+          const pts = []; for (const [x, y, w, d, h, kind] of sky) { const gz = terrainH(x, y) - 4, w1 = w * .82 * .5, d1 = d * .82 * .5;
+            for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) pts.push([x + sx * w1 / 2, gz + h + 20, y + sy * d1 / 2]);
+            if (kind % 2 === 0) pts.push([x, gz + h + 18 + 60 + (h % 50) + 2, y]); }
+          if (pts.length) { const im = new THREE.InstancedMesh(NIGHT.redG, NIGHT.redM, pts.length), m4 = new THREE.Matrix4(); pts.forEach((q, i) => { m4.makeTranslation(q[0], q[1], q[2]); im.setMatrixAt(i, m4); }); im.computeBoundingSphere(); grp.add(im); U.meshes.push(im); }
+        }
         by.forEach((A, k) => { if (!A.pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(A.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(A.nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(A.uv, 2));
           const m = new THREE.Mesh(g, SKYM[k]); m.castShadow = m.receiveShadow = true; grp.add(m); U.meshes.push(m); });
       }
@@ -15010,7 +15018,10 @@ vec3 cwarp( vec3 p ) {
         q.fillStyle = 'rgba(220,230,240,.55)'; for (let r = 0; r <= 16; r++) q.fillRect(0, r * 16, 128, 1.5); for (let k = 0; k <= 4; k++) q.fillRect(k * 32, 0, 1.5, 256);
         const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
       const GLASS = [['#2b5876', '#ffe8a3'], ['#37474f', '#fff3c4'], ['#1b4f72', '#cfe8ff'], ['#4e5d6c', '#ffe0b2']].map(([b, l]) => { const t = glassTex(b, l); return M3('#ffffff', { map: t, roughness: .12, metalness: .55, envMap: scene.userData.env || null, envMapIntensity: 1, emissive: '#ffe8b0', emissiveMap: t, emissiveIntensity: .06 }); });
-      const tower = (x, y, g0, w, d, h0, h1, mat, rep = 1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h1 - h0, d), mat.clone()); m.material.map = mat.map.clone(); m.material.map.needsUpdate = true; m.material.map.repeat.set(Math.max(1, Math.round(w / 90)) * rep, Math.max(1, Math.round((h1 - h0) / 90))); m.material.emissiveMap = m.material.map; m.position.set(x, g0 + (h0 + h1) / 2, y); m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
+      const tower = (x, y, g0, w, d, h0, h1, mat, rep = 1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h1 - h0, d), mat.clone()); m.material.map = mat.map.clone(); m.material.map.needsUpdate = true; m.material.map.repeat.set(Math.max(1, Math.round(w / 90)) * rep, Math.max(1, Math.round((h1 - h0) / 90))); m.material.emissiveMap = m.material.map; m.position.set(x, g0 + (h0 + h1) / 2, y); m.castShadow = m.receiveShadow = true; scene.add(m);
+        if (h1 > 300) { if (!NIGHT.redM) { NIGHT.redM = new THREE.MeshBasicMaterial({ color: '#ff2a1a', fog: false }); NIGHT.redM.visible = false; NIGHT.redG = new THREE.BoxGeometry(9, 9, 9); }   // красные огни по углам крыши
+          for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const L = new THREE.Mesh(NIGHT.redG, NIGHT.redM); L.position.set(x + sx * (w / 2 - 3), g0 + h1 + 3, y + sy * (d / 2 - 3)); scene.add(L); } }
+        return m; };
       const solid = (x, y, w, d, top, bot) => outerObs.push({ x: x - w / 2, y: y - d / 2, w, h: d, top, bot, tall: true });
       const box = (x, y, z, w, h, d, col, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof col === 'string' ? M3(col, o) : col); m.position.set(x, z + h / 2, y); m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
       const flat = (x, y, w, d, h, col, th = 4) => { box(x, y, h - th, w, th, d, col); PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: w, Wd: d, h0: h, h1: h, bot: h - th - 2 }); };
