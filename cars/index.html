@@ -14834,13 +14834,17 @@ vec3 cwarp( vec3 p ) {
       // ТОННЕЛЬ: улица уходит под землю и идёт под перекрёстками; сверху — плиты, по ним можно проехать
       { const T = D.tun, y = T.y, x0 = T.x0, x1 = T.x1, R = T.ramp;
         const lightM = M3('#fff8e1', { emissive: '#fff3c4', emissiveIntensity: 1.8 }), wallM = M3('#b0a99f'), roofM = M3('#8d8d8d');
-        for (let x = x0 + R; x < x1 - R; x += 480) {
-          const xe = Math.min(x + 480, x1 - R), cx = (x + xe) / 2, L = xe - x, gTop = ncOrig(cx, y), fl = terrainH(cx, y);
-          PLATS.push({ cx, cy: y, ux: 1, uy: 0, L, Wd: 310, h0: gTop, h1: gTop, bot: gTop - 8 });
-          box(cx, y, gTop - 8, L, 8, 310, roofM);                                                 // крыша-плита
-          for (const sz of [-1, 1]) box(cx, y + sz * 140, fl - 2, L, gTop - fl + 2, 12, wallM);   // стены тоннеля
-          for (let k = x; k < xe; k += 120) for (const sz of [-1, 1]) box(k, y + sz * 60, gTop - 11, 60, 2, 8, lightM);   // лампы
+        const RF = [], WL = [], LP = [], SL = 160;                                              // крыша идёт по склону короткими кусками — на холмах не цепляет машину
+        for (let x = x0 + R; x < x1 - R - 1; x += SL) {
+          const xe = Math.min(x + SL, x1 - R), L = xe - x, cx = (x + xe) / 2, ha = ncOrig(x, y), hb = ncOrig(xe, y), fl = Math.min(terrainH(x, y), terrainH(xe, y));
+          PLATS.push({ cx, cy: y, ux: 1, uy: 0, L, Wd: 310, h0: ha, h1: hb, bot: Math.min(ha, hb) - 8 });
+          RF.push([cx, (ha + hb) / 2 - 4, y, Math.hypot(L, hb - ha) + 3, 8, 310, Math.atan2(hb - ha, L)]);   // крыша-плита
+          for (const sz of [-1, 1]) WL.push([cx, (fl - 2 + Math.max(ha, hb)) / 2, y + sz * 140, L + 2, Math.max(ha, hb) - fl + 2, 12, 0]);   // стены тоннеля
+          for (let k = x; k < xe - 1; k += 80) for (const sz of [-1, 1]) LP.push([k, ncOrig(k, y) - 10, y + sz * 60, 50, 2, 8, 0]);   // лампы
         }
+        const merged = (L, mat) => { const pos = [], nor = []; for (const [x, z, yy, w, h, dd, a] of L) { const g = new THREE.BoxGeometry(w, h, dd).toNonIndexed(); g.rotateZ(a); g.translate(x, z, yy); pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); g.dispose(); }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; scene.add(m); };
+        merged(RF, roofM); merged(WL, wallM); merged(LP, lightM);
         for (const ex of [x0 + R, x1 - R]) { const gTop = ncOrig(ex, y); box(ex, y, gTop - 30, 10, 30, 310, '#455a64'); const c = document.createElement('canvas'); c.width = 512; c.height = 64; const q = c.getContext('2d'); q.fillStyle = '#263238'; q.fillRect(0, 0, 512, 64); q.fillStyle = '#ffd54f'; q.font = 'bold 40px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('ТОННЕЛЬ ДАУНТАУН', 256, 34); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const sg = new THREE.Mesh(new THREE.PlaneGeometry(290, 40), new THREE.MeshBasicMaterial({ map: tx, })); sg.position.set(ex + (ex < (x0 + x1) / 2 ? -6 : 6), gTop - 15, y); sg.rotation.y = Math.PI / 2; scene.add(sg); { const sb = sg.clone(); sb.rotation.y += Math.PI; scene.add(sb); } }
         extra.push([(x0 + x1) / 2, y, terrainH((x0 + x1) / 2, y) + 14]); D.tunMid = [(x0 + x1) / 2, y]; }
       NC_SIGHTS.dt = D; NC_SIGHTS.extraStars = extra;
