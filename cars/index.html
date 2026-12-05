@@ -14774,6 +14774,8 @@ vec3 cwarp( vec3 p ) {
         return { sp, m: c.m, angle: c.ang, police: c.police };
       };
       // машины на улицах: богатые страны — дорогие, бедные — дешёвые; ездят только рядом с тобой
+      const UMB_G = new THREE.LatheGeometry([[0, 15], [.6, 15], [.6, 30.6], [13, 30], [12.4, 30.8], [8, 34], [0, 35.5]].map(([x, y]) => new THREE.Vector2(x, y)), 8);   // зонтик: ручка и купол одной сеткой
+      const UMB_M = ['#c62828', '#1565c0', '#212121', '#f9a825', '#6a1b9a', '#2e7d32'].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .6, side: THREE.DoubleSide }));
       const NEAR_RAMPS = [];                                         // трамплины на улицах рядом — машины их объезжают
       window.__urbanTraffic = dt => {
         wtFrame(dt);
@@ -14792,7 +14794,8 @@ vec3 cwarp( vec3 p ) {
               const l = lines[(k * 7) % lines.length], m0 = l.P[l.P.length >> 1], id = wmCountry(m0[0], m0[1]), nm = id ? WM.names[id - 1] : '', reg = wmRegion(nm, wmLon(m0[0]), wmLat(m0[1])), cold = WM_SNOWY.has(nm);
               const shirt = cold ? pk(Math.random, ['#263238', '#4e342e', '#1a237e', '#b71c1c', '#004d40']) : reg === 'arab' ? pk(Math.random, ['#fafafa', '#f5f5f5', '#212121']) : reg === 'africa' || reg === 'latam' || reg === 'india' ? pk(Math.random, ['#fdd835', '#e53935', '#43a047', '#fb8c00', '#8e24aa', '#00acc1']) : pk(Math.random, ['#1e88e5', '#e53935', '#43a047', '#fafafa', '#424242', '#ff7043']);
               const p = mkPerson(shirt, m0[0], m0[1], m0[2]); if (cold) { p.root.scale.set(1.15, 1, 1.25); hat(p, pk(Math.random, ['#e53935', '#fafafa', '#1565c0'])); }
-              U.grp.add(p.root); U.walk.push({ p, l, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, side: Math.random() < .5 ? 1 : -1, ph: Math.random() * 6 });
+              const um = new THREE.Mesh(UMB_G, UMB_M[k % UMB_M.length]); um.visible = false; um.position.x = 2.5; p.root.add(um);
+              U.grp.add(p.root); U.walk.push({ p, l, s: Math.random() * (l.P.length - 1), dir: Math.random() < .5 ? 1 : -1, side: Math.random() < .5 ? 1 : -1, ph: Math.random() * 6, um });
             }
           }
           if (!U.extraCars) {                                         // выставка: лучшие машины на подиумах; трасса: болиды-соперники
@@ -14823,7 +14826,9 @@ vec3 cwarp( vec3 p ) {
             c.m.root.position.set(x - Math.sin(ang) * lane * -1, h + 1.4, y + Math.cos(ang) * lane * -1); c.m.root.rotation.y = -ang;
             if (Math.hypot(car.x - x, car.y - y) < 34 && !car.onFoot) { c.v *= .9; }   // рядом с тобой притормаживают
           }
+          const rainy = WEATHER.k > .3;
           for (const w of U.walk || []) {
+            if (w.um && w.um.visible !== (rainy && !(w.down > 0))) w.um.visible = rainy && !(w.down > 0);   // в дождь — зонтик
             if (w.down > 0) {                                        // сбитый пешеход лежит, потом встаёт и уходит
               w.down -= dt; w.p.root.rotation.z = Math.min(Math.PI / 2, w.p.root.rotation.z + dt * 9);
               if (w.down <= 0) w.p.root.rotation.z = 0; continue;
