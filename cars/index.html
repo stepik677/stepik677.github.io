@@ -3657,59 +3657,135 @@ vec3 cwarp( vec3 p ) {
     add(new THREE.SphereGeometry(2.9, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), helmet, sh[0] + 1.5, sh[1] + 3.6, 0, driver);
     return { root, tg, body, wheels, pivots, tailMat, r, driver, paint };
   }
-  function buildMoto(spec) {
+  function buildMoto(spec) {                                             // мотоцикл по настоящим пропорциям (размеры в метрах, U — единиц на метр)
     if (spec.bicycle) return buildBicycle(spec);
     const root = new THREE.Group();
     const tg = new THREE.Group(); tg.position.y = 10; root.add(tg);
     const inner = new THREE.Group(); inner.position.y = -10; tg.add(inner);
     const body = new THREE.Group(); inner.add(body);
-    const env = scene.userData.env;
-    const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: .45, roughness: .32, clearcoat: 1, clearcoatRoughness: .06, envMap: env, envMapIntensity: 1 });
-    const dark = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: .8 });
-    const engine = new THREE.MeshStandardMaterial({ color: '#4a4f55', metalness: .6, roughness: .4, envMap: env, envMapIntensity: .4 });
-    const chrome = new THREE.MeshStandardMaterial({ color: '#c9ccd0', metalness: .7, roughness: .25, envMap: env, envMapIntensity: .6 });
-    const suit = new THREE.MeshStandardMaterial({ color: spec.suit, roughness: .8 });
-    const helmet = new THREE.MeshStandardMaterial({ color: spec.helmet, metalness: .3, roughness: .25, envMap: env, envMapIntensity: .5 });
-    const visor = new THREE.MeshStandardMaterial({ color: '#0f1922', metalness: .6, roughness: .1, envMap: env });
-    const add = (geo, m, x, y, z, parent = body, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.z = rz; o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
-    const r = spec.wheelR, wx = spec.wheelX, lean = spec.lean;
-    // мотоцикл
-    add(new THREE.BoxGeometry(13, 8, 7), engine, -1, r + 3, 0);                          // мотор
-    add(new THREE.BoxGeometry(13, 6, 9), paint, 3, r + 9, 0);                            // бак
-    add(new THREE.BoxGeometry(13, 2.5, 7.5), dark, -8, r + 9.5, 0);                      // сиденье
-    add(new THREE.BoxGeometry(10, 3, 6), paint, -15, r + 10, 0, body, .15);              // хвост
-    for (const z of [-3, 3]) add(new THREE.BoxGeometry(1.6, 15, 1.6), chrome, wx - 3, r + 6, z, body, .35); // вилка
-    add(new THREE.BoxGeometry(2, 1.5, 17), dark, 8, r + 15, 0);                          // руль
-    if (spec.fairing) add(new THREE.BoxGeometry(11, 9, 9.5), paint, 11, r + 10, 0, body, -.5);
-    else add(new THREE.BoxGeometry(3, 9, 10), paint, 11, r + 8, 0, body, -.2);           // щиток мопеда
-    add(new THREE.BoxGeometry(5, 3, 3), paint, wx, r + 4, 0);                            // крыло переднего колеса
+    const env = scene.userData.env, SP = !!spec.fairing;
+    const r = spec.wheelR, wx = spec.wheelX, lean = spec.lean, U = wx / .71, R = r / U;
+    const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: .45, roughness: .28, clearcoat: 1, clearcoatRoughness: .05, envMap: env, envMapIntensity: 1 });
+    const dark = new THREE.MeshStandardMaterial({ color: '#17181a', roughness: .7 });
+    const tire = new THREE.MeshStandardMaterial({ color: '#131313', roughness: .92 });
+    const engine = new THREE.MeshStandardMaterial({ color: '#3d4247', metalness: .7, roughness: .38, envMap: env, envMapIntensity: .5 });
+    const chrome = new THREE.MeshStandardMaterial({ color: '#d4d7db', metalness: .95, roughness: .14, envMap: env, envMapIntensity: 1 });
+    const alu = new THREE.MeshStandardMaterial({ color: '#aab1b9', metalness: .85, roughness: .32, envMap: env, envMapIntensity: .8 });
+    const gold = new THREE.MeshStandardMaterial({ color: '#c99a2e', metalness: .85, roughness: .28, envMap: env, envMapIntensity: .8 });
+    const ti = new THREE.MeshStandardMaterial({ color: '#8d969f', metalness: .92, roughness: .24, envMap: env, envMapIntensity: .9 });
+    const carbon = new THREE.MeshStandardMaterial({ color: '#202124', metalness: .35, roughness: .35, envMap: env, envMapIntensity: .5 });
+    const screen = new THREE.MeshPhysicalMaterial({ color: '#2a3845', metalness: .2, roughness: .04, transparent: true, opacity: .5, envMap: env, envMapIntensity: 1.2, side: THREE.DoubleSide });
+    const amber = new THREE.MeshStandardMaterial({ color: '#c25a00', emissive: '#5a2400', emissiveIntensity: .4, roughness: .15 });
+    const spring = new THREE.MeshStandardMaterial({ color: SP ? '#e8a400' : '#c9ccd0', metalness: .6, roughness: .3 });
+    const suit = new THREE.MeshStandardMaterial({ color: spec.suit, roughness: .6 });
+    const trim = new THREE.MeshStandardMaterial({ color: spec.helmet, roughness: .5 });
+    const helmet = new THREE.MeshPhysicalMaterial({ color: spec.helmet, metalness: .3, roughness: .2, clearcoat: 1, envMap: env, envMapIntensity: .8 });
+    const visor = new THREE.MeshStandardMaterial({ color: '#0d151c', metalness: .8, roughness: .06, envMap: env, envMapIntensity: 1.3 });
+    const boot = new THREE.MeshStandardMaterial({ color: '#111', roughness: .55 });
     const headMat = new THREE.MeshStandardMaterial({ color: '#fffbe8', emissive: '#fff3c0', emissiveIntensity: 2.2 });
     const tailMat = new THREE.MeshStandardMaterial({ color: '#8a0d0d', emissive: '#ff1a1a', emissiveIntensity: .3 });
-    add(new THREE.BoxGeometry(2, 3.5, 5), headMat, spec.fairing ? 16 : 13, r + 11, 0);
-    add(new THREE.BoxGeometry(1.2, 2, 4), tailMat, -20, r + 10.5, 0);
-    const pipe = new THREE.CylinderGeometry(1.4, 1.6, 15, 8); pipe.rotateZ(Math.PI / 2);
-    add(pipe, chrome, -11, r + 1.5, 5, body, .12);                                       // выхлоп
-    // гонщик
-    add(new THREE.BoxGeometry(11, 5, 9), suit, -6, r + 13.5, 0);                         // таз
-    for (const z of [-5, 5]) add(new THREE.BoxGeometry(4, 10, 3), suit, -1, r + 9, z, body, -.6); // ноги
-    add(new THREE.BoxGeometry(7, 13, 9), suit, -3 + lean * 6, r + 21 - lean * 3, 0, body, -lean); // торс
-    for (const z of [-5.5, 5.5]) add(new THREE.BoxGeometry(12, 2.6, 2.6), suit, 3 + lean * 3, r + 19 - lean * 2, z, body, -.45 + lean * .3); // руки
-    add(new THREE.SphereGeometry(4.8, 16, 12), helmet, 1 + lean * 11, r + 30 - lean * 6, 0);
-    add(new THREE.BoxGeometry(1.2, 2.6, 6.5), visor, 5.4 + lean * 11, r + 30 - lean * 6, 0);
-    // колёса
-    const tireGeo = new THREE.CylinderGeometry(r, r, 3.4, 20); tireGeo.rotateX(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(r * .5, r * .5, 3.6, 12); hubGeo.rotateX(Math.PI / 2);
-    const wheels = [], pivots = [];
-    for (const x of [wx, -wx]) {
-      const pivot = new THREE.Group(); pivot.position.set(x, r, 0); inner.add(pivot);
+    const V = (x, y, z = 0) => new THREE.Vector3(x * U, y * U, z * U);
+    const add = (geo, m, x, y, z, parent = body) => { const o = new THREE.Mesh(geo, m); o.position.set(x * U, y * U, z * U); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
+    const box = (sx, sy, sz, m, x, y, z, parent, rz = 0) => { const o = add(new THREE.BoxGeometry(sx * U, sy * U, sz * U), m, x, y, z, parent); o.rotation.z = rz; return o; };
+    const limb = (a, b, rad, m, parent = body, rad2 = rad, seg = 10) => { const d = new THREE.Vector3().subVectors(b, a), o = new THREE.Mesh(new THREE.CylinderGeometry(rad2 * U, rad * U, d.length(), seg), m);
+      o.position.copy(a).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); o.castShadow = true; parent.add(o); return o; };
+    const ball = (rad, m, p, parent = body, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.SphereGeometry(rad * U, 14, 10), m); o.position.copy(p); o.scale.set(sx, sy, sz); o.castShadow = true; parent.add(o); return o; };
+    const ext = (pts, w, m, z = 0, bev = .04, parent = body) => {                  // боковой профиль детали, выдавленный в ширину, со скруглёнными краями
+      const s = new THREE.Shape(); s.moveTo(pts[0][0] * U, pts[0][1] * U); for (const p of pts.slice(1)) s.lineTo(p[0] * U, p[1] * U);
+      const dep = Math.max(.01, w - bev * 2) * U, g = new THREE.ExtrudeGeometry(s, { depth: dep, bevelEnabled: true, bevelThickness: bev * U, bevelSize: bev * U * .7, bevelSegments: 3, curveSegments: 4 });
+      g.translate(0, 0, -dep / 2 + z * U); g.computeVertexNormals(); const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
+    const arc = (rad, w, a0, a1, m, parent, x = 0, y = 0) => { const g = new THREE.CylinderGeometry(rad * U, rad * U, w * U, 20, 1, true, a0, a1 - a0); g.rotateX(Math.PI / 2); const o = new THREE.Mesh(g, m); o.position.set(x * U, y * U, 0); m.side = THREE.DoubleSide; o.castShadow = true; parent.add(o); return o; };
+    const pivots = [], wheels = [];
+    // ---------- колёса: шина, обод, спицы, тормозные диски ----------
+    for (const front of [true, false]) {
+      const pivot = new THREE.Group(); pivot.position.set(front ? wx : -wx, r, 0); inner.add(pivot);
       const w = new THREE.Group(); pivot.add(w);
-      add(tireGeo, dark, 0, 0, 0, w); add(hubGeo, chrome, 0, 0, 0, w);
-      add(new THREE.BoxGeometry(1.2, r * 1.5, 3.8), chrome, 0, 0, 0, w);
+      const t = SP ? (front ? .058 : spec.fat ? .1 : .085) : .05, rimR = R - t * 1.6;
+      const tr = add(new THREE.TorusGeometry((R - t) * U, t * U, 12, 36), tire, 0, 0, 0, w); tr.scale.z = SP ? 1.25 : 1;
+      add(new THREE.TorusGeometry(rimR * U, .012 * U, 6, 32), SP ? dark : chrome, 0, 0, 0, w);
+      if (SP) add(new THREE.TorusGeometry((rimR - .004) * U, .004 * U, 4, 32), paint, 0, 0, t * .9, w);          // цветная полоска на ободе
+      add(new THREE.CylinderGeometry(.045 * U, .045 * U, .16 * U, 14).rotateX(Math.PI / 2), SP ? dark : chrome, 0, 0, 0, w);
+      if (SP) for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + (k % 2 ? .12 : -.12), s = box(.024, rimR - .03, .02, engine, Math.cos(a) * (rimR / 2 + .02), Math.sin(a) * (rimR / 2 + .02), 0, w); s.rotation.z = a - Math.PI / 2; }   // литые сдвоенные спицы
+      else for (let k = 0; k < 18; k++) { const a = k * Math.PI * 2 / 18, z = (k % 2 ? .035 : -.035); limb(V(0, 0, z), V(Math.cos(a + .2) * rimR, Math.sin(a + .2) * rimR, 0), .0035, chrome, w, .0035, 4); }   // проволочные спицы
+      const disc = new THREE.MeshStandardMaterial({ color: '#b9bdc2', metalness: .8, roughness: .38, envMap: env });
+      for (const z of front ? (SP ? [-.075, .075] : [-.06]) : [-.065]) add(new THREE.CylinderGeometry((front ? .155 : .11) * U, (front ? .155 : .11) * U, .008 * U, 24).rotateX(Math.PI / 2), disc, 0, 0, z, w);
+      if (!front) add(new THREE.CylinderGeometry(.095 * U, .095 * U, .012 * U, 20).rotateX(Math.PI / 2), alu, 0, 0, .075, w);   // звезда цепи
+      for (const z of front ? (SP ? [-.085, .085] : [-.07]) : [-.075]) box(.07, .08, .03, SP ? gold : dark, front ? -.11 : .02, front ? .1 : .1, z, pivot, front ? .5 : 0);   // суппорты
+      if (front) {                                                                 // вилка, крыло, руль поворачиваются вместе с колесом
+        for (const z of [-.095, .095]) { limb(V(0, 0, z), V(-.105, .25, z), .028, SP ? gold : chrome, pivot); limb(V(-.105, .25, z), V(-.245, .58, z), .022, SP ? chrome : chrome, pivot); }
+        box(.07, .035, .25, alu, -.25, .6, 0, pivot, .4);                          // верхняя траверса
+        arc(R + .03, SP ? .12 : .1, Math.PI * (SP ? .62 : .55), Math.PI * (SP ? 1.12 : 1.2), paint, pivot);           // переднее крыло
+        if (SP) for (const s of [-1, 1]) { limb(V(-.27, .565, s * .1), V(-.32, .56, s * .3), .013, dark, pivot); limb(V(-.32, .56, s * .27), V(-.33, .56, s * .36), .021, dark, pivot); limb(V(-.29, .58, s * .26), V(-.21, .6, s * .33), .007, alu, pivot); }   // клипоны, грипсы, рычаги
+        else {
+          for (const s of [-1, 1]) { limb(V(-.25, .62, s * .06), V(-.28, .72, s * .1), .012, chrome, pivot); limb(V(-.28, .72, s * .1), V(-.3, .74, s * .34), .012, chrome, pivot); limb(V(-.3, .74, s * .3), V(-.31, .745, s * .38), .02, dark, pivot);
+            limb(V(-.3, .75, s * .22), V(-.28, .86, s * .26), .006, chrome, pivot); box(.02, .05, .08, chrome, -.28, .88, s * .27, pivot); }   // высокий руль и круглые зеркала
+          const hl = add(new THREE.CylinderGeometry(.085 * U, .075 * U, .09 * U, 20).rotateZ(Math.PI / 2), chrome, -.16, .6, 0, pivot);
+          add(new THREE.CylinderGeometry(.072 * U, .072 * U, .01 * U, 20).rotateZ(Math.PI / 2), headMat, -.11, .6, 0, pivot);   // круглая фара
+          for (const s of [-1, 1]) add(new THREE.SphereGeometry(.022 * U, 8, 6), amber, -.17, .62, s * .13, pivot);
+        }
+      }
       wheels.push(w); pivots.push(pivot);
     }
-    // гонщик — отдельной группой, чтобы он мог слезть с мотоцикла
+    // ---------- маятник, цепь, амортизатор ----------
+    const pv = [-.2, .36], ra = [-.71, R];
+    for (const z of [-.1, .1]) { const a = V(pv[0], pv[1], z), b = V(ra[0], ra[1], z), d = new THREE.Vector3().subVectors(b, a), sw = box(1, .075, .03, SP ? alu : dark, 0, 0, 0); sw.scale.x = d.length() / U; sw.position.copy(a).addScaledVector(d, .5); sw.rotation.z = Math.atan2(d.y, d.x); }
+    { const a = V(-.12, .31, .075), b = V(ra[0], ra[1] + .095, .075), c = V(ra[0], ra[1] - .095, .075), d = V(-.12, .23, .075); limb(a, b, .008, dark); limb(d, c, .008, dark); }   // цепь
+    limb(V(-.28, .68), V(-.36, .4), .032, spring); limb(V(-.28, .69), V(-.36, .4), .016, chrome);
+    for (const s of [-1, 1]) { limb(V(-.2, .36, s * .12), V(-.2, .36, s * .2), .014, alu); limb(V(-.42, .5, s * .1), V(-.42, .5, s * .17), .012, alu); }   // подножки пилота и пассажира
+    // ---------- мотор ----------
+    add(new THREE.CylinderGeometry(.15 * U, .15 * U, .26 * U, 20).rotateX(Math.PI / 2), engine, .03, .3, 0);
+    add(new THREE.CylinderGeometry(.1 * U, .1 * U, .04 * U, 18).rotateX(Math.PI / 2), SP ? dark : chrome, -.02, .3, .15);
+    if (SP) box(.32, .2, .26, engine, .18, .42, 0, body, -.5);
+    else for (let k = 0; k < 6; k++) box(.2 - k * .006, .014, .24 - k * .006, engine, .17 + k * .022, .44 + k * .035, 0, body, -.55);   // оребрение цилиндра
+    // ---------- выхлоп ----------
+    if (SP) { limb(V(.3, .42, .06), V(.14, .14, .08), .026, ti); limb(V(.14, .14, .08), V(-.3, .22, .12), .028, ti);
+      const can = limb(V(-.3, .26, .17), V(-.64, .5, .17), .062, ti, body, .052, 16); limb(V(-.64, .5, .17), V(-.67, .52, .17), .052, carbon, body, .047, 16); limb(V(-.665, .515, .17), V(-.675, .522, .17), .03, new THREE.MeshBasicMaterial({ color: '#050505' }), body, .03, 12); }
+    else { limb(V(.24, .4, .07), V(.12, .14, .1), .022, chrome); limb(V(.12, .14, .1), V(-.3, .22, .14), .024, chrome); limb(V(-.3, .22, .14), V(-.72, .3, .14), .05, chrome, body, .045, 16); }
+    // ---------- кузов ----------
+    if (SP) {
+      ext([[.93, .8], [.86, .7], [.62, .66], [.5, .56], [.42, .46], [.22, .44], [.04, .52], [-.04, .6], [.18, .78], [.5, .9], [.8, .89]], .34, paint);   // верхний обтекатель
+      ext([[.36, .3], [.3, .13], [-.08, .13], [-.15, .24], [.08, .33]], .27, paint);                                   // нижний обтекатель
+      ext([[.4, .44], [.36, .3], [.08, .33], [.04, .5], [.22, .44]], .2, dark, 0, .02);                                    // радиатор в просвете
+      ext([[.8, .885], [.63, 1.02], [.59, 1.0], [.7, .87]], .25, screen, 0, .02);                                       // ветровое стекло
+      ext([[.43, .9], [.3, 1.0], [.04, 1.02], [-.13, .93], [-.12, .78], [.4, .8]], .34, paint);                          // бак
+      ext([[-.1, .88], [-.42, .855], [-.45, .8], [-.1, .8]], .25, dark, 0, .035);                                         // сиденье
+      ext([[-.1, .8], [-.4, .855], [-.78, .98], [-.8, .93], [-.5, .74], [-.14, .68]], .24, paint);                        // хвост
+      box(.04, .05, .17, tailMat, -.8, .945, 0, body, .4);
+      for (const s of [-1, 1]) { box(.05, .025, .075, headMat, .885, .765, s * .075, body, -.35); box(.04, .02, .04, amber, .72, .8, s * .175); }   // LED-фары, поворотники
+      box(.03, .05, .06, dark, .925, .73, 0);                                                                      // воздухозаборник
+      for (const s of [-1, 1]) { limb(V(.68, .9, s * .14), V(.66, .95, s * .2), .008, dark); box(.06, .04, .1, dark, .66, .965, s * .22); box(.004, .03, .08, chrome, .63, .965, s * .22); }   // зеркала
+      // светлая полоса-ливрея на обтекателе
+      ext([[.86, .74], [.62, .7], [.48, .54], [.52, .52], [.66, .66], [.88, .7]], .36, trim, 0, .02);
+    } else {
+      ext([[.44, .86], [.32, .97], [.02, .97], [-.13, .88], [-.11, .74], [.4, .76]], .32, paint);                         // бак
+      ext([[-.1, .87], [-.64, .87], [-.67, .81], [-.1, .8]], .27, dark, 0, .04);                                          // длинное сиденье
+      ext([[-.14, .8], [-.46, .8], [-.4, .56], [-.14, .58]], .22, paint, 0, .02);                                        // боковая крышка
+      arc(R + .04, .13, Math.PI * .85, Math.PI * 1.42, paint, body, -.71, R);                                             // заднее крыло
+      box(.04, .05, .1, tailMat, -.86, .62, 0); for (const s of [-1, 1]) add(new THREE.SphereGeometry(.02 * U, 8, 6), amber, -.85, .62, s * .1);
+      for (const [a, b] of [[[.46, .82], [.18, .3]], [[.18, .3], [-.15, .22]], [[-.15, .22], [-.18, .8]], [[.46, .86], [-.15, .8]], [[-.15, .8], [-.7, .8]], [[-.2, .36], [-.68, .78]]]) limb(V(a[0], a[1]), V(b[0], b[1]), .022, dark);   // рама из труб
+      for (const z of [-.13, .13]) { limb(V(-.62, .33, z), V(-.47, .79, z), .03, spring); limb(V(-.62, .33, z), V(-.47, .79, z), .016, chrome); }   // два амортизатора
+    }
+    // номер
+    { limb(V(-.62, .79), V(-.86, .56), .012, dark); const pl = new THREE.Mesh(new THREE.PlaneGeometry(.15 * U, .075 * U), new THREE.MeshStandardMaterial({ map: dcTex().plate, roughness: .5, side: THREE.DoubleSide }));
+      pl.position.copy(V(SP ? -.875 : -.89, .52)); pl.rotation.set(0, -Math.PI / 2, 0); pl.rotateX(-.25); body.add(pl);
+      if (SP) for (const s of [-1, 1]) box(.04, .02, .02, amber, -.82, .62, s * .08); }
+    // ---------- пилот: округлые руки и ноги, шлем с визором ----------
     const driver = new THREE.Group(); body.add(driver);
-    for (const ch of [...body.children]) if ([suit, helmet, visor].includes(ch.material)) driver.add(ch);
+    const a = SP ? .7 + lean * .55 : .15, H = V(-.22, .95), S = H.clone().add(new THREE.Vector3(Math.sin(a) * .44 * U, Math.cos(a) * .44 * U, 0));
+    limb(H, S, .14, suit, driver, .15); ball(.14, suit, H, driver, 1, 1, 1.15); ball(.155, suit, S, driver, 1, .85, 1.25);
+    if (SP) { limb(H.clone().add(V(.02, .05)), S.clone().add(V(-.02, .06)), .035, trim, driver); ball(.09, suit, S.clone().add(V(-.1, .1)), driver, 1.3, .8, 1); }   // полоса и «горб» комбинезона
+    const head = S.clone().add(SP ? V(.13, .12) : V(.03, .17));
+    limb(S, head, .05, suit, driver);
+    ball(.135, helmet, head, driver, 1.1, 1, 1);
+    { const g = new THREE.SphereGeometry(.137 * U, 18, 10, Math.PI * .72, Math.PI * .56, Math.PI * .36, Math.PI * .22), o = new THREE.Mesh(g, visor); o.position.copy(head); o.scale.set(1.1, 1, 1); o.rotation.z = SP ? -.25 : 0; driver.add(o); }
+    const grip = SP ? [.37, .83, .33] : [.4, 1.01, .35];
+    for (const s of [-1, 1]) {
+      const sh = S.clone().add(V(0, -.04, s * .19)), hd = V(grip[0], grip[1], s * grip[2]), el = sh.clone().lerp(hd, .5).add(SP ? V(-.02, -.07, s * .08) : V(-.04, -.08, s * .05));
+      ball(.055, suit, sh, driver); limb(sh, el, .052, suit, driver, .048); ball(.045, suit, el, driver); limb(el, hd, .044, suit, driver, .038); ball(.042, boot, hd, driver, 1.2, 1, 1);
+      const hip = H.clone().add(V(.02, -.03, s * .1)), knee = SP ? V(.12, .79, s * .19) : V(.16, .75, s * .17), ft = SP ? V(-.18, .41, s * .18) : V(-.17, .4, s * .19);
+      limb(hip, knee, .075, suit, driver, .065); ball(.065, suit, knee, driver); limb(knee, ft, .06, suit, driver, .05);
+      const bt = box(.16, .07, .07, boot, 0, 0, 0, driver); bt.position.copy(ft).add(V(.04, -.02, 0));
+    }
     return { root, tg, body, wheels, pivots, tailMat, r, driver, paint };
   }
 
