@@ -15287,6 +15287,15 @@ vec3 cwarp( vec3 p ) {
           seg(xa, Y1, xb, Y1, hAt(xa, Y1), hAt(xb, Y1)); }
         for (const [k, sz] of Object.entries(EX)) { const x = X1 + k * 1440, y0 = Y1 + sz * WD / 2, y1 = y0 + sz * 1300; seg(x, y0, x, y1, hAt(x, y0), terrainH(x, y1), false); D.fwy.exits.push([x, y1]); }
         seg(X1 + FL, Y1, X1 + FL + 1300, Y1, hAt(X1 + FL, Y1), terrainH(X1 + FL + 1300, Y1), false);   // конец фривея
+        {   // фоторадары над фривеем: рама над дорогой и жёлтые камеры над каждой стороной
+          D.fwy.radars = []; const cams = [];
+          for (const k of [1.55, 4.55, 7.55, 10.55, 13.55]) { const x = X1 + k * 1440, h = hAt(x, Y1); D.fwy.radars.push([x, h]);
+            for (const sz of [-1, 1]) put(10, 92, 10, new THREE.Matrix4().makeTranslation(x, h + 46, Y1 + sz * (WD / 2 + 14)));
+            put(12, 10, WD + 40, new THREE.Matrix4().makeTranslation(x, h + 88, Y1));
+            for (const sz of [-.3, .3]) cams.push([x, h + 78, Y1 + sz * WD]); }
+          const cm = new THREE.InstancedMesh(new THREE.BoxGeometry(16, 12, 12), new THREE.MeshStandardMaterial({ color: '#fdd835', roughness: .5 }), cams.length), lm = new THREE.InstancedMesh(new THREE.BoxGeometry(3, 6, 6), new THREE.MeshBasicMaterial({ color: '#111' }), cams.length), m4 = new THREE.Matrix4();
+          cams.forEach(([x, z, y], i) => { cm.setMatrixAt(i, m4.makeTranslation(x, z, y)); lm.setMatrixAt(i, m4.makeTranslation(x - 9, z - 1, y)); }); scene.add(cm, lm);
+        }
         // отбойники: там, где край проходит над другой дорогой эстакады (развязки, углы кольца, съезды), — проём
         const onDeck = (px, py, own) => HW.some(S => { if (S === own) return false; const dx = px - S.cx, dy = py - S.cy; return Math.abs(dx * S.ux + dy * S.uy) <= S.L / 2 + 10 && Math.abs(-dx * S.uy + dy * S.ux) <= WD / 2 + 1; });
         for (const S of HW) for (const sz of S.rail === true ? [-1, 1] : S.rail || []) {
@@ -16163,6 +16172,28 @@ vec3 cwarp( vec3 p ) {
     else { if (dest && dest.taxi) dest = null; TAXI.st = 'idle'; showMsg(t('txEnd', { n: TAXI.n }), 2500); }
   }
   addEventListener('keydown', e => { if (e.code === 'KeyT' && !e.repeat && !(e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) taxiToggle(); });
+  // ===== фоторадары на фривее: проехал под рамой — вспышка, скорость, рекорд и деньги =====
+  const RADAR = { last: [], flash: (() => { const el = document.createElement('div'); el.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:7;transition:opacity .5s'; document.body.appendChild(el); return el; })() };
+  Object.entries({ ru: { rdShot: '📸 Фоторадар {n}: {v} км/ч', rdRec: '📸 Фоторадар {n}: {v} км/ч — новый рекорд! +{p}', rdSlow: '📸 Фоторадар {n}: {v} км/ч — быстрее 120, чтобы заработать!' },
+    en: { rdShot: '📸 Speed camera {n}: {v} km/h', rdRec: '📸 Speed camera {n}: {v} km/h — new record! +{p}', rdSlow: '📸 Speed camera {n}: {v} km/h — go over 120 to earn money!' },
+    uk: { rdShot: '📸 Фоторадар {n}: {v} км/год', rdRec: '📸 Фоторадар {n}: {v} км/год — новий рекорд! +{p}', rdSlow: '📸 Фоторадар {n}: {v} км/год — швидше 120, щоб заробити!' },
+    de: { rdShot: '📸 Blitzer {n}: {v} km/h', rdRec: '📸 Blitzer {n}: {v} km/h — neuer Rekord! +{p}', rdSlow: '📸 Blitzer {n}: {v} km/h — über 120 bringt Geld!' },
+    fr: { rdShot: '📸 Radar {n} : {v} km/h', rdRec: '📸 Radar {n} : {v} km/h — nouveau record ! +{p}', rdSlow: '📸 Radar {n} : {v} km/h — plus de 120 pour gagner !' },
+    es: { rdShot: '📸 Radar {n}: {v} km/h', rdRec: '📸 Radar {n}: {v} km/h — ¡nuevo récord! +{p}', rdSlow: '📸 Radar {n}: {v} km/h — ¡más de 120 para ganar!' }
+  }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
+  function updateRadar() {
+    const R = DT.fwy && DT.fwy.radars; if (!R || car.onFoot || Math.abs(car.y - DT.fwy.y) > 150) return;
+    const now = performance.now();
+    R.forEach(([x, h], i) => {
+      if (Math.abs(car.x - x) > 40 || Math.abs((car.z || 0) - h) > 60 || now - (RADAR.last[i] || 0) < 6000) return;
+      RADAR.last[i] = now; const v = Math.round(Math.hypot(car.vx, car.vy) * .33); if (v < 40) return;
+      RADAR.flash.style.transition = 'none'; RADAR.flash.style.opacity = '.55'; requestAnimationFrame(() => { RADAR.flash.style.transition = 'opacity .5s'; RADAR.flash.style.opacity = '0'; });
+      const B = save.radar || (save.radar = []), best = B[i] || 0;
+      if (v < 120) { showMsg(t('rdSlow', { n: i + 1, v }), 2600); return; }
+      if (v > best) { const pay = Math.min(5000, Math.round((v - 100) * 12 / 10) * 10 + (best ? 0 : 1000)); B[i] = v; save.money += pay; persist(); popMoney(t('rdRec', { n: i + 1, v, p: fmt(pay) }), '#ffd54f'); }
+      else showMsg(t('rdShot', { n: i + 1, v }) + ' · 🏆 ' + best, 2600);
+    });
+  }
   function updateTaxi(dt) {
     if (!TAXI.on) { if (taxiPill.textContent !== '🚕') taxiPill.textContent = '🚕'; return; }
     if (M || car.onFoot) { taxiToggle(false); return; }
@@ -16699,7 +16730,7 @@ vec3 cwarp( vec3 p ) {
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
     updateVisuals(dt, t);
-    updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateTaxi(dt); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
+    updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateTaxi(dt); updateRadar(); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
     for (const d of homeDoors) {                         // двери сами открываются, когда ты рядом (пешком или на машине)
       const want = Math.hypot(car.x - d.x, car.y - d.y) < d.r || Math.hypot(vstate.x - d.x, vstate.y - d.y) < 20 ? 1 : 0;
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
