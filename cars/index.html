@@ -3820,11 +3820,24 @@ vec3 cwarp( vec3 p ) {
         const H = D.headFace[0], Wd = D.headFace[1], fy = D.headFace[2], fx = xf - .15, fz = sg * Math.min(hw(xf) * (D.headZ ?? .62), sideZ(xf - .6, fy) - Wd / 2 - .5);
         const hg = new THREE.Group(); hg.position.set(fx, fy, fz); body.add(hg);
         const pc = (g, m, px, py, pz) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); hg.add(o); return o; };
+        if (D.lamp === 'round') {                                // классика: две круглые фары в хромированных ободках
+          for (const k of [-1, 1]) { const zz = k * Wd * .26, rr = Math.min(H * .55, Wd * .24);
+            pc(new THREE.CylinderGeometry(rr + .25, rr + .25, 1, 20).rotateZ(Math.PI / 2), dark, -.3, 0, zz);
+            pc(new THREE.TorusGeometry(rr + .1, .16, 6, 20).rotateY(Math.PI / 2), chrome, .22, 0, zz);
+            pc(new THREE.CylinderGeometry(rr, rr, .3, 20).rotateZ(Math.PI / 2), chrome, .05, 0, zz);
+            pc(new THREE.CylinderGeometry(rr * .42, rr * .42, .3, 14).rotateZ(Math.PI / 2), headMat, .2, 0, zz);
+            pc(new THREE.CylinderGeometry(rr, rr, .1, 20).rotateZ(Math.PI / 2), clearGlass, .32, 0, zz); }
+        } else if (D.lamp === 'slim') {                          // современные узкие светодиодные фары
+          pc(new THREE.BoxGeometry(1.2, H * .55 + .3, Wd * 1.12 + .3), dark, -.35, H * .15, 0);
+          pc(new THREE.BoxGeometry(.4, H * .1, Wd * 1.05), headMat, .3, H * .34, 0);
+          for (const k of [0, 1, 2]) pc(new THREE.BoxGeometry(.35, H * .26, H * .26), lensM, .3, H * .06, sg * (Wd * .1 + k * H * .34) - sg * Wd * .3);
+          pc(new THREE.BoxGeometry(.2, H * .55 + .05, Wd * 1.12), clearGlass, .48, H * .15, 0);
+        } else {
         pc(new THREE.BoxGeometry(1.2, H + .3, Wd + .3), dark, -.35, 0, 0);
         pc(new THREE.BoxGeometry(.3, H * .8, Wd * .92), chrome, .12, 0, 0);                                   // хромированный отражатель
         pc(new THREE.BoxGeometry(.4, H * .16, Wd * .86), headMat, .3, H * .3, -sg * Wd * .03);                   // полоса ходовых огней
         pc(new THREE.CylinderGeometry(H * .28, H * .28, .35, 16).rotateZ(Math.PI / 2), lensM, .3, -H * .1, sg * Wd * .2);   // линза
-        pc(new THREE.BoxGeometry(.2, H + .05, Wd + .05), clearGlass, .48, 0, 0);
+        pc(new THREE.BoxGeometry(.2, H + .05, Wd + .05), clearGlass, .48, 0, 0); }
       } else
       { const hl = D.headL ?? 4.2, hwd = (D.headW ?? 2.6) * .7, ry = sg * (D.headYaw ?? .18);
         const hg = new THREE.Group(); hg.position.set(hx, y + .05, z); hg.rotation.set(0, ry, slope); body.add(hg);
@@ -3894,6 +3907,7 @@ vec3 cwarp( vec3 p ) {
         const fog = new THREE.MeshStandardMaterial({ color: '#e8eef5', emissive: '#fff6dc', emissiveIntensity: .6, roughness: .1, metalness: .5, envMap: env });
         for (const sg of [-1, 1]) at(new THREE.CylinderGeometry(.5, .5, .4, 12).rotateZ(Math.PI / 2), fog, xf - .1, (y0 + y1) / 2, sg * (wI / 2 + .9)); }
     }
+    if (D.grille && D.auto && D.headFace) { const fz = Math.min(hw(xf) * (D.headZ ?? .62), sideZ(xf - .6, D.headFace[2]) - D.headFace[1] / 2 - .5); D.grille = [Math.min(D.grille[0], 2 * (fz - D.headFace[1] / 2) - .6), D.grille[1]]; }   // решётка между фарами, не поверх них
     if (D.grille) { const gy = D.headFace ? D.headFace[2] - .1 : bot(xf) + 2 + D.grille[1] / 2; at(new THREE.BoxGeometry(.5, D.grille[1], D.grille[0]), dark, xf + .04, gy, 0); for (let k = -1; k <= 1; k++) at(new THREE.BoxGeometry(.6, .22, D.grille[0] * .95), chrome, xf + .1, gy + k * D.grille[1] * .3, 0);
       if (D.auto) at(new THREE.BoxGeometry(.55, .3, D.grille[0] + .5), chrome, xf + .08, gy + D.grille[1] / 2 + .15, 0); }   // хромированная рамка решётки
     if (D.scoop) at(new THREE.BoxGeometry(5, 1.6, 4.4), carbon, cx1 - 1, roofY(cx1 + 1) + .9, 0);
@@ -3960,7 +3974,7 @@ vec3 cwarp( vec3 p ) {
       body: [[-25, 2.4], [25, 2.4], [25.4, 5.2], [25, 8.2], [22, 9.6], [12, 10.3], [-17, 10.6], [-24, 10.6], [-25.4, 9], [-25.4, 6]],
       cabin: [[-12, 10.9], [7, 10.9], [0, 14.8], [-6, 14.8]] },
     suv: { width: 20.2, wheelX: 14.4, wheelR: 4.1, tail: 12.6, head: 10.6,
-      body: [[-24, 3.6], [24, 3.6], [24.4, 6.5], [24, 9.6], [21.5, 11.4], [15, 12.2], [8, 12.8], [-23, 13.2], [-24.4, 12], [-24.6, 7]],
+      body: [[-24, 3.6], [24, 3.6], [24.5, 7], [24.3, 10.8], [22.8, 12.1], [15, 12.8], [8, 13.1], [-23, 13.3], [-24.4, 12.2], [-24.6, 7]],
       cabin: [[-22.4, 13.4], [8, 13.4], [1, 18.4], [-21.4, 18.4]] },
     pickup: { width: 20.4, wheelX: 17.5, wheelR: 4.3, tail: 11, head: 11,
       body: [[-28, 3.8], [28, 3.8], [28.4, 7], [28, 10.6], [25, 12.6], [16, 13.4], [8, 13.8], [-28, 13.8], [-28.4, 8]],
@@ -3974,6 +3988,15 @@ vec3 cwarp( vec3 p ) {
     box: { width: 19.6, wheelX: 14.4, wheelR: 3.7, tail: 13, head: 9.6,
       body: [[-23, 2.6], [23, 2.6], [23.4, 6], [23, 9], [21, 10.6], [17, 11.4], [-23, 11.6], [-23.4, 7]],
       cabin: [[-22.6, 11.8], [16, 11.8], [10.5, 19.6], [-22.3, 19.6]] },
+  };
+  // у каждой модели — своё «лицо» и немного свои размеры: lamp — форма фар, face — [высота, ширина, сдвиг] фар, len — длина, h — высота крыши
+  const CAR_LOOK = {
+    zhuk: { lamp: 'round', face: [1.5, 1, -.2], len: .97 }, nat_taiga: { lamp: 'round', face: [1.4, 1.1, -.3], grille: [1.3, 1.2], h: -.2 },
+    nat_medved: { lamp: 'round', face: [1.3, 1, 0], grille: [.9, 1.1], len: .94, h: .4 }, nat_autobahn: { lamp: 'slim', face: [1.4, 1.05, 0], len: 1.04, h: -.3, grille: [.8, 1.4] },
+    nat_paris: { lamp: 'slim', face: [1.3, 1, 0], grille: [.7, .8] }, nat_outback: { lamp: 'slim', face: [1.3, 1, 0], len: 1.03 }, nat_samba: { face: [1, .9, 0], len: .98 },
+    nat_mumbai: { face: [1.1, .9, 0], len: .93, h: .3 }, begemot: { face: [1.2, 1, 0], grille: [1.2, 1.2], h: .3 }, sedan: { lamp: 'slim', face: [1.35, 1.05, 0] },
+    nat_texas: { face: [1.1, 1.1, 0], grille: [1.15, 1.2], h: .5 }, nat_gaucho: { lamp: 'round', face: [1.1, 1, 0] }, nat_brodway: { lamp: 'slim', grille: [1.1, 1.2] },
+    nat_mustang: { lamp: 'round', face: [1.2, .9, 0] }, bizon: { face: [1, 1.05, 0] }, raketa: { lamp: 'slim' }, vulkan: { lamp: 'round' },
   };
   function autoDesign(c, st) {
     const S = c.real ? { ...BODY_STYLE[st], lenK: 1, lift: 0, crew: 0, roofK: 1, widK: 1, nB: Math.max(6, BODY_STYLE[st].nB), nT: Math.max(3.4, BODY_STYLE[st].nT) } : BODY_STYLE[st], LK = S.lenK ?? 1.1, LIFT = S.lift || 0, yb0 = Math.min(...c.body.map(p => p[1]));
@@ -4013,8 +4036,13 @@ vec3 cwarp( vec3 p ) {
   }
   for (const c of CARS) { const st = CAR_STYLE[c.id]; if (!st || c.design || !c.body || !c.cabin) continue;
     const R = REAL_BODY[st];
+    const V = CAR_LOOK[c.id] || {};
     if (R) Object.assign(c, { width: R.width, wheelX: R.wheelX, wheelR: R.wheelR, tail: R.tail, head: R.head, body: R.body.map(p => [...p]), cabin: R.cabin.map(p => [...p]), real: true });   // профиль тоже настоящий — тюнинг ложится на кузов
-    c.design = autoDesign(c, st); }
+    if (R && (V.len || V.h)) { const kx = V.len || 1, kh = V.h || 0, yb = c.body[0][1];     // у каждой модели свои размеры
+      for (const p of c.body) { p[0] *= kx; if (p[1] > yb + 3) p[1] += kh * (p[1] - yb - 3) / 8; } for (const p of c.cabin) { p[0] *= kx; p[1] += kh; } c.wheelX *= kx; }
+    c.design = autoDesign(c, st);
+    if (V.lamp) c.design.lamp = V.lamp; if (V.face && c.design.headFace) { c.design.headFace[0] *= V.face[0]; c.design.headFace[1] *= V.face[1]; c.design.headFace[2] += V.face[2] || 0; }
+    if (V.grille && c.design.grille) c.design.grille = [c.design.grille[0] * V.grille[0], c.design.grille[1] * V.grille[1]]; }
   for (const c of CARS) if (c.design && !c.design.auto) {                     // приблизительный профиль — для тюнинга, физики и картинок
     const D = c.design, [xr, xf] = D.len, KT = x => KI(D.top, x);
     c.body = [[xr, D.clear ?? 1.6], [xf, D.clear ?? 1.6], ...D.top.slice().reverse().map(([x]) => [x, KT(x) - 1.2])];
