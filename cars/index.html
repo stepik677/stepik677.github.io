@@ -14231,7 +14231,25 @@ vec3 cwarp( vec3 p ) {
           }
           const lat = wmLat(by), treeKind = nm === 'Japan' || nm === 'South Korea' ? 3 : nm === 'Canada' && lat < 52 ? 4 : WM_SNOWY.has(nm) || lat > 55 ? 0 : Math.abs(lat) < 32 && region !== 'east' ? 2 : 1;   // ели, лиственные, пальмы, сакура, клёны
           for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) if (region !== 'africa' || r() < .4) extras.push(['tree', bx + sx * (UG / 2 - RW2 - 30), by + sy * (UG / 2 - RW2 - 30), treeKind]);   // деревья вдоль улиц
-          if (r() < .07) continue;                                     // сквер
+          if (r() < .07) {                                             // сквер: дорожки крестом, круг с фонтаном, скамейки, рощица
+            const HS = UG / 2 - RW2 - 46, g = terrainH(bx, by);
+            for (const vt of [0, 1]) mput(acc, MG.box, '#cdc3ae', bx, g + 1.2, by, vt ? 30 : 2 * HS, 1.4, vt ? 2 * HS : 30);
+            mput(acc, MG.disc, '#cdc3ae', bx, g + 1.3, by, 150, 1.5, 150); mput(acc, MG.disc, '#4f8a36', bx, g + 1.5, by, 118, 1.5, 118);
+            for (const vt of [0, 1]) mput(acc, MG.box, '#cdc3ae', bx, g + 1.6, by, vt ? 30 : 236, 1.5, vt ? 236 : 30);
+            mput(acc, MG.disc, '#cdc3ae', bx, g + 1.7, by, 58, 1.5, 58); mput(acc, MG.cyl, '#b0bec5', bx, g + 2, by, 42, 6, 42); mput(acc, MG.disc, '#4fc3f7', bx, g + 2.2, by, 38, 6.3, 38);
+            mput(acc, MG.cyl, '#cfd8dc', bx, g + 2, by, 5, 22, 5); mput(acc, MG.cyl, '#b0bec5', bx, g + 22, by, 15, 3, 15); mput(acc, MG.disc, '#81d4fa', bx, g + 22.5, by, 13, 3, 13);
+            sobs.push({ x: bx - 42, y: by - 42, w: 84, h: 84, top: g + 12, bot: g - 30 });
+            for (const [ox, oy, rot] of [[90, 28, 0], [-90, 28, 0], [90, -28, 0], [-90, -28, 0], [28, 90, 1], [28, -90, 1], [-28, 90, 1], [-28, -90, 1]]) {   // скамейки вдоль дорожек
+              const x = bx + ox, y = by + oy, gy = terrainH(x, y), sd = rot ? Math.sign(ox) : Math.sign(oy);
+              mput(acc, MG.box, '#8d6e63', x, gy + 5, y, rot ? 6 : 22, 1.4, rot ? 22 : 6); mput(acc, MG.box, '#795548', x + (rot ? sd * 3.2 : 0), gy + 6, y + (rot ? 0 : sd * 3.2), rot ? 1.2 : 22, 6, rot ? 22 : 1.2);
+            }
+            for (let x = -HS + 50; x <= HS - 50; x += 85) for (let y = -HS + 50; y <= HS - 50; y += 85) {   // рощица вокруг
+              const jx = x + (dh(bx + x, by + y, 11) - .5) * 50, jy = y + (dh(bx + x, by + y, 12) - .5) * 50;
+              if (Math.abs(jx) < 42 || Math.abs(jy) < 42 || Math.hypot(jx, jy) < 180 || dh(bx + x, by + y, 13) > .6) continue;
+              extras.push(['tree', bx + jx, by + jy, dh(bx + x, by + y, 14) < .25 ? 0 : treeKind === 0 ? 1 : treeKind]);
+            }
+            continue;
+          }
           const dName = districtAt(bx, by).name, perim = !PERIM_NO.has(dName);
           if (perim) {                                                 // городской квартал: дома сплошной стеной вдоль тротуара, внутри — двор
             const E = UG / 2 - RW2 - 68, D2 = 100 + r() * 30, core = skyCore(bx, by) < 6500, PAL = PERIM_PAL[region] || PERIM_PAL.west;
