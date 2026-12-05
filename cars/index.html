@@ -14077,7 +14077,7 @@ vec3 cwarp( vec3 p ) {
         if (r() < .3) { const tcx = (Math.floor(x0 / UG) + .5) * UG, tcy = (Math.floor(y0 / UG) + .5) * UG; if ([[0, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]].every(([a, b]) => urbanAt(tcx + a * UG, tcy + b * UG, terrainH(tcx + a * UG, tcy + b * UG)))) track = { cx: tcx, cy: tcy }; }
         const inTrack = (x, y) => track && Math.abs(x - track.cx) < UG * 1.5 + 30 && Math.abs(y - track.cy) < UG * 1.5 + 30;
         // улицы: сетка через всю страну, отрезки только там, где город
-        const streetTrees = [], RB = [[], [], []].map(() => ({ pos: [], uv: [], idx: [] })), DB = { pos: [], uv: [], idx: [] }, SWB = { pos: [], uv: [], idx: [] }, CUB = { pos: [], uv: [], idx: [] }, lamps = [], parked = [], furn = [];
+        const streetTrees = [], RB = [[], [], []].map(() => ({ pos: [], uv: [], idx: [] })), DB = { pos: [], uv: [], idx: [] }, SWB = { pos: [], uv: [], idx: [] }, CUB = { pos: [], uv: [], idx: [] }, lamps = [], parked = [], furn = [], meds = [];
         const strip = (B, P, o1, y1, o2, y2, uS = 1) => { for (const sg of [1, -1]) { const base = B.pos.length / 3; let acc = 0; for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L * sg, ny = (b[0] - a[0]) / L * sg; if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); B.pos.push(P[i][0] + nx * o1, P[i][2] + y1, P[i][1] + ny * o1, P[i][0] + nx * o2, P[i][2] + y2, P[i][1] + ny * o2); B.uv.push(0, acc / 40 * uS, 1, acc / 40 * uS); if (i) { const k = base + i * 2; if (sg > 0) B.idx.push(k - 2, k, k - 1, k - 1, k, k + 1); else B.idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } } } };
         const ribbon = (B, P, w, yOff) => { const base = B.pos.length / 3; let acc = 0; for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; if (i) acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); B.pos.push(P[i][0] + nx * w / 2, P[i][2] + yOff, P[i][1] + ny * w / 2, P[i][0] - nx * w / 2, P[i][2] + yOff, P[i][1] - ny * w / 2); B.uv.push(0, acc / 120, 1, acc / 120); if (i) { const k = base + i * 2; B.idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } } };
         for (const vert of [true, false]) for (let k = Math.ceil((vert ? xa : ya) / UG); k * UG < (vert ? xb : yb); k++) {
@@ -14085,8 +14085,8 @@ vec3 cwarp( vec3 p ) {
           const flush = () => { if (run.length > 6) { const m = run[run.length >> 1], id = wmCountry(m[0], m[1]), nm = id ? WM.names[id - 1] : '', wl = wmWealth(nm, wmRegion(nm, wmLon(m[0]), wmLat(m[1]))); ribbon(RB[wl], run, RW2 * 2, 1.4); { const al0 = vert ? run[0][1] : run[0][0], al1 = vert ? run[run.length - 1][1] : run[run.length - 1][0];   // широкий тротуар с бордюром — ровно до края поперечной улицы, углы закрыты
               for (let k2 = Math.floor(al0 / UG) - 1; k2 * UG <= al1; k2++) { const a2 = Math.max(al0, k2 * UG + RW2), b2 = Math.min(al1, (k2 + 1) * UG - RW2); if (b2 - a2 < 30) continue;
                 const seg = [], n2 = Math.ceil((b2 - a2) / 60); for (let i = 0; i <= n2; i++) { const t2 = a2 + (b2 - a2) * i / n2, x = vert ? c : t2, y = vert ? t2 : c; seg.push([x, y, terrainH(x, y)]); }
-                strip(SWB, seg, RW2 + 1, 4.2, RW2 + 64, 4.2); strip(CUB, seg, RW2, 1.4, RW2 + 1, 4.4, .2); } } const ln = { P: run, wl, vert, c, U }; U.lines.push(ln); wIdxAdd(ln);
-            if (run.length > 30 && U.ramps.length < 3 && r() < .35) {   // трамплин посреди улицы
+                strip(SWB, seg, RW2 + 1, 4.2, RW2 + 64, 4.2); strip(CUB, seg, RW2, 1.4, RW2 + 1, 4.4, .2); if (!vert && wl && k % 3 === 0 && b2 - a2 > 300) meds.push(seg); } } const ln = { P: run, wl, vert, c, U }; U.lines.push(ln); wIdxAdd(ln);
+            if (run.length > 30 && U.ramps.length < 3 && !(!vert && wl && k % 3 === 0) && r() < .35) {   // трамплин посреди улицы
               const i = 8 + Math.floor(r() * (run.length - 16)), a = run[i - 1], b = run[i + 1], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dir = r() < .5 ? 1 : -1;
               addRamp(U, grp, run[i][0], run[i][1], run[i][2], (b[0] - a[0]) / L2 * dir, (b[1] - a[1]) / L2 * dir, 110, 34, 70);
             }
@@ -14103,6 +14103,12 @@ vec3 cwarp( vec3 p ) {
         for (const [i, B] of [...RB.entries(), [3, DB], [4, SWB], [5, CUB]]) { if (!B.idx.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2)); g.setIndex(B.idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, i === 5 ? CURBW : i === 4 ? SWM : i === 3 ? DM : RM[i]); m.receiveShadow = true; grp.add(m); U.meshes.push(m); }
         // кварталы
         const parts = [], extras = [], acc = mergeAcc(), labels = [], sobs = [], plates = [], sky = [], signs = [], ads = [];
+        for (const seg of meds) for (let i = 2; i < seg.length - 2; i++) {   // разделительная полоса на проспектах: бордюр, газон, кусты и цветы
+          const a = seg[i], b = seg[i + 1], L = b[0] - a[0], mx = (a[0] + b[0]) / 2, mh = (a[2] + b[2]) / 2, rz = Math.atan2(b[2] - a[2], L);
+          mput(acc, MG.box, '#b0b4b8', mx, mh, a[1], Math.hypot(L, b[2] - a[2]) + .5, 4.2, 40, 0, rz); mput(acc, MG.box, '#4a7a33', mx, mh + .4, a[1], Math.hypot(L, b[2] - a[2]) + .5, 4.1, 36, 0, rz);
+          const h2 = (i * 7919) % 13; mput(acc, MG.sph, h2 % 3 ? '#356b28' : '#457f31', mx, mh + 6, a[1] + (h2 % 2 ? 6 : -6), 10, 7, 9);
+          if (h2 % 4 === 0) for (const f of [-1, 1]) mput(acc, MG.sph, ['#e53935', '#fdd835', '#ab47bc', '#ff7043'][(i + f + 2) % 4], mx + f * 18, mh + 5, a[1] + f * 6, 4, 2.5, 4);
+        }
         for (const [kind, q, vert, sd] of furn) {                  // уличная мебель: гидранты, скамейки с урнами, остановки с навесом
           const P = (off, al = 0) => vert ? [q[0] + sd * off, q[1] + al] : [q[0] + al, q[1] + sd * off], ry = vert ? 0 : Math.PI / 2;
           const B = (off, al, z, w, h, d, c) => { const [x, y] = P(off, al); mput(acc, MG.box, c, x, terrainH(x, y) + z, y, vert ? d : w, h, vert ? w : d); };   // w — вдоль улицы, d — поперёк
