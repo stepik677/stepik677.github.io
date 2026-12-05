@@ -3971,6 +3971,8 @@ vec3 cwarp( vec3 p ) {
     const tireM = new THREE.MeshStandardMaterial({ color: '#ffffff', map: dcTex().tread, roughness: .9 }), sideM = new THREE.MeshStandardMaterial({ map: dcTex().side, roughness: .85 }), calM = new THREE.MeshStandardMaterial({ color: D.caliper || (D.auto ? '#5a5d61' : '#d32f2f'), roughness: .4, metalness: .3 });
     const NS = L2 ? 3 : LOD ? 5 : D.spokes || 10, spokeG = new THREE.BoxGeometry(r * .62, .55, .45).translate(r * .34, 0, 0), lipG = new THREE.TorusGeometry(r * .7, .22, LOD ? 3 : 6, LOD ? 12 : 26), capG = new THREE.CylinderGeometry(r * .17, r * .17, .5, 12).rotateX(Math.PI / 2), discG = new THREE.CylinderGeometry(r * .6, r * .6, .3, 20).rotateX(Math.PI / 2);
     const discM = new THREE.MeshStandardMaterial({ color: '#7d8084', metalness: .9, roughness: .4 });
+    const twin = D.auto && !LOD && D.sport !== false && (D.spokes || 10) <= 6, spokeT = new THREE.BoxGeometry(r * .62, .32, .4).translate(r * .34, 0, 0);
+    const nutG = new THREE.CylinderGeometry(.16, .16, .22, 6).rotateX(Math.PI / 2), nutM = new THREE.MeshStandardMaterial({ color: '#c9ccd0', metalness: .9, roughness: .25, envMap: env });
     const wheels = [], pivots = [], W = hw(0) * 2;
     for (const [x, sg] of [[wxF, -1], [wxF, 1], [wxR, -1], [wxR, 1]]) {
       const pivot = new THREE.Group(); pivot.position.set(x, r, sg * (hw(x) - 2.7)); inner.add(pivot);
@@ -3980,7 +3982,9 @@ vec3 cwarp( vec3 p ) {
       const sw = new THREE.Mesh(new THREE.RingGeometry(r * .73, r * .97, 30), sideM); sw.position.z = sg * 2.21; if (sg < 0) sw.rotation.y = Math.PI; w.add(sw);   // боковина с надписью
       const brl = new THREE.Mesh(new THREE.CylinderGeometry(r * .71, r * .71, 3.6, 22, 1, true).rotateX(Math.PI / 2), dark); w.add(brl);   // глубина диска
       const ds = new THREE.Mesh(discG, discM); ds.position.z = -sg * .6; w.add(ds);
-      for (let k = 0; k < NS; k++) { const sp = new THREE.Mesh(spokeG, hubMat); sp.rotation.z = k / NS * Math.PI * 2 + (k % 2 ? .1 : 0); sp.position.z = sg * 1.2; w.add(sp); }
+      if (twin) for (let k = 0; k < NS; k++) for (const o of [-.11, .11]) { const sp = new THREE.Mesh(spokeT, hubMat); sp.rotation.z = k / NS * Math.PI * 2 + o; sp.position.z = sg * 1.2; w.add(sp); }   // сдвоенные спицы
+      else for (let k = 0; k < NS; k++) { const sp = new THREE.Mesh(spokeG, hubMat); sp.rotation.z = k / NS * Math.PI * 2 + (k % 2 ? .1 : 0); sp.position.z = sg * 1.2; w.add(sp); }
+      if (!LOD && D.auto) for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2, n = new THREE.Mesh(nutG, nutM); n.position.set(Math.cos(a) * r * .26, Math.sin(a) * r * .26, sg * 1.47); w.add(n); }   // колёсные гайки
       const lip = new THREE.Mesh(lipG, hubMat); lip.position.z = sg * 1.6; w.add(lip); const cap = new THREE.Mesh(capG, hubMat); cap.position.z = sg * 1.5; w.add(cap);
       const cal = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.6, .9), calM); cal.position.set(-r * .38, r * .2, sg * .55); pivot.add(cal);   // суппорт не крутится
       wheels.push(w); pivots.push(pivot);
@@ -3998,7 +4002,7 @@ vec3 cwarp( vec3 p ) {
     limo:   { rake: 1, rrake: .9, lenK: 1.02, nT: 2.8, nB: 3.4, taper: .1, roofW: .8, nCab: 4.4, crown: .4, shoulder: .9, endF: .84, endR: .88, cp: 2.6, doors: [.08, .36, .66, 1.02], bp: 3, sport: false, face: [1.4, 6.2], grille: [9, 2.2], tailH: 1.2, tailLen: 0.46 },
     muscle: { rake: 1.2, rrake: 1.3, roofK: .82, lenK: 1.12, nT: 3.6, nB: 3.6, taper: .08, roofW: .78, nCab: 4, crown: .4, shoulder: .9, endF: .9, endR: .92, cp: 3.2, doors: [.1, 1.05], sport: false, face: [1.6, 4.4], grille: [11, 2.4], tailH: 1.08, tailLen: 0.46 },
     super:  { rake: 1.6, rrake: 1.1, roofK: 1, lenK: 1, nT: 2.4, nB: 4.5, taper: .14, roofW: .86, nCab: 3.4, tumble: .22, crown: .3, shoulder: .8, endF: .76, endR: .9, cp: 1.2, doors: [.12, 1.05], sport: true, face: [.9, 5.4], tailH: 0.62, tailLen: 0.5 },
-    coupe:  { rake: 1.5, rrake: 1.4, roofK: .92, lenK: 1.06, nT: 2.4, nB: 3.2, taper: .12, roofW: .74, nCab: 3.2, crown: .5, shoulder: .9, endF: .8, endR: .9, cp: 1.8, doors: [.15, 1.05], sport: true, tailH: 0.72, tailLen: 0.46 },
+    coupe:  { rake: 1.5, rrake: 1.4, roofK: .92, lenK: 1.06, nT: 2.4, nB: 3.2, taper: .12, roofW: .74, nCab: 3.2, crown: .5, shoulder: .9, endF: .8, endR: .9, cp: 1.8, doors: [.15, 1.05], sport: true, face: [1, 5.6], tailH: 0.72, tailLen: 0.46 },
     suv:    { rake: .85, rrake: .15, roofK: .9, lenK: 1.08, lift: 1.5, tumble: .16, nT: 4.2, nB: 4, taper: .06, roofW: .9, nCab: 6, crown: .3, shoulder: .9, endF: .9, endR: .94, cp: .8, doors: [.12, .5, .95], rails: true, sport: false, face: [1.8, 5.6], grille: [9.5, 3], tailH: 2.04, tailLen: 0.31 },
     pickup: { rake: .75, rrake: .08, roofK: .92, lenK: 1.04, lift: 3, crew: 6, tumble: .16, nT: 4.2, nB: 4, taper: .06, roofW: .9, nCab: 6, crown: .3, shoulder: .9, endF: .9, endR: .95, cp: .5, doors: [.12, 1.02], bed: true, sport: false, face: [2, 5], grille: [11, 3.6], tailH: 2.04, tailLen: 0.25 },
     ute:    { rake: 1, rrake: .15, lenK: 1.06, nT: 3, nB: 3.4, taper: .08, roofW: .82, nCab: 4.4, crown: .3, shoulder: .9, endF: .86, endR: .94, cp: .5, doors: [.12, 1.02], bed: true, sport: false, face: [1.5, 5.6], grille: [8.5, 1.8], tailH: 1.44, tailLen: 0.31 },
