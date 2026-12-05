@@ -3791,11 +3791,20 @@ vec3 cwarp( vec3 p ) {
     const limb = (a, b, rad, m, parent = body, rad2 = rad, seg = 10) => { const d = new THREE.Vector3().subVectors(b, a), o = new THREE.Mesh(new THREE.CylinderGeometry(rad2 * U, rad * U, d.length(), seg), m);
       o.position.copy(a).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); o.castShadow = true; parent.add(o); return o; };
     const ball = (rad, m, p, parent = body, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.SphereGeometry(rad * U, 14, 10), m); o.position.copy(p); o.scale.set(sx, sy, sz); o.castShadow = true; parent.add(o); return o; };
+    const smoothN = g => {                                                        // мягкое затенение: усредняем нормали на рёбрах до 45°, острые рёбра остаются острыми
+      const P = g.attributes.position, n = P.count, fn = new Float32Array(n * 3), map = new Map(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      for (let i = 0; i < n; i += 3) { a.fromBufferAttribute(P, i); b.fromBufferAttribute(P, i + 1); c.fromBufferAttribute(P, i + 2); b.sub(a); c.sub(a); b.cross(c).normalize(); for (let k = 0; k < 3; k++) fn.set([b.x, b.y, b.z], (i + k) * 3); }
+      const key = i => Math.round(P.getX(i) * 100) + ',' + Math.round(P.getY(i) * 100) + ',' + Math.round(P.getZ(i) * 100);
+      for (let i = 0; i < n; i++) { const k = key(i); (map.get(k) || map.set(k, []).get(k)).push(i); }
+      const out = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { let x = 0, y = 0, zz = 0; for (const j of map.get(key(i))) { const d = fn[i * 3] * fn[j * 3] + fn[i * 3 + 1] * fn[j * 3 + 1] + fn[i * 3 + 2] * fn[j * 3 + 2]; if (d > .7) { x += fn[j * 3]; y += fn[j * 3 + 1]; zz += fn[j * 3 + 2]; } }
+        const l = Math.hypot(x, y, zz) || 1; out[i * 3] = x / l; out[i * 3 + 1] = y / l; out[i * 3 + 2] = zz / l; }
+      g.setAttribute('normal', new THREE.BufferAttribute(out, 3)); };
     const ext = (pts, w, m, z = 0, bev = .04, parent = body, taper = null) => {    // боковой профиль детали, выдавленный в ширину, со скруглёнными краями; taper(x, y) сужает деталь
       const s = new THREE.Shape(); s.moveTo(pts[0][0] * U, pts[0][1] * U); for (const p of pts.slice(1)) s.lineTo(p[0] * U, p[1] * U);
       const dep = Math.max(.01, w - bev * 2) * U, g = new THREE.ExtrudeGeometry(s, { depth: dep, bevelEnabled: true, bevelThickness: bev * U, bevelSize: bev * U * .7, bevelSegments: 3, curveSegments: 4 });
       g.translate(0, 0, -dep / 2); if (taper) { const P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setZ(i, P.getZ(i) * taper(P.getX(i) / U, P.getY(i) / U)); }
-      g.translate(0, 0, z * U); g.computeVertexNormals(); const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
+      g.translate(0, 0, z * U); smoothN(g); const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
     const arc = (rad, w, a0, a1, m, parent, x = 0, y = 0) => { const g = new THREE.CylinderGeometry(rad * U, rad * U, w * U, 20, 1, true, a0, a1 - a0); g.rotateX(Math.PI / 2); const o = new THREE.Mesh(g, m); o.position.set(x * U, y * U, 0); m.side = THREE.DoubleSide; o.castShadow = true; parent.add(o); return o; };
     const pivots = [], wheels = [];
     // ---------- колёса: шина, обод, спицы, тормозные диски ----------
@@ -3887,6 +3896,7 @@ vec3 cwarp( vec3 p ) {
       ball(.055, suit, sh, driver); limb(sh, el, .052, suit, driver, .048); ball(.045, suit, el, driver); limb(el, hd, .044, suit, driver, .038); ball(.042, boot, hd, driver, 1.2, 1, 1);
       const hip = H.clone().add(V(.02, -.03, s * .1)), knee = SP ? V(.1, .78, s * .225) : V(.16, .75, s * .17), ft = SP ? V(-.18, .41, s * .18) : V(-.17, .4, s * .19);
       limb(hip, knee, .075, suit, driver, .065); ball(.065, suit, knee, driver); limb(knee, ft, .06, suit, driver, .05);
+      if (SP) { const ks = ball(.045, trim, knee.clone().add(V(.01, -.01, s * .045)), driver, 1, 1, .6); ball(.05, trim, sh.clone().add(V(0, .015, s * .015)), driver, 1, .8, 1); }   // слайдеры на коленях, вставки на плечах
       const bt = box(.16, .07, .07, boot, 0, 0, 0, driver); bt.position.copy(ft).add(V(.04, -.02, 0));
     }
     return { root, tg, body, wheels, pivots, tailMat, r, driver, paint };
