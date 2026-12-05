@@ -13984,6 +13984,7 @@ vec3 cwarp( vec3 p ) {
       // ---------- свои здания: всё склеиваем в одну сетку на кусок мира, чтобы не тормозило ----------
       function mergeAcc() { return { pos: [], nor: [], col: [] }; }
       const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _v = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler();
+      const dh = (a, b, k) => { const v = Math.sin(a * 12.9898 + b * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };   // декор: своя «случайность», не сдвигает раскладку кварталов
       function mput(acc, geo, color, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rz = 0) {
         const g = geo.index ? geo.toNonIndexed() : geo.clone(); _e.set(0, ry, rz); _q.setFromEuler(_e); _m4.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz)); g.applyMatrix4(_m4);
         const P = g.attributes.position.array, N = g.attributes.normal.array; _c.set(color);
@@ -14122,7 +14123,7 @@ vec3 cwarp( vec3 p ) {
               for (let k2 = Math.floor(al0 / UG) - 1; k2 * UG <= al1; k2++) { const a2 = Math.max(al0, k2 * UG + RW2), b2 = Math.min(al1, (k2 + 1) * UG - RW2); if (b2 - a2 < 30) continue;
                 const seg = [], n2 = Math.ceil((b2 - a2) / 60); for (let i = 0; i <= n2; i++) { const t2 = a2 + (b2 - a2) * i / n2, x = vert ? c : t2, y = vert ? t2 : c; seg.push([x, y, terrainH(x, y)]); }
                 strip(SWB, seg, RW2 + 1, 4.2, RW2 + 64, 4.2); strip(CUB, seg, RW2, 1.4, RW2 + 1, 4.4, .2); if (!vert && wl && k % 3 === 0 && b2 - a2 > 300) meds.push(seg); } } const ln = { P: run, wl, vert, c, U }; U.lines.push(ln); wIdxAdd(ln);
-            if (run.length > 30 && U.ramps.length < 3 && !(!vert && wl && k % 3 === 0) && r() < .35) {   // трамплин посреди улицы
+            if (run.length > 30 && U.ramps.length < 3 && r() < .35 && !(!vert && wl && k % 3 === 0)) {   // трамплин посреди улицы
               const i = 8 + Math.floor(r() * (run.length - 16)), a = run[i - 1], b = run[i + 1], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dir = r() < .5 ? 1 : -1;
               addRamp(U, grp, run[i][0], run[i][1], run[i][2], (b[0] - a[0]) / L2 * dir, (b[1] - a[1]) / L2 * dir, 110, 34, 70);
             }
@@ -14227,11 +14228,23 @@ vec3 cwarp( vec3 p ) {
                     const bx2 = sx2 - ox * 16, by2 = sy2 - oy * 16; ads.push([bx2 + ox * 2, top + 16 + bh / 2, by2 + oy * 2, ry, bw, bh, Math.floor(r() * AD_ATL.n)]);
                     for (const a of [-.4, .4]) mput(acc, MG.box, '#455a64', bx2 + (oy ? a * bw : 0), top, by2 + (ox ? a * bw : 0), 3, 16 + bh, 3);
                     mput(acc, MG.box, '#37474f', bx2 - ox * 1, top + 16, by2 - oy * 1, ox ? 2 : bw + 4, bh + 4, oy ? 2 : bw + 4); } }
+                if (!glassy) { const cx2 = bx + fx, cy2 = by + fy, top2 = terrainH(cx2, cy2) - 4 + h, ww = (side % 2 ? D2 : w) / 2 - 14, dd = (side % 2 ? w : D2) / 2 - 14;   // крыша: кондиционеры, выход на крышу, водонапорный бак
+                  const n2 = 1 + Math.floor(dh(cx2, cy2, 1) * 3); for (let k2 = 0; k2 < n2; k2++) mput(acc, MG.box, ['#9e9e9e', '#b0bec5', '#8d9499'][k2 % 3], cx2 + (dh(cx2, cy2, 2 + k2 * 11) * 2 - 1) * ww, top2, cy2 + (dh(cx2, cy2, 3 + k2 * 11) * 2 - 1) * dd, 10, 6, 8);
+                  if (dh(cx2, cy2, 4) < .5) mput(acc, MG.box, '#78716c', cx2 + (dh(cx2, cy2, 5) * 2 - 1) * ww * .6, top2, cy2 + (dh(cx2, cy2, 6) * 2 - 1) * dd * .6, 16, 12, 14);
+                  if (h > 40 && dh(cx2, cy2, 7) < .22) { const tx = cx2 + (dh(cx2, cy2, 8) * 2 - 1) * ww * .5, ty = cy2 + (dh(cx2, cy2, 9) * 2 - 1) * dd * .5; for (const [lx, ly] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) mput(acc, MG.box, '#4e342e', tx + lx, top2, ty + ly, 1.4, 9, 1.4);
+                    mput(acc, MG.cyl, '#8d6e63', tx, top2 + 9, ty, 8, 14, 8); mput(acc, MG.cone, '#5d4037', tx, top2 + 23, ty, 8.6, 6, 8.6); } }
                 t += w + (r() < .25 ? 14 : 0);
               }
             }
             plates.push([bx, by, '#a9a59c']);                           // двор
-            if (r() < .5) extras.push(['tree', bx + (r() - .5) * 200, by + (r() - .5) * 200, treeKind]);
+            if (r() < .5) { r(); r(); }                               // (раньше тут ставилось одно дерево — оставляем те же вызовы, чтобы раскладка кварталов не сдвинулась)
+            {   // двор живой: сквер с деревьями и скамейками, парковка у одной стены
+              const g0 = terrainH(bx, by), cs = dh(bx, by, 101) < .5 ? 1 : -1;
+              mput(acc, MG.disc, '#55893a', bx, g0 + 2.3, by, 105, 1, 105); mput(acc, MG.disc, '#c8bfae', bx, g0 + 2.5, by, 26, 1, 26); mput(acc, MG.cyl, '#90a4ae', bx, g0 + 3, by, 9, 5, 9);   // газон, площадка, фонтанчик
+              for (const [tx, ty] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) if (dh(bx, by, 102) < .85) extras.push(['tree', bx + tx, by + ty, treeKind]);
+              for (const sx of [-1, 1]) { mput(acc, MG.box, '#8d6e63', bx + sx * 45, g0 + 6, by, 6, 1.4, 22); mput(acc, MG.box, '#795548', bx + sx * 48, g0 + 7, by, 1.2, 6, 22); }
+              const nCar = 3 + Math.floor(dh(bx, by, 103) * 4); for (let k2 = 0; k2 < nCar; k2++) { const px = bx - 110 + k2 * 36 + dh(bx, by, 104) * 6, py = by + cs * 175; parked.push([px, py, terrainH(px, py) + 1, true, ['#212121', '#fafafa', '#b0bec5', '#1a237e', '#b71c1c', '#ffd54f', '#2e7d32', '#6d4c41'][Math.floor(dh(px, py, 7) * 8)]]); }
+            }
             continue;
           }
           for (const [lx, ly] of [[-UG * .165, -UG * .165], [UG * .165, -UG * .165], [-UG * .165, UG * .165], [UG * .165, UG * .165]]) {
