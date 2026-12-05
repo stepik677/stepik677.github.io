@@ -3769,9 +3769,13 @@ vec3 cwarp( vec3 p ) {
     const surfY = (x, zf) => { const t = top(x), bl = belt(x); return bl + (t - bl) * Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, Math.abs(zf)), nT)), 1 / nT); };
     const mesh = (pos, idx, mat, par = body) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; par.add(m); return m; };
     // кузов: сечения-«суперэллипсы» от зада к носу, снизу вырезаны арки колёс
-    { const NX = L2 ? 14 : LOD ? 26 : 64, NA = L2 ? 10 : LOD ? 16 : 32, pos = [], idx = [];
+    { const NX0 = L2 ? 14 : LOD ? 26 : 64, NA = L2 ? 10 : LOD ? 16 : 32, pos = [], idx = [];
+      let XS = [], XA = []; for (let i = 0; i < NX0; i++) XS.push(xr + (xf - xr) * (.5 - .5 * Math.cos(i / (NX0 - 1) * Math.PI)));
+      if (D.auto && !L2) { const st = LOD ? .9 : .35; for (const wx of [wxF, wxR]) for (let x = wx - AR - .4; x <= wx + AR + .4; x += st) if (x > xr + 1 && x < xf - 1) XA.push(x); }   // у арок сечения чаще — ровная дуга без зубцов
+      XS = XS.filter(x => !XA.some(a => Math.abs(a - x) < (LOD ? .5 : .2))).concat(XA).sort((a, b) => a - b);
+      const NX = XS.length;
       for (let i = 0; i < NX; i++) {
-        const u = i / (NX - 1), x = xr + (xf - xr) * (.5 - .5 * Math.cos(u * Math.PI)), w = hw(x), t = top(x), bl = belt(x), b = bot(x);
+        const x = XS[i], w = hw(x), t = top(x), bl = belt(x), b = bot(x);
         for (let j = 0; j < NA; j++) { const th = j / NA * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), n = s > 0 ? nT : nB, cz = Math.sign(c) * Math.pow(Math.abs(c), 2 / n), sy = Math.sign(s) * Math.pow(Math.abs(s), 2 / n);
           const yl = D.auto ? Math.max(b, bl + (bl - clear) * sy) : bl + (bl - b) * sy;   // у настоящих: бок ровный до самой арки, над колесом — ниша
           pos.push(x, s > 0 ? bl + (t - bl) * sy : yl, w * cz * (s > 0 ? 1 - taper * sy : 1)); }
@@ -3826,8 +3830,11 @@ vec3 cwarp( vec3 p ) {
     for (const sg of [-1, 1]) {
       const z = sg * hw(hx) * (D.headZ ?? .62), y = surfY(hx, z / hw(hx));
       if (D.headFace) {                                                         // фара на передней стенке: корпус, светящаяся полоса, две линзы, стекло
-        const H = D.headFace[0], Wd = D.headFace[1], fy = D.headFace[2], fx = xf - .15, fz = sg * Math.min(hw(xf) * (D.headZ ?? .62), sideZ(xf - .6, fy) - Wd / 2 - .5);
+        const H = D.headFace[0], Wd = D.headFace[1], fy = D.headFace[2], fx = xf - .15, fz = sg * Math.min(hw(xf) * (D.headZ ?? .62), sideZ(xf - .6, fy) - Wd / 2 - .5, sideZ(xf - .25, fy) - Wd / 2 - .2);
         const hg = new THREE.Group(); hg.position.set(fx, fy, fz); body.add(hg);
+        if (D.auto) { const xAt = zz => { for (let x = xf; x > xf - 6; x -= .1) if (sideZ(x, fy) >= zz) return x; return xf - 6; };   // фара следует изгибу носа: внешний край отступает назад
+          const xi = xAt(Math.max(0, Math.abs(fz) - Wd / 2)), xo = xAt(Math.abs(fz) + Wd / 2 + .2);
+          hg.position.x = Math.min(fx, (xi + xo) / 2 - .05); hg.rotation.y = -sg * Math.atan2(xi - xo, Wd + .4); }
         const pc = (g, m, px, py, pz) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); hg.add(o); return o; };
         if (D.lamp === 'round') {                                // классика: две круглые фары в хромированных ободках
           for (const k of [-1, 1]) { const zz = k * Wd * .26, rr = Math.min(H * .55, Wd * .24);
@@ -3932,10 +3939,12 @@ vec3 cwarp( vec3 p ) {
     }
     if (D.auto && !L2) {                                            // задние мелочи: третий стоп-сигнал, эмблема, дворник
       const x3 = cx1 + rs, ry = roofY(x3), w3 = rw(x3) * .45;
-      if (!D.bed) { at(new THREE.BoxGeometry(1, .3, w3 * 1.1), dark, x3, ry - .05, 0); at(new THREE.BoxGeometry(.3, .18, w3), tailMat, x3 - .5, ry - .05, 0); }   // стоп-сигнал над задним стеклом
+      const hatchBack = cx1 - xr < 6;
+      if (!D.bed && hatchBack) { at(new THREE.BoxGeometry(1, .3, w3 * 1.1), dark, x3, ry - .05, 0); at(new THREE.BoxGeometry(.3, .18, w3), tailMat, x3 - .5, ry - .05, 0); }   // хэтчбек, джип: стоп-сигнал над задним стеклом
+      else if (!D.bed && D.sport === false) { const x4 = cx1 - .5, y4 = Math.max(top(x4), roofY(cx1)) + .05; at(new THREE.BoxGeometry(.6, .16, w3 * .8), tailMat, x4, y4, 0); }   // седан: у основания заднего стекла
       const by = belt(xr) + .5, bz = sideZ(xr + .4, by) > 2 ? 0 : null;
       if (bz !== null) { const bg = at(new THREE.CylinderGeometry(.6, .6, .2, 18).rotateZ(Math.PI / 2), badgeM || (badgeM = new THREE.MeshStandardMaterial({ color: '#d0d4d8', metalness: .5, roughness: .25 })), xr - .02, by, 0); bg.scale.set(1, .62, 1); }
-      if (!D.bed && cx1 - xr < 6) { const gx = cx1 + rs * .2 - .3, gy = roofY(cx1) + .9;   // вертикальное заднее стекло — дворник
+      if (!D.bed && hatchBack) { const gx = cx1 + rs * .2 - .3, gy = roofY(cx1) + .9;   // вертикальное заднее стекло — дворник
         const wp = at(new THREE.BoxGeometry(.18, .22, rw(gx) * .7), dark, gx, gy, -rw(gx) * .3); wp.rotation.x = .55; at(new THREE.CylinderGeometry(.35, .35, .5, 10).rotateZ(Math.PI / 2), dark, gx - .1, gy - Math.sin(.55) * rw(gx) * .35, 0); }
     }
     if (D.auto && D.headFace) {                                     // нижний воздухозаборник в бампере и противотуманки
@@ -4099,7 +4108,7 @@ vec3 cwarp( vec3 p ) {
     if (R && (V.len || V.h)) { const kx = V.len || 1, kh = V.h || 0, yb = c.body[0][1];     // у каждой модели свои размеры
       for (const p of c.body) { p[0] *= kx; if (p[1] > yb + 3) p[1] += kh * (p[1] - yb - 3) / 8; } for (const p of c.cabin) { p[0] *= kx; p[1] += kh; } c.wheelX *= kx; }
     if (R && V.cab) for (const p of c.cabin) p[0] += V.cab;                                   // кабина вперёд (клиновидный суперкар) или назад (длинный капот)
-    if (R && V.nose) { const yb = c.body[0][1]; for (const p of c.body) if (p[0] > 6 && p[1] > yb + 2.5) p[1] -= V.nose * Math.min(1, (p[0] - 6) / 14); }   // нос ниже — клин
+    if (R && V.nose) { const yb = c.body[0][1], x0 = c.wheelX + c.wheelR + 1; for (const p of c.body) if (p[0] > x0 && p[1] > yb + 2.5) p[1] -= V.nose * Math.min(1, (p[0] - x0) / 6); }   // только перед передним колесом, чтобы арка не вылезала   // нос ниже — клин
     c.design = autoDesign(c, st);
     if (keep) { if (keep.caliper) c.design.caliper = keep.caliper; if (keep.spokes) c.design.spokes = keep.spokes; }
     c.design.lamp = V.lamp || (st === 'super' || st === 'coupe' ? 'slim' : undefined); if (V.face && c.design.headFace) { c.design.headFace[0] *= V.face[0]; c.design.headFace[1] *= V.face[1]; c.design.headFace[2] += V.face[2] || 0; }
