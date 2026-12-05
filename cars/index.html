@@ -14009,6 +14009,22 @@ vec3 cwarp( vec3 p ) {
       function mergeAcc() { return { pos: [], nor: [], col: [] }; }
       const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _v = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler();
       const dh = (a, b, k) => { const v = Math.sin(a * 12.9898 + b * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };   // декор: своя «случайность», не сдвигает раскладку кварталов
+      // край квартала с одним зданием посередине: живая изгородь с проездами, аллея деревьев, клумбы у въездов — чтобы не было голого поля
+      function greenEdge(acc, extras, bx, by, tk) {
+        const E = UG / 2 - RW2 - 36, G = 75;                         // E — изгородь чуть внутри тротуара, G — полуширина проезда посередине стороны
+        for (let side = 0; side < 4; side++) {
+          const vt = side % 2, sg = side < 2 ? 1 : -1;
+          for (const [a0, a1] of [[-E, -G], [G, E]]) {
+            const m = (a0 + a1) / 2, L = a1 - a0, x = bx + (vt ? sg * E : m), y = by + (vt ? m : sg * E), g = Math.min(terrainH(bx + (vt ? sg * E : a0), by + (vt ? a0 : sg * E)), terrainH(bx + (vt ? sg * E : a1), by + (vt ? a1 : sg * E)));
+            mput(acc, MG.box, '#3f6e2a', x, g - 1, y, vt ? 9 : L, 9, vt ? L : 9);
+            for (let t = a0 + 40; t < a1 - 20; t += 70) { const tx = bx + (vt ? sg * (E - 34) : t), ty = by + (vt ? t : sg * (E - 34)); if (dh(tx, ty, 21) < .85) extras.push(['tree', tx, ty, dh(tx, ty, 22) < .2 ? 0 : tk]); }
+          }
+          for (let t = -E + 120; t <= E - 120; t += 95) { if (Math.abs(t) < G + 30) continue; const tx = bx + (vt ? sg * (E - 120) : t) + (dh(bx, t, 24 + side) - .5) * 30, ty = by + (vt ? t : sg * (E - 120)) + (dh(by, t, 28 + side) - .5) * 30;   // второй ряд — ближе к центру
+            if (dh(tx, ty, 25) < .7) extras.push(['tree', tx, ty, dh(tx, ty, 26) < .3 ? 0 : tk]); }
+          for (const o of [-G - 18, G + 18]) { const fx = bx + (vt ? sg * (E - 22) : o), fy = by + (vt ? o : sg * (E - 22)), fg = terrainH(fx, fy);   // клумбы у въезда
+            mput(acc, MG.disc, '#5d4037', fx, fg - 1, fy, 14, 3.2, 14); for (let q = 0; q < 5; q++) { const qa = q * 1.26 + dh(fx, fy, 23) * 6; mput(acc, MG.sph, ['#e53935', '#fdd835', '#ab47bc', '#ff7043', '#fafafa'][q], fx + Math.cos(qa) * 7, fg + 3.5, fy + Math.sin(qa) * 7, 3.4, 2.4, 3.4); } }
+        }
+      }
       function mput(acc, geo, color, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rz = 0) {
         const g = geo.index ? geo.toNonIndexed() : geo.clone(); _e.set(0, ry, rz); _q.setFromEuler(_e); _m4.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz)); g.applyMatrix4(_m4);
         const P = g.attributes.position.array, N = g.attributes.normal.array; _c.set(color);
@@ -14211,7 +14227,9 @@ vec3 cwarp( vec3 p ) {
             const fun = r(); if (fun < .22) type = 'stunt'; else if (fun < .38) type = 'autoshow';   // трамплин-парк и выставка машин
             if (type === 'stunt') { for (const [dx, dy, L3, H3] of [[-180, -150, 90, 24], [0, 60, 120, 40], [180, -150, 150, 58]]) addRamp(U, grp, bx + dx, by + dy, terrainH(bx + dx, by + dy), 0, -1, L3, H3, 80); const sg = label('🛹 ' + (langOf(nm, region) === 'ru' ? 'Трамплины' : 'STUNT PARK'), '#ffcdd2'); sg.scale.set(220, 28, 1); sg.position.set(bx, h0 + 130, by + 200); labels.push(sg); (U.spec = U.spec || []).push([type, bx, by]); continue; }
             if (type === 'autoshow') { (U.show = U.show || []).push(...[[-190, -120], [0, -170], [190, -120], [-120, 110], [120, 110]].map(([dx, dy]) => [bx + dx, by + dy])); }
-            buildSpecial(acc, labels, sobs, type, bx, by, region, nm, wl, r); (U.spec = U.spec || []).push([type, bx, by]); continue;
+            buildSpecial(acc, labels, sobs, type, bx, by, region, nm, wl, r); (U.spec = U.spec || []).push([type, bx, by]);
+            if (!['stadium', 'park', 'parking', 'windmill'].includes(type)) greenEdge(acc, extras, bx, by, WM_SNOWY.has(nm) ? 0 : 1);
+            continue;
           }
           if (pois < 2 && r() < .22) {                                 // площадка: футбол, баскетбол, бургерная или своё, как в этой стране
             pois++; const own = THEME_BY_NM[nm], kind = own && r() < .3 ? own : pk(r, POIS[region] || POIS.west);
@@ -14227,6 +14245,7 @@ vec3 cwarp( vec3 p ) {
               const sg = label('🍔 BURGER', '#ffcc80'); sg.scale.set(240, 30, 1); sg.position.set(bx, gz + 150, fy); A.grp.add(sg);
               const ob = { x: bx - 100, y: fy - 45, w: 200, h: 90, top: gz + 60, bot: gz - 30 }; U.obs.push(ob); for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const key = wmObsKey(kx2, ky2); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); }
             }
+            greenEdge(acc, extras, bx, by, WM_SNOWY.has(nm) ? 0 : 1);
             continue;
           }
           const lat = wmLat(by), treeKind = nm === 'Japan' || nm === 'South Korea' ? 3 : nm === 'Canada' && lat < 52 ? 4 : WM_SNOWY.has(nm) || lat > 55 ? 0 : Math.abs(lat) < 32 && region !== 'east' ? 2 : 1;   // ели, лиственные, пальмы, сакура, клёны
