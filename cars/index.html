@@ -6276,6 +6276,7 @@ vec3 cwarp( vec3 p ) {
     if (!chase.active) {
       chase.active = true;
       showMsg(t('chaseStart'), 2500);
+      if (!window.__sprayTip) { window.__sprayTip = 1; setTimeout(() => { if (chase.active) showMsg(t('sprayTip'), 4500); }, 3200); }   // один раз за игру: подсказка про покрасочную
       wantedEl.classList.add('on'); sirenEl.classList.add('on');
       document.documentElement.classList.add('wantedOn');
     } else if (wanted > before) showMsg(t('moreCops'), 1800);
@@ -12213,6 +12214,13 @@ vec3 cwarp( vec3 p ) {
     setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg(t('shMorning'), 3000); }, 3300);
   }
   const ROB = new Map();                                      // когда в этом магазине снова будут деньги в кассе
+  const SPRAY_PRICE = 400;                                    // перекраска от розыска: 400 € за каждую звезду
+  Object.entries({ ru: { sprayTip: '🎨 Совет: в покрасочной мастерской можно перекрасить машину — и полиция тебя потеряет', sprayT: 'Сбросить розыск', sprayHint: 'Срочная перекраска — полиция тебя потеряет', sprayDone: '🎨🚔 Машину перекрасили — полиция тебя больше не ищет!' },
+    en: { sprayTip: '🎨 Tip: get a respray at the paint shop and the police will lose you', sprayT: 'Lose the cops', sprayHint: 'Quick respray — the police will lose you', sprayDone: '🎨🚔 Car resprayed — the police are no longer after you!' },
+    uk: { sprayTip: '🎨 Порада: у фарбувальній майстерні можна перефарбувати машину — і поліція тебе загубить', sprayT: 'Скинути розшук', sprayHint: 'Термінове перефарбування — поліція тебе загубить', sprayDone: '🎨🚔 Машину перефарбували — поліція тебе більше не шукає!' },
+    de: { sprayTip: '🎨 Tipp: In der Lackiererei umlackieren — dann verliert dich die Polizei', sprayT: 'Fahndung loswerden', sprayHint: 'Schnelle Umlackierung — die Polizei verliert dich', sprayDone: '🎨🚔 Auto umlackiert — die Polizei sucht dich nicht mehr!' },
+    fr: { sprayTip: '🎨 Astuce : fais repeindre ta voiture à l’atelier de peinture et la police te perdra', sprayT: 'Semer la police', sprayHint: 'Repeinture express — la police te perdra', sprayDone: '🎨🚔 Voiture repeinte — la police ne te cherche plus !' },
+    es: { sprayTip: '🎨 Consejo: repinta el coche en el taller de pintura y la policía te perderá', sprayT: 'Perder a la policía', sprayHint: 'Repintado rápido — la policía te perderá', sprayDone: '🎨🚔 Coche repintado — ¡la policía ya no te busca!' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   Object.entries({ ru: { robT: 'Касса', robHint: 'Ограбить кассу — приедет полиция!', robEmpty: 'Касса пуста, приходи позже', robBtn: 'Ограбить', robDone: '💰 Ограбил кассу! +{p} — уходи от полиции!' },
     en: { robT: 'Cash register', robHint: 'Rob the register — the police will come!', robEmpty: 'The register is empty, come back later', robBtn: 'Rob', robDone: '💰 You robbed the register! +{p} — lose the cops!' },
     uk: { robT: 'Каса', robHint: 'Пограбувати касу — приїде поліція!', robEmpty: 'Каса порожня, приходь пізніше', robBtn: 'Пограбувати', robDone: '💰 Пограбував касу! +{p} — тікай від поліції!' },
@@ -12257,7 +12265,8 @@ vec3 cwarp( vec3 p ) {
       html += `<h4>🙂 ${esc(t('shSkin'))}</h4>` + SKIN_C.map((c, i) => item(sw(c), '', 0, 'skin:' + i, O.skin === c)).join('');
     } else {
       const cur = save.paint[spec.id], tunable = isTunable(spec);
-      html = player.dmg > 0 && !player.wreck && !isAirSpec(spec) && !isBoatSpec(spec)        // ремонт — первым пунктом
+      html = wanted > 0 && !car.onFoot ? `<h4>🚔 ${esc(t('sprayT'))}</h4>` + item(`<div class="ic">🚔</div>`, t('sprayHint'), SPRAY_PRICE * wanted, 'spray', false) : '';   // как в GTA: перекрасился — полиция тебя потеряла
+      html += player.dmg > 0 && !player.wreck && !isAirSpec(spec) && !isBoatSpec(spec)        // ремонт — первым пунктом
         ? `<h4>🔧 ${esc(t('repair'))}</h4>` + item(`<div class="ic">🔧</div>`, t('repair') + ' · ❤️' + Math.max(0, Math.round(100 - player.dmg)) + '%', repairPrice(), 'repair', false) : '';
       html += `<h4>🎨 ${esc(t('tnPaint'))}</h4>`; document.getElementById('tprevName').textContent = '🔄 ' + carName(spec);
       html += item(`<div class="sw" style="background:${spec.color}"></div>`, t('shFactory'), 0, 'paint:-1', !cur);
@@ -12283,6 +12292,13 @@ vec3 cwarp( vec3 p ) {
   shopItemsEl.addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
     const [kind, si, si2] = b.dataset.act.split(':'), i = +si;
+    if (kind === 'spray') {                                    // перекраска от розыска
+      const pr = SPRAY_PRICE * wanted; if (!wanted || car.onFoot) return;
+      if (save.money < pr) { showMsg(t('shNoMoney'), 2200); return; }
+      save.money -= pr;
+      if (!isAirSpec(spec) && !isBoatSpec(spec)) { const L = PAINTS.filter(c => c !== save.paint[spec.id]); save.paint[spec.id] = L[Math.floor(Math.random() * L.length)]; applyPaint(); }
+      endChase(); persist(); closeShop(); showMsg(t('sprayDone'), 4000); return;
+    }
     if (kind === 'rob') {                                      // ограбление кассы
       const S = shopHere(); if (!S || (ROB.get(S) || 0) > performance.now()) return;
       const sum = Math.round((600 + Math.random() * 1900) * (shopKind === 'guns' ? 1.8 : 1) / 10) * 10;
@@ -14785,7 +14801,10 @@ vec3 cwarp( vec3 p ) {
         return T >= 8 && T < 14.5 ? 2 : T >= 14.5 ? 1 : 0;
       }
       let lightKey = -1;
-      const WT = [], WT_N = IS_TOUCH ? 20 : 34, MODELS = new Map();
+      const WT = [], WT_N = IS_TOUCH ? 20 : 34, MODELS = new Map(); let cashMsgT = -1e9;
+      Object.entries({ ru: { cashT: 'Инкассатор', cashNear: '💰 Рядом едет инкассатор — протарань его на скорости, и деньги твои!', cashHit: '💰 Ты протаранил инкассатора: +{m}! Полиция уже едет!' },
+        en: { cashT: 'Cash truck', cashNear: '💰 A cash truck is nearby — ram it at speed and the money is yours!', cashHit: '💰 You rammed the cash truck: +{m}! The police are coming!' },
+        uk: { cashT: 'Інкасатор', cashNear: '💰 Поруч їде інкасатор — протарань його на швидкості, і гроші твої!', cashHit: '💰 Ти протаранив інкасатора: +{m}! Поліція вже їде!' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
       const along = (l, i) => l.vert ? l.P[i][1] : l.P[i][0];
       const TUKC = ['India', 'Thailand', 'Bangladesh', 'Pakistan', 'Indonesia', 'Cambodia', 'Sri Lanka'];
       function getModel(key, make) { const L = MODELS.get(key); if (L && L.length) return L.pop(); return make(); }
@@ -14798,15 +14817,21 @@ vec3 cwarp( vec3 p ) {
         if (!road && r < .08) kind = 'bus'; else if (!road && DS.region === 'india' && r < .3) kind = 'tuk'; else if (wl && r < .2) kind = 'taxi'; else if (wl && r < .27) kind = 'police'; else if (road && r < .45) kind = 'truck';
         if (kind === 'taxi') spec = { ...UC[1][0], color: cnm === 'United Kingdom' ? '#212121' : '#fdd835' };
         if (kind === 'police') spec = { ...UC[1][0], color: '#fafafa' };
+        if (kind === 'car' && !road && wl && !WT.some(o => o.kind === 'cash') && Math.random() < .07) kind = 'cash';   // инкассатор: протарань — и деньги твои (но полиция тоже)
+        if (kind === 'cash') spec = { ...CARS.find(c => c.id === 'bronevik'), color: '#455a64', name: '' };
         if (kind === 'truck') spec = { ...CARS.find(c => c.id === 'bronevik'), color: pk(Math.random, ['#eceff1', '#1565c0', '#c62828', '#2e7d32', '#f9a825']), name: '' };
         const key = kind === 'bus' ? 'bus:' + cnm : kind === 'tuk' ? 'tuk' : kind + ':' + spec.id + ':' + spec.color;
         const m = getModel(key, () => {
           const m = kind === 'bus' ? makeBus(l) : kind === 'tuk' ? makeTuk() : buildVehicle(spec);
-          if (kind === 'police') { const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 18), Mt('#e53935')); bar.position.set(-2, 24, -5); m.root.add(bar); const bar2 = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#1e88e5')); bar2.position.set(-2, 24.2, 5); m.root.add(bar2); }
+          if (kind === 'police') { const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#e53935')); bar.position.set(-2, 24, -5); m.root.add(bar); const bar2 = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 9), Mt('#1e88e5')); bar2.position.set(-2, 24.2, 5); m.root.add(bar2);
+            const fl = (c, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(7, 3.6, 9.6), new THREE.MeshBasicMaterial({ color: c })); o.position.set(-2, 24.1, z); o.visible = false; m.root.add(o); return o; };
+            m.flash = [fl('#ff1744', -5), fl('#2979ff', 5)]; }   // мигалки: горят, когда ты в розыске
+          if (kind === 'cash') { m.cashLbl = label('💰 ' + t('cashT'), '#a5d6a7'); m.cashLbl.scale.set(110, 14, 1); m.cashLbl.position.set(0, 52, 0); m.root.add(m.cashLbl); }
           if (kind === 'taxi') { const sg = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 10), Mt('#fff59d')); sg.position.set(-2, 24, 0); m.root.add(sg); }
           if (m.driver) m.driver.visible = true; return m;
         });
-        scene.add(m.root);
+        scene.add(m.root); if (m.cashLbl) m.cashLbl.visible = true;
+        if (kind === 'cash' && performance.now() - cashMsgT > 240000) { cashMsgT = performance.now(); showMsg(t('cashNear'), 5000); }
         const vmax = road ? 4.2 + Math.random() * 1.2 : (wl === 2 ? 2.6 : wl ? 2.3 : 1.6) * (.85 + Math.random() * .3);
         const c = { m, key, l, road, s: i + Math.random() * .5, dir: Math.random() < .5 ? 1 : -1, v: vmax * .6, vmax: kind === 'bus' ? vmax * .75 : vmax, spec: kind === 'bus' || kind === 'tuk' ? null : spec, police: kind === 'police', kind, crash: 0, x: m0[0], y: m0[1], h: m0[2], ang: 0, lane: road ? 30 : (kind === 'bus' ? 168 : [40, 104, 168][Math.floor(Math.random() * 3)]) };                                         // крайняя полоса занята стоящими машинами
         WT.push(c); return c;
@@ -14854,7 +14879,7 @@ vec3 cwarp( vec3 p ) {
             spawnCar(l, i, road); made++;
           }
         }
-        const sp = Math.hypot(car.vx, car.vy);
+        const sp = Math.hypot(car.vx, car.vy), flashT = performance.now();
         for (const c of WT) {
           const P = c.l.P;
           if (c.crash > 0) { c.crash -= dt; c.v = 0; continue; }
@@ -14884,12 +14909,20 @@ vec3 cwarp( vec3 p ) {
           c.x += (px - c.x) * Math.min(1, dt * 5); c.y += (py - c.y) * Math.min(1, dt * 5); c.h = h;
           if (Math.hypot(px - c.x, py - c.y) > 200) { c.x = px; c.y = py; }
           c.m.root.position.set(c.x, h + 1.4, c.y); c.m.root.rotation.y = -c.ang;
+          if (c.m.flash) { const on = wanted > 0, ph = (flashT + c.x * .01) % 500 < 250; c.m.flash[0].visible = on && ph; c.m.flash[1].visible = on && !ph; }
           // авария: врезался в машину на скорости
           if (!car.onFoot && sp > 70 && Math.hypot(car.x - c.x, car.y - c.y) < 26 && Math.abs((car.z || 0) - h) < 20) {
             const nx = (car.x - c.x), ny = (car.y - c.y), nl = Math.hypot(nx, ny) || 1;
             car.vx = nx / nl * sp * .35; car.vy = ny / nl * sp * .35; c.crash = 4; shake = Math.max(shake, 4);
             for (let k = 0; k < 14; k++) emit(c.x, h + 10, c.y, k % 2 ? '#ffd54f' : '#9e9e9e', 2.5, .5, (Math.random() - .5) * 120, Math.random() * 80, (Math.random() - .5) * 120, 30, 1);
             if (c.police) addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, wanted + 1)] - heat));
+            if (c.kind === 'cash' && !c.looted) {                       // инкассатор: мешки с деньгами вылетают, полиция — сразу три звезды
+              c.looted = true; c.m.cashLbl.visible = false; c.vmax *= 1.5;
+              const m2 = 2500 + Math.round(Math.random() * 45) * 100; save.money += m2; persist();
+              popMoney('💰 +' + m2.toLocaleString(t('locale')) + ' €', '#7CFFB2'); showMsg(t('cashHit', { m: fmt(m2) }), 6000);
+              for (let k = 0; k < 30; k++) { const a2 = Math.random() * 6.28, v2 = 40 + Math.random() * 110; emit(c.x, h + 16, c.y, k % 3 ? '#66bb6a' : '#ffd54f', 3, 1.1, Math.cos(a2) * v2, 70 + Math.random() * 90, Math.sin(a2) * v2, 0, 1); }
+              addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, Math.max(3, wanted + 1))] - heat));
+            }
           }
         }
       }
