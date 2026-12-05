@@ -10051,8 +10051,8 @@ vec3 cwarp( vec3 p ) {
       underwaterEl.style.display = camera.position.y < SEA - 1 ? '' : 'none';
     }
     // в небе и за городом видно дальше
-    const far = Math.min(14000, 2900 + Math.max(0, car.z || 0) * 7 + (inCity(car.x, car.y) ? 0 : 1800) + (isBoatSpec(spec) && !car.onFoot ? 3000 : 0));   // в море видно далеко
-    scene.fog.far += (far - scene.fog.far) * Math.min(1, dt * 1.5); scene.fog.near = scene.fog.far * .34;
+    const far = Math.min(14000, (IS_TOUCH ? 3600 : 4300) + Math.max(0, car.z || 0) * 7 + (inCity(car.x, car.y) ? 0 : 1800) + (isBoatSpec(spec) && !car.onFoot ? 3000 : 0));   // в море видно далеко
+    scene.fog.far += (far - scene.fog.far) * Math.min(1, dt * 1.5); scene.fog.near = scene.fog.far * .42;
     const cf = scene.fog.far + 1500;
     if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
   }
@@ -13702,6 +13702,46 @@ vec3 cwarp( vec3 p ) {
         mat.userData.glow = k === 'tower' ? 1.1 : .9; nightFacades.push(mat); return [k, mat];
       }));
       const facKind = p => p[6] === 1 ? 'tower' : p[6] === 2 ? 'house' : p[4] > 48 ? 'block' : 'low';
+      // ---------- деловой центр: высокие стеклянные небоскрёбы с окнами в настоящий размер ----------
+      const SKYM = [['#25506e', '#ffe6a0', '#9fc4dd'], ['#33434c', '#fff1c2', '#b0bec5'], ['#163f63', '#d4ecff', '#7fb3d5'], ['#4a5866', '#ffdcae', '#c7d0d8'], ['#2e4a3e', '#e9ffd8', '#a5c9b5'], ['#5a4632', '#ffe0b0', '#d8c3a5']].map(([base, lit, hi], n) => {
+        const c = document.createElement('canvas'); c.width = 128; c.height = 256; const q = c.getContext('2d'); q.fillStyle = base; q.fillRect(0, 0, 128, 256);
+        const e = document.createElement('canvas'); e.width = 128; e.height = 256; const qe = e.getContext('2d'); qe.fillStyle = '#000'; qe.fillRect(0, 0, 128, 256);
+        const grd = q.createLinearGradient(0, 0, 128, 0); grd.addColorStop(0, 'rgba(255,255,255,.10)'); grd.addColorStop(.5, 'rgba(255,255,255,0)'); grd.addColorStop(1, 'rgba(0,0,0,.10)');
+        for (let r = 0; r < 16; r++) for (let k = 0; k < 4; k++) { const v = Math.random(); q.fillStyle = v < .5 ? hi + '55' : 'rgba(0,0,0,.14)'; q.fillRect(k * 32 + 2, r * 16 + 2, 28, 12); if (v < .2) { qe.fillStyle = lit; qe.fillRect(k * 32 + 3, r * 16 + 3, 26, 10); } }
+        q.fillStyle = grd; q.fillRect(0, 0, 128, 256);
+        q.fillStyle = n % 2 ? 'rgba(230,235,240,.75)' : 'rgba(20,25,30,.55)'; for (let r = 0; r <= 16; r++) q.fillRect(0, r * 16, 128, 2); for (let k = 0; k <= 4; k++) q.fillRect(k * 32, 0, 2, 256);
+        const mk = cv => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+        const m = new THREE.MeshStandardMaterial({ map: mk(c), roughness: .1, metalness: .6, envMap: scene.userData.env || null, envMapIntensity: 1.2, emissive: '#ffffff', emissiveMap: mk(e), emissiveIntensity: 0 });
+        m.userData.glow = .9; nightFacades.push(m); return m; });
+      const SKY_BIZ = (() => { const D = DISTRICTS.find(q => q.name === 'Деловой квартал'); return D ? [D.x, D.y] : NCC; })();
+      const skyCore = (x, y) => Math.min(Math.hypot(x - NCC[0], y - NCC[1]), Math.hypot(x - SKY_BIZ[0], y - SKY_BIZ[1]) * 1.15);
+      function buildSky(U, grp, sky) {                                 // все небоскрёбы куска — по одной сетке на цвет стекла
+        const by = SKYM.map(() => ({ pos: [], nor: [], uv: [] }));
+        const put = (A, x, z0, y, w, h, d, glass) => {
+          const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); g.translate(x, z0 + h / 2, y);
+          const P = g.attributes.position.array, N = g.attributes.normal.array, UV = g.attributes.uv.array;
+          for (let i = 0; i < P.length / 3; i++) {
+            const f = Math.floor(i / 6), fw = f < 2 ? d : w;   // грани: +x, -x, +y, -y, +z, -z
+            A.pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); A.nor.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]);
+            if (f === 2 || f === 3 || !glass) A.uv.push(.02, .02); else A.uv.push(UV[i * 2] * fw / 40, UV[i * 2 + 1] * h / 190);
+          }
+          g.dispose(); };
+        for (const [x, y, w, d, h, kind] of sky) {
+          const A = by[kind], gz = Math.min(terrainH(x - w / 2, y - d / 2), terrainH(x + w / 2, y + d / 2), terrainH(x - w / 2, y + d / 2), terrainH(x + w / 2, y - d / 2), terrainH(x, y)) - 4;
+          const podium = 36;                                            // стилобат: широкое основание, сверху — башня, наверху — ступени
+          put(A, x, gz, y, w, podium, d, true);
+          const w1 = w * .82, d1 = d * .82, h1 = h * (.62 + (kind % 3) * .08);
+          put(A, x, gz + podium, y, w1, h1 - podium, d1, true);
+          put(A, x, gz + h1, y, w1 * .78, h - h1, d1 * .78, true);
+          put(A, x, gz + h, y, w1 * .5, 18, d1 * .5, false);               // техэтаж
+          if (kind % 2 === 0) put(A, x, gz + h + 18, y, 3, 60 + (h % 50), 3, false);   // антенна
+          const ob = { x: x - w1 / 2, y: y - d1 / 2, w: w1, h: d1, top: gz + h1, bot: gz - 30 }; addOb(U, ob);
+          addOb(U, { x: x - w / 2, y: y - d / 2, w, h: d, top: gz + podium, bot: gz - 30 });
+          addOb(U, { x: x - w1 * .39, y: y - d1 * .39, w: w1 * .78, h: d1 * .78, top: gz + h, bot: gz + h1 - 10 });
+        }
+        by.forEach((A, k) => { if (!A.pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(A.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(A.nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(A.uv, 2));
+          const m = new THREE.Mesh(g, SKYM[k]); m.castShadow = m.receiveShadow = true; grp.add(m); U.meshes.push(m); });
+      }
       // ---------- надписи на местном языке ----------
       const WORDS = { en: ['Supermarket', 'Hospital', 'Police', 'School', 'Gas'], ru: ['Магазин', 'Больница', 'Полиция', 'Школа', 'АЗС'], uk: ['Магазин', 'Лікарня', 'Поліція', 'Школа', 'АЗС'],
         es: ['Supermercado', 'Hospital', 'Policía', 'Escuela', 'Gasolinera'], pt: ['Supermercado', 'Hospital', 'Polícia', 'Escola', 'Posto'], fr: ['Supermarché', 'Hôpital', 'Police', 'École', 'Station'],
@@ -13864,7 +13904,7 @@ vec3 cwarp( vec3 p ) {
         }
         for (const [i, B] of [...RB.entries(), [3, DB], [4, SWB], [5, CUB]]) { if (!B.idx.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2)); g.setIndex(B.idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, i === 5 ? CURBW : i === 4 ? SWM : i === 3 ? DM : RM[i]); m.receiveShadow = true; grp.add(m); U.meshes.push(m); }
         // кварталы
-        const parts = [], extras = [], acc = mergeAcc(), labels = [], sobs = [], plates = [];
+        const parts = [], extras = [], acc = mergeAcc(), labels = [], sobs = [], plates = [], sky = [];
         let pois = 0, specials = 0;
         for (let kx = Math.floor(xa / UG); kx * UG < xb; kx++) for (let ky = Math.floor(ya / UG); ky * UG < yb; ky++) {
           const bx = (kx + .5) * UG, by = (ky + .5) * UG; if (bx < xa || bx >= xb || by < ya || by >= yb) continue;
@@ -13916,6 +13956,7 @@ vec3 cwarp( vec3 p ) {
           if (r() < .07) continue;                                     // сквер
           for (const [lx, ly] of [[-UG * .165, -UG * .165], [UG * .165, -UG * .165], [-UG * .165, UG * .165], [UG * .165, UG * .165]]) {
             if ((region === 'africa' || region === 'india') && r() < .18) { for (let m2 = 0; m2 < 6; m2++) extras.push(['stall', bx + lx + (m2 % 3 - 1) * 70, by + ly + (m2 < 3 ? -40 : 40), pk(r, ['#e53935', '#fdd835', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa'])]); continue; }   // рынок
+            { const cd = skyCore(bx + lx, by + ly); if (cd < 6500 && r() < .9 - cd / 8000) { const k = 1 - cd / 6500; sky.push([bx + lx, by + ly, 250 + r() * 60, 250 + r() * 60, 180 + k * (220 + r() * 520), Math.floor(r() * SKYM.length)]); continue; } }   // деловой центр — небоскрёбы
             const lp = lotParts(region, Math.max(1, wl), r);   // дома как в городе: и в бедных районах не будки
             if (wl && r() < .75) plates.push([bx + Math.sign(lx) * 232, by + Math.sign(ly) * 232, wl === 2 ? pk(r, ['#d6d0c4', '#c9c3b6', '#b8bfb0']) : pk(r, ['#b9b4aa', '#aaa59a', '#c2b8a3'])]);   // двор: плитка или асфальт
             for (const q of lp) parts.push([bx + lx + q[0] * 1.15, by + ly + q[1] * 1.15, q[2] * 1.2, q[3] * 1.2, q[6] === 3 || q[6] === 4 ? q[4] : Math.max(q[4] * 1.5, q[6] === 2 ? 34 : 48), q[5], q[6]]);
@@ -13995,6 +14036,7 @@ vec3 cwarp( vec3 p ) {
           const sg = label('🏁 F1 GRAND PRIX', '#ffffff'); sg.scale.set(320, 40, 1); sg.position.set(gx + 60, gz2 + 110, s0[1]); labels.push(sg);
           U.track = { P, start: s0, best: 0, t0: 0, cd: 0 };
         }
+        if (sky.length) buildSky(U, grp, sky);
         if (acc.pos.length) {                                         // свои здания — одной сеткой
           const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(acc.nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(acc.col, 3));
           const m = new THREE.Mesh(g, VCM); m.castShadow = m.receiveShadow = true; grp.add(m); U.meshes.push(m);
