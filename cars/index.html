@@ -2851,6 +2851,7 @@ vec3 cwarp( vec3 p ) {
   function placeNightLights() {
     const cp = camera.position;
     if (NIGHT.redM) NIGHT.redM.visible = NIGHT.k > .3 && performance.now() % 1800 < 1000;   // мигалки на небоскрёбах
+    if (NIGHT.floodM) NIGHT.floodM.color.setScalar(NIGHT.k > .3 ? 1 : .35);                 // прожекторы на стройках горят ночью
     stars.position.copy(cp); moon.position.set(cp.x + 1500, cp.y + 1900, cp.z + 1700);
     if (headSpot.intensity > 0) {
       const vx = car.onFoot ? vstate : car, ca = Math.cos(vx.angle), sa = Math.sin(vx.angle);
@@ -14537,6 +14538,8 @@ vec3 cwarp( vec3 p ) {
                 ob(x, z, Math.max(w, 6), Math.max(d, 6), 25);
               }
               for (const x of [-GT, GT]) { B(x, 0, HS - 3, 6, 30, 6, '#eceff1'); B(x, 30, HS - 3, 3, 3, 3, '#ff6d00'); }
+              for (const [x, z] of [[-HS + 20, -HS + 20], [HS - 20, -HS + 20], [-HS + 20, HS - 20], [HS - 20, HS - 20]]) { B(x, 0, z, 3, 70, 3, '#78909c'); B(x, 68, z, 12, 3, 3, '#455a64');   // мачты прожекторов по углам
+                (U.flood = U.flood || []).push([bx + x - 4, g + 72, by + z, Math.atan2(-z, -x)], [bx + x + 4, g + 72, by + z, Math.atan2(-z, -x)]); }
               for (const [x, y, ry, k] of [[-(HS + GT) / 2, HS + 1.5, 0, 0], [(HS + GT) / 2, HS + 1.5, 0, 1], [HS + 1.5, 0, Math.PI / 2, 2], [-HS - 1.5, 0, -Math.PI / 2, 3]])   // рекламные баннеры на заборе
                 if (dh(bx, by, 52 + k) < .8) ads.push([bx + x, terrainH(bx + x, by + y) + 11, by + y, ry, 130, 19, Math.floor(dh(bx, by, 56 + k) * AD_ATL.n)]);
               const fl = 5 + Math.floor(dh(bx, by, 43) * 8), FW = 260, FD = 190, fx = -70, fz = -90, FH = 30;   // недострой: бетонный каркас, сверху — только колонны
@@ -14564,7 +14567,7 @@ vec3 cwarp( vec3 p ) {
                 if (!NIGHT.redM) { NIGHT.redM = new THREE.MeshBasicMaterial({ color: '#ff2a1a', fog: false }); NIGHT.redM.visible = false; NIGHT.redG = new THREE.BoxGeometry(9, 9, 9); }
                 for (const x of [JF - 4, -(JB - 4)]) { const L = new THREE.Mesh(NIGHT.redG, NIGHT.redM); L.position.set(x, 28, 0); cm.add(L); }   // красные огни на концах стрелы
                 grp.add(cm); U.meshes.push(cm); (U.cranes = U.cranes || []).push({ m: cm, r0: ry, ph: dh(bx, by, 50) * 50, sp: .05 + dh(bx, by, 51) * .05 }); }
-(U.craneL = U.craneL || []).push([bx + mx, g + MH + 62, by + mz]);                 // красный огонь на макушке крана
+              (U.craneL = U.craneL || []).push([bx + mx, g + MH + 62, by + mz]);                 // красный огонь на макушке крана
               for (const [x, z, c] of [[-230, 160, '#eceff1'], [-230, 125, '#1e88e5'], [-180, 160, '#eceff1']]) { B(x, 0, z, 46, 22, 30, c); B(x + 12, 7, z + 15.2, 10, 8, .5, '#90caf9'); }   // бытовки
               B(-230, 22, 142, 46, 22, 30, '#eceff1'); B(-230, 23, 158, 46, 1.4, 4, '#fdd835'); ob(-215, 142, 80, 70, 44);
               for (let k = 0; k < 4; k++) mput(acc, MG.cyl, '#78909c', bx + 70 + k * 7, g + 3 + (k % 2) * 6, by + 150, 3.2, 70, 3.2, Math.PI / 2, Math.PI / 2);   // трубы
@@ -14794,6 +14797,11 @@ vec3 cwarp( vec3 p ) {
             pole.castShadow = true; grp.add(pole, box, lamp); U.meshes.push(pole, box, lamp); U.tl = { lamp, tl };
           }
           if (snames.length) { const m = quadMesh(snames, STREET_ATL); grp.add(m); U.meshes.push(m); }
+          if (U.flood) {                                               // прожекторы стройки: светятся ночью, днём — серые
+            if (!NIGHT.floodM) { NIGHT.floodM = new THREE.MeshBasicMaterial({ color: '#fffbe6', fog: false }); NIGHT.floodM.color.setScalar(.35); NIGHT.floodG = new THREE.BoxGeometry(7, 6, 7); }
+            const im = new THREE.InstancedMesh(NIGHT.floodG, NIGHT.floodM, U.flood.length), q2 = new THREE.Quaternion(), e2 = new THREE.Euler();
+            U.flood.forEach(([x, h, y, a], i) => { q2.setFromEuler(e2.set(-.5, a, 0, 'YXZ')); m4.compose(v.set(x, h, y), q2, sc.set(1, 1, 1)); im.setMatrixAt(i, m4); }); im.computeBoundingSphere(); grp.add(im); U.meshes.push(im);
+          }
           if (U.craneL) {                                              // огни кранов мигают ночью вместе с небоскрёбами
             if (!NIGHT.redM) { NIGHT.redM = new THREE.MeshBasicMaterial({ color: '#ff2a1a', fog: false }); NIGHT.redM.visible = false; NIGHT.redG = new THREE.BoxGeometry(9, 9, 9); }
             const im = new THREE.InstancedMesh(NIGHT.redG, NIGHT.redM, U.craneL.length); U.craneL.forEach((q, i) => { m4.makeTranslation(q[0], q[1], q[2]); im.setMatrixAt(i, m4); }); im.computeBoundingSphere(); grp.add(im); U.meshes.push(im);
