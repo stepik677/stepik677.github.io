@@ -14715,7 +14715,9 @@ vec3 cwarp( vec3 p ) {
           c.lPrev = c.l;
           const tang = Math.atan2((b[1] - a[1]) * c.dir, (b[0] - a[0]) * c.dir);
           c.ang += angDiff(tang, c.ang) * Math.min(1, dt * 6);
-          const px = x + Math.sin(tang) * c.lane, py = y - Math.cos(tang) * c.lane;
+          let ln = c.lane; if (!c.road) for (const R of NEAR_RAMPS) { const dx = x - R.cx, dy = y - R.cy; if (dx * dx + dy * dy < 220 * 220) ln = Math.max(ln, R.Wd / 2 + 24); }   // трамплин посреди улицы — объезжаем по соседней полосе
+          c.lo = (c.lo ?? c.lane) + (ln - (c.lo ?? c.lane)) * Math.min(1, dt * 2.5);
+          const px = x + Math.sin(tang) * c.lo, py = y - Math.cos(tang) * c.lo;
           c.x += (px - c.x) * Math.min(1, dt * 5); c.y += (py - c.y) * Math.min(1, dt * 5); c.h = h;
           if (Math.hypot(px - c.x, py - c.y) > 200) { c.x = px; c.y = py; }
           c.m.root.position.set(c.x, h + 1.4, c.y); c.m.root.rotation.y = -c.ang;
@@ -14737,11 +14739,13 @@ vec3 cwarp( vec3 p ) {
         return { sp, m: c.m, angle: c.ang, police: c.police };
       };
       // машины на улицах: богатые страны — дорогие, бедные — дешёвые; ездят только рядом с тобой
+      const NEAR_RAMPS = [];                                         // трамплины на улицах рядом — машины их объезжают
       window.__urbanTraffic = dt => {
         wtFrame(dt);
         let pc = null;
         for (const U of URB.values()) { pc = pc || [Math.floor((car.x - F0) / U.CH), Math.floor((car.y - F0) / U.CH)]; break; }
         if (!pc) return;
+        NEAR_RAMPS.length = 0; for (const U of URB.values()) if (Math.abs(U.ci - pc[0]) <= 1 && Math.abs(U.cj - pc[1]) <= 1) NEAR_RAMPS.push(...U.ramps);
         for (const U of URB.values()) {
           const near = Math.abs(U.ci - pc[0]) <= 1 && Math.abs(U.cj - pc[1]) <= 1;
           if (!near) { dropCars(U); continue; }
