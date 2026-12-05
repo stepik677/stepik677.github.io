@@ -14537,15 +14537,20 @@ vec3 cwarp( vec3 p ) {
               const mx = 150, mz = -40, MH = fl * FH + 70 + dh(bx, by, 44) * 60, ry = dh(bx, by, 45) * Math.PI * 2, ux = Math.cos(ry), uz = -Math.sin(ry);   // башенный кран
               B(mx, 0, mz, 26, 6, 26, '#9e9e9e'); B(mx, 6, mz, 13, MH, 13, '#f9a825'); ob(mx, mz, 26, 26, MH);
               for (let y = 20; y < MH - 10; y += 26) B(mx, y, mz, 14, 2, 14, '#c17900');           // пояса решётки мачты
-              B(mx, MH + 6, mz, 15, 12, 15, '#f9a825'); B(mx + ux * 9, MH + 6, mz + uz * 9, 9, 9, 9, '#eceff1', ry);   // поворотный узел и кабина
-              const JF = 270, JB = 85; B(mx + ux * (JF - JB) / 2, MH + 18, mz + uz * (JF - JB) / 2, JF + JB, 6, 6, '#f9a825', ry);   // стрела и противовесная консоль
-              B(mx - ux * (JB - 15), MH + 9, mz - uz * (JB - 15), 22, 10, 12, '#757575', ry);    // противовес
-              B(mx, MH + 24, mz, 5, 34, 5, '#f9a825');                                             // оголовок
-              (U.craneL = U.craneL || []).push([bx + mx, g + MH + 62, by + mz], [bx + mx + ux * (JF - 4), g + MH + 28, by + mz + uz * (JF - 4)], [bx + mx - ux * (JB - 4), g + MH + 28, by + mz - uz * (JB - 4)]);   // красные огни крана
-              for (const d of [JF * .62, -(JB - 6)]) { const L = Math.hypot(d, 34); B(mx + ux * d, MH + 24, mz + uz * d, 1.2, L, 1.2, '#424242', ry, Math.atan2(d, 34)); }   // тяги к оголовку
-              const hd = 70 + dh(bx, by, 46) * 170, hx = mx + ux * hd, hz = mz + uz * hd, hy = 40 + dh(bx, by, 47) * (MH - 90);
-              B(hx, MH + 18 - 4, hz, 9, 4, 6, '#424242', ry); B(hx, hy + 6, hz, .8, MH + 12 - hy - 6, .8, '#212121'); B(hx, hy, hz, 6, 6, 6, '#ffb300');   // тележка, трос, крюк
-              if (dh(bx, by, 48) < .7) { B(hx, hy - 14, hz, 34, 4, 12, '#6d4c41', ry); for (const s2 of [-1, 1]) B(hx + ux * s2 * 14, hy - 10, hz + uz * s2 * 14, .6, 12, .6, '#212121'); }   // груз: поддон с досками
+              B(mx, MH + 6, mz, 15, 12, 15, '#f9a825');                                            // поворотный узел
+              { const a2 = { pos: [], nor: [], col: [] }, T = (x, y, w, h, d, c, rz = 0) => mput(a2, MG.box, c, x, y, 0, w, h, d, 0, rz);   // всё, что поворачивается: отдельной сеткой
+                const JF = 270, JB = 85; T(9, 6, 9, 9, 9, '#eceff1'); T((JF - JB) / 2, 18, JF + JB, 6, 6, '#f9a825');   // кабина, стрела и противовесная консоль
+                T(-(JB - 15), 9, 22, 10, 12, '#757575'); T(0, 24, 5, 34, 5, '#f9a825');                                 // противовес, оголовок
+                for (const d of [JF * .62, -(JB - 6)]) T(d, 24, 1.2, Math.hypot(d, 34), 1.2, '#424242', Math.atan2(d, 34));   // тяги к оголовку
+                const hd = 70 + dh(bx, by, 46) * 170, hy = 40 + dh(bx, by, 47) * (MH - 90) - MH;
+                T(hd, 14, 9, 4, 6, '#424242'); T(hd, hy + 6, .8, 12 - hy - 6, .8, '#212121'); T(hd, hy, 6, 6, 6, '#ffb300');   // тележка, трос, крюк
+                if (dh(bx, by, 48) < .7) { T(hd, hy - 14, 34, 4, 12, '#6d4c41'); for (const s2 of [-1, 1]) T(hd + s2 * 14, hy - 10, .6, 12, .6, '#212121'); }   // груз: поддон с досками
+                const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(a2.pos, 3)); gg.setAttribute('normal', new THREE.Float32BufferAttribute(a2.nor, 3)); gg.setAttribute('color', new THREE.Float32BufferAttribute(a2.col, 3));
+                const cm = new THREE.Mesh(gg, VCM); cm.castShadow = true; cm.position.set(bx + mx, g + MH, by + mz); cm.rotation.y = ry;
+                if (!NIGHT.redM) { NIGHT.redM = new THREE.MeshBasicMaterial({ color: '#ff2a1a', fog: false }); NIGHT.redM.visible = false; NIGHT.redG = new THREE.BoxGeometry(9, 9, 9); }
+                for (const x of [JF - 4, -(JB - 4)]) { const L = new THREE.Mesh(NIGHT.redG, NIGHT.redM); L.position.set(x, 28, 0); cm.add(L); }   // красные огни на концах стрелы
+                grp.add(cm); U.meshes.push(cm); (U.cranes = U.cranes || []).push({ m: cm, r0: ry, ph: dh(bx, by, 50) * 50, sp: .05 + dh(bx, by, 51) * .05 }); }
+              (U.craneL = U.craneL || []).push([bx + mx, g + MH + 62, by + mz]);                 // красный огонь на макушке крана
               for (const [x, z, c] of [[-230, 160, '#eceff1'], [-230, 125, '#1e88e5'], [-180, 160, '#eceff1']]) { B(x, 0, z, 46, 22, 30, c); B(x + 12, 7, z + 15.2, 10, 8, .5, '#90caf9'); }   // бытовки
               B(-230, 22, 142, 46, 22, 30, '#eceff1'); B(-230, 23, 158, 46, 1.4, 4, '#fdd835'); ob(-215, 142, 80, 70, 44);
               for (let k = 0; k < 4; k++) mput(acc, MG.cyl, '#78909c', bx + 70 + k * 7, g + 3 + (k % 2) * 6, by + 150, 3.2, 70, 3.2, Math.PI / 2, Math.PI / 2);   // трубы
@@ -14988,6 +14993,7 @@ vec3 cwarp( vec3 p ) {
           }
         }
         const sp = Math.hypot(car.vx, car.vy), flashT = performance.now();
+        for (const U of URB.values()) for (const C of U.cranes || []) if (Math.abs(C.m.position.x - car.x) < 3000 && Math.abs(C.m.position.z - car.y) < 3000) C.m.rotation.y = C.r0 + Math.sin(flashT / 1000 * C.sp + C.ph) * 1.1;   // краны работают: стрела ходит туда-обратно
         { let n = 0; for (const U of URB.values()) for (const [x, y, h] of U.steam || []) {           // пар из люков рядом с тобой (сильнее в холод и дождь)
           if (n > 3 || Math.abs(x - car.x) > 480 || Math.abs(y - car.y) > 480) continue; n++;
           for (let q = 0; q < 2; q++) if (Math.random() < dt * (6 + WEATHER.k * 5)) emit(x + (Math.random() - .5) * 12, h + 4, y + (Math.random() - .5) * 12, '#f4f7f9', 10, 2.6, (Math.random() - .5) * 12 + 7, 20 + Math.random() * 14, (Math.random() - .5) * 12, 22, .55);
