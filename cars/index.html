@@ -13927,6 +13927,14 @@ vec3 cwarp( vec3 p ) {
           g.strokeStyle = '#eceff1'; g.lineWidth = 10; g.strokeRect(x + 5, y + 5, 502, 246); });
         const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
         const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 0, roughness: .6 }); m.userData.glow = .9; nightFacades.push(m); return { m, n: A.length, cols: 2, rows: 4 }; })();
+      const STREET_ATL = (() => {                                     // таблички с названиями улиц на светофорах
+        const N = ['ул. Садовая', 'ул. Лесная', 'ул. Морская', 'ул. Солнечная', 'ул. Речная', 'ул. Парковая', 'ул. Школьная', 'ул. Звёздная', 'ул. Вишнёвая', 'ул. Космическая', 'ул. Гоночная', 'ул. Мостовая', 'ул. Радужная', 'ул. Кленовая', 'ул. Портовая', 'ул. Весёлая',
+          'пр. Мира', 'пр. Турбо', 'пр. Дрифта', 'пр. Победы', 'пр. Ракетный', 'пр. Неоновый', 'пр. Океанский', 'пр. Северный', 'пр. Южный', 'пр. Небоскрёбов', 'пр. Молний', 'пр. Чемпионов', 'пр. Закатный', 'пр. Гаражный', 'пр. Скоростной', 'пр. Звёздный'];
+        const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
+        N.forEach((t, i) => { const x = (i % 4) * 256, y = Math.floor(i / 4) * 64; g.fillStyle = '#1b5e20'; g.fillRect(x + 1, y + 1, 254, 62); g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(x + 5, y + 5, 246, 54);
+          g.fillStyle = '#fff'; g.font = 'bold ' + (t.length > 12 ? 28 : 34) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + 128, y + 34, 236); });
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+        const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 0, roughness: .5 }); m.userData.glow = .35; nightFacades.push(m); return { m, n: N.length, cols: 4, rows: 8 }; })();
       function quadMesh(L, A) {                                        // много табличек — одной сеткой: [x, z, y, rotY, w, h, ячейка]
         const pos = [], nor = [], uv = [], idx = [];
         for (const [x, z, y, ry, w, h, cell] of L) {
@@ -14353,12 +14361,14 @@ vec3 cwarp( vec3 p ) {
         for (const s2 of labels) { grp.add(s2); U.labels = (U.labels || []).concat(s2); }
         for (const ob of sobs) addOb(U, ob);
         {   // перекрёстки: зебры и светофоры
-          const zebra = [], tl = [];
+          const zebra = [], tl = [], snames = [];
           for (let kx = Math.ceil(xa / UG); kx * UG < xb; kx++) for (let ky = Math.ceil(ya / UG); ky * UG < yb; ky++) {
             const ix = kx * UG, iy = ky * UG, h = terrainH(ix, iy); if (!urbanAt(ix, iy, h)) continue;
             const id = wmCountry(ix, iy), nm = id ? WM.names[id - 1] : '';
             for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cx = ix + dx * (RW2 + 14), cy = iy + dy * (RW2 + 14); if (!urbanAt(cx + dx * 60, cy + dy * 60, h)) continue; for (let k = -18; k <= 18; k++) zebra.push([cx + (dy ? k * 13 : 0), cy + (dx ? k * 13 : 0), dx !== 0]); }
             for (const [sx, sy] of [[1, 1], [-1, -1]]) tl.push([ix + sx * (RW2 + 8), iy + sy * (RW2 + 8), h, lightSt(sx > 0 ? 1 : 0), sx > 0 ? 1 : 0]);
+            { const px = ix + RW2 + 8, py = iy + RW2 + 8, ch = ((ky % 16) + 16) * 7 % 16, cv = 16 + ((kx % 16) + 16) * 5 % 16;   // названия улиц: горизонтальная (ky) и вертикальная (kx)
+              for (const ry of [0, Math.PI]) snames.push([px - 27, h + 31, py, ry, 52, 13, ch]); for (const ry of [Math.PI / 2, -Math.PI / 2]) snames.push([px, h + 24, py - 27, ry, 52, 13, cv]); }
           }
           const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
           if (zebra.length) { const im = new THREE.InstancedMesh(XG.stripe, XG.stripeM, zebra.length); zebra.forEach(([x, y, alongX], i) => { qq.setFromAxisAngle(Y, alongX ? 0 : Math.PI / 2); m4.compose(v.set(x, terrainH(x, y) + 1.9, y), qq, sc.set(1, 1, 1)); im.setMatrixAt(i, m4); }); grp.add(im); U.meshes.push(im); }
@@ -14367,6 +14377,7 @@ vec3 cwarp( vec3 p ) {
             tl.forEach(([x, y, h, st], i) => { qq.identity(); m4.compose(v.set(x, h - 1, y), qq, sc.set(1, 1, 1)); pole.setMatrixAt(i, m4); m4.compose(v.set(x, h + 38, y), qq, sc.set(1, 1, 1)); box.setMatrixAt(i, m4); m4.compose(v.set(x + 3.6, h + 44 - st * 6, y), qq, sc.set(1, 1, 1)); lamp.setMatrixAt(i, m4); lamp.setColorAt(i, col.set(['#ff1744', '#ffd600', '#00e676'][st])); });
             pole.castShadow = true; grp.add(pole, box, lamp); U.meshes.push(pole, box, lamp); U.tl = { lamp, tl };
           }
+          if (snames.length) { const m = quadMesh(snames, STREET_ATL); grp.add(m); U.meshes.push(m); }
         }
         if (lamps.length) {                                           // фонари вдоль улиц
           const poles = new THREE.InstancedMesh(XG.pole, XG.poleM, lamps.length), heads = new THREE.InstancedMesh(XG.head, NIGHT.headMat || XG.poleM, lamps.length), m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
@@ -16046,7 +16057,7 @@ vec3 cwarp( vec3 p ) {
       if (!dest || !dest.taxi) dest = Object.assign([px, py], { taxi: true });
       if (Math.hypot(car.x - px, car.y - py) < 90 && sp < 70) {
         TAXI.drop = taxiSpot(1600, 3600); if (!TAXI.drop) { taxiNext(); return; }
-        TAXI.d0 = Math.hypot(TAXI.drop[0] - px, TAXI.drop[1] - py); TAXI.tl = Math.round(TAXI.d0 / 230 + 15); TAXI.st = 'drop'; taxiSign.visible = false;
+        TAXI.d0 = Math.hypot(TAXI.drop[0] - px, TAXI.drop[1] - py); TAXI.tl = Math.round(TAXI.d0 / 190 + 20); TAXI.st = 'drop'; taxiSign.visible = false;
         dest = Object.assign([TAXI.drop[0], TAXI.drop[1]], { taxi: true }); showMsg(t('txIn', { s: TAXI.tl }), 3000);
       }
     } else if (TAXI.st === 'drop') {
