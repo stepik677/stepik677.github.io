@@ -2786,6 +2786,7 @@ vec3 cwarp( vec3 p ) {
   const SUN_OFF = new THREE.Vector3(-420, 700, -320);
   // ---------- День и ночь: 1 игровой час = 20 секунд, сутки = 8 минут ----------
   const NIGHT = { hour: 20.5, k: -1 };
+  const WEATHER = { k: 0, target: 0, kApplied: 0, timer: 150 + Math.random() * 200 };   // погода: 0 — ясно, 1 — ливень
   const headSpot = new THREE.SpotLight('#fff4d8', 0, 760, .62, .5, 0);     // фары твоей машины
   const carGlow = new THREE.PointLight('#cfe0ff', 0, 230, 0);               // мягкий свет вокруг тебя, чтобы видеть дорогу рядом
   scene.add(carGlow);
@@ -2810,7 +2811,7 @@ vec3 cwarp( vec3 p ) {
     const day = sstep(5, 7.2, h) * (1 - sstep(18.8, 21, h));               // 1 — день, 0 — ночь
     const night = 1 - day;
     const dusk = Math.max(0, 1 - Math.abs(h - 19.9) / 1.3, 1 - Math.abs(h - 6.1) / 1.3);
-    if (Math.abs(night - NIGHT.k) < .002 && NIGHT.k >= 0 && dusk === 0) { placeNightLights(); return; }
+    if (Math.abs(night - NIGHT.k) < .002 && NIGHT.k >= 0 && dusk === 0 && Math.abs(WEATHER.k - WEATHER.kApplied) < .004) { placeNightLights(); return; }
     NIGHT.k = night;
     sun.intensity = 2.5 * day + .8 * night;
     sun.color.copy(DAYC.sun).lerp(NITC.sun, night).lerp(DUSK.sun, dusk * .7);
@@ -2838,6 +2839,11 @@ vec3 cwarp( vec3 p ) {
     stars.material.opacity = sstep(.5, 1, night); stars.visible = night > .5;
     moon.material.opacity = sstep(.4, 1, night); moon.visible = night > .4;
     headSpot.intensity = 30 * sstep(.25, .8, night); carGlow.intensity = 1.6 * sstep(.25, .8, night);
+    {   // дождь: пасмурно, солнце за тучами, серая дымка, тёмные облака
+      const w = WEATHER.k; WEATHER.kApplied = w;
+      if (w > 0) { sun.intensity *= 1 - .7 * w; hemi.intensity *= 1 - .22 * w; scene.fog.color.lerp(night > .5 ? C_('#2b2e36') : C_('#8e959e'), .75 * w);
+        sky.material.uniforms.skyGain.value *= 1 - .75 * w; for (const m of cloudMats) m.color.multiplyScalar(1 - .45 * w); stars.visible = stars.visible && w < .3; moon.visible = moon.visible && w < .5; }
+    }
     placeNightLights();
   }
   function placeNightLights() {
@@ -5537,7 +5543,7 @@ vec3 cwarp( vec3 p ) {
     }
 
     // сцепление: ручник или газ в резком повороте на скорости срывают зад — дрифт
-    let grip = offroad ? 7 : spec.grip;
+    let grip = offroad ? 7 : spec.grip * (1 - .28 * WEATHER.k);   // в дождь асфальт скользкий — легче уйти в занос
     car.dLock = (car.dLock || 0) - dt;
     if (brake && sp > 60) { grip = 1.2; car.dLock = .8; }
     else if (car.dLock > 0 && car.drifting && Math.abs(car.steer) > .25) grip = 3;
@@ -10242,7 +10248,7 @@ vec3 cwarp( vec3 p ) {
     }
     // в небе и за городом видно дальше
     const far = Math.min(14000, (IS_TOUCH ? 3600 : 4300) + Math.max(0, car.z || 0) * 7 + (inCity(car.x, car.y) ? 0 : 1800) + (isBoatSpec(spec) && !car.onFoot ? 3000 : 0));   // в море видно далеко
-    scene.fog.far += (far - scene.fog.far) * Math.min(1, dt * 1.5); scene.fog.near = scene.fog.far * .42;
+    scene.fog.far += (far * (1 - .45 * WEATHER.k) - scene.fog.far) * Math.min(1, dt * 1.5); scene.fog.near = scene.fog.far * (.42 - .3 * WEATHER.k);   // в дождь видно хуже
     const cf = scene.fog.far + 1500;
     if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
   }
@@ -13838,6 +13844,7 @@ vec3 cwarp( vec3 p ) {
       const RM = [new THREE.MeshStandardMaterial({ map: roadTx4, color: '#e4dccd', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),   // грунтовка — в бедных странах
         new THREE.MeshStandardMaterial({ map: roadTx4, color: '#ffffff', roughness: .92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
         new THREE.MeshStandardMaterial({ map: roadTx4, color: '#f0f0f0', roughness: .85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })];
+      window.__wetMats = [RM[1], RM[2]].map(m => ({ m, r0: m.roughness, c0: m.color.clone(), me0: m.metalness }));   // мокрый асфальт в дождь
       const paveTx = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#c4c0b8'; g.fillRect(0, 0, 64, 128); for (let i = 0; i < 500; i++) { g.fillStyle = ['#b8b4ab', '#cfcbc3', '#bdb9b0'][i % 3]; g.fillRect(Math.random() * 64, Math.random() * 128, 2, 2); } g.strokeStyle = '#9d9991'; g.lineWidth = 2; for (const y of [0, 64]) g.strokeRect(1, y + 1, 62, 62); g.beginPath(); g.moveTo(32, 0); g.lineTo(32, 64); g.moveTo(0, 96); g.lineTo(64, 96); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; })();
       const SWM = new THREE.MeshStandardMaterial({ map: paveTx, color: '#ffffff', roughness: .95, side: THREE.DoubleSide });   // тротуары из плитки, выше дороги
       const CURBW = new THREE.MeshStandardMaterial({ color: '#d9d6cf', roughness: .8, side: THREE.DoubleSide });   // бордюр
@@ -15191,14 +15198,14 @@ vec3 cwarp( vec3 p ) {
           window.__usjSlow = 1;
           window.__usjStart = r => { const U = USJ[r.usj]; if (!U) return;
             act = { U, y0: car.y, t: 0, cam: [U.x + 210, Y1, hAt(U.x, Y1) + 45] };
-            window.__usjAct = act; showMsg('🎬 <b>УНИКАЛЬНЫЙ ТРЮК!</b>', 1400); };
+            window.__usjAct = act; showMsg(t('usjGo'), 1400); };
           window.__usjEnd = ok => { const a = act; act = null; window.__usjAct = null; window.__usjSlow = 1; if (!a) return;
             const crossed = Math.sign(car.y - Y1) === -a.U.s && Math.abs(car.y - Y1) > 170 && car.z < hAt(car.x, Y1) - 40;
-            if (!ok || !crossed) { showMsg('❌ Трюк не засчитан', 1800); return; }
+            if (!ok || !crossed) { showMsg(t('usjFail'), 1800); return; }
             save.usj = save.usj || []; const first = !save.usj.includes(a.U.id); if (first) save.usj.push(a.U.id);
             const reward = first ? 5000 : 500; save.money += reward; persist();
-            popMoney(`УНИКАЛЬНЫЙ ТРЮК ${save.usj.length}/${USJ.length}! +${reward} €`, '#ffd54f'); shake = 4;
-            if (first && save.usj.length === USJ.length) setTimeout(() => { save.money += 50000; persist(); showMsg('🏆 Все уникальные трюки! +50 000 €', 4000); }, 1500); };
+            popMoney(t('usjDone', { n: save.usj.length, m: USJ.length, r: reward }), '#ffd54f'); shake = 4;
+            if (first && save.usj.length === USJ.length) setTimeout(() => { save.money += 50000; persist(); showMsg(t('usjAll'), 4000); }, 1500); };
           window.__usjCam = dt => { const a = act; if (!a) return false;
             a.t += dt; if (!car.air || a.t > 4) { window.__usjEnd(false); return false; }
             const vz = car.vz || 0; window.__usjSlow = a.t < .15 ? 1 - a.t / .15 * .65 : vz < -150 ? Math.min(1, .35 + (-vz - 150) / 300) : .35;
@@ -15724,6 +15731,9 @@ vec3 cwarp( vec3 p ) {
       { id: 'dt_fwy', type: 'race', key: 'dtFwy', money: 90000, cps: [[X0 - 1500, Y0], [X0, Y0], [X1, Y0], [X1, Y1], [X1 + 8000, Y1], [X1 + 16000, Y1], [X1 + 24000, Y1], [X1 + 25500, Y1]], at: [X0 - 1500, Y0] },
       { id: 'dt_tun', type: 'race', key: 'dtTun', money: 45000, cps: [[T.x0 - 400, T.y], [T.x0 + T.ramp + 400, T.y], [(T.x0 + T.x1) / 2, T.y], [T.x1 - T.ramp - 400, T.y], [T.x1 + 400, T.y]], at: [T.x0 - 400, T.y] });
   }
+  Object.entries({ ru: { rainStart: 'Начинается дождь — дорога скользкая!', usjGo: '🎬 <b>УНИКАЛЬНЫЙ ТРЮК!</b>', usjFail: '❌ Трюк не засчитан', usjDone: 'УНИКАЛЬНЫЙ ТРЮК {n}/{m}! +{r} €', usjAll: '🏆 Все уникальные трюки! +50 000 €' },
+    en: { rainStart: 'It’s starting to rain — the road is slippery!', usjGo: '🎬 <b>UNIQUE STUNT!</b>', usjFail: '❌ Stunt failed', usjDone: 'UNIQUE STUNT {n}/{m}! +{r} €', usjAll: '🏆 All unique stunts! +50,000 €' },
+    uk: { rainStart: 'Починається дощ — дорога слизька!', usjGo: '🎬 <b>УНІКАЛЬНИЙ ТРЮК!</b>', usjFail: '❌ Трюк не зараховано', usjDone: 'УНІКАЛЬНИЙ ТРЮК {n}/{m}! +{r} €', usjAll: '🏆 Усі унікальні трюки! +50 000 €' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   Object.entries({ ru: { dtGlobal: '🏙 Башня «Глобал»', dtGarage: '🅿️ Тауэр-гараж', dtTwins: '🌉 Мост между близнецами', dtHwy: '🛣 Гонка по хайвею', dtTun: '🚇 Гонка через тоннель', dtFwy: '🛣 Фривей: 30 км на скорости',
       dtG1: '📞 «Заезжай прямо в лобби башни «Глобал» — двери открыты!»', oDtG1: 'Заедь в лобби', dtG2: '📞 «Выходи из машины и встань на голубой круг — лифт на крышу!»', oDtG2: 'Поднимись на крышу башни',
       dtP1: '📞 «Заедь в Тауэр-гараж и поднимись по пандусам на крышу — 10 этажей!»', oDtP1: 'Заедь на крышу гаража', dtP2: '📞 «Красный трамплин — прыгай вниз!»', oDtP2: 'Прыгни с крыши',
@@ -16288,10 +16298,42 @@ vec3 cwarp( vec3 p ) {
   jackpotEl.title = '150 монет = 500 000 €';
   const clockEl = document.getElementById('clock'), clockPill = document.getElementById('clockPill');
   let clockTxt = '';
+  const rain = (() => {                                     // струи дождя вокруг камеры: тонкие полоски, повёрнутые к камере
+    const N = IS_TOUCH ? 1100 : 2400, R = 480, H = 400, ctr = new Float32Array(N * 3), sp = new Float32Array(N), pos = new Float32Array(N * 12), idx = [];
+    for (let i = 0; i < N; i++) { ctr.set([(Math.random() * 2 - 1) * R, Math.random() * H, (Math.random() * 2 - 1) * R], i * 3); sp[i] = 480 + Math.random() * 180; const b = i * 4; idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#cfd8e2', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    m.frustumCulled = false; m.visible = false; m.renderOrder = 3; scene.add(m); return { m, ctr, pos, sp, N, R, H, last: null };
+  })();
+  function updateWeather(dt) {
+    WEATHER.timer -= dt;
+    if (WEATHER.timer <= 0) {                               // ясно 3–7 минут, ливень 1.5–3 минуты
+      if (WEATHER.target) { WEATHER.target = 0; WEATHER.timer = 180 + Math.random() * 240; }
+      else if (Math.random() < .45) { WEATHER.target = 1; WEATHER.timer = 90 + Math.random() * 90; showMsg('🌧 ' + t('rainStart'), 2500); }
+      else WEATHER.timer = 120 + Math.random() * 120;
+      clockTxt = '';
+    }
+    WEATHER.k += Math.sign(WEATHER.target - WEATHER.k) * Math.min(Math.abs(WEATHER.target - WEATHER.k), dt / 10);
+    const R = rain, cp = camera.position, dry = ceilingAt(cp.x, cp.z, cp.y - 30) < 1e8 || (isBoatSpec(spec) && camera.position.y < SEA);   // под крышей, в тоннеле — сухо
+    const nk = Math.max(0, NIGHT.k), op = WEATHER.k * (dry ? 0 : .42 - .17 * nk); R.m.material.opacity += (op - R.m.material.opacity) * Math.min(1, dt * 4); R.m.material.color.setRGB(.81 - .32 * nk, .85 - .3 * nk, .89 - .27 * nk);
+    if (window.__wetMats && Math.abs((WEATHER.wetK ?? -1) - WEATHER.k) > .01) { WEATHER.wetK = WEATHER.k; for (const W of window.__wetMats) { W.m.roughness = W.r0 - .5 * WEATHER.k; W.m.metalness = W.me0 + .25 * WEATHER.k; W.m.color.copy(W.c0).multiplyScalar(1 - .32 * WEATHER.k); } }
+    R.m.visible = R.m.material.opacity > .01;
+    if (!R.m.visible) { R.last = null; return; }
+    const C = R.ctr, P = R.pos, d = R.last ? [cp.x - R.last[0], cp.y - R.last[1], cp.z - R.last[2]] : [0, 0, 0]; R.last = [cp.x, cp.y, cp.z];
+    R.m.position.set(cp.x, cp.y - R.H * .55, cp.z);
+    const yaw = Math.atan2(cp.x - camLook.x, cp.z - camLook.z), rx = Math.cos(yaw) * .32, rz = -Math.sin(yaw) * .32, L = 20, sx = -2.2, sz = -1.2;   // ширина полоски ~0.9, лёгкий наклон от ветра
+    for (let i = 0; i < R.N; i++) { const j = i * 3; let x = C[j] - d[0], y = C[j + 1] - d[1] - R.sp[i] * dt, z = C[j + 2] - d[2];
+      if (y < 0) y += R.H; else if (y > R.H) y -= R.H; if (x < -R.R) x += 2 * R.R; else if (x > R.R) x -= 2 * R.R; if (z < -R.R) z += 2 * R.R; else if (z > R.R) z -= 2 * R.R;
+      C[j] = x; C[j + 1] = y; C[j + 2] = z; const k = i * 12;
+      P[k] = x - rx; P[k + 1] = y; P[k + 2] = z - rz; P[k + 3] = x + rx; P[k + 4] = y; P[k + 5] = z + rz;
+      P[k + 6] = x + rx + sx; P[k + 7] = y + L; P[k + 8] = z + rz + sz; P[k + 9] = x - rx + sx; P[k + 10] = y + L; P[k + 11] = z - rz + sz; }
+    R.m.geometry.attributes.position.needsUpdate = true;
+  }
+  window.__setRain = on => { WEATHER.target = on ? 1 : 0; WEATHER.timer = on ? 150 : 300; clockTxt = ''; };
   function updateClock() {
     const h = NIGHT.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 6) * 10;
     const txt = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
-    if (txt !== clockTxt) { clockTxt = txt; clockEl.textContent = txt; clockPill.firstChild.textContent = (h > 6.5 && h < 19.5 ? '☀️' : '🌙') + ' '; }
+    if (txt !== clockTxt) { clockTxt = txt; clockEl.textContent = txt; clockPill.firstChild.textContent = (WEATHER.target ? '🌧' : h > 6.5 && h < 19.5 ? '☀️' : '🌙') + ' '; }
   }
   clockPill.style.cursor = 'pointer'; clockPill.style.pointerEvents = 'auto';
   clockPill.addEventListener('click', nightToggle);
@@ -16389,7 +16431,7 @@ vec3 cwarp( vec3 p ) {
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
     updateVisuals(dt, t);
-    updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
+    updateWeather(dt); updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
     for (const d of homeDoors) {                         // двери сами открываются, когда ты рядом (пешком или на машине)
       const want = Math.hypot(car.x - d.x, car.y - d.y) < d.r || Math.hypot(vstate.x - d.x, vstate.y - d.y) < 20 ? 1 : 0;
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
