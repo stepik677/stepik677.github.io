@@ -244,7 +244,7 @@
   .pad button.gas.on, .pad button.brk.on { background: rgba(255,213,79,.9); }
   /* ===== адаптивность ===== */
   :root { --mm: 170px; }
-  #hud { left: calc(24px + var(--mm) + var(--sl)); top: calc(14px + var(--st)); flex-wrap: wrap; max-width: calc(100vw - var(--mm) - 230px); }
+  #hud { left: calc(24px + var(--mm) + var(--sl)); top: calc(14px + var(--st)); flex-wrap: wrap; max-width: calc(100vw - var(--mm) - 330px); }
   #minimap { position: fixed; left: calc(14px + var(--sl)); top: calc(14px + var(--st)); width: var(--mm); height: var(--mm); z-index: 4;
     border-radius: 14px; border: 3px solid rgba(10,12,16,.9); outline: 2px solid rgba(255,255,255,.35); box-shadow: 0 6px 20px rgba(0,0,0,.45); cursor: pointer; background: #2b3036; }
   #bigmap { position: fixed; inset: 0; z-index: 22; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
@@ -1019,6 +1019,7 @@
     zh: ['⚠️ 车辆严重损坏——去改装店修理 🔧', '🔥 车着火了——快下车！', '💥 车爆炸了！去车库换一辆新车', '🚫 这辆车烧毁了——去车库换一辆新车', '修理', '🔧 焕然一新！'],
   }).forEach(([k, v]) => { [I18N[k].carHurt, I18N[k].carFire, I18N[k].carBoom, I18N[k].carWreck, I18N[k].repair, I18N[k].repairDone] = v; });
   for (const k in FOOT_MAP_TEXT) ['helpExtra', 'enter', 'mapTitle', 'mapClear', 'arrived', 'destSet'].forEach((key, i) => { I18N[k][key] = FOOT_MAP_TEXT[k][i]; });
+  for (const k in I18N) if (I18N[k].helpExtra) I18N[k].helpExtra += ' · 🚕 T — ' + ({ ru: 'такси', uk: 'таксі', de: 'Taxi' }[k] || 'taxi');
   Object.entries({ ru: '🚨 Ещё полиция!', en: '🚨 More police!', uk: '🚨 Ще поліція!', de: '🚨 Noch mehr Polizei!', fr: '🚨 Encore la police !', es: '🚨 ¡Más policía!', zh: '🚨 更多警察来了！' })
     .forEach(([k, v]) => { I18N[k].moreCops = v; });
   const I18N_MOBILE = {
@@ -13282,7 +13283,7 @@ vec3 cwarp( vec3 p ) {
     if (dest) {
       beacon.position.set(dest[0], groundHeight(dest[0], dest[1], 0), dest[1]);
       beacon.children[1].scale.setScalar(1 + Math.sin(time / 300) * .15);
-      if (Math.hypot(car.x - dest[0], car.y - dest[1]) < 110) { dest = null; showMsg(t('arrived'), 2500); }
+      if (!dest.taxi && Math.hypot(car.x - dest[0], car.y - dest[1]) < 110) { dest = null; showMsg(t('arrived'), 2500); }
     }
     // подсказка «сесть в машину»
     const near = car.onFoot && Math.hypot(car.x - vstate.x, car.y - vstate.y) < 60, tk = window.__ticketHere?.();
@@ -16001,6 +16002,65 @@ vec3 cwarp( vec3 p ) {
   }
   missionEl.addEventListener('click', e => { if (e.target.id === 'mCancel' && M) { cleanupMission(); showMsg(t('mCancel'), 2000); } });
   let mRenderT = 0;
+  // ================== Подработка «Такси»: подбери пассажира и довези по адресу за время ==================
+  const TAXI = { on: false, st: 'idle', n: 0, tl: 0, wait: 0, pick: null, drop: null, d0: 0 };
+  const taxiPill = (() => { const el = document.createElement('div'); el.className = 'pill'; el.id = 'taxiPill'; el.style.cssText = 'pointer-events:auto;cursor:pointer'; el.title = 'T';
+    const hud = document.getElementById('hud'), mp = document.getElementById('musicPill'); hud.insertBefore(el, mp); el.textContent = '🚕'; el.addEventListener('click', () => taxiToggle()); return el; })();
+  const taxiSign = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.font = '96px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🙋', 64, 70);
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthWrite: false })); sp.scale.set(34, 34, 1); sp.visible = false; scene.add(sp); return sp; })();
+  function taxiSpot(minD, maxD) {                           // точка на тротуаре городской улицы, не на перекрёстке
+    for (let k = 0; k < 60; k++) {
+      const a = Math.random() * Math.PI * 2, d = minD + Math.random() * (maxD - minD), vert = Math.random() < .5, side = Math.random() < .5 ? -1 : 1;
+      let x = car.x + Math.cos(a) * d, y = car.y + Math.sin(a) * d;
+      if (vert) x = Math.round(x / 1440) * 1440 + side * 230; else y = Math.round(y / 1440) * 1440 + side * 230;
+      const al = vert ? y : x, m = ((al % 1440) + 1440) % 1440; if (m < 380 || m > 1060) continue;
+      const cx = vert ? x - side * 230 : x, cy = vert ? y : y - side * 230, h = terrainH(cx, cy);
+      if (!urbanAt(cx, cy, h) || solidAtZ(x, y, h) || solidAtZ(cx, cy, h)) continue;
+      return [x, y];
+    }
+    return null;
+  }
+  function taxiNext(msgKey) {
+    TAXI.pick = taxiSpot(600, 1500); TAXI.drop = null; TAXI.st = 'pick';
+    if (!TAXI.pick) { taxiToggle(false); showMsg(t('txNoCity'), 3000); return; }
+    dest = Object.assign([TAXI.pick[0], TAXI.pick[1]], { taxi: true }); TAXI.tl = 0;
+    if (msgKey) showMsg(t(msgKey), 3000);
+  }
+  function taxiToggle(on = !TAXI.on) {
+    if (on && (M || car.onFoot || isBoatSpec(spec) || isAirSpec(spec))) { showMsg(t(M ? 'txBusy' : 'txNeedCar'), 2500); return; }
+    TAXI.on = on; taxiSign.visible = false;
+    if (on) { TAXI.n = 0; taxiNext('txStart'); }
+    else { if (dest && dest.taxi) dest = null; TAXI.st = 'idle'; showMsg(t('txEnd', { n: TAXI.n }), 2500); }
+  }
+  addEventListener('keydown', e => { if (e.code === 'KeyT' && !e.repeat && !(e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) taxiToggle(); });
+  function updateTaxi(dt) {
+    if (!TAXI.on) { if (taxiPill.textContent !== '🚕') taxiPill.textContent = '🚕'; return; }
+    if (M || car.onFoot) { taxiToggle(false); return; }
+    const sp = Math.hypot(car.vx, car.vy);
+    if (TAXI.st === 'pick') {
+      const [px, py] = TAXI.pick; taxiSign.visible = true; taxiSign.position.set(px, terrainH(px, py) + 34 + Math.sin(performance.now() / 250) * 3, py);
+      if (!dest || !dest.taxi) dest = Object.assign([px, py], { taxi: true });
+      if (Math.hypot(car.x - px, car.y - py) < 90 && sp < 70) {
+        TAXI.drop = taxiSpot(1600, 3600); if (!TAXI.drop) { taxiNext(); return; }
+        TAXI.d0 = Math.hypot(TAXI.drop[0] - px, TAXI.drop[1] - py); TAXI.tl = Math.round(TAXI.d0 / 230 + 15); TAXI.st = 'drop'; taxiSign.visible = false;
+        dest = Object.assign([TAXI.drop[0], TAXI.drop[1]], { taxi: true }); showMsg(t('txIn', { s: TAXI.tl }), 3000);
+      }
+    } else if (TAXI.st === 'drop') {
+      TAXI.tl -= dt; const [dx, dy] = TAXI.drop;
+      if (!dest || !dest.taxi) dest = Object.assign([dx, dy], { taxi: true });
+      if (Math.hypot(car.x - dx, car.y - dy) < 100 && sp < 80) {
+        TAXI.n++; let pay = Math.round((300 + TAXI.d0 * .5 + Math.max(0, TAXI.tl) * 25) / 10) * 10; const bonus = TAXI.n % 5 === 0 ? 2500 : 0;
+        save.money += pay + bonus; save.taxiBest = Math.max(save.taxiBest || 0, TAXI.n); persist();
+        popMoney(t('txPaid', { n: TAXI.n }) + ' +' + fmt(pay + bonus) + (bonus ? ' 🔥' : ''), '#ffd54f');
+        TAXI.st = 'wait'; TAXI.wait = 1.5; dest = null;
+      } else if (TAXI.tl <= 0) { TAXI.n = 0; TAXI.st = 'wait'; TAXI.wait = 1.5; dest = null; showMsg(t('txLate'), 3000); }
+    } else if (TAXI.st === 'wait') { TAXI.wait -= dt; if (TAXI.wait <= 0) taxiNext('txNext'); }
+    const txt = '🚕 ' + TAXI.n + (TAXI.st === 'drop' ? ' · ' + Math.max(0, Math.ceil(TAXI.tl)) + 's' : ' · 🙋');
+    if (taxiPill.textContent !== txt) { taxiPill.textContent = txt; taxiPill.style.color = TAXI.st === 'drop' && TAXI.tl < 10 ? '#ff8a80' : ''; }
+  }
+  Object.entries({ ru: { txStart: '🚕 Такси! Подбери пассажира 🙋 — следуй за жёлтой стрелкой', txNext: '🚕 Новый заказ — подбери пассажира 🙋', txIn: '🙋 Пассажир сел! Довези за {s} сек', txPaid: '🚕 Заказ {n} выполнен!', txLate: '⏰ Опоздал — пассажир ушёл. Серия сброшена', txEnd: '🚕 Смена окончена: заказов — {n}', txBusy: 'Сначала закончи задание', txNeedCar: 'Такси — только на машине', txNoCity: 'Такси работает только в городе' },
+    en: { txStart: '🚕 Taxi! Pick up the passenger 🙋 — follow the yellow arrow', txNext: '🚕 New fare — pick up the passenger 🙋', txIn: '🙋 Passenger in! Get there in {s} s', txPaid: '🚕 Fare {n} done!', txLate: '⏰ Too late — the passenger left. Streak reset', txEnd: '🚕 Shift over: fares — {n}', txBusy: 'Finish your mission first', txNeedCar: 'Taxi works only in a car', txNoCity: 'Taxi works only in the city' },
+    uk: { txStart: '🚕 Таксі! Підбери пасажира 🙋 — їдь за жовтою стрілкою', txNext: '🚕 Нове замовлення — підбери пасажира 🙋', txIn: '🙋 Пасажир сів! Довези за {s} с', txPaid: '🚕 Замовлення {n} виконано!', txLate: '⏰ Запізнився — пасажир пішов. Серію скинуто', txEnd: '🚕 Зміну закінчено: замовлень — {n}', txBusy: 'Спочатку закінчи завдання', txNeedCar: 'Таксі — тільки на машині', txNoCity: 'Таксі працює тільки в місті' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   function updateMissions(dt, time) {
     boostCd -= dt;
     if (boostT > 0) {                                                       // ракетный ускоритель
@@ -16457,7 +16517,7 @@ vec3 cwarp( vec3 p ) {
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
     updateVisuals(dt, t);
-    updateWeather(dt); updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
+    updateWeather(dt); updateDayNight(dt); updateClock(); updateHomeLights(); updateShops(t); updateMissions(dt, t); updateTaxi(dt); window.__districtFrame?.(dt, t); window.__chunks?.(dt); window.__waterFollow?.(); window.__urbanTraffic?.(dt); window.__worldFrame?.(dt); window.__worldCountryMsg?.(dt); window.__skyRail?.(); updateJobs(dt, t); updateHabibi(dt, t);
     for (const d of homeDoors) {                         // двери сами открываются, когда ты рядом (пешком или на машине)
       const want = Math.hypot(car.x - d.x, car.y - d.y) < d.r || Math.hypot(vstate.x - d.x, vstate.y - d.y) < 20 ? 1 : 0;
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
