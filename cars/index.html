@@ -10485,7 +10485,8 @@ vec3 cwarp( vec3 p ) {
     }
     // в небе и за городом видно дальше
     const far = Math.min(14000, (IS_TOUCH ? 3600 : 4300) + Math.max(0, car.z || 0) * 7 + (inCity(car.x, car.y) ? 0 : 1800) + (isBoatSpec(spec) && !car.onFoot ? 3000 : 0));   // в море видно далеко
-    scene.fog.far += (far * (1 - .45 * WEATHER.k) - scene.fog.far) * Math.min(1, dt * 1.5); scene.fog.near = scene.fog.far * (.42 - .3 * WEATHER.k);   // в дождь видно хуже
+    const mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6) * (car.z > 400 ? 0 : 1);   // утренний туман на рассвете (не над облаками)
+    scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, dt * 1.5); scene.fog.near = scene.fog.far * (.42 - .3 * Math.max(WEATHER.k, mist * .9));   // в дождь и утренний туман видно хуже
     const cf = scene.fog.far + 1500;
     if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
   }
@@ -15027,7 +15028,7 @@ vec3 cwarp( vec3 p ) {
         } }
         { let n = 0; for (const U of URB.values()) for (const [x, y, h] of U.steam || []) {           // пар из люков рядом с тобой (сильнее в холод и дождь)
           if (n > 3 || Math.abs(x - car.x) > 480 || Math.abs(y - car.y) > 480) continue; n++;
-          for (let q = 0; q < 2; q++) if (Math.random() < dt * (6 + WEATHER.k * 5)) emit(x + (Math.random() - .5) * 12, h + 4, y + (Math.random() - .5) * 12, '#f4f7f9', 10, 2.6, (Math.random() - .5) * 12 + 7, 20 + Math.random() * 14, (Math.random() - .5) * 12, 22, .55);
+          if (Math.random() < dt * (4 + WEATHER.k * 4)) emit(x + (Math.random() - .5) * 12, h + 4, y + (Math.random() - .5) * 12, '#f4f7f9', 7, 2.2, (Math.random() - .5) * 12 + 7, 24 + Math.random() * 14, (Math.random() - .5) * 12, 9, .26);
         } }
         for (const c of WT) {
           const P = c.l.P;
