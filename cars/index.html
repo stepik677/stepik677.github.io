@@ -3786,7 +3786,7 @@ vec3 cwarp( vec3 p ) {
       mesh(pos, idx, paint);
     }
     // купол кабины: стекло, сверху — крыша цвета кузова (или тёмная)
-    const [cx0, cx1] = [RX0, RX1], roofK = [...D.roof].reverse(), roofY = x => KI(roofK, x), rw = x => hw(x) * ((D.roofW || .74) + .08);
+    const [cx0, cx1] = [RX0, RX1], roofK = [...D.roof].reverse(); if (D.auto) roofK.cr = true; const roofY = x => KI(roofK, x), rw = x => hw(x) * ((D.roofW || .74) + .08);
     const canopy = (xa, xb, ta, tb, off, mat) => { const thin = Math.abs(tb - ta) < 1.3, NX = LOD ? (thin || L2 ? 5 : 9) : 28, NA = LOD ? (thin ? 3 : L2 ? 5 : 9) : 18, pos = [], idx = [], nC = D.nCab || 2.4;
       for (let i = 0; i < NX; i++) { const x = xb + (xa - xb) * i / (NX - 1), w = rw(x) + off, base = surfY(x, Math.min(.97, w / hw(x))) - .5, ry = Math.max(base + .05, roofY(x)) + off;
         for (let j = 0; j < NA; j++) { const th = ta + (tb - ta) * j / (NA - 1), c = Math.cos(th), s = Math.sin(th); pos.push(x, base + (ry - base) * Math.pow(Math.max(0, s), 2 / nC), w * Math.sign(c) * Math.pow(Math.abs(c), 2 / nC) * (1 - (D.tumble ?? .18) * s)); } }
@@ -3868,14 +3868,18 @@ vec3 cwarp( vec3 p ) {
       else if (D.auto) { const tl = hw(xr) * (D.tailLen ?? .3), th = D.tailH ?? 1.4, tz = sg * (hw(xr) * (D.tailZ ?? .62)), tx2 = xr + .15;
         const lensR = tailLens || (tailLens = new THREE.MeshPhysicalMaterial({ color: '#6e0a0c', emissive: '#3a0000', emissiveIntensity: .4, roughness: .12, metalness: .2, clearcoat: 1, envMap: env, envMapIntensity: 1.2 }));
         lensR.userData.tail = true;
-        at(new THREE.BoxGeometry(1, th + .4, tl + .4), dark, tx2 + .3, ty, tz);                                        // чёрная рамка
-        at(new THREE.BoxGeometry(.6, th, tl), lensR, tx2 - .05, ty, tz);                                               // тёмно-красное стекло
-        at(new THREE.BoxGeometry(.66, Math.max(.16, th * .16), tl * .9), tailMat, tx2 - .1, ty + th * .3, tz + sg * tl * .02);   // светодиодная полоса габарита (ярче при торможении)
-        at(new THREE.BoxGeometry(.66, th * .78, Math.max(.18, tl * .06)), tailMat, tx2 - .1, ty, tz + sg * tl * .44);         // вертикальная часть — «скобка»
-        at(new THREE.BoxGeometry(.65, th * .25, tl * .32), clearGlass, tx2 - .08, ty - th * .22, tz - sg * tl * .22);          // белый задний ход
-        at(new THREE.BoxGeometry(.64, th * .2, tl * .3), amberM, tx2 - .07, ty - th * .22, tz + sg * tl * .14);               // оранжевый поворотник
+        const xAt = zz => { for (let x = xr; x < xr + 6; x += .1) if (sideZ(x, ty) >= zz) return x; return xr + 6; };   // фонарь по изгибу кормы: внешний край ближе к носу
+        const xi = xAt(Math.max(0, Math.abs(tz) - tl / 2)), xo = xAt(Math.abs(tz) + tl / 2 + .2), gx = Math.max(tx2, (xi + xo) / 2 + .05);
+        const tg2 = new THREE.Group(); tg2.position.set(gx, ty, tz); tg2.rotation.y = -sg * Math.atan2(xo - xi, tl + .4); body.add(tg2);
+        const tp = (g, m, px, py, pz) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); tg2.add(o); return o; };
+        tp(new THREE.BoxGeometry(1, th + .4, tl + .4), dark, .3, 0, 0);                                                // чёрная рамка
+        tp(new THREE.BoxGeometry(.6, th, tl), lensR, -.05, 0, 0);                                                      // тёмно-красное стекло
+        tp(new THREE.BoxGeometry(.66, Math.max(.16, th * .16), tl * .9), tailMat, -.1, th * .3, sg * tl * .02);         // светодиодная полоса габарита (ярче при торможении)
+        tp(new THREE.BoxGeometry(.66, th * .78, Math.max(.18, tl * .06)), tailMat, -.1, 0, sg * tl * .44);             // вертикальная часть — «скобка»
+        tp(new THREE.BoxGeometry(.65, th * .25, tl * .32), clearGlass, -.08, -th * .22, -sg * tl * .22);                // белый задний ход
+        tp(new THREE.BoxGeometry(.64, th * .2, tl * .3), amberM, -.07, -th * .22, sg * tl * .14);                       // оранжевый поворотник
         if (D.tailH < 1.3 && sideZ(xr + 1.4, ty) > hw(xr) * .6) { const wx = xr + 1.4; at(new THREE.BoxGeometry(2, th * .8, .3), lensR, wx, ty, sg * (sideZ(wx, ty) - .1)); at(new THREE.BoxGeometry(2.04, Math.max(.16, th * .16), .34), tailMat, wx, ty + th * .3, sg * (sideZ(wx, ty) - .1)); }   // фонарь заходит на бок
-        if (D.tailBar) { const z0 = 3, z1 = Math.abs(tz) - tl * .45; if (z1 > z0) at(new THREE.BoxGeometry(.5, Math.max(.16, th * .16), z1 - z0), tailMat, xr + .05, ty + th * .3, sg * (z0 + z1) / 2); } }   // сплошная полоса через весь зад (разрыв под номер)   // сплошная полоса через весь зад
+        if (D.tailBar) { const z0 = 3, z1 = Math.abs(tz) - tl * .45; if (z1 > z0) at(new THREE.BoxGeometry(.5, Math.max(.16, th * .16), z1 - z0), tailMat, xr + .05, ty + th * .3, sg * (z0 + z1) / 2); } }   // сплошная полоса через весь зад (разрыв под номер)
       else { const tl = hw(xr) * (D.tailLen ?? .62), th = D.tailH ?? .9; at(new THREE.BoxGeometry(.5, th + .6, tl + .6), dark, tx - .1, ty, sg * hw(xr) * (D.tailZ ?? .5)); at(new THREE.BoxGeometry(.6, th * .45, tl), tailMat, tx - .25, ty + th * .12, sg * hw(xr) * (D.tailZ ?? .5)); }
       const seamM = sideSeamM || (sideSeamM = new THREE.MeshBasicMaterial({ color: '#070707', side: THREE.DoubleSide }));
       // швы двери, ручка, чёрный порог
@@ -3942,7 +3946,7 @@ vec3 cwarp( vec3 p ) {
       const x3 = cx1 + rs, ry = roofY(x3), w3 = rw(x3) * .45;
       const hatchBack = cx1 - xr < 6;
       if (!D.bed && hatchBack) { at(new THREE.BoxGeometry(1, .3, w3 * 1.1), dark, x3, ry - .05, 0); at(new THREE.BoxGeometry(.3, .18, w3), tailMat, x3 - .5, ry - .05, 0); }   // хэтчбек, джип: стоп-сигнал над задним стеклом
-      else if (!D.bed && D.sport === false) { const x4 = cx1 - .5, y4 = Math.max(top(x4), roofY(cx1)) + .05; at(new THREE.BoxGeometry(.6, .16, w3 * .8), tailMat, x4, y4, 0); }   // седан: у основания заднего стекла
+      else if (!D.bed && D.sport === false) { const x4 = cx1 - .5, y4 = Math.max(top(x4), roofY(cx1)) + .05; at(new THREE.BoxGeometry(.4, .12, w3 * .55), tailMat, x4, y4, 0); }   // седан: у основания заднего стекла
       const by = belt(xr) + .5, bz = sideZ(xr + .4, by) > 2 ? 0 : null;
       if (bz !== null) { const bg = at(new THREE.CylinderGeometry(.6, .6, .2, 18).rotateZ(Math.PI / 2), badgeM || (badgeM = new THREE.MeshStandardMaterial({ color: '#d0d4d8', metalness: .5, roughness: .25 })), xr - .02, by, 0); bg.scale.set(1, .62, 1); }
       if (!D.bed && hatchBack) { const gx = cx1 + rs * .2 - .3, gy = roofY(cx1) + .9;   // вертикальное заднее стекло — дворник
@@ -4080,7 +4084,8 @@ vec3 cwarp( vec3 p ) {
     const top = xs.map(x => [x, topF(x)]);
     const belt = xs.map(x => [x, Math.max(yb + 3, topF(x) - S.shoulder)]);
     if (c.real) { top.cr = belt.cr = true; }
-    const L = xf - xr, hwK = [[xr, w * S.endR], [xr + L * .06, w * .975], [xr + L * .18, w], [xf - L * .2, w], [xf - L * .07, w * .97], [xf, w * S.endF]];
+    const hwCR = !!c.real;
+    const L = xf - xr, hwK = [[xr, w * S.endR], [xr + L * .06, w * .975], [xr + L * .18, w], [xf - L * .2, w], [xf - L * .07, w * .97], [xf, w * S.endF]]; if (hwCR) hwK.cr = true;
     // кабина: [зад-низ, перед-низ, перед-верх, зад-верх] → дуга крыши спереди назад
     let [r0, f0, f1, r1] = C;
     if (f0[0] - f1[0] < 1.5) f1[0] = f0[0] - 1.5;               // лобовое стекло не вертикальное
