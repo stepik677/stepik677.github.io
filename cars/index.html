@@ -14322,6 +14322,53 @@ vec3 cwarp( vec3 p ) {
           for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) if (region !== 'africa' || r() < .4) extras.push(['tree', bx + sx * (UG / 2 - RW2 - 30), by + sy * (UG / 2 - RW2 - 30), treeKind]);   // деревья вдоль улиц
           if (r() < .07) {                                             // сквер: дорожки крестом, круг с фонтаном, скамейки, рощица
             const HS = UG / 2 - RW2 - 46, g = terrainH(bx, by);
+            if (dh(bx, by, 41) < .45 && [-1, 0, 1].every(i => [-1, 0, 1].every(j => Math.abs(terrainH(bx + i * HS, by + j * HS) - g) < 10))) {   // только на почти ровном месте                                  // а иногда вместо сквера — стройка: забор, недострой, башенный кран, техника
+              const B = (x, y, z, w, h, d, c, ry = 0, rz = 0) => mput(acc, MG.box, c, bx + x, g + y, by + z, w, h, d, ry, rz);
+              const ob = (x, z, w, d, h) => sobs.push({ x: bx + x - w / 2, y: by + z - d / 2, w, h: d, top: g + h, bot: g - 30 });
+              const TS = (2 * HS - 10) / 5;                                                       // утоптанная земля — плитками по рельефу
+              for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) { const x = -HS + 5 + (i + .5) * TS, z = -HS + 5 + (j + .5) * TS; mput(acc, MG.box, '#9a8466', bx + x, terrainH(bx + x, by + z) - 5, by + z, TS + .2, 6.6, TS + .2); }
+              const FC = dh(bx, by, 42) < .5 ? '#1e5fa8' : '#d9cfb4', GT = 90;                 // забор (синий или фанерный), ворота на юг
+              for (const [x, z, w, d] of [[0, -HS + 3, 2 * HS, 4], [-HS + 3, 0, 4, 2 * HS], [HS - 3, 0, 4, 2 * HS], [-(HS + GT) / 2, HS - 3, HS - GT, 4], [(HS + GT) / 2, HS - 3, HS - GT, 4]]) {
+                const n = Math.ceil(Math.max(w, d) / 150);                                        // забор кусками по рельефу
+                for (let k = 0; k < n; k++) { const t2 = (k + .5) / n - .5, cx = x + (w > d ? t2 * w : 0), cz = z + (w > d ? 0 : t2 * d), sw = w > d ? w / n + .3 : w, sd = w > d ? d : d / n + .3, gy = terrainH(bx + cx, by + cz);
+                  mput(acc, MG.box, FC, bx + cx, gy - 5, by + cz, sw, 29, sd); mput(acc, MG.box, '#eceff1', bx + cx, gy + 24, by + cz, sw + .4, 1.6, sd + .4); }
+                ob(x, z, Math.max(w, 6), Math.max(d, 6), 25);
+              }
+              for (const x of [-GT, GT]) { B(x, 0, HS - 3, 6, 30, 6, '#eceff1'); B(x, 30, HS - 3, 3, 3, 3, '#ff6d00'); }
+              const fl = 5 + Math.floor(dh(bx, by, 43) * 8), FW = 260, FD = 190, fx = -70, fz = -90, FH = 30;   // недострой: бетонный каркас, сверху — только колонны
+              for (let k = 0; k < fl; k++) {
+                const y0 = k * FH, top = k >= fl - 2;
+                if (!top || k === fl - 2) B(fx, y0 + FH - 3, fz, k === fl - 2 ? FW * .6 : FW, 3, FD, '#b8b4ac');
+                for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) if (!(k === fl - 1 && (i + j) % 2)) B(fx - FW / 2 + 8 + i * (FW - 16) / 4, y0, fz - FD / 2 + 8 + j * (FD - 16) / 3, 7, FH - 3, 7, '#a7a39b');
+                if (k < fl - 3 && k % 2 === 0) B(fx - FW / 2 + 1, y0 + 4, fz, 1, FH - 10, FD - 20, '#2e7d32');   // зелёная сетка на одной стороне
+              }
+              B(fx, -8, fz, FW, 11, FD, '#9e9a92'); ob(fx, fz, FW, FD, (fl - 1) * FH);
+              for (let k = 0; k < fl - 1; k++) B(fx + FW / 2 + 14, k * FH, fz + 40, 16, FH, 16, k % 2 ? '#fbc02d' : '#f9a825');   // подъёмник у стены
+              const mx = 150, mz = -40, MH = fl * FH + 70 + dh(bx, by, 44) * 60, ry = dh(bx, by, 45) * Math.PI * 2, ux = Math.cos(ry), uz = -Math.sin(ry);   // башенный кран
+              B(mx, 0, mz, 26, 6, 26, '#9e9e9e'); B(mx, 6, mz, 13, MH, 13, '#f9a825'); ob(mx, mz, 26, 26, MH);
+              for (let y = 20; y < MH - 10; y += 26) B(mx, y, mz, 14, 2, 14, '#c17900');           // пояса решётки мачты
+              B(mx, MH + 6, mz, 15, 12, 15, '#f9a825'); B(mx + ux * 9, MH + 6, mz + uz * 9, 9, 9, 9, '#eceff1', ry);   // поворотный узел и кабина
+              const JF = 270, JB = 85; B(mx + ux * (JF - JB) / 2, MH + 18, mz + uz * (JF - JB) / 2, JF + JB, 6, 6, '#f9a825', ry);   // стрела и противовесная консоль
+              B(mx - ux * (JB - 15), MH + 9, mz - uz * (JB - 15), 22, 10, 12, '#757575', ry);    // противовес
+              B(mx, MH + 24, mz, 5, 34, 5, '#f9a825');                                             // оголовок
+              for (const d of [JF * .62, -(JB - 6)]) { const L = Math.hypot(d, 34); B(mx + ux * d, MH + 24, mz + uz * d, 1.2, L, 1.2, '#424242', ry, Math.atan2(d, 34)); }   // тяги к оголовку
+              const hd = 70 + dh(bx, by, 46) * 170, hx = mx + ux * hd, hz = mz + uz * hd, hy = 40 + dh(bx, by, 47) * (MH - 90);
+              B(hx, MH + 18 - 4, hz, 9, 4, 6, '#424242', ry); B(hx, hy + 6, hz, .8, MH + 12 - hy - 6, .8, '#212121'); B(hx, hy, hz, 6, 6, 6, '#ffb300');   // тележка, трос, крюк
+              if (dh(bx, by, 48) < .7) { B(hx, hy - 14, hz, 34, 4, 12, '#6d4c41', ry); for (const s2 of [-1, 1]) B(hx + ux * s2 * 14, hy - 10, hz + uz * s2 * 14, .6, 12, .6, '#212121'); }   // груз: поддон с досками
+              for (const [x, z, c] of [[-230, 160, '#eceff1'], [-230, 125, '#1e88e5'], [-180, 160, '#eceff1']]) { B(x, 0, z, 46, 22, 30, c); B(x + 12, 7, z + 15.2, 10, 8, .5, '#90caf9'); }   // бытовки
+              B(-230, 22, 142, 46, 22, 30, '#eceff1'); B(-230, 23, 158, 46, 1.4, 4, '#fdd835'); ob(-215, 142, 80, 70, 44);
+              for (let k = 0; k < 4; k++) mput(acc, MG.cyl, '#78909c', bx + 70 + k * 7, g + 3 + (k % 2) * 6, by + 150, 3.2, 70, 3.2, Math.PI / 2, Math.PI / 2);   // трубы
+              for (let k = 0; k < 3; k++) B(140, k * 6, 170 - k * 2, 40, 5, 26, k % 2 ? '#a1887f' : '#8d6e63');   // доски на поддонах
+              mput(acc, MG.lsph, '#8a7253', bx + 200, g, by + 90, 60, 26, 48); mput(acc, MG.lsph, '#7d6748', bx + 245, g, by + 140, 40, 18, 36);   // кучи грунта
+              { const ex = 170, ez = 60, er = dh(bx, by, 49) * 6.28;                                // экскаватор
+                B(ex, 0, ez, 40, 9, 30, '#37474f', er); B(ex, 9, ez, 36, 15, 26, '#fbc02d', er); B(ex + Math.cos(er) * 6, 24, ez - Math.sin(er) * 6, 14, 14, 14, '#fbc02d', er);
+                B(ex + Math.cos(er) * 30, 16, ez - Math.sin(er) * 30, 40, 5, 5, '#f9a825', er, -.6); B(ex + Math.cos(er) * 48, 0, ez - Math.sin(er) * 48, 10, 10, 12, '#5d4037', er); ob(ex, ez, 40, 40, 30); }
+              { const tx = -40, tz = 150;                                                         // бетономешалка
+                B(tx, 2, tz, 70, 8, 24, '#455a64'); B(tx + 26, 10, tz, 18, 20, 24, '#eceff1'); mput(acc, MG.cyl, '#ff7043', bx + tx + 14, g + 23, by + tz, 11, 46, 11, 0, Math.PI / 2 - .25);
+                for (const wx of [-26, 0, 26]) for (const s2 of [-1, 1]) mput(acc, MG.cyl, '#212121', bx + tx + wx, g, by + tz + s2 * 12, 5, 4, 5, Math.PI / 2, Math.PI / 2); ob(tx, tz, 70, 26, 34); }
+              for (let k = 0; k < 7; k++) { const x = -GT + 20 + k * 25, z = HS - 40; mput(acc, MG.cone, '#ff6d00', bx + x, g + 1, by + z, 3.5, 11, 3.5); B(x, 6, z, 7.5, 1.5, 7.5, '#fafafa'); }   // конусы у ворот
+              continue;
+            }
             for (const vt of [0, 1]) mput(acc, MG.box, '#cdc3ae', bx, g + 1.2, by, vt ? 30 : 2 * HS, 1.4, vt ? 2 * HS : 30);
             mput(acc, MG.disc, '#cdc3ae', bx, g + 1.3, by, 150, 1.5, 150); mput(acc, MG.disc, '#4f8a36', bx, g + 1.5, by, 118, 1.5, 118);
             for (const vt of [0, 1]) mput(acc, MG.box, '#cdc3ae', bx, g + 1.6, by, vt ? 30 : 236, 1.5, vt ? 236 : 30);
