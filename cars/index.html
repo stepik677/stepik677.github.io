@@ -20256,30 +20256,68 @@ vec3 cwarp( vec3 p ) {
       };
     })();
     cityEnvMats.push(TREE.crownM);
-    const PARK = (() => {                                     // простая модель припаркованной машины (кузов, стёкла, колёса) — дёшево рисовать тысячами
-      const cab = new THREE.BoxGeometry(21, 5.6, 15).translate(-2, 13.8, 0), cp = cab.attributes.position;
-      for (let k = 0; k < cp.count; k++) if (cp.getY(k) > 14) cp.setX(k, (cp.getX(k) + 2) * .66 - 3.5);   // наклонные стёкла
-      cab.computeVertexNormals();
-      const wheel = (x, z) => new THREE.CylinderGeometry(3.5, 3.5, 2.6, 7).rotateX(Math.PI / 2).translate(x, 3.5, z);
-      const parts = [[new THREE.BoxGeometry(40, 7.2, 16.6).translate(0, 7.6, 0), [1, 1, 1]], [cab, [.3, .34, .38]], [new THREE.BoxGeometry(40.4, 1.6, 17).translate(0, 4.4, 0), [.16, .16, .17]]];
-      for (const x of [-12.5, 12.5]) for (const z of [-7.4, 7.4]) parts.push([wheel(x, z), [.05, .05, .055]]);
-      const P = [], N = [], C = [];
-      for (const [g0, c] of parts) { const g = g0.index ? g0.toNonIndexed() : g0; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); for (let k = 0; k < g.attributes.position.count; k++) C.push(...c); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-      return { g, m: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4, metalness: .3, envMap: scene.userData.env, envMapIntensity: .6 }), cols: Array.from({ length: 64 }, (_, k) => new THREE.Color(carCols[k % carCols.length]).multiplyScalar(.75 + (k % 5) * .06)) };
+    const PARK = (() => {                                     // припаркованные машины: седан, кроссовер, хэтчбек, пикап — силуэт, стёкла, фары, диски; цвет машины красит только кузов
+      const BODY = [1, 1, 1], GLASS = [.1, .12, .15], TIRE = [.05, .05, .055], HUB = [.55, .56, .6], TRIM = [.08, .08, .09], HEAD = [1, .97, .88], TAIL = [.7, .04, .04], PLATE = [.92, .92, .88];
+      const TYPES = [   // профиль кузова до линии окон, профиль «стеклянной» части, колёса по x, ширина (единицы игры; машина ~40 = 5 м, как и раньше)
+        { lo: [[-20, 3.2], [20, 3.2], [20.4, 6.5], [19.6, 9.2], [12, 10.2], [-14, 10.4], [-19.6, 10], [-20.4, 7]], hi: [[-14, 10.2], [11, 10.2], [3.5, 15], [-7, 15]], wx: 12.5 },     // седан
+        { lo: [[-20, 3.8], [20, 3.8], [20.4, 7], [19.8, 10.6], [13, 11.4], [-19.8, 11.6], [-20.3, 7.5]], hi: [[-19.3, 11.4], [12.5, 11.4], [7, 16.2], [-18.4, 16.2]], wx: 12.8 },   // кроссовер / внедорожник
+        { lo: [[-17.5, 3.2], [18, 3.2], [18.4, 6.5], [17.6, 9.2], [11, 10.2], [-17.2, 10.4], [-17.9, 7]], hi: [[-16.6, 10.2], [10, 10.2], [3, 15], [-14.2, 15]], wx: 11.5 },       // хэтчбек
+        { lo: [[-21, 3.9], [21, 3.9], [21.3, 7.5], [20.6, 10.6], [14, 11.2], [-21, 11.4], [-21.2, 7.5]], hi: [[-3.5, 11.2], [13.5, 11.2], [8.5, 16.2], [-3, 16.2]], wx: 13.5, bed: 1 }, // пикап
+      ];
+      const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
+      const ext = (pts, w) => { const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))); return new THREE.ExtrudeGeometry(sh, { depth: w - 1.8, bevelEnabled: true, bevelThickness: .9, bevelSize: .9, bevelSegments: 2, curveSegments: 1 }).translate(0, 0, -(w - 1.8) / 2); };
+      const mk = T => {
+        const parts = [];   // [геометрия, цвет, красить ли цветом машины, правило цвета по нормали]
+        parts.push([ext(T.lo, 16.6), BODY, 1, (ny) => ny < -.5 ? TRIM : null]);
+        parts.push([ext(T.hi, 14.4), GLASS, 0, (ny) => ny > .97 ? 'body' : null]);
+        const lb = ext(T.lo, 16.6); lb.computeBoundingBox(); const xf = lb.boundingBox.max.x, xr = lb.boundingBox.min.x; lb.dispose();
+        for (const x of [-T.wx, T.wx]) for (const z of [-7.6, 7.6]) {
+          parts.push([new THREE.CylinderGeometry(3.4, 3.4, 2.4, 12).rotateX(Math.PI / 2).translate(x, 3.4, z), TIRE, 0]);
+          parts.push([new THREE.CylinderGeometry(2.1, 2.1, 2.6, 8).rotateX(Math.PI / 2).translate(x, 3.4, z), HUB, 0]);
+        }
+        parts.push([box(1.6, 2.4, 16.2, xf - .5, 4.6, 0), TRIM, 0], [box(1.6, 2.4, 16.2, xr + .5, 4.6, 0), TRIM, 0]);              // бамперы
+        for (const z of [-5.6, 5.6]) { parts.push([box(1, 1.5, 3.2, xf - .35, T.lo[2][1] + 1.4, z), HEAD, 0], [box(1, 1.5, 3.4, xr + .35, T.lo[T.lo.length - 1][1] + 1.6, z), TAIL, 0]); }   // фары и фонари
+        parts.push([box(.5, 1.7, 4.4, xr - .1, 6.4, 0), PLATE, 0]);                                                              // номер
+        if (T.bed) parts.push([box(16, .4, 13.6, -12.6, 12.25, 0), TRIM, 0]);                                                   // кузов пикапа
+        const P = [], N = [], C = [], K = [], n = new THREE.Vector3();
+        for (const [g0, col, tint, rule] of parts) {
+          const g = g0.index ? g0.toNonIndexed() : g0, pa = g.attributes.position.array; g.computeVertexNormals();
+          const na = g.attributes.normal.array;
+          for (let t = 0; t < pa.length; t += 9) {
+            n.set(na[t] + na[t + 3] + na[t + 6], na[t + 1] + na[t + 4] + na[t + 7], na[t + 2] + na[t + 5] + na[t + 8]).normalize();
+            let c = col, ti = tint; const r = rule && rule(n.y); if (r === 'body') { c = BODY; ti = 1; } else if (r) { c = r; ti = 0; }
+            for (let v = 0; v < 3; v++) { P.push(pa[t + v * 3], pa[t + v * 3 + 1], pa[t + v * 3 + 2]); N.push(na[t + v * 3], na[t + v * 3 + 1], na[t + v * 3 + 2]); C.push(...c); K.push(ti); }
+          }
+        }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('ctint', new THREE.Float32BufferAttribute(K, 1)); return g;
+      };
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, metalness: .35, envMap: scene.userData.env, envMapIntensity: .7 });
+      m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ctint;').replace('vColor.xyz *= instanceColor.xyz;', 'vColor.xyz *= mix( vec3( 1.0 ), instanceColor.xyz, ctint );'); };
+      m.customProgramCacheKey = () => 'parkTint';
+      const W = [['#f2f2f0', 24], ['#141416', 20], ['#6b6e73', 17], ['#b9bdc2', 12], ['#1f3f78', 9], ['#9c1a1a', 9], ['#7a6a55', 3], ['#2f4a35', 2], ['#c9b48a', 2], ['#d06a1a', 1], ['#e8c31e', 1]];   // доли цветов машин на улицах США (примерно)
+      const pal = []; for (const [c, w] of W) for (let k = 0; k < w; k++) pal.push(c);
+      const cols = Array.from({ length: 64 }, (_, k) => new THREE.Color(pal[(k * 37) % pal.length]).multiplyScalar(.92 + (k % 4) * .03));
+      return { gs: TYPES.map(mk), m, cols, pick: k => { const r = (k * 2654435761 >>> 0) % 20; return r < 8 ? 0 : r < 15 ? 1 : r < 18 ? 2 : 3; } };   // седанов и кроссоверов больше всего
     })();
     function buildParked(T) {
       const n = T.pk.length / 4; T.pm = null; if (!n) return;
-      const im = new THREE.InstancedMesh(PARK.g, PARK.m, n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
-      for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
-      im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
+      const by = PARK.gs.map(() => []); for (let k = 0; k < n; k++) by[PARK.pick(k + T.i * 7919 + T.j * 104729)].push(k);
+      const grp = new THREE.Group(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+      by.forEach((ks, t) => {
+        if (!ks.length) return; const im = new THREE.InstancedMesh(PARK.gs[t], PARK.m, ks.length);
+        ks.forEach((k, i) => { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(i, m4); im.setColorAt(i, PARK.cols[T.pk[b + 3]]); });
+        im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im);
+      });
+      grp.position.set(T.i * CTS, 0, T.j * CTS); scene.add(grp); T.pm = grp;
     }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
+    function dropParked(T) { if (T.pm) { scene.remove(T.pm); for (const im of T.pm.children) im.dispose(); } T.pm = undefined; }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
       if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null;
-      if (T.pm) { dropMesh(T.pm); T.pm = undefined; }
+      dropParked(T);
       if (T.fm) { T.fm.forEach(dropMesh); T.fm = undefined; }
     }
     // ---------- далёкая земля: вся карта одной картинкой ----------
@@ -20364,7 +20402,7 @@ vec3 cwarp( vec3 p ) {
         const d = Math.max(Math.abs(T.i - ci), Math.abs(T.j - cj));
         if (d > RG + 1 && (T.gm || T.bm)) unload(T);
         else if (d > RB + 1 && T.bm) { dropMesh(T.bm); T.bm = null; if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; }
-        if (d > 2 && T.pm !== undefined) { dropMesh(T.pm); T.pm = undefined; }
+        if (d > 2 && T.pm !== undefined) dropParked(T);
         if (d > 1 && T.fm !== undefined) { T.fm.forEach(dropMesh); T.fm = undefined; }
         if (d > RG + 4 && T.d) CHT.delete(key);
       }
