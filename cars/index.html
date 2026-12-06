@@ -2579,6 +2579,7 @@ vec3 cwarp( vec3 p ) {
   const houseWalls = ['#f1e6d0', '#e8dcc4', '#f5efe4', '#e2d3b5', '#dfe6e9', '#f0d9c0'];
   const houseRoofs = ['#b24a35', '#8d3b2c', '#6b4a3a', '#55606b', '#3f6b54', '#a8613b'];
   const carCols = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fafafa', '#212121', '#8e24aa', '#fb8c00', '#90a4ae', '#00897b'];
+  const realCols = [].concat(...[['#f2f2f0', 24], ['#141416', 20], ['#6b6e73', 17], ['#b9bdc2', 12], ['#1f3f78', 9], ['#9c1a1a', 9], ['#7a6a55', 3], ['#2f4a35', 2], ['#c9b48a', 2], ['#d06a1a', 1], ['#e8c31e', 1]].map(([c, w]) => Array(w).fill(c)));   // доли цветов машин на улицах США (примерно)
 
   function addBuilding(x, y, w, h, H, style, col) {
     const c = col || (style === 'glass' ? pick(glassCols) : pick(concreteCols));
@@ -7029,7 +7030,7 @@ vec3 cwarp( vec3 p ) {
   function spawnTraffic(n) {
     if (CHIW) {                                               // в Чикаго машины появляются на улицах по мере подгрузки города
       while (traffic.length < n) { if (traffic.length % 12 === 5) { traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van: false, bus: true, hl: 48, color: '#e9edf0', vt: T_BUS }); continue; }   // каждый 12-й — автобус CTA
-        const van = Math.random() < .2, cab = !van && Math.random() < .12; traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van, color: van ? pickR(['#eceff1', '#ffb300', '#6d4c41', '#1565c0']) : cab ? '#f3c218' : pickR(carCols), vt: pickTrafficVar(van) }); }   // ~12% легковых — жёлтые такси
+        const van = Math.random() < .2, cab = !van && Math.random() < .12; traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van, color: van ? pickR(['#eceff1', '#eceff1', '#eceff1', '#eceff1', '#141416', '#6b6e73', '#b9bdc2', '#1f3f78']) : cab ? '#f3c218' : pickR(realCols), vt: pickTrafficVar(van) }); }   // ~12% легковых — жёлтые такси
       return;
     }
     let tries = 0;
@@ -20295,9 +20296,7 @@ vec3 cwarp( vec3 p ) {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, metalness: .35, envMap: scene.userData.env, envMapIntensity: .7 });
       m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ctint;').replace('vColor.xyz *= instanceColor.xyz;', 'vColor.xyz *= mix( vec3( 1.0 ), instanceColor.xyz, ctint );'); };
       m.customProgramCacheKey = () => 'parkTint';
-      const W = [['#f2f2f0', 24], ['#141416', 20], ['#6b6e73', 17], ['#b9bdc2', 12], ['#1f3f78', 9], ['#9c1a1a', 9], ['#7a6a55', 3], ['#2f4a35', 2], ['#c9b48a', 2], ['#d06a1a', 1], ['#e8c31e', 1]];   // доли цветов машин на улицах США (примерно)
-      const pal = []; for (const [c, w] of W) for (let k = 0; k < w; k++) pal.push(c);
-      const cols = Array.from({ length: 64 }, (_, k) => new THREE.Color(pal[(k * 37) % pal.length]).multiplyScalar(.92 + (k % 4) * .03));
+      const cols = Array.from({ length: 64 }, (_, k) => new THREE.Color(realCols[(k * 37) % realCols.length]).multiplyScalar(.92 + (k % 4) * .03));
       return { gs: TYPES.map(mk), m, cols, pick: k => { const r = (k * 2654435761 >>> 0) % 20; return r < 8 ? 0 : r < 15 ? 1 : r < 18 ? 2 : 3; } };   // седанов и кроссоверов больше всего
     })();
     function buildParked(T) {
