@@ -3478,8 +3478,8 @@ vec3 cwarp( vec3 p ) {
   Object.assign(sky.material.uniforms.mieDirectionalG, { value: .82 });
   sky.material.uniforms.sunPosition.value.copy(SUN_DIR);
   // небо слишком яркое для игры — приглушаем его (и отражения тоже станут мягче)
-  sky.material.uniforms.skyGain = { value: .5 };
-  sky.material.fragmentShader = 'uniform float skyGain;' + String.fromCharCode(10) + sky.material.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * skyGain, 1.0 );');
+  sky.material.uniforms.skyGain = { value: .5 }; sky.material.uniforms.skyGlow = { value: new THREE.Color(0, 0, 0) };   // засветка: ночью небо над большим городом рыжевато-бурое у горизонта
+  sky.material.fragmentShader = 'uniform float skyGain; uniform vec3 skyGlow;' + String.fromCharCode(10) + sky.material.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * skyGain + skyGlow * ( 0.35 + 0.65 * ( 1.0 - smoothstep( 0.0, 0.6, direction.y ) ) ), 1.0 );');
   {
     // карта отражений из неба: машины, стёкла и вода отражают небо
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -3563,6 +3563,7 @@ vec3 cwarp( vec3 p ) {
     hemi.groundColor.copy(DAYC.gnd).lerp(NITC.gnd, night);
     scene.fog.color.copy(DAYC.fog).lerp(NITC.fog, night).lerp(DUSK.fog, dusk * .55);
     sky.material.uniforms.skyGain.value = .5 * day + .012 * night + dusk * .08;
+    sky.material.uniforms.skyGlow.value.setRGB(.06, .042, .033).multiplyScalar(CHW ? night : 0);
     const el = SUN_DIR.y * day * day - .04;
     sky.material.uniforms.sunPosition.value.set(SUN_DIR.x, el, SUN_DIR.z).normalize();
     for (const m of cloudMats) m.color.setScalar(.07 + .93 * day).lerp(DUSK.sun, dusk * .45);
