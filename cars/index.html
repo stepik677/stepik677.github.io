@@ -18692,6 +18692,7 @@ vec3 cwarp( vec3 p ) {
       if (T.lst && T.lst.length) {   // станции «L»: бетонные платформы снаружи путей, навес на стойках, ограждение, лестница на улицу, ночью — свет под навесом
         const PL = 92 * CU, HPL = PL / 2, pc = [], pr = [], pl = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), ps = new THREE.Vector3();
         const at = (st, along, off, y) => ps.set(st.x + st.ux * along - st.uy * off, y, st.y + st.uy * along + st.ux * off);
+        const onRoad = v => D.L.some(l => { if (l.k > 7 || (l.fl & 3)) return false; const p = l.p; for (let k = 0; k + 3 < p.length; k += 2) { const ax = p[k], ay = p[k + 1], dx = p[k + 2] - ax, dy = p[k + 3] - ay, t = Math.max(0, Math.min(1, ((v.x - ax) * dx + (v.z - ay) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(v.x - ax - dx * t, v.z - ay - dy * t) < l.w / 2 + CU) return true; } return false; });
         for (const st of T.lst) {
           q.setFromAxisAngle(Y_AX, -Math.atan2(st.uy, st.ux));
           for (const sd of [-1, 1]) {
@@ -18701,9 +18702,11 @@ vec3 cwarp( vec3 p ) {
             pr.push([STN.roof(PL * .72), new THREE.Matrix4().compose(at(st, 0, c - sd * 1, 82).clone(), q, one)]);
             pl.push([STN.strip(PL * .7), new THREE.Matrix4().compose(at(st, 0, c - sd * 1, 80.6).clone(), q, one)]);
             for (let a = -PL * .34; a <= PL * .34 + 1; a += 12 * CU) pr.push([STN.post, new THREE.Matrix4().compose(at(st, a, c + sd * 9, 54).clone(), q, one)]);
-            const ex = sd > 0 ? HPL : -HPL;                        // лестница с конца платформы вниз на тротуар
-            const sq = new THREE.Quaternion().setFromAxisAngle(Y_AX, -Math.atan2(st.uy, st.ux)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), sd > 0 ? -.62 : .62));
-            pc.push([STN.stair, new THREE.Matrix4().compose(at(st, ex + sd * 34, c, 27).clone(), sq, one)]);
+            for (const e of [sd, -sd]) {                          // лестница с конца платформы вниз — туда, где внизу тротуар, а не проезжая часть
+              const a0 = e * (HPL + 34); if (onRoad(at(st, a0 + e * 36, c, 0)) || onRoad(at(st, a0 + e * 18, c, 0))) continue;
+              const sq = new THREE.Quaternion().setFromAxisAngle(Y_AX, -Math.atan2(st.uy, st.ux) + (e > 0 ? Math.PI : 0));
+              pr.push([STN.stair, new THREE.Matrix4().compose(at(st, a0, c, 27).clone(), sq, one)]); break;
+            }
           }
         }
         for (const [L, mat] of [[pc, STN.conc], [pr, STN.steel], [pl, STN.light]]) if (L.length) { const m = new THREE.Mesh(mergeGeos(L), mat); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = mat !== STN.light; m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m); }
@@ -18777,7 +18780,12 @@ vec3 cwarp( vec3 p ) {
       };
     })();
     const STN = { plat: L => new THREE.BoxGeometry(L, 4, 30), rail: L => new THREE.BoxGeometry(L, 10, .8), roof: L => new THREE.BoxGeometry(L, 1.6, 34), strip: L => new THREE.BoxGeometry(L, .5, 2.2),
-      post: new THREE.BoxGeometry(1.4, 28, 1.4).translate(0, 14, 0), stair: new THREE.BoxGeometry(88, 3, 13),
+      post: new THREE.BoxGeometry(1.4, 28, 1.4).translate(0, 14, 0), stair: (() => {                                   // стальная лестница: 16 ступеней и два косоура, поднимается вдоль +x (от −27 до +27 по высоте)
+        const N = 16, run = 71 / N, rise = 54 / N, P = [], A = Math.atan2(54, 71);
+        for (let i = 0; i < N; i++) P.push([new THREE.BoxGeometry(run + .6, 1.2, 12), new THREE.Matrix4().makeTranslation(-35.5 + (i + .5) * run, -27 + (i + 1) * rise - .6, 0)]);
+        for (const z of [-6.6, 6.6]) P.push([new THREE.BoxGeometry(91, 4.5, 1), new THREE.Matrix4().makeTranslation(0, 1, z).multiply(new THREE.Matrix4().makeRotationZ(A))]);
+        for (const z of [-6.6, 6.6]) P.push([new THREE.BoxGeometry(91, .7, .7), new THREE.Matrix4().makeTranslation(0, 8, z).multiply(new THREE.Matrix4().makeRotationZ(A))]);   // поручни
+        return mergeGeos(P); })(),
       conc: new THREE.MeshStandardMaterial({ color: '#a29d93', roughness: .9 }), steel: new THREE.MeshStandardMaterial({ color: '#3f5249', roughness: .55, metalness: .4 }),
       light: new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffe2a8', emissiveIntensity: 0, roughness: .5 }) };
     const LGEO = { deck: L => new THREE.BoxGeometry(L, 4, 38), girder: L => new THREE.BoxGeometry(L, 9, 2.5), col: new THREE.BoxGeometry(3.2, 50, 3.2), mat: new THREE.MeshStandardMaterial({ color: '#4d5a52', roughness: .7, metalness: .35 }) };
