@@ -6566,8 +6566,12 @@ vec3 cwarp( vec3 p ) {
   { const R = REAL_BODY.box, k = 1.12;                          // фургон доставки: настоящие пропорции, чуть длиннее минивэна
     Object.assign(VAN_SPEC, { width: R.width, wheelX: R.wheelX * k, wheelR: R.wheelR + .2, tail: R.tail, head: R.head, real: true, body: R.body.map(([x, y]) => [x * k, y]), cabin: R.cabin.map(([x, y]) => [x * k, y]) }); }
   VAN_SPEC.design = autoDesign(VAN_SPEC, 'box');
+  const BUS_SPEC = { id: 'ctabus', hidden: true, name: '', desc: '', price: 0, color: '#e9edf0', max: 260, accel: 150, turn: 1.25, grip: 12, width: 21, wheelR: 4.4, wheelX: 30, head: 9, tail: 11,
+    body: [[-48, 3.4], [48, 3.4], [48.6, 9], [48.4, 15], [-48, 15], [-48.5, 9]], cabin: [[-47.9, 15], [48.4, 15], [48, 30.5], [-47.9, 30.5]] };   // городской автобус CTA (12 м)
+  BUS_SPEC.design = autoDesign(BUS_SPEC, 'box');
   const T_VARS = [['sedan', .3], ['zhuk', .25], ['nat_medved', .2], ['nat_texas', .1], ['nat_taiga', .15]].map(([id, w]) => ({ spec: CARS.find(c => c.id === id), w }));
-  T_VARS.push({ spec: VAN_SPEC, w: 0, van: true });
+  T_VARS.push({ spec: VAN_SPEC, w: 0, van: true }, { spec: BUS_SPEC, w: 0, bus: true });
+  const T_VAN = T_VARS.findIndex(V => V.van), T_BUS = T_VARS.findIndex(V => V.bus);
   const tColor0 = new THREE.Color();
   const tDark = new THREE.MeshStandardMaterial({ color: '#141516', roughness: .6, metalness: .2 });
   const tChrome = new THREE.MeshStandardMaterial({ color: '#d9dde1', metalness: .9, roughness: .2, envMap: scene.userData.env });
@@ -6601,7 +6605,7 @@ vec3 cwarp( vec3 p ) {
       scene.add(im); parts.push({ m: im, paint: k === 'paint', light: k === 'head' || k === 'tail' });
     }
   }
-  function pickTrafficVar(van) { if (van) return T_VARS.length - 1; let r = Math.random(); for (let i = 0; i < T_VARS.length; i++) { r -= T_VARS[i].w; if (r <= 0) return i; } return 0; }
+  function pickTrafficVar(van) { if (van) return T_VAN; let r = Math.random(); for (let i = 0; i < T_VARS.length; i++) { r -= T_VARS[i].w; if (r <= 0) return i; } return 0; }
   {  // свет фар машин на дороге — ночью видно, где едут машины
     const c = document.createElement('canvas'); c.width = 128; c.height = 64;
     const g = c.getContext('2d'), id = g.createImageData(128, 64), sm = (a, b, v) => { const q = Math.max(0, Math.min(1, (v - a) / (b - a))); return q * q * (3 - 2 * q); };
@@ -6650,7 +6654,8 @@ vec3 cwarp( vec3 p ) {
   const traffic = [];
   function spawnTraffic(n) {
     if (CHIW) {                                               // в Чикаго машины появляются на улицах по мере подгрузки города
-      while (traffic.length < n) { const van = Math.random() < .2; traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van, color: van ? pickR(['#eceff1', '#ffb300', '#6d4c41', '#1565c0']) : pickR(carCols), vt: pickTrafficVar(van) }); }
+      while (traffic.length < n) { if (traffic.length % 12 === 5) { traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van: false, bus: true, hl: 48, color: '#e9edf0', vt: T_BUS }); continue; }   // каждый 12-й — автобус CTA
+        const van = Math.random() < .2; traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van, color: van ? pickR(['#eceff1', '#ffb300', '#6d4c41', '#1565c0']) : pickR(carCols), vt: pickTrafficVar(van) }); }
       return;
     }
     let tries = 0;
@@ -6724,10 +6729,11 @@ vec3 cwarp( vec3 p ) {
     if (!trPool.length) return false;
     const T = trPool[Math.floor(Math.random() * trPool.length)], R = T.rd.R[Math.floor(Math.random() * T.rd.R.length)], si = Math.floor(Math.random() * R.n);
     const f = Math.random(), i = si * 2, x0 = R.p[i] + (R.p[i + 2] - R.p[i]) * f, y0 = R.p[i + 1] + (R.p[i + 3] - R.p[i + 1]) * f, d = Math.hypot(x0 - car.x, y0 - car.y);
+    if (tc.bus && R.k > 4) return false;                       // автобусы — по большим улицам
     if (d < 650 || d > 4200 || traffic.some(o => o !== tc && Math.abs(o.x - x0) < 140 && Math.abs(o.y - y0) < 140)) return false;
     tc.R = R; tc.si = si; tc.dir = R.ow || Math.random() < .5 ? 1 : -1;
     const [ax, ay, bx, by] = trSeg(tc), L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L, off = trLane(R);
-    Object.assign(tc, { x: x0 - uy * off, y: y0 + ux * off, z: 0, h: Math.atan2(uy, ux), vmax: (TR_V[R.k] || 110) * (.85 + Math.random() * .3), wait: 0, ghost: 0 });
+    Object.assign(tc, { x: x0 - uy * off, y: y0 + ux * off, z: 0, h: Math.atan2(uy, ux), vmax: (TR_V[R.k] || 110) * (.85 + Math.random() * .3) * (tc.bus ? .75 : 1), wait: 0, ghost: 0 });
     tc.v = tc.vmax * .6; return true;
   }
   function trNext(tc, bx, by, hx, hy) {                       // что дальше на перекрёстке: прямо по своей улице, поворот или продолжение в соседнем квадрате
@@ -6771,13 +6777,13 @@ vec3 cwarp( vec3 p ) {
     let target = tc.vmax * (Math.abs(d) > .35 ? .45 : L - pr < 90 ? .7 : 1);
     if (red) target = Math.min(target, Math.max(0, (L - pr - 58) * 2.2));
     const fx = Math.cos(tc.h), fy = Math.sin(tc.h);
-    const ahead = (ox, oy, ov) => {
-      const dx = ox - tc.x, dy = oy - tc.y, fwd = dx * fx + dy * fy, side = Math.abs(-dx * fy + dy * fx);
-      if (fwd > 0 && fwd < 130 && side < 22) target = Math.min(target, fwd < 52 ? 0 : ov * .9 + (fwd - 52));
+    const ahead = (ox, oy, ov, hl = 23) => {                 // hl — половина длины машины впереди (у автобуса больше)
+      const dx = ox - tc.x, dy = oy - tc.y, fwd = dx * fx + dy * fy, side = Math.abs(-dx * fy + dy * fx), st = 6 + hl + (tc.hl || 23);
+      if (fwd > 0 && fwd < st + 78 && side < 22) target = Math.min(target, fwd < st ? 0 : ov * .9 + (fwd - st));
     };
     if (tc.ghost > 0) tc.ghost -= dt;
     else {
-      for (const o of traffic) if (o !== tc && Math.abs(o.x - tc.x) < 130 && Math.abs(o.y - tc.y) < 130) ahead(o.x, o.y, o.v);
+      for (const o of traffic) if (o !== tc && Math.abs(o.x - tc.x) < 190 && Math.abs(o.y - tc.y) < 190) ahead(o.x, o.y, o.v, o.hl);
       if (car.z < 20) ahead(car.x, car.y, Math.hypot(car.vx, car.vy));
     }
     tc.v += Math.max(-320 * dt, Math.min(110 * dt, target - tc.v));
@@ -7409,7 +7415,9 @@ vec3 cwarp( vec3 p ) {
     if (car.z > 20 || isFly() || isBoatSpec(spec)) return;   // самолёт, вертолёт и лодка не застревают в машинах
     for (const o of traffic.concat(chase.cops, netCars())) {
       if (Math.abs((o.z || 0) - car.z) > 20 || o.ghost > 0) continue;
-      const dx = car.x - o.x, dy = car.y - o.y, d = Math.hypot(dx, dy);
+      let ox = o.x, oy = o.y;
+      if (o.hl) { const fx = Math.cos(o.h), fy = Math.sin(o.h), t = Math.max(-o.hl + 12, Math.min(o.hl - 12, (car.x - o.x) * fx + (car.y - o.y) * fy)); ox += fx * t; oy += fy * t; }   // длинный автобус — ближайшая точка его оси
+      const dx = car.x - ox, dy = car.y - oy, d = Math.hypot(dx, dy);
       const minD = car.onFoot ? 24 : 34;
       if (d >= minD || d < .01) continue;
       const nx = dx / d, ny = dy / d;
