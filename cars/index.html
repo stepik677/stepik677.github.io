@@ -1210,11 +1210,20 @@
   const CHMN = CTS / CHM;                                      // 250 клеток на сторону тайла
   const CHC = 8, CHCS = CTS / CHC;                             // сетка столкновений внутри тайла: 8 × 8 клеток
   const CHSKIP = [chwLL(41.891702, -87.607475)];
+  async function chwGunzip(b) {                                // тайлы лежат сжатыми gzip (если сервер не распаковал сам)
+    const u = new Uint8Array(b, 0, 2); if (u[0] !== 0x1f || u[1] !== 0x8b) return b;
+    return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
   function chwParse(buf, i, j) {                               // разбор двоичного тайла (формат CHT1, координаты в дециметрах от угла тайла)
     const dv = new DataView(buf); let o = 4;
     const nN = dv.getUint32(o, true), nA = dv.getUint32(o + 4, true), nL = dv.getUint32(o + 8, true), nB = dv.getUint32(o + 12, true), nP = dv.getUint32(o + 16, true); o += 20;
     const names = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, o, nN))); o += nN; if (o & 1) o++;
-    const rd = n => { const a = new Float32Array(n * 2); for (let k = 0; k < n * 2; k++) { a[k] = dv.getInt16(o, true) * .8; o += 2; } return a; };
+    const dl = dv.getUint8(3) === 50; let px = 0, py = 0;     // CHT2: координаты записаны разностями (лучше сжимаются)
+    const rd = n => { const a = new Float32Array(n * 2);
+      if (!dl) { for (let k = 0; k < n * 2; k++) { a[k] = dv.getInt16(o, true) * .8; o += 2; } return a; }
+      let x = px, y = py;
+      for (let k = 0; k < n; k++) { x = (x + dv.getInt16(o, true)) << 16 >> 16; y = (y + dv.getInt16(o + 2, true)) << 16 >> 16; o += 4; a[k * 2] = x * .8; a[k * 2 + 1] = y * .8; if (!k) { px = x; py = y; } }
+      return a; };
     const A = [], L = [], B = [], P = [];
     for (let q = 0; q < nA; q++) { const k = dv.getUint8(o), nr = dv.getUint8(o + 1); o += 4; const R = []; for (let r = 0; r < nr; r++) { const n = dv.getUint16(o, true); o += 2; R.push(rd(n)); } A.push({ k, R }); }
     for (let q = 0; q < nL; q++) { const k = dv.getUint8(o), w = dv.getUint8(o + 1) / 4 * CU, fl = dv.getUint8(o + 2), lay = dv.getInt8(o + 3), ni = dv.getUint16(o + 4, true), n = dv.getUint16(o + 6, true); o += 8; L.push({ k, w, fl, lay, nm: ni ? names[ni - 1] : '', p: rd(n) }); }
@@ -18002,7 +18011,7 @@ vec3 cwarp( vec3 p ) {
         if (!T) {
           if (loading >= 6) continue;
           T = { i, j }; CHT.set(key, T); loading++;
-          fetch(`chi/t/${i}_${j}.bin`).then(r => r.arrayBuffer()).then(b => { T.d = chwParse(b, i, j); chwPrepare(T); }).catch(() => { T.bad = 1; }).finally(() => loading--);
+          fetch(`chi/t/${i}_${j}.bin`).then(r => r.arrayBuffer()).then(chwGunzip).then(b => { T.d = chwParse(b, i, j); chwPrepare(T); }).catch(() => { T.bad = 1; }).finally(() => loading--);
           continue;
         }
         if (!T.d) continue;
