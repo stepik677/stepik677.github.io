@@ -1222,7 +1222,7 @@
   const CU = 8;                                                // единиц игры в метре
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
   const CWX = CHW ? CHW.nx * CTS : 0, CWY = CHW ? CHW.ny * CTS : 0;   // размер всего мира Чикаго
-  const CHLMH = [[41.897172, -87.624446, 0], [41.888205, -87.628474, 24], [41.887956, -87.629138, 24], [41.878885, -87.635876, 4], [41.878881, -87.636198, 4], [41.898818, -87.623287, 4], [41.898821, -87.622911, 4], [41.889502, -87.624822, 10], [41.890383, -87.623697, 0], [41.877638, -87.63227, 19]];
+  const CHLMH = [[41.897172, -87.624446, 0], [41.888205, -87.628474, 24], [41.887956, -87.629138, 24], [41.878885, -87.635876, 4], [41.878881, -87.636198, 4], [41.898818, -87.623287, 4], [41.898821, -87.622911, 4], [41.889502, -87.624822, 10], [41.890383, -87.623697, 0], [41.877638, -87.63227, 19], [41.862255, -87.6179, 12], [41.86238, -87.61556, 12]];
   const CHWHITE = [[41.88965, -87.62483, 60]];   // Wrigley Building — белая глазурованная терракота
   const CHGOLD = [[41.886609, -87.62501, 8]];     // Carbide & Carbon Building — тёмно-зелёная терракота, золотая верхушка   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
   const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU, (CHW.lat0 - lat) * CHW.ky * CU];   // широта/долгота → x, y игры
@@ -19851,6 +19851,18 @@ vec3 cwarp( vec3 p ) {
         for (const sd of [-1, 0, 1]) put(G, new THREE.CylinderGeometry(M_(.08), M_(.1), M_(9), 6), ST('#d9d9d9', { metalness: .5 }), sd * 9, 32.9, 0);   // флагштоки с вымпелами
         for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) put(G, new THREE.BoxGeometry(M_(.05), M_(.9), M_(2.4)), ST(['#1b3f8f', '#c8102e', '#f1f1f1'][k]), sd * 9, 36.6 - k * 1.1, 1.25, 0, Math.PI / 2, 0);
         put(G, new THREE.BoxGeometry(M_(22), M_(20), M_(2.6)), gr, 0, 10, -.3);                                   // опора — задняя стена трибуны
+      }
+      {   // Soldier Field: исторические колоннады (1924) на западной и восточной трибунах — каменное основание и двойной ряд парных дорических колонн (контуры и высота 30 м — OSM; число колонн — примерно)
+        const stone = ST('#d6cfbd', { roughness: .85 }), dk = ST('#a59d89', { roughness: .9 });
+        for (const [la, lo] of [[41.862255, -87.6179], [41.86238, -87.61556]]) {
+          const [x1, y1] = lmPos(la - 4.69e-4, lo + 4.37e-5), [x2, y2] = lmPos(la + 4.69e-4, lo - 4.37e-5), G = at(la, lo, Math.atan2(x2 - x1, y2 - y1));
+          put(G, new THREE.BoxGeometry(M_(10), M_(17), M_(105)), stone, 0, 8.5, 0);                          // основание (стена трибуны)
+          for (let k = -7; k <= 7; k++) for (const sd of [-1, 1]) put(G, new THREE.BoxGeometry(M_(.6), M_(10), M_(3.2)), dk, sd * 5.1, 6, k * 6.8);   // глухие арки внизу
+          put(G, new THREE.BoxGeometry(M_(10.8), M_(.8), M_(106)), stone, 0, 17.4, 0);                       // стилобат
+          for (let k = -7.5; k <= 7.5; k += 1) for (const sd of [-1, 1]) for (const pr of [-.9, .9]) put(G, new THREE.CylinderGeometry(M_(.62), M_(.75), M_(9.6), 10), stone, sd * 3.6, 22.6, k * 6.8 + pr);
+          put(G, new THREE.BoxGeometry(M_(10.4), M_(2.6), M_(106)), stone, 0, 28.7, 0); put(G, new THREE.BoxGeometry(M_(10.8), M_(.5), M_(106.4)), dk, 0, 30.1, 0);   // антаблемент и карниз
+          const c = G.position; CHLM.push({ t: 'c', x: c.x, y: c.z, r: M_(5), top: M_(30), bot: 0 }); for (const e of [-1, 1]) for (const f of [.25, .5]) CHLM.push({ t: 'c', x: c.x + Math.sin(G.rotation.y) * M_(52) * e * f * 2, y: c.z + Math.cos(G.rotation.y) * M_(52) * e * f * 2, r: M_(5), top: M_(30), bot: 0 });
+        }
       }
       {   // маяк Chicago Harbor (1893) на волноломе и водозаборные «крибы» в озере: круглые башни с фонарём; ночью фонари горят
         const white = ST('#f1efe8'), red = ST('#b5352b', { roughness: .5 }), dk = ST('#2b2d30', { metalness: .4 }), lamp = ST('#fff3c0', { emissive: '#ffe9a0', emissiveIntensity: 0, transparent: true, opacity: .85 });
