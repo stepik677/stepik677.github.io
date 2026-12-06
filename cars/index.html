@@ -1597,6 +1597,19 @@
           d -= L;
         }
       });
+      for (const a of D.A) {                                     // пляжи (OSM): зонтики с полотенцами и вышки спасателей (места — по правилу)
+        if (a.k !== 4) continue; const r0 = a.R[0], n0 = r0.length / 2; if (n0 < 3) continue;
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < n0; k++) { x0 = Math.min(x0, r0[k * 2]); x1 = Math.max(x1, r0[k * 2]); y0 = Math.min(y0, r0[k * 2 + 1]); y1 = Math.max(y1, r0[k * 2 + 1]); }
+        x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(CTS, x1); y1 = Math.min(CTS, y1); if (x1 <= x0 || y1 <= y0) continue;
+        const nU = Math.min(260, (x1 - x0) * (y1 - y0) / (260 * CU * CU)), nL = Math.min(8, (x1 - x0 + y1 - y0) / (120 * CU)), placed = [];
+        for (let q = 0; q < nU + nL * 6; q++) {
+          const life = q >= nU, x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0); if (!chwPip(r0, x, y) || nearRoad(x, y, -1, 2 * CU) || inBld(x, y)) continue;
+          if (life) { if (placed.filter(p => p.l).length >= nL || placed.some(p => p.l && Math.hypot(p.x - x, p.y - y) < 90 * CU)) continue; }
+          else if (placed.some(p => Math.hypot(p.x - x, p.y - y) < 5 * CU)) continue;
+          placed.push({ x, y, l: life }); T.ex.push({ k: life ? 29 : 28, x, y, a: rnd() * 6.28, c: Math.floor(rnd() * 8) });
+          if (life) { const o = { t: 'c', x: x + ox, y: y + oy, r: 1.3 * CU, top: 3.5 * CU, bot: 0 }; put(o, o.x - o.r, o.y - o.r, o.x + o.r, o.y + o.r); }
+        }
+      }
       T.grv = [];                                                // кладбища (OSM): ряды надгробий 1,8 × 3 м; не на дорожках и не в зданиях (места — по правилу)
       for (const a of D.A) {
         if (a.k !== 12 || T.grv.length > 4 * 5000) continue;
@@ -19216,6 +19229,9 @@ vec3 cwarp( vec3 p ) {
             case 20: add(VC, X.tank, mat(t, 0, t.r, t.h, t.r), col('#dcdcd6')); break;
             case 22: add(VC, X.chim, mat(t, 0, t.r, t.h, t.r), col('#8a4f3d')); break;
             case 21: if (t.roof) add(VC, X.roofTank, mat(t, t.roof), col('#7b5b3e')); else add(VC, X.wTower, mat(t, 0), col('#c9ccc8')); break;
+            case 28: { const UC = ['#e5383b', '#f4a261', '#2a9d8f', '#e9c46a', '#3a86ff', '#ff006e', '#ffffff', '#8338ec'];   // пляжный зонтик и полотенце
+              add(VC, X.umbPole, mat(t, 0), col('#d9d4c7')); add(VC, X.umbTop, mat(t, 0), col(UC[t.c])); add(VC, X.towel, mat(t, 0), col(UC[(t.c + 3) % 8])); break; }
+            case 29: add(VC, X.lgFrame, mat(t, 0), col('#f2efe8')); add(VC, X.lgCross, mat(t, 0), col('#d62828')); break;   // вышка спасателя
             case 27: add(VC, X.plPost, mat(t, 0), col('#2f6fb8')); add(VC, X.plDeck, mat(t, 0), col('#e3b03c')); add(VC, X.plRoof, mat(t, 0), col('#d2412f')); add(VC, X.plSlide, mat(t, 0), col('#f2c330')); add(VC, X.plSeat, mat(t, 0), col('#26292c')); break;   // детская площадка
             case 25: add(VC, X.goal, mat(t, 0, 1, t.r, t.r), col('#f2f2f0')); break;   // футбольные ворота (ширина по полю)
             case 24: {                                         // заправка: навес (свой), столбы, островки с колонками, стела с маркой
@@ -19318,6 +19334,8 @@ vec3 cwarp( vec3 p ) {
           wTower: mergeGeos([...[[-3, -3], [3, -3], [3, 3], [-3, 3]].map(([x, z]) => C(.28, .28, 30, x, 15, z, 6)), C(6, 6, 7, 0, 33.5, 0, 20), C(.5, 6.1, 2.2, 0, 38.1, 0, 20), C(.9, .9, 30, 0, 15, 0, 8)]), mWT: new THREE.MeshStandardMaterial({ color: '#c9ccc8', roughness: .5, metalness: .4 }),
           roofTank: mergeGeos([...[[-1.4, -1.4], [1.4, -1.4], [1.4, 1.4], [-1.4, 1.4]].map(([x, z]) => C(.1, .1, 2.6, x, 1.3, z, 5)), C(2.3, 2.3, 4, 0, 4.6, 0, 14), C(.15, 2.45, 1.3, 0, 7.25, 0, 14)]), mRT: new THREE.MeshStandardMaterial({ color: '#7b5b3e', roughness: .9 }),
           ub: new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0),
+          umbPole: mergeGeos([C(.025, .025, 2.2, 0, 1.1, 0, 5), T(.9, .02, 1.8, 1.2, .01, 0)]), umbTop: new THREE.ConeGeometry(M(1.2), M(.45), 8).translate(0, M(2.15), 0), towel: new THREE.BoxGeometry(M(.85), M(.02), M(1.75)).translate(M(1.2), M(.025), 0),
+          lgFrame: mergeGeos([[-.6, -.6], [.6, -.6], [.6, .6], [-.6, .6]].map(([x, z]) => C(.05, .05, 2.2, x * .8, 1.1, z * .8, 5)).concat([T(1.2, .08, 1.2, 0, 2.2, 0), T(.08, .9, 1.2, -.6, 2.65, 0), T(.6, .06, .8, .9, 1.1, 0), T(.6, .06, .8, 1.5, .5, 0)])), lgCross: mergeGeos([T(.06, .9, .3, -.66, 2.7, 0), T(.06, .3, .9, -.66, 2.7, 0)]),
           plPost: mergeGeos([[-.95, -.95], [.95, -.95], [.95, .95], [-.95, .95]].map(([x, z]) => C(.07, .07, 3.1, x - 2, 1.55, z - 1.5, 6)).concat([-2.2, 2.2].flatMap(x => [T(.08, 2.75, .08, x, 1.3, 3.5 - .55, .2), T(.08, 2.75, .08, x, 1.3, 3.5 + .55, -.2)]), [T(4.5, .1, .1, 0, 2.62, 3.5)])),
           plDeck: mergeGeos([T(2.1, .12, 2.1, -2, 1.5, -1.5), T(.05, .7, 2.1, -3.02, 1.9, -1.5), T(2.1, .7, .05, -2, 1.9, -2.53), T(2.1, .7, .05, -2, 1.9, -.47)]),
           plRoof: new THREE.ConeGeometry(M(1.6), M(1), 4).rotateY(Math.PI / 4).translate(M(-2), M(3.6), M(-1.5)),
