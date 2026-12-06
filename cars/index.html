@@ -5497,11 +5497,23 @@ vec3 cwarp( vec3 p ) {
   const persist = () => { if (window.__saveLocked) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
   let spec = CARS.find(c => c.id === save.current) || CARS[0];
   let player = null;
+  function compactVeh(P) {                                     // машина игрока: неподвижные детали кузова и каждого колеса склеиваются по материалу — вместо ~200 вызовов отрисовки несколько десятков
+    if (!P || !P.body) return;
+    const groups = [P.body, ...(P.wheels || [])]; for (const c of P.body.children) if (c.isGroup && c !== P.driver && c !== P.tuneG) groups.push(c);
+    for (const G of groups) {
+      const by = new Map();
+      for (const o of G.children) { if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.children.length || Array.isArray(o.material) || !o.visible || o.material.vertexColors || o.geometry.attributes.color || o.geometry.morphAttributes.position) continue;
+        if (!by.has(o.material)) by.set(o.material, []); by.get(o.material).push(o); }
+      for (const [m, L] of by) { if (L.length < 2) continue;
+        const M = new THREE.Mesh(mergeGeos(L.map(o => { o.updateMatrix(); return [o.geometry, o.matrix]; })), m);
+        M.castShadow = L.some(o => o.castShadow); M.receiveShadow = L.some(o => o.receiveShadow); M.renderOrder = L[0].renderOrder; G.add(M); for (const o of L) G.remove(o); }
+    }
+  }
   function setCar(id) {
     spec = CARS.find(c => c.id === id) || CARS[0];
     save.current = spec.id; persist();
     if (player) scene.remove(player.root);
-    player = buildVehicle(spec);
+    player = buildVehicle(spec); compactVeh(player);
     if (!isAirSpec(spec) && !isBoatSpec(spec) && !car.onFoot && car.z > 30) { car.z = groundHeight(car.x, car.y, 0); car.air = false; }   // пересел с вертолёта на машину — ставим на землю
     { const V = car.onFoot ? vstate : car;
       if (isBoatSpec(spec) && (inCity(V.x, V.y) || terrainH(V.x, V.y) > SEA - 1.2)) { Object.assign(V, { x: MARINA[0], y: MARINA[1], z: SEA, angle: Math.PI / 2 }); car.vx = car.vy = 0; if (window.__gameReady) showMsg(t('boatMarina'), 4000); }   // лодка ждёт у причала
