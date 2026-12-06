@@ -1300,6 +1300,24 @@
           d -= L;
         }
       });
+      T.pk = [];                                                 // машины, припаркованные у тротуара (места — по правилу, не по данным)
+      D.L.forEach((l, li) => {
+        if (!(l.k === 7 || l.k === 5) || (l.fl & 3) || l.w < 7 * CU) return;
+        const off = l.w / 2 - 1.15 * CU, step = 6.6 * CU, fill = l.k === 7 ? .5 : .3; let d = rnd() * step;
+        for (let k = 0; k + 3 < l.p.length; k += 2) {
+          const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue;
+          const ux = (bx - ax) / L, uy = (by - ay) / L;
+          for (; d < L; d += step) for (const sd of [-1, 1]) {
+            if (rnd() > fill) continue;
+            const x = ax + ux * d - uy * sd * off, y = ay + uy * d + ux * sd * off;
+            if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, 5 * CU) || inBld(x, y)) continue;
+            const h = Math.atan2(uy, ux) + (sd > 0 ? 0 : Math.PI) + (rnd() - .5) * .06;
+            T.pk.push(x, y, h, Math.floor(rnd() * 64));
+            for (const e of [-1, 1]) { const o = { t: 'c', x: x + ox + Math.cos(h) * e * 10, y: y + oy + Math.sin(h) * e * 10, r: 8.5, top: 15, bot: 0, pk: 1 }; put(o, o.x - 9, o.y - 9, o.x + 9, o.y + 9); }
+          }
+          d -= L;
+        }
+      });
     }
     for (const q of D.P) {
       const r = q.k === 1 ? 3.5 : q.k === 2 ? (q.s ? Math.max(14, q.s / 4 * CU) : 24) : q.k === 3 || q.k === 4 ? 1.6 : 0; if (!r) continue;
@@ -18100,11 +18118,30 @@ vec3 cwarp( vec3 p ) {
       cols: ['#4f7d3a', '#5b8a3f', '#466f35', '#628f45', '#3f6a33', '#6d9a4c'],
       pole: new THREE.CylinderGeometry(1.1, 1.4, 64, 6).translate(0, 32, 0), poleM: new THREE.MeshStandardMaterial({ color: '#3b3f44', roughness: .6, metalness: .5 }),
     };
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && m.geometry !== TREE.trunk && m.geometry !== TREE.crown && m.geometry !== TREE.pole && !Object.values(FONT).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
+    const PARK = (() => {                                     // простая модель припаркованной машины (кузов, стёкла, колёса) — дёшево рисовать тысячами
+      const cab = new THREE.BoxGeometry(21, 5.6, 15).translate(-2, 13.8, 0), cp = cab.attributes.position;
+      for (let k = 0; k < cp.count; k++) if (cp.getY(k) > 14) cp.setX(k, (cp.getX(k) + 2) * .66 - 3.5);   // наклонные стёкла
+      cab.computeVertexNormals();
+      const wheel = (x, z) => new THREE.CylinderGeometry(3.5, 3.5, 2.6, 7).rotateX(Math.PI / 2).translate(x, 3.5, z);
+      const parts = [[new THREE.BoxGeometry(40, 7.2, 16.6).translate(0, 7.6, 0), [1, 1, 1]], [cab, [.3, .34, .38]], [new THREE.BoxGeometry(40.4, 1.6, 17).translate(0, 4.4, 0), [.16, .16, .17]]];
+      for (const x of [-12.5, 12.5]) for (const z of [-7.4, 7.4]) parts.push([wheel(x, z), [.05, .05, .055]]);
+      const P = [], N = [], C = [];
+      for (const [g0, c] of parts) { const g = g0.index ? g0.toNonIndexed() : g0; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); for (let k = 0; k < g.attributes.position.count; k++) C.push(...c); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+      return { g, m: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4, metalness: .3, envMap: scene.userData.env, envMapIntensity: .6 }), cols: Array.from({ length: 64 }, (_, k) => new THREE.Color(carCols[k % carCols.length]).multiplyScalar(.75 + (k % 5) * .06)) };
+    })();
+    function buildParked(T) {
+      const n = T.pk.length / 4; T.pm = null; if (!n) return;
+      const im = new THREE.InstancedMesh(PARK.g, PARK.m, n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+      for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
+      im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
+    }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && m.geometry !== TREE.trunk && m.geometry !== TREE.crown && m.geometry !== TREE.pole && m.geometry !== PARK.g && !Object.values(FONT).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
       if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; }
+      if (T.pm) { dropMesh(T.pm); T.pm = undefined; }
     }
     // ---------- далёкая земля: вся карта одной картинкой ----------
     const farTex = new THREE.TextureLoader().load('chi/map.jpg'); farTex.colorSpace = THREE.SRGBColorSpace; farTex.anisotropy = maxAniso;
@@ -18146,12 +18183,14 @@ vec3 cwarp( vec3 p ) {
         if (performance.now() - t0 > 7) break;
         if (w.gr && w.T.gr !== w.gr) { setGround(w.T, w.gr); continue; }
         if (w.b && !w.T.bm) { buildBuildings(w.T); continue; }
+        if (w.d <= 1 && w.T.pm === undefined && w.T.pk) { buildParked(w.T); continue; }
       }
       for (const [key, m] of TALL) { const T = CHT.get(key); m.visible = !(T && T.bm); }
       for (const [key, T] of CHT) {                            // далёкие квадраты выгружаем
         const d = Math.max(Math.abs(T.i - ci), Math.abs(T.j - cj));
         if (d > RG + 1 && (T.gm || T.bm)) unload(T);
         else if (d > RB + 1 && T.bm) { dropMesh(T.bm); T.bm = null; if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } }
+        if (d > 2 && T.pm !== undefined) { dropMesh(T.pm); T.pm = undefined; }
         if (d > RG + 4 && T.d) CHT.delete(key);
       }
     }
