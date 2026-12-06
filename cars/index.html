@@ -1199,6 +1199,7 @@
   // каждое здание с его высотой, деревья, фонтаны, фонари и светофоры. 1 метр = 8 единиц игры. Север — вверх карты (−y).
   const CHW = await fetch('chi/index.json').then(r => r.ok ? r.json() : null).catch(() => null);
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
+  if (CHW) { CHW.aero = []; fetch('chi/aero.json').then(r => r.ok ? r.json() : []).then(d => { for (const a of d) { const p = a[3]; a.x0 = a.y0 = 1e9; a.x1 = a.y1 = -1e9; for (let k = 0; k < p.length; k += 2) { a.x0 = Math.min(a.x0, p[k]); a.x1 = Math.max(a.x1, p[k]); a.y0 = Math.min(a.y0, p[k + 1]); a.y1 = Math.max(a.y1, p[k + 1]); } } CHW.aero = d; }).catch(() => {}); }   // аэропорты: полосы и рулёжки (линии OSM)
   if (CHW) CHW.tall = await fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);   // все небоскрёбы города (видны издалека)
   const CU = 8;                                                // единиц игры в метре
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
@@ -18177,6 +18178,33 @@ vec3 cwarp( vec3 p ) {
             g.beginPath(); g.ellipse(x, y, r, r * (.4 + Math.random() * .6), Math.random() * 3.1, 0, 7); g.fill();
           }
           g.restore();
+        }
+      }
+      if (CHW.aero.length) {                                    // аэропорты: взлётные полосы и рулёжки — асфальт и разметка (номера полос — настоящие, из OSM)
+        const ox = T.i * CTS, oy = T.j * CTS, M = 70 * CU, AL = CHW.aero.filter(a => a.x1 > ox - M && a.x0 < ox + CTS + M && a.y1 > oy - M && a.y0 < oy + CTS + M);
+        const loc = p => p.map((v, i) => v - (i & 1 ? oy : ox)), path = p => { g.beginPath(); chwLinePath(g, p, s); };
+        g.lineJoin = 'round';
+        for (const rw of [false, true]) for (const a of AL) { if ((a[0] === 1 || a[0] === 4) !== rw) continue; g.lineCap = rw ? 'butt' : 'round'; g.strokeStyle = rw ? '#4b4d50' : '#5b5d5f'; g.lineWidth = Math.max(1, a[1] * s); path(loc(a[3])); g.stroke(); }
+        if (R >= 512) for (const a of AL) {
+          const p = loc(a[3]), w = a[1], n = p.length / 2;
+          if (a[0] === 2 || a[0] === 3) { g.lineCap = 'round'; g.strokeStyle = '#d9b23c'; g.lineWidth = Math.max(.7, .3 * CU * s); path(p); g.stroke(); continue; }
+          if (a[0] !== 1) continue;
+          g.lineCap = 'butt'; g.strokeStyle = '#eceae4'; g.lineWidth = Math.max(.7, .9 * CU * s);
+          g.beginPath(); offsetLine(g, p, w / 2 - 1.2 * CU, s); offsetLine(g, p, -w / 2 + 1.2 * CU, s); g.stroke();   // кромки
+          g.setLineDash([36 * CU * s, 24 * CU * s]); path(p); g.stroke(); g.setLineDash([]);                          // осевой пунктир
+          const ref = (a[2] || '').split('/'), bx = p[n * 2 - 2] - p[0], by = p[n * 2 - 1] - p[1], brg = ((Math.atan2(bx, -by) * 180 / Math.PI) + 360) % 360;
+          const d1 = parseInt(ref[0]), first = isNaN(d1) || Math.abs(((brg - d1 * 10) % 360 + 540) % 360 - 180) < 90;
+          for (const e of [0, 1]) {                             // торцы: «зебра» порога, номер и буква, зона касания
+            const k = e ? n - 1 : 0, k2 = e ? n - 2 : 1, ex = p[k * 2], ey = p[k * 2 + 1], L0 = Math.hypot(p[k2 * 2] - ex, p[k2 * 2 + 1] - ey) || 1, ux = (p[k2 * 2] - ex) / L0, uy = (p[k2 * 2 + 1] - ey) / L0;
+            g.save(); g.translate(ex * s, ey * s); g.rotate(Math.atan2(ux, -uy)); g.scale(s * CU, s * CU);   // ось «вверх» — внутрь полосы, единица — метр
+            g.fillStyle = '#eceae4'; const nb = Math.max(4, Math.floor(w / CU / 7.5) * 2), sp = (w / CU - 6) / nb;
+            for (let q = 0; q < nb; q++) { const x = -w / CU / 2 + 3 + sp * q + (q >= nb / 2 ? sp * .6 : 0) - sp * .3; g.fillRect(x, -51, sp * .55, 45); }
+            const des = ref.length === 2 ? ref[(e === 0) === first ? 0 : 1] : '';
+            if (des) { const num = des.replace(/[^0-9]/g, ''), let_ = des.replace(/[0-9]/g, ''); g.font = 'bold 18px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+              g.fillText(String(parseInt(num)), 0, -70); if (let_) g.fillText(let_, 0, -95); }
+            for (const sd of [-1, 1]) for (const dd of [150, 300]) g.fillRect(sd * w / CU * .22 - (dd === 300 ? 5 : 2), -dd - 30, dd === 300 ? 10 : 4, 30);   // зона касания и точка прицеливания
+            g.restore();
+          }
         }
       }
       g.lineCap = 'round'; g.lineJoin = 'round';
