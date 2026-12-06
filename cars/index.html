@@ -18179,7 +18179,7 @@ vec3 cwarp( vec3 p ) {
       return m;
     };
     // ---------- вода: там, где на земле цвет воды, — гладкая поверхность с бегущей рябью и отражением неба ----------
-    const WATER_U = { uWT: { value: 0 }, uWE: { value: 1 } };
+    const WATER_U = { uWT: { value: 0 }, uWE: { value: 1 }, uWet: { value: 0 } };
     function waterPatch(m) {
       m.envMap = scene.userData.env; m.envMapIntensity = 1;
       const prev = m.onBeforeCompile;
@@ -18187,11 +18187,13 @@ vec3 cwarp( vec3 p ) {
         prev.call(m, sh);                                       // сначала фактура земли, потом вода
         Object.assign(sh.uniforms, WATER_U);
         sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = 'varying vec3 vWP;\nuniform float uWT, uWE;\n' + sh.fragmentShader
+        sh.fragmentShader = 'varying vec3 vWP;\nuniform float uWT, uWE, uWet;\n' + sh.fragmentShader
           .replace('#include <map_fragment>', `#include <map_fragment>
             float wm = 1.0 - smoothstep(.025, .07, distance(diffuseColor.rgb, vec3(.0497, .1559, .2918)));
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012, .045, .085), wm * .7);`)
-          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .07, wm);')
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012, .045, .085), wm * .7);
+            float wet = uWet * (1.0 - wm) * (1.0 - smoothstep(.06, .3, dot(diffuseColor.rgb, vec3(.3, .59, .11)))) * (1.0 - smoothstep(.0, .06, diffuseColor.g - diffuseColor.r));   // в дождь тёмный асфальт мокрый (газон и светлый тротуар — почти нет)
+            diffuseColor.rgb *= 1.0 - .4 * wet;`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, .3, wet), .07, wm);')
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
             if (wm > .01) {
               vec2 q = vWP.xz * .09; float t = uWT;
@@ -18202,7 +18204,7 @@ vec3 cwarp( vec3 p ) {
               vec3 nw = normalize(vec3(-gr.x * .045, 1.0, -gr.y * .045));
               normal = normalize(mix(normal, normalize((viewMatrix * vec4(nw, 0.0)).xyz), wm));
             }`)
-          .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance *= wm * uWE * .2; radiance *= wm * uWE * .9;');
+          .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance *= wm * uWE * .2; radiance *= max(wm * uWE * .9, wet * (.03 + .14 * uWE));');
       };
       return m;
     }
@@ -19350,7 +19352,7 @@ vec3 cwarp( vec3 p ) {
       spray: new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: .5, depthWrite: false, emissive: '#bcd8e6', emissiveIntensity: .2 }),
     };
     lmTicks.push(() => { STN.light.emissiveIntensity = 2.2 * Math.max(0, NIGHT.k); STF.mAd.emissiveIntensity = .15 + 1.2 * Math.max(0, NIGHT.k); });
-    lmTicks.push(t => { WATER_U.uWT.value = t / 1000 % 1000; WATER_U.uWE.value = 1 - .85 * Math.max(0, NIGHT.k); });
+    lmTicks.push(t => { WATER_U.uWT.value = t / 1000 % 1000; WATER_U.uWE.value = 1 - .85 * Math.max(0, NIGHT.k); WATER_U.uWet.value = WEATHER.k; });
     return { frame() { frame(); const t = performance.now(); for (const f of lmTicks) f(t); }, far, farMap, drawMap };
   })();
   // ================== Цикл ==================
