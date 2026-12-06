@@ -20160,6 +20160,32 @@ vec3 cwarp( vec3 p ) {
       }
     });
     window.__chwBoats = BOATS;
+    {   // летний фейерверк Navy Pier: с баржи в озере у конца пирса, вечером (в игре — с 21:30 до 22:30)
+      const NB = 8, NP = 140, N = NB * NP, pos = new Float32Array(N * 3), colA = new Float32Array(N * 3), g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(colA, 3));
+      const pc = document.createElement('canvas'); pc.width = pc.height = 32; const pg = pc.getContext('2d'), gr = pg.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.4, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); pg.fillStyle = gr; pg.fillRect(0, 0, 32, 32);
+      const FW = new THREE.Points(g, new THREE.PointsMaterial({ size: 7 * CU, map: new THREE.CanvasTexture(pc), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      FW.frustumCulled = false; FW.visible = false; FW.userData.keep = 1; scene.add(FW);
+      const [bx, by] = chwLL(41.8919, -87.5975), PAL = ['#ff3b30', '#ffd60a', '#34c759', '#0a84ff', '#ff9f0a', '#bf5af2', '#ffffff', '#ff2d55'].map(c => new THREE.Color(c));
+      const B = Array.from({ length: NB }, () => ({ t: -1 })), V = new Float32Array(N * 3); let fT = 0, nextB = 0;
+      lmTicks.push(t => {
+        const dt = Math.min(.05, fT ? (t - fT) / 1000 : 0); fT = t; const h = NIGHT.hour, on = h > 21.5 && h < 22.5;
+        if (!on && !B.some(b => b.t >= 0)) { FW.visible = false; return; }
+        if (Math.hypot(car.x - bx, car.y - by) > 9000 * CU) { FW.visible = false; return; }   // дальше 9 км не считаем
+        FW.visible = true; nextB -= dt;
+        if (on && nextB <= 0) { const i = B.findIndex(b => b.t < 0); if (i >= 0) {   // новый залп: шар разлетающихся искр на высоте 120–220 м
+          const b = B[i], cx = bx + (Math.random() - .5) * 120 * CU, cy = by + (Math.random() - .5) * 120 * CU, cz = (120 + Math.random() * 100) * CU, c1 = PAL[(Math.random() * PAL.length) | 0], c2 = PAL[(Math.random() * PAL.length) | 0], sp = (60 + Math.random() * 45) * CU;
+          b.t = 0; b.life = 2.6 + Math.random();
+          for (let k = 0; k < NP; k++) { const j = (i * NP + k) * 3, u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = Math.sqrt(1 - u * u), c = k & 1 ? c1 : c2;
+            pos[j] = cx; pos[j + 1] = cz; pos[j + 2] = cy; V[j] = r * Math.cos(a) * sp; V[j + 1] = u * sp; V[j + 2] = r * Math.sin(a) * sp; colA[j] = c.r; colA[j + 1] = c.g; colA[j + 2] = c.b; } }
+          nextB = .35 + Math.random() * 1.1; }
+        for (let i = 0; i < NB; i++) { const b = B[i]; if (b.t < 0) continue; b.t += dt; const f = Math.max(0, 1 - b.t / b.life), dr = Math.pow(.35, dt);
+          for (let k = 0; k < NP; k++) { const j = (i * NP + k) * 3; V[j] *= dr; V[j + 1] = V[j + 1] * dr - 9.8 * CU * dt; V[j + 2] *= dr; pos[j] += V[j] * dt; pos[j + 1] += V[j + 1] * dt; pos[j + 2] += V[j + 2] * dt;
+            if (b.t >= b.life) { pos[j + 1] = -1e5; } else { colA[j] *= f > .3 ? 1 : .9; colA[j + 1] *= f > .3 ? 1 : .9; colA[j + 2] *= f > .3 ? 1 : .9; } }
+          if (b.t >= b.life) b.t = -1; }
+        g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true;
+      });
+    }
     // ---------- самолёты: заходят на посадку в О'Хара и Мидуэй по глиссаде 3°, взлетают на запад (направления полос — примерные) ----------
     const APT = [
       { c: chwLL(41.9786, -87.9048), hdg: 270, every: 55 },   // О'Хара: параллельные полосы 9/27 и 10/28, заход с востока над северной частью города
