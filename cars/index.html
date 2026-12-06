@@ -1486,7 +1486,7 @@
           const r = nearRd(x, y, 30 * CU); if (!r) continue;
           const nx = -r.uy * r.sd, ny = r.ux * r.sd, fx = x - nx * r.d, fy = y - ny * r.d, off = r.w / 2 + (k === 7 ? 2.3 : .9) * CU, px = fx + nx * off, py = fy + ny * off, a = Math.atan2(r.uy, r.ux) + (r.sd > 0 ? Math.PI : 0);
           if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue;
-          D.P.push({ k: k === 7 ? 13 : 15, s: 0, x: px, y: py, a });
+          D.P.push({ k: k === 7 ? 13 : 15, s: 0, x: px, y: py, a, rt: q[5] });
           if (k === 7) for (const e of [-1, 0, 1]) { const o = { t: 'c', x: px + ox + r.ux * e * 13, y: py + oy + r.uy * e * 13, r: 7, top: 22, bot: 0 }; put(o, o.x - 8, o.y - 8, o.x + 8, o.y + 8); }
           continue;
         }
@@ -20143,6 +20143,28 @@ vec3 cwarp( vec3 p ) {
       const sh = D.P.filter(t => t.k === 13);
       inst(sh, STF.frame, STF.mFrame, 1, 1); inst(sh, STF.glass, STF.mGlass, 1); inst(sh, STF.ad, STF.mAd, 1); inst(sh, STF.sign, STF.mSign, 1);
       const bsp = D.P.filter(t => t.k === 15); inst(bsp, STF.bpost, STF.mFrame, 1, 1); inst(bsp, STF.sign, STF.mSign, 1);
+      { const rs = sh.concat(bsp).filter(t => t.rt);             // номера маршрутов CTA на табличке остановки (из маршрутов OSM): синяя шапка «CTA», ниже — белые номера
+        if (rs.length) {
+          const rows = new Map(); for (const t of rs) { const key = t.rt.split(' ').slice(0, 4).join(' '); if (!rows.has(key)) rows.set(key, rows.size); t.ri = rows.get(key); }
+          const RW = 64, RH = 84, cv = document.createElement('canvas'); cv.width = RW; cv.height = RH * rows.size; const g = cv.getContext('2d');
+          for (const [key, r] of rows) {
+            const y0 = r * RH, L = key.split(' ');
+            g.fillStyle = '#ffffff'; g.fillRect(0, y0, RW, RH); g.fillStyle = '#00539f'; g.fillRect(0, y0, RW, 22);
+            g.fillStyle = '#ffffff'; g.font = 'bold 16px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CTA', RW / 2, y0 + 12);
+            const lh = Math.min(30, (RH - 26) / L.length); g.fillStyle = '#111'; g.font = `bold ${Math.round(lh * .82)}px Arial, sans-serif`;
+            L.forEach((n, i) => { const w = g.measureText(n).width; g.save(); g.translate(RW / 2, y0 + 25 + lh * (i + .5)); g.scale(Math.min(1, (RW - 6) / w), 1); g.fillText(n, 0, 0); g.restore(); });
+          }
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+          const n = rows.size, pos = [], uv = [], idx = [], m4 = new THREE.Matrix4(), v = new THREE.Vector3(), W = .25 * CU, H = .33 * CU, X0 = -2.65 * CU, Y0 = 2.62 * CU, Z0 = .72 * CU, DZ = .02 * CU;
+          for (const t of rs) {
+            m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, -t.a), one); const v0 = 1 - (t.ri + 1) / n, v1 = 1 - t.ri / n;
+            for (const sd of [1, -1]) { const b = pos.length / 3, z = Z0 + sd * DZ;
+              for (const [px, py, u, vv] of [[-W, -H, 0, v0], [W, -H, 1, v0], [W, H, 1, v1], [-W, H, 0, v1]]) { v.set(X0 + px * sd, Y0 + py, z).applyMatrix4(m4); pos.push(v.x, v.y, v.z); uv.push(u, vv); }
+              idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+          }
+          const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+          const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .5 })); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
+        } }
       inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
     }
     const BOWLM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide });
