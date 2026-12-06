@@ -1363,7 +1363,7 @@
         for (const sd of [-1, 1]) {
           const x = q.x + (-uy * hw + ux * hw) * sd, y = q.y + (ux * hw + uy * hw) * sd;
           if (inBld(x, y) || onRoad(x, y)) continue;   // не ставить столб на проезжую часть (у разделённых улиц)
-          D.P.push({ k: 4, s: 0, x, y, ax, a: Math.atan2(q.y - y, q.x - x) });
+          D.P.push({ k: 4, s: 0, x, y, ax, a: Math.atan2(q.y - y, q.x - x), cx: q.x, cy: q.y });
         }
       }
       D.L.forEach((l, li) => {                                   // уличные фонари у бордюра, через ~36 м, попеременно с двух сторон (по правилу)
@@ -18787,6 +18787,40 @@ vec3 cwarp( vec3 p ) {
       const inst = (list, geo, mat, rot, shadow) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
         list.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, rot ? -(t.a || 0) : (t.x * 7 + t.y) % 6.28), one); im.setMatrixAt(k, m4); });
         im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); };
+      {   // таблички с названиями улиц на столбах светофоров (зелёные, как в Чикаго): две пластины — по улицам перекрёстка
+        const sp = D.P.filter(t => t.k === 4 && t.cx !== undefined), names = new Map(), items = [];
+        for (const t of sp) {
+          const found = [];
+          for (const l of D.L) {
+            if (!l.nm || !isRoadK(l.k) || l.k === 14 || (l.fl & 3) || found.length >= 2) continue;
+            for (let k = 0; k + 3 < l.p.length; k += 2) {
+              const ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy; if (L2 < 1) continue;
+              const f = Math.max(0, Math.min(1, ((t.cx - ax) * dx + (t.cy - ay) * dy) / L2)); if (Math.hypot(ax + dx * f - t.cx, ay + dy * f - t.cy) > 12 * CU) continue;
+              const L = Math.sqrt(L2), ux = dx / L, uy = dy / L;
+              if (!found.some(o => o.nm === l.nm || Math.abs(o.ux * ux + o.uy * uy) > .7)) found.push({ nm: l.nm, ux, uy });
+              break;
+            }
+          }
+          found.forEach((o, i) => { if (!names.has(o.nm)) { if (names.size >= 48) return; names.set(o.nm, names.size); } items.push({ x: t.x, y: t.y, ux: o.ux, uy: o.uy, h: 33 + i * 4.2, r: names.get(o.nm) }); });
+        }
+        if (items.length) {
+          const RH = 48, cv = document.createElement('canvas'); cv.width = 512; cv.height = RH * names.size; const g = cv.getContext('2d');
+          for (const [nm, r] of names) {
+            g.fillStyle = '#0d6a3b'; g.fillRect(0, r * RH, 512, RH); g.strokeStyle = '#f2f2f2'; g.lineWidth = 3; g.strokeRect(4, r * RH + 4, 504, RH - 8);
+            g.fillStyle = '#ffffff'; g.font = 'bold 30px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+            const tw = g.measureText(nm).width, sc = Math.min(1, 470 / tw); g.save(); g.translate(256, r * RH + RH / 2 + 1); g.scale(sc, 1); g.fillText(nm, 0, 0); g.restore();
+          }
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+          const n = names.size, pos = [], uv = [], idx = [], HL = 11, HH = 1.7;
+          for (const it of items) for (const sd of [1, -1]) {
+            const ux = it.ux * sd, uy = it.uy * sd, nx = -uy * .25, ny = ux * .25, v0 = 1 - (it.r + 1) / n, v1 = 1 - it.r / n, b = pos.length / 3;
+            pos.push(it.x - ux * HL + nx, it.h - HH, it.y - uy * HL + ny, it.x + ux * HL + nx, it.h - HH, it.y + uy * HL + ny, it.x + ux * HL + nx, it.h + HH, it.y + uy * HL + ny, it.x - ux * HL + nx, it.h + HH, it.y - uy * HL + ny);
+            uv.push(0, v0, 1, v0, 1, v1, 0, v1); idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+          }
+          const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+          const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .5 })); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
+        }
+      }
       const sh = D.P.filter(t => t.k === 13);
       inst(sh, STF.frame, STF.mFrame, 1, 1); inst(sh, STF.glass, STF.mGlass, 1); inst(sh, STF.ad, STF.mAd, 1); inst(sh, STF.sign, STF.mSign, 1);
       inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
@@ -18909,7 +18943,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
       im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
     }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
