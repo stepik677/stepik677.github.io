@@ -20010,8 +20010,15 @@ vec3 cwarp( vec3 p ) {
         im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); };
       {   // таблички с названиями улиц на столбах светофоров (зелёные, как в Чикаго): две пластины — по улицам перекрёстка
         const sp = D.P.filter(t => t.k === 4 && t.cx !== undefined), names = new Map(), items = [];
-        for (const t of D.P) if (t.k === 14 && t.nm) t.nm.forEach((nm, i) => { if (!nm) return; if (!names.has(nm)) { if (names.size >= 48) return; names.set(nm, names.size); }
-          items.push({ x: t.x, y: t.y, ux: i ? -t.uy : t.ux, uy: i ? t.ux : t.uy, h: 25.5 + i * 2.8, r: names.get(nm), hl: 7, hh: 1.15 }); });
+        const SUF = { Avenue: 'Ave', Street: 'St', Boulevard: 'Blvd', Road: 'Rd', Drive: 'Dr', Parkway: 'Pkwy', Place: 'Pl', Court: 'Ct', Terrace: 'Ter', Highway: 'Hwy', Lane: 'Ln' };
+        const lab = (nm, x, y, ux, uy) => {                        // как на табличках Чикаго: «N Ashland Ave» и номер улицы в адресной сетке (от State St и Madison St, 800 на милю)
+          const short = nm.replace(/^(North|South|East|West) /, m => m[0] + ' ').replace(/ (Avenue|Street|Boulevard|Road|Drive|Parkway|Place|Court|Terrace|Highway|Lane)$/, (m, w) => ' ' + SUF[w]);
+          const lon = (x + T.i * CTS) / (CHW.kx * CU) + CHW.lon0, lat = CHW.lat0 - (y + T.j * CTS) / (CHW.ky * CU); let num = '';
+          if (Math.abs(uy) > .94) { const n = Math.round((lon + 87.6278) / .01942 * 8) * 100; num = n ? Math.abs(n) + (n < 0 ? ' W' : ' E') : '0 E/W'; }        // улица с севера на юг
+          else if (Math.abs(ux) > .94) { const n = Math.round((lat - 41.88205) / .014493 * 8) * 100; num = n ? Math.abs(n) + (n < 0 ? ' S' : ' N') : '0 N/S'; }   // с запада на восток
+          return short + '|' + num; };
+        for (const t of D.P) if (t.k === 14 && t.nm) t.nm.forEach((nm, i) => { if (!nm) return; const ux = i ? -t.uy : t.ux, uy = i ? t.ux : t.uy, key = lab(nm, t.x, t.y, ux, uy); if (!names.has(key)) { if (names.size >= 48) return; names.set(key, names.size); }
+          items.push({ x: t.x, y: t.y, ux, uy, h: 25.5 + i * 2.8, r: names.get(key), hl: 7, hh: 1.15 }); });
         for (const t of sp) {
           const found = [];
           for (const l of D.L) {
@@ -20024,14 +20031,17 @@ vec3 cwarp( vec3 p ) {
               break;
             }
           }
-          found.forEach((o, i) => { if (!names.has(o.nm)) { if (names.size >= 48) return; names.set(o.nm, names.size); } items.push({ x: t.x, y: t.y, ux: o.ux, uy: o.uy, h: 33 + i * 4.2, r: names.get(o.nm) }); });
+          found.forEach((o, i) => { const key = lab(o.nm, t.x, t.y, o.ux, o.uy); if (!names.has(key)) { if (names.size >= 48) return; names.set(key, names.size); } items.push({ x: t.x, y: t.y, ux: o.ux, uy: o.uy, h: 33 + i * 4.2, r: names.get(key) }); });
         }
         if (items.length) {
           const RH = 48, cv = document.createElement('canvas'); cv.width = 512; cv.height = RH * names.size; const g = cv.getContext('2d');
           for (const [nm, r] of names) {
             g.fillStyle = '#0d6a3b'; g.fillRect(0, r * RH, 512, RH); g.strokeStyle = '#f2f2f2'; g.lineWidth = 3; g.strokeRect(4, r * RH + 4, 504, RH - 8);
-            g.fillStyle = '#ffffff'; g.font = 'bold 30px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-            const tw = g.measureText(nm).width, sc = Math.min(1, 470 / tw); g.save(); g.translate(256, r * RH + RH / 2 + 1); g.scale(sc, 1); g.fillText(nm, 0, 0); g.restore();
+            const [name, num] = nm.split('|'), x0 = num ? 96 : 0;
+            g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+            if (num) { g.font = 'bold 19px Arial, sans-serif'; const nw = g.measureText(num).width; g.save(); g.translate(52, r * RH + RH / 2 + 1); g.scale(Math.min(1, 80 / nw), 1); g.fillText(num, 0, 0); g.restore(); g.fillRect(96, r * RH + 9, 2, RH - 18); }
+            g.font = 'bold 30px Arial, sans-serif';
+            const tw = g.measureText(name).width, sc = Math.min(1, (470 - x0) / tw); g.save(); g.translate(256 + x0 / 2, r * RH + RH / 2 + 1); g.scale(sc, 1); g.fillText(name, 0, 0); g.restore();
           }
           const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
           const n = names.size, pos = [], uv = [], idx = [];
