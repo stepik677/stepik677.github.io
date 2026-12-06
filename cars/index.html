@@ -1311,6 +1311,20 @@
           d -= L;
         }
       });
+      T.sig = [];                                                // светофоры из OSM стоят в центре перекрёстка — переносим столбы на углы
+      const sigs = D.P.filter(q => q.k === 4); D.P = D.P.filter(q => q.k !== 4);
+      const onRoad = (x, y) => D.L.some(l => { if (!isRoadK(l.k) || l.k === 14 || (l.fl & 2)) return false; for (let k = 0; k + 3 < l.p.length; k += 2) { const ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < l.w / 2 + .3 * CU) return true; } return false; });
+      for (const q of sigs) {
+        let best = null;
+        D.L.forEach(l => { if (!isRoadK(l.k) || l.k === 14 || (l.fl & 3)) return; for (let k = 0; k + 3 < l.p.length; k += 2) { const ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((q.x - ax) * dx + (q.y - ay) * dy) / L2)), d = Math.hypot(q.x - ax - dx * t, q.y - ay - dy * t); if (d < 4 * CU && (!best || l.w > best.w)) { const L = Math.sqrt(L2); best = { w: l.w, ux: dx / L, uy: dy / L }; } } });
+        const ux = best ? best.ux : 1, uy = best ? best.uy : 0, hw = (best ? best.w / 2 : 5 * CU) + 1.6 * CU, ax = Math.abs(ux) > Math.abs(uy) ? 1 : 0;
+        T.sig.push(q.x + ox, q.y + oy);
+        for (const sd of [-1, 1]) {
+          const x = q.x + (-uy * hw + ux * hw) * sd, y = q.y + (ux * hw + uy * hw) * sd;
+          if (inBld(x, y) || onRoad(x, y)) continue;   // не ставить столб на проезжую часть (у разделённых улиц)
+          D.P.push({ k: 4, s: 0, x, y, ax, a: Math.atan2(q.y - y, q.x - x) });
+        }
+      }
       D.L.forEach((l, li) => {                                   // уличные фонари у бордюра, через ~36 м, попеременно с двух сторон (по правилу)
         if (!(l.k === 7 || l.k === 5 || l.k === 4 || l.k === 3) || (l.fl & 3)) return;
         const off = l.w / 2 + .5 * CU, step = (l.k === 7 ? 38 : 32) * CU; let d = rnd() * step, sd = rnd() < .5 ? 1 : -1;
@@ -1374,6 +1388,10 @@
     return T.mask[Math.min(CHMN - 1, Math.floor((y - j * CTS) / CHM)) * CHMN + Math.min(CHMN - 1, Math.floor((x - i * CTS) / CHM))];
   }
   function chwPip(P, x, y) { let c = false; const n = P.length / 2; for (let a = 0, b = n - 1; a < n; b = a++) { const ya = P[a * 2 + 1], yb = P[b * 2 + 1]; if ((ya > y) !== (yb > y) && x < (P[b * 2] - P[a * 2]) * (y - ya) / (yb - ya) + P[a * 2]) c = !c; } return c; }
+  function sigState(ax) {                                      // 0 — красный, 1 — жёлтый, 2 — зелёный; цикл 24 с, оси меняются
+    const t = (performance.now() / 1000) % 24, u = ax ? (t + 12) % 24 : t;
+    return u < 10 ? 2 : u < 12 ? 1 : 0;
+  }
   const CHLM = [];                                             // препятствия достопримечательностей (круги, в координатах мира)
   function chwObsAt(px, py, z, fn) {                           // все препятствия в этой точке на высоте машины
     for (const o of CHLM) if ((px - o.x) ** 2 + (py - o.y) ** 2 < o.r * o.r && fn(o)) return o;
@@ -6656,10 +6674,13 @@ vec3 cwarp( vec3 p ) {
       const nx = trNext(tc, bx, by, ux, uy); if (!nx) { trHide(tc); return; }
       tc.R = nx.R; tc.si = nx.si; tc.dir = nx.dir; [ax, ay, bx, by] = trSeg(tc); L = Math.hypot(bx - ax, by - ay) || 1; ux = (bx - ax) / L; uy = (by - ay) / L; off = trLane(tc.R); pr = (tc.x - ax) * ux + (tc.y - ay) * uy;
     }
+    let red = false;                                          // светофор впереди: на красный и жёлтый стоим у стоп-линии
+    if (L - pr < 140 && L - pr > 30) { const ST = chwTileAt(bx, by); if (ST && ST.sig) for (let k = 0; k < ST.sig.length; k += 2) if (Math.abs(ST.sig[k] - bx) < 40 && Math.abs(ST.sig[k + 1] - by) < 40) { red = sigState(Math.abs(ux) > Math.abs(uy) ? 1 : 0) !== 2; break; } }
     const s2 = Math.min(L, Math.max(0, pr) + 55), tx = ax + ux * s2 - uy * off, ty = ay + uy * s2 + ux * off;
     const d = angDiff(Math.atan2(ty - tc.y, tx - tc.x), tc.h);
     tc.h += Math.max(-2.6 * dt, Math.min(2.6 * dt, d));
     let target = tc.vmax * (Math.abs(d) > .35 ? .45 : L - pr < 90 ? .7 : 1);
+    if (red) target = Math.min(target, Math.max(0, (L - pr - 58) * 2.2));
     const fx = Math.cos(tc.h), fy = Math.sin(tc.h);
     const ahead = (ox, oy, ov) => {
       const dx = ox - tc.x, dy = oy - tc.y, fwd = dx * fx + dy * fy, side = Math.abs(-dx * fy + dy * fx);
@@ -18136,10 +18157,15 @@ vec3 cwarp( vec3 p ) {
         const inW = q => chwMaskAt(T.i * CTS + q.x, T.j * CTS + q.y) === 1, sm = fo.filter(q => !q.s && !inW(q)), bg = fo.filter(q => q.s || inW(q)), m4 = new THREE.Matrix4(), add = (geo, mat, list) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((t, k) => { m4.makeTranslation(t.x, 0, t.y); im.setMatrixAt(k, m4); }); im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); };
         add(FONT.basin, FONT.stone, sm); add(FONT.water, FONT.wat, sm); add(FONT.jet, FONT.spray, sm); add(FONT.bigJet, FONT.spray, bg);
       }
-      if (poles.length) {
-        const im = new THREE.InstancedMesh(TREE.pole, TREE.poleM, poles.length), m4 = new THREE.Matrix4();
-        poles.forEach((t, k) => { m4.makeTranslation(t.x, 0, t.y); im.setMatrixAt(k, m4); });
-        im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im);
+      if (poles.length) {   // светофоры: столб с консолью над дорогой, сигналы переключаются (две фазы — по осям север-юг и запад-восток)
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+        const base = [SIG.pole, SIG.head].map(([g, m]) => new THREE.InstancedMesh(g, m, poles.length));
+        poles.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, -(t.a || 0)), one); for (const im of base) im.setMatrixAt(k, m4); });
+        base[0].castShadow = true;
+        for (const im of base) { im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); }
+        for (const ax of [0, 1]) { const L = poles.filter(t => t.ax === ax); if (!L.length) continue;
+          for (const c of [0, 1, 2]) { const im = new THREE.InstancedMesh(SIG.lamp[c], SIG.lm[c], L.length); L.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, -(t.a || 0)), one); im.setMatrixAt(k, m4); });
+            im.position.set(T.i * CTS, 0, T.j * CTS); im.userData.sig = [ax, c]; im.visible = sigState(ax) === c; scene.add(im); (T.tm ||= []).push(im); SIGM.add(im); } }
       }
     }
     const Y_AX = new THREE.Vector3(0, 1, 0);
@@ -18168,7 +18194,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
       im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
     }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && m.geometry !== TREE.trunk && m.geometry !== TREE.crown && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && m.geometry !== TREE.trunk && m.geometry !== TREE.crown && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
@@ -18432,6 +18458,15 @@ vec3 cwarp( vec3 p ) {
       lmTicks.push(() => { pm.opacity = NIGHT.k * .6; });
       return { pole: [pg, TREE.poleM], head: [head, hm], pool: [new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2).translate(21, 1.2, 0), pm] };
     })();
+    const SIGM = new Set();
+    const SIG = (() => {
+      const pole = mergeGeos([[new THREE.CylinderGeometry(1.2, 1.6, 58, 6).translate(0, 29, 0), new THREE.Matrix4()], [new THREE.BoxGeometry(48, 1.6, 1.6).translate(24, 56, 0), new THREE.Matrix4()]]);
+      const head = mergeGeos([[new THREE.BoxGeometry(3.4, 10, 3.4).translate(40, 50, 0), new THREE.Matrix4()], [new THREE.BoxGeometry(3.4, 10, 3.4).translate(1.8, 40, 0), new THREE.Matrix4()]]);
+      const lamp = [8, 0, -8].map(dy => mergeGeos([[new THREE.BoxGeometry(3.8, 2.6, 2.6).translate(40, 50 + dy * .4, 0), new THREE.Matrix4()], [new THREE.BoxGeometry(3.8, 2.6, 2.6).translate(1.8, 40 + dy * .4, 0), new THREE.Matrix4()]]));
+      const lm = ['#ff2a1a', '#ffb31a', '#2aff7a'].map(c => new THREE.MeshBasicMaterial({ color: c }));
+      return { pole: [pole, TREE.poleM], head: [head, new THREE.MeshStandardMaterial({ color: '#2b2a22', roughness: .6 })], lamp, lm };
+    })();
+    lmTicks.push(() => { for (const im of SIGM) { if (!im.parent) { SIGM.delete(im); continue; } im.visible = sigState(im.userData.sig[0]) === im.userData.sig[1]; } });
     const FONT = {   // мелкие фонтаны из OSM: чаша, вода, струя
       basin: new THREE.CylinderGeometry(M_(2.8), M_(3), M_(.7), 20).translate(0, M_(.35), 0),
       water: new THREE.CircleGeometry(M_(2.5), 20).rotateX(-Math.PI / 2).translate(0, M_(.62), 0),
