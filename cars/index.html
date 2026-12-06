@@ -1247,7 +1247,8 @@
     const M = CHW.ex = new Map(), ts = CHW.ts * 8;             // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
     const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [], f: [], s: [] }); return b; };
     CHW.lsn = X ? X.p.filter(q => q[0] === 9) : [];             // названия станций «L» и их линии (OSM)
-    if (X) { for (const q of X.p) if (q[0] !== 9) B(q[1], q[2]).p.push(q); for (const q of X.a) B(q[1][0], q[1][1]).a.push(q); }
+    CHW.hood = X ? X.p.filter(q => q[0] === 11) : [];           // районы и пригороды (OSM place) — подписи на карте
+    if (X) { for (const q of X.p) if (q[0] !== 9 && q[0] !== 11) B(q[1], q[2]).p.push(q); for (const q of X.a) B(q[1][0], q[1][1]).a.push(q); }
     if (F) for (const [kk, h, d] of F) {                       // заборы, стены, живые изгороди: [вид*10+материал, высота дм, точки дельтами] → в каждый квадрат, который задевают
       const p = d.slice(); for (let i = 2; i < p.length; i++) p[i] += p[i - 2];
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
@@ -20614,7 +20615,7 @@ vec3 cwarp( vec3 p ) {
     function drawMap(g, x0, y0, x1, y1, s, labels, nav = true) {      // карта: вся картинка города, вблизи — подробные квадраты
       if (nav) {
         if (MG.complete && MG.naturalWidth) g.drawImage(MG, 0, 0, CWX, CWY);
-        if (s * CTS < 120) return;
+        if (s * CTS < 120) { if (labels) drawHoods(g, x0, y0, x1, y1, s); return; }
         let made = 0;
         for (const T of CHT.values()) {
           if (!T.d) continue; const tx = T.i * CTS, ty = T.j * CTS; if (tx > x1 || ty > y1 || tx + CTS < x0 || ty + CTS < y0) continue;
@@ -20622,6 +20623,7 @@ vec3 cwarp( vec3 p ) {
           g.drawImage(T.mc, tx, ty, CTS, CTS);
         }
         if (labels && s * CTS >= 260 && s * CTS < 1e9) drawNames(g, x0, y0, x1, y1, s, true);
+        if (labels && s * CTS < 900) drawHoods(g, x0, y0, x1, y1, s);
         return;
       }
       const im = farTex.image; if (im && im.complete && im.naturalWidth) g.drawImage(im, 0, 0, CWX, CWY);
@@ -20631,6 +20633,16 @@ vec3 cwarp( vec3 p ) {
         const c = T.gm && T.gm.material.map && T.gm.material.map.image; if (c) { if (T.wp) { g.fillStyle = AC[1]; g.fillRect(tx, ty, CTS, CTS); } g.drawImage(c, tx, ty, CTS, CTS); }   // вода в земле — дыра, под ней рисуем цвет воды
       }
       if (labels && s * CTS >= 700 && s * CTS < 1e9) drawNames(g, x0, y0, x1, y1, s);
+    }
+    function drawHoods(g, x0, y0, x1, y1, s) {                 // названия районов (Lincoln Park, Pilsen…) и пригородов — как на картах в играх: светлые заглавные
+      const big = s * CTS < 150, fs = (big ? 11 : 13) / s, placed = [];
+      g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 3 / s; g.strokeStyle = 'rgba(15,18,22,.85)'; g.fillStyle = 'rgba(236,240,245,.82)';
+      for (const lv of [2, 1]) { if (big && lv < 2) break;
+        g.font = `${lv > 1 ? 700 : 600} ${fs * (lv > 1 ? 1.1 : .92)}px system-ui, sans-serif`;
+        for (const q of CHW.hood || []) { if (q[3] !== lv || q[1] < x0 || q[1] > x1 || q[2] < y0 || q[2] > y1) continue;
+          const t = q[5].toUpperCase(), w = g.measureText(t).width; if (placed.some(([x, y, ww]) => Math.abs(x - q[1]) < (w + ww) / 2 + 6 / s && Math.abs(y - q[2]) < fs * 1.6)) continue;
+          placed.push([q[1], q[2], w]); g.strokeText(t, q[1], q[2]); g.fillText(t, q[1], q[2]); } }
+      g.restore();
     }
     function drawNames(g, x0, y0, x1, y1, s, dark) {           // названия улиц вдоль самого длинного отрезка улицы в каждом квадрате
       const fs = 12 / s, seen = [];
