@@ -1201,6 +1201,11 @@
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
   if (CHW) { CHW.aero = []; fetch('chi/aero.json').then(r => r.ok ? r.json() : []).then(d => { for (const a of d) { const p = a[3]; a.x0 = a.y0 = 1e9; a.x1 = a.y1 = -1e9; for (let k = 0; k < p.length; k += 2) { a.x0 = Math.min(a.x0, p[k]); a.x1 = Math.max(a.x1, p[k]); a.y0 = Math.min(a.y0, p[k + 1]); a.y1 = Math.max(a.y1, p[k + 1]); } } CHW.aero = d; }).catch(() => {}); }   // аэропорты: полосы и рулёжки (линии OSM)
   if (CHW) CHW.power = await fetch('chi/power.json').then(r => r.ok ? r.json() : []).catch(() => []);   // ЛЭП из OSM: [высота м, точки, тип опоры 1 — решётчатая, 2 — столб, 0 — не указан]
+  if (CHW) {                                                   // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
+    const X = await fetch('chi/extras.json').then(r => r.ok ? r.json() : null).catch(() => null), M = CHW.ex = new Map(), ts = CHW.ts * 8;
+    const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [] }); return b; };
+    if (X) { for (const q of X.p) B(q[1], q[2]).p.push(q); for (const q of X.a) B(q[1][0], q[1][1]).a.push(q); }
+  }
   if (CHW) CHW.tall = await fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);   // все небоскрёбы города (видны издалека)
   const CU = 8;                                                // единиц игры в метре
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
@@ -1348,6 +1353,30 @@
       const p = pl[1];
       for (let k = 0; k < p.length; k += 2) { const x = p[k], y = p[k + 1]; if (x < ox || y < oy || x >= ox + CTS || y >= oy + CTS) continue;
         const r = pl[2][k / 2] === 1 ? 3.2 * CU : .6 * CU, o = { t: 'c', x, y, r, top: pl[0] * CU, bot: 0 }; put(o, x - r, y - r, x + r, y + r); }
+    }
+    T.ex = [];                                                 // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
+    {
+      const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
+      const nearRd = (x, y, R) => { let b = null; for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) {
+        const ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy; if (L2 < 1) continue;
+        const f = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * f - x, ay + dy * f - y); if (d > R || (b && d >= b.d)) continue;
+        const L = Math.sqrt(L2); b = { d, ux: dx / L, uy: dy / L, w: l.w, sd: Math.sign((x - ax) * -dy / L + (y - ay) * dx / L) || 1 }; } } return b; };
+      if (E) for (const q of E.p) {
+        const k = q[0], wx = q[1], wy = q[2], x = wx - ox, y = wy - oy; let roof = 0;
+        if (k === 1 || k === 2 || k === 21) for (const b of D.B) { const o = b.o; if (o && wx >= o.x0 && wx <= o.x1 && wy >= o.y0 && wy <= o.y1 && chwPip(o.P, wx, wy)) roof = Math.max(roof, b.h); }
+        const it = { k, x, y, a: (x * 7 + y) % 6.28, roof, r: q[3], h: q[4] * CU };
+        if (k === 6) {                                           // переезд: два андреевских креста — справа от дороги перед путями, лицом к машинам
+          const r = nearRd(x, y, 20 * CU); if (!r) continue; const o = r.w / 2 + 1.8 * CU, f = 4 * CU;
+          T.ex.push({ k, x: x - r.ux * f - r.uy * o, y: y - r.uy * f + r.ux * o, a: Math.atan2(r.uy, r.ux) }, { k, x: x + r.ux * f + r.uy * o, y: y + r.uy * f - r.ux * o, a: Math.atan2(r.uy, r.ux) + Math.PI });
+          continue;
+        }
+        if (k >= 2 && k <= 5 && !roof) { const r = nearRd(x, y, 40 * CU); if (r) it.a = Math.atan2(r.uy, r.ux) + (k === 2 ? Math.PI / 2 : r.sd > 0 ? Math.PI : 0); }
+        if (k === 20) { it.r = Math.max(2 * CU, it.r || 6 * CU); it.h = it.h || Math.min(18 * CU, Math.max(4 * CU, it.r * .9)); }   // высота резервуара — по правилу (в OSM почти нет)
+        if (k === 22) { it.r = Math.max(1.2 * CU, Math.min(5 * CU, it.r || 2.2 * CU)); it.h = it.h || 45 * CU; }                       // труба: 45 м, если высоты нет
+        T.ex.push(it);
+        const cr = k === 20 ? it.r : k === 22 ? it.r : k === 21 && !roof ? 5 * CU : 0;
+        if (cr) { const o2 = { t: 'c', x: wx, y: wy, r: cr, top: k === 21 ? 30 * CU : it.h, bot: 0 }; put(o2, wx - cr, wy - cr, wx + cr, wy + cr); }
+      }
     }
     T.jb = [];                                                 // бетонные отбойники «джерси» по левой кромке каждой проезжей части скоростных шоссе (разделитель направлений; места — по правилу)
     {
@@ -18186,6 +18215,9 @@ vec3 cwarp( vec3 p ) {
           g.restore();
         }
       }
+      { const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);       // бассейны во дворах и парках (OSM): бетонный бортик и голубая вода
+        if (E) for (const q of E.a) { const p = q[1].map((v, i) => v - (i & 1 ? T.j * CTS : T.i * CTS));
+          g.beginPath(); chwLinePath(g, p, s); g.closePath(); g.fillStyle = '#4fb4d8'; g.fill(); g.strokeStyle = '#e4e0d6'; g.lineWidth = Math.max(1, 1.1 * CU * s); g.stroke(); } }
       if (CHW.aero.length) {                                    // аэропорты: взлётные полосы и рулёжки — асфальт и разметка (номера полос — настоящие, из OSM)
         const ox = T.i * CTS, oy = T.j * CTS, M = 70 * CU, AL = CHW.aero.filter(a => a.x1 > ox - M && a.x0 < ox + CTS + M && a.y1 > oy - M && a.y0 < oy + CTS + M);
         const loc = p => p.map((v, i) => v - (i & 1 ? oy : ox)), path = p => { g.beginPath(); chwLinePath(g, p, s); };
@@ -18972,6 +19004,18 @@ vec3 cwarp( vec3 p ) {
         for (let k = 0; k < n; k++) { const j = k * 5; m4.compose(v.set(T.jb[j], 0, T.jb[j + 1]), q.setFromAxisAngle(Y_AX, -Math.atan2(T.jb[j + 3], T.jb[j + 2])), sc.set(T.jb[j + 4] + 1.5, 1, 1)); im.setMatrixAt(k, m4); }
         im.castShadow = true; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im);
       }
+      if (T.ex && T.ex.length) {                              // мелочи из OSM
+        const X = STF.ex, sc = new THREE.Vector3(), by = k => T.ex.filter(t => t.k === k);
+        const instX = (list, geo, mat, fn, shadow = 1) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
+          list.forEach((t, k) => { const [sx, sy, sz, y] = fn ? fn(t) : [1, 1, 1, t.roof || 0]; m4.compose(v.set(t.x, y, t.y), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(sx, sy, sz)); im.setMatrixAt(k, m4); });
+          im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); };
+        const fl = by(1); instX(fl, X.flagPole, STF.mStopB); instX(fl, X.flag, X.mFlag, null, 0);
+        const bb = by(2); instX(bb, X.bbFrame, STF.mStopB); X.ads.forEach((m, i) => instX(bb.filter((t, j) => j % X.ads.length === i), X.bbFace, m, null, 0));
+        instX(by(3), X.mailbox, X.mMail); const dv = by(4); instX(dv, X.dock, X.mDock); instX(dv, X.bikes, X.mBike);
+        instX(by(5), X.bench, X.mBench); const xc = by(6); instX(xc, X.xPost, X.mXP); instX(xc, X.xBoards, X.mXB);
+        instX(by(20), X.tank, X.mTank, t => [t.r, t.h, t.r, 0]); instX(by(22), X.chim, X.mChim, t => [t.r, t.h, t.r, 0]);
+        const wt = by(21); instX(wt.filter(t => !t.roof), X.wTower, X.mWT); instX(wt.filter(t => t.roof), X.roofTank, X.mRT);
+      }
       const sto = D.P.filter(t => t.k === 14);
       inst(sto, STF.stopPost, STF.mStopB, 1, 1); inst(sto, STF.stopFace, STF.mStop, 1); inst(sto, STF.stopBack, STF.mStopB, 1);
       const sh = D.P.filter(t => t.k === 13);
@@ -18999,6 +19043,35 @@ vec3 cwarp( vec3 p ) {
       const jersey = (() => { const sh = new THREE.Shape(); [[-.3, 0], [-.21, .25], [-.08, .81], [.08, .81], [.21, .25], [.3, 0]].forEach(([x, y], i) => i ? sh.lineTo(M(x), M(y)) : sh.moveTo(M(x), M(y)));
         return new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-.5, 0, 0); })();   // профиль «нью-джерси»
       const mJersey = new THREE.MeshStandardMaterial({ color: '#bdb9b0', roughness: .92 });
+      const ex = (() => {                                       // мелочи из OSM: формы (метры) и материалы
+        const T = (w, h, d, x, y, z, rx = 0) => [new THREE.BoxGeometry(M(w), M(h), M(d)).rotateX(rx), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
+        const fc = document.createElement('canvas'); fc.width = 190; fc.height = 100; const fg = fc.getContext('2d');   // флаг США: 13 полос, синий крыж со звёздами
+        for (let k = 0; k < 13; k++) { fg.fillStyle = k & 1 ? '#ffffff' : '#b22234'; fg.fillRect(0, k * 100 / 13, 190, 100 / 13 + .5); }
+        fg.fillStyle = '#3c3b6e'; fg.fillRect(0, 0, 76, 54); fg.fillStyle = '#fff'; for (let r = 0; r < 9; r++) for (let c = 0; c < (r & 1 ? 5 : 6); c++) fg.fillRect(4 + c * 12.4 + (r & 1) * 6.2, 3 + r * 5.6, 2.2, 2.2);
+        const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace;
+        const ads = [['#ffcf33', '#c62828', 'DEEP DISH', 'PIZZA · 24/7'], ['#0d47a1', '#ffffff', 'INJURED?', 'CALL 555-0100'], ['#1b5e20', '#fff59d', 'LAKE VIEW', 'CONDOS FROM $299K'], ['#212121', '#ff7043', 'WINDY CITY', 'RADIO 101.9 FM'], ['#ad1457', '#ffffff', 'HOT DOGS', 'DRAGGED THROUGH THE GARDEN'], ['#4527a0', '#ffd54f', 'NIGHT BUS', 'RIDE ALL NIGHT']].map(([bg, fgc, t1, t2]) => {
+          const c = document.createElement('canvas'); c.width = 512; c.height = 160; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 512, 160);
+          g.fillStyle = fgc; g.textAlign = 'center'; g.font = 'bold 72px Arial, sans-serif'; g.fillText(t1, 256, 82); g.font = 'bold 30px Arial, sans-serif'; g.fillText(t2, 256, 132);
+          const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, roughness: .6 }); });
+        const bike = x0 => [C(.33, .33, .04, x0 - .52, .33, 0, 10), C(.33, .33, .04, x0 + .52, .33, 0, 10)].map(([g, m]) => [g.rotateX(Math.PI / 2), m]).concat([T(1.0, .07, .06, x0, .62, 0), T(.07, .5, .06, x0 - .2, .55, 0), T(.07, .45, .06, x0 + .45, .62, 0), T(.25, .06, .12, x0 - .2, .82, 0), T(.5, .05, .06, x0 + .45, .88, 0, 0), T(.3, .2, .3, x0 + .7, .8, 0)]);
+        const bikes = mergeGeos([0, 1, 2, 3, 4, 5].flatMap(i => bike(0).map(([g, m]) => [g.clone(), new THREE.Matrix4().makeTranslation(M(1.1), 0, M(-3 + i * 1.2)).multiply(m)])));
+        return {
+          flagPole: mergeGeos([C(.05, .08, 10, 0, 5, 0, 6), [new THREE.SphereGeometry(M(.12), 8, 6), new THREE.Matrix4().makeTranslation(0, M(10.05), 0)]]),
+          flag: new THREE.PlaneGeometry(M(2.6), M(1.37)).translate(M(1.36), M(9.25), 0), mFlag: new THREE.MeshStandardMaterial({ map: ft, side: THREE.DoubleSide, roughness: .8 }),
+          bbFrame: mergeGeos([C(.32, .32, 9.4, -4, 4.7, 0, 8), C(.32, .32, 9.4, 4, 4.7, 0, 8), T(14.8, 4.6, .45, 0, 11.6, 0), T(14, .15, 1.2, 0, 9.25, .5)]),
+          bbFace: mergeGeos([[new THREE.PlaneGeometry(M(14.2), M(4.2)), new THREE.Matrix4().makeTranslation(0, M(11.6), M(.24))], [new THREE.PlaneGeometry(M(14.2), M(4.2)).rotateY(Math.PI), new THREE.Matrix4().makeTranslation(0, M(11.6), M(-.24))]]), ads,
+          mailbox: mergeGeos([T(.5, .95, .46, 0, .55, 0)].concat([[new THREE.CylinderGeometry(M(.25), M(.25), M(.46), 12, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), new THREE.Matrix4().makeTranslation(0, M(1.02), 0)], T(.06, .1, .46, -.27, .05, 0), T(.06, .1, .46, .27, .05, 0)])),
+          mMail: new THREE.MeshStandardMaterial({ color: '#1d4f9e', roughness: .45, metalness: .3 }),
+          dock: mergeGeos([T(.55, 2.1, .4, 0, 1.05, -4.2), T(.3, .85, 7.6, .55, .43, 0)]), bikes, mDock: new THREE.MeshStandardMaterial({ color: '#4c5560', roughness: .5, metalness: .4 }), mBike: new THREE.MeshStandardMaterial({ color: '#41b6e6', roughness: .45, metalness: .2 }),
+          bench: mergeGeos([T(1.8, .06, .44, 0, .45, 0), T(1.8, .38, .05, 0, .76, -.22), T(.07, .45, .44, -.78, .22, 0), T(.07, .45, .44, .78, .22, 0)]), mBench: new THREE.MeshStandardMaterial({ color: '#4f5d43', roughness: .6, metalness: .3 }),
+          xPost: mergeGeos([C(.06, .06, 3.7, 0, 1.85, 0, 6), T(.06, .32, .9, -.06, 2.45, 0), [new THREE.CircleGeometry(M(.12), 10).rotateY(-Math.PI / 2), new THREE.Matrix4().makeTranslation(M(-.1), M(2.45), M(.3))], [new THREE.CircleGeometry(M(.12), 10).rotateY(-Math.PI / 2), new THREE.Matrix4().makeTranslation(M(-.1), M(2.45), M(-.3))]]),
+          xBoards: mergeGeos([T(.03, .23, 1.25, -.09, 3.25, 0, Math.PI / 4), T(.03, .23, 1.25, -.09, 3.25, 0, -Math.PI / 4)]), mXB: new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: .5 }), mXP: new THREE.MeshStandardMaterial({ color: '#9ea3a7', roughness: .5, metalness: .4 }),
+          tank: mergeGeos([[new THREE.CylinderGeometry(1, 1, 1, 24).translate(0, .5, 0), new THREE.Matrix4()], [new THREE.ConeGeometry(1.01, .08, 24).translate(0, 1.04, 0), new THREE.Matrix4()]]), mTank: new THREE.MeshStandardMaterial({ color: '#dcdcd6', roughness: .5, metalness: .3 }),
+          wTower: mergeGeos([...[[-3, -3], [3, -3], [3, 3], [-3, 3]].map(([x, z]) => C(.28, .28, 30, x, 15, z, 6)), C(6, 6, 7, 0, 33.5, 0, 20), C(.5, 6.1, 2.2, 0, 38.1, 0, 20), C(.9, .9, 30, 0, 15, 0, 8)]), mWT: new THREE.MeshStandardMaterial({ color: '#c9ccc8', roughness: .5, metalness: .4 }),
+          roofTank: mergeGeos([...[[-1.4, -1.4], [1.4, -1.4], [1.4, 1.4], [-1.4, 1.4]].map(([x, z]) => C(.1, .1, 2.6, x, 1.3, z, 5)), C(2.3, 2.3, 4, 0, 4.6, 0, 14), C(.15, 2.45, 1.3, 0, 7.25, 0, 14)]), mRT: new THREE.MeshStandardMaterial({ color: '#7b5b3e', roughness: .9 }),
+          chim: new THREE.CylinderGeometry(.75, 1, 1, 14).translate(0, .5, 0), mChim: new THREE.MeshStandardMaterial({ color: '#8a4f3d', roughness: .85 }),
+        };
+      })();
       const oc = document.createElement('canvas'); oc.width = oc.height = 128; const og = oc.getContext('2d');   // знак STOP: красный восьмиугольник с белой каймой
       og.fillStyle = '#ffffff'; og.fillRect(0, 0, 128, 128); og.fillStyle = '#c8191e'; og.beginPath(); for (let k = 0; k < 8; k++) { const t = Math.PI / 8 + k * Math.PI / 4; og.lineTo(64 + Math.cos(t) * 56, 64 + Math.sin(t) * 56); } og.fill();
       og.fillStyle = '#ffffff'; og.font = 'bold 34px Arial, sans-serif'; og.textAlign = 'center'; og.textBaseline = 'middle'; og.fillText('STOP', 64, 66);
@@ -19007,7 +19080,7 @@ vec3 cwarp( vec3 p ) {
       const stopFace = new THREE.CircleGeometry(M(.38), 8, Math.PI / 8).rotateY(Math.PI / 2).translate(M(.04), M(2.15), 0);
       const stopBack = new THREE.CircleGeometry(M(.38), 8, Math.PI / 8).rotateY(-Math.PI / 2).translate(M(.02), M(2.15), 0);
       return {
-        frame, glass, ad, sign, hyd, can, stopPost, stopFace, stopBack, jersey, mJersey,
+        frame, glass, ad, sign, hyd, can, stopPost, stopFace, stopBack, jersey, mJersey, ex,
         mStop: new THREE.MeshStandardMaterial({ map: ot, roughness: .45 }), mStopB: new THREE.MeshStandardMaterial({ color: '#8d9196', roughness: .5, metalness: .5 }),
         mFrame: new THREE.MeshStandardMaterial({ color: '#37424a', roughness: .5, metalness: .6 }),
         mGlass: new THREE.MeshStandardMaterial({ color: '#cfe3ee', roughness: .05, metalness: .2, transparent: true, opacity: .32, depthWrite: false, envMap: scene.userData.env }),
