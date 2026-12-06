@@ -1214,6 +1214,23 @@
   // каждое здание с его высотой, деревья, фонтаны, фонари и светофоры. 1 метр = 8 единиц игры. Север — вверх карты (−y).
   const CHW = await fetch('chi/index.json').then(r => r.ok ? r.json() : null).catch(() => null);
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
+  // настоящий рельеф Чикаго (USGS 3DEP через тайлы Terrarium): высота над уровнем озера Мичиган, сетка 25 м, шаг 0,2 м.
+  // Русла рек, выемки шоссе и узкие насыпи сглажены — улицы остаются ровными поперёк, а город плавно поднимается к западу и к хребту Beverly
+  const TERR = CHW && !/[?&]flat/.test(location.search) ? await (async () => { try {
+    const im = new Image(); im.src = 'chi/hgt.png'; await im.decode();
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height, A = new Float32Array(W * H), U = new Uint16Array(W * H);
+    for (let i = 0; i < W * H; i++) { A[i] = d[i * 4] * .2 * 8; U[i] = THREE.DataUtils.toHalfFloat(A[i]); }
+    const tex = new THREE.DataTexture(U, W, H, THREE.RedFormat, THREE.HalfFloatType); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
+    return { W, H, A, tex, C: 200 };
+  } catch (e) { return null; } })() : null;
+  function terrAt(x, y) {                                      // высота земли (единицы игры) в точке
+    if (!TERR) return 0; const { W, H, A, C } = TERR;
+    let fx = x / C - .5, fy = y / C - .5; fx = Math.max(0, Math.min(W - 1.001, fx)); fy = Math.max(0, Math.min(H - 1.001, fy));
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, k = j * W + i;
+    return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + W] * (1 - u) + A[k + W + 1] * u) * v;
+  }
+  window.__terrAt = terrAt;
   if (CHW) { CHW.aero = []; fetch('chi/aero.json').then(r => r.ok ? r.json() : []).then(d => { for (const a of d) { const p = a[3]; a.x0 = a.y0 = 1e9; a.x1 = a.y1 = -1e9; for (let k = 0; k < p.length; k += 2) { a.x0 = Math.min(a.x0, p[k]); a.x1 = Math.max(a.x1, p[k]); a.y0 = Math.min(a.y0, p[k + 1]); a.y1 = Math.max(a.y1, p[k + 1]); } } CHW.aero = d; }).catch(() => {}); }   // аэропорты: полосы и рулёжки (линии OSM)
   if (CHW) {                                                   // магазины, кафе, банки… из OSM (shop/amenity), по квадратам: [x, y, вид, название, тип]
     CHW.poi = null;
@@ -1849,6 +1866,7 @@
     R1: 26, W1: 2 * Math.PI / 1700, R2: 22, W2: 2 * Math.PI / 1900 };   // R — волны дороги: то в горку, то под горку
   function cwK(x, y) { const d = Math.max(-x, x - WORLD, -y, y - WORLD); if (d <= 0) return 1; if (d >= CW.FADE) return 0; const t = d / CW.FADE; return 1 - t * t * (3 - 2 * t); }
   function cityWarp(x, y) {                                       // → [сдвиг по x, сдвиг по y, подъём]
+    if (TERR) return [0, 0, terrAt(x, y)];                       // Чикаго: настоящий рельеф
     const k = cwK(x, y); if (k <= 0) return [0, 0, 0];
     return [k * (CW.A1 * Math.sin(y * CW.F1 + .7) + CW.A2 * Math.sin(y * CW.F2 + x * CW.F3 + 2.1)),
       k * (CW.A1 * Math.sin(x * CW.F1 + 1.9) + CW.A2 * Math.sin(x * CW.F2 - y * CW.F3 + .4)),
@@ -1877,7 +1895,13 @@ float cwLine( float v, int axis ) {
   if ( lv < RW ) return a;
   float u = ( lv - RW ) / ( S - RW ); return a + ( b - a ) * u * u * ( 3.0 - 2.0 * u );
 }
+#ifdef TERR
+uniform sampler2D terrTex; uniform vec2 terrP;
+#endif
 vec3 cwarp( vec3 p ) {
+#ifdef TERR
+  return p + vec3( 0.0, texture2D( terrTex, p.xz * terrP ).r, 0.0 );
+#endif
   float d = max( max( - p.x, p.x - ${f(WORLD)} ), max( - p.z, p.z - ${f(WORLD)} ) );
   float k = d <= 0.0 ? 1.0 : 1.0 - smoothstep( 0.0, ${f(CW.FADE)}, d );
   if ( k <= 0.0 ) return p;
@@ -1891,6 +1915,11 @@ vec3 cwarp( vec3 p ) {
     THREE.ShaderChunk.project_vertex = THREE.ShaderChunk.project_vertex.replace('mvPosition = modelViewMatrix * mvPosition;', 'mvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * mvPosition ).xyz ), 1.0 );');
     THREE.ShaderChunk.worldpos_vertex = THREE.ShaderChunk.worldpos_vertex.replace('worldPosition = modelMatrix * worldPosition;', 'worldPosition = vec4( cwarp( ( modelMatrix * worldPosition ).xyz ), 1.0 );');
     THREE.ShaderLib.sprite.vertexShader = THREE.ShaderLib.sprite.vertexShader.replace('vec4 mvPosition = modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 );', 'vec4 mvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz ), 1.0 );');
+    if (TERR) for (const [k, L] of Object.entries(THREE.ShaderLib)) {   // рельеф Чикаго: высоту берёт каждый стандартный материал
+      if (['background', 'backgroundCube', 'cube', 'equirect'].includes(k)) continue;
+      L.vertexShader = '#define TERR\n' + L.vertexShader;
+      L.uniforms.terrTex = { value: TERR.tex }; L.uniforms.terrP = { value: new THREE.Vector2(1 / (TERR.W * TERR.C), 1 / (TERR.H * TERR.C)) };
+    }
     const isS = THREE.Frustum.prototype.intersectsSphere;           // предметы сдвинуты — отсекаем за краем экрана с запасом
     THREE.Frustum.prototype.intersectsSphere = function (sp) { const r = sp.radius; sp.radius = r + 260; const res = isS.call(this, sp); sp.radius = r; return res; };
   }
@@ -19106,7 +19135,7 @@ vec3 cwarp( vec3 p ) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
       const m = new THREE.Mesh(g, QUAYM); m.position.set(ox, 0, oy); m.receiveShadow = true; scene.add(m); return m;
     }
-    const planeGeo = new THREE.PlaneGeometry(CTS, CTS).rotateX(-Math.PI / 2);
+    const planeGeo = new THREE.PlaneGeometry(CTS, CTS, 32, 32).rotateX(-Math.PI / 2);   // сетка ~16 м — земля повторяет рельеф
     function setGround(T, R) {
       const c = drawGround(T, R);
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
@@ -20205,7 +20234,7 @@ vec3 cwarp( vec3 p ) {
       }
       const cardVS = sh => {                                      // карточки разворачиваются к камере (и к солнцу — в тени)
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 cnr;').replace('#include <project_vertex>',
-          'vec4 mvPosition = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nmvPosition = instanceMatrix * mvPosition;\nfloat isc = length( instanceMatrix[ 0 ].xyz );\n#else\nfloat isc = 1.0;\n#endif\nmvPosition = modelViewMatrix * mvPosition;\nmvPosition.xy += cnr * isc;\ngl_Position = projectionMatrix * mvPosition;');
+          'vec4 mvPosition = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nmvPosition = instanceMatrix * mvPosition;\nfloat isc = length( instanceMatrix[ 0 ].xyz );\n#else\nfloat isc = 1.0;\n#endif\nmvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * mvPosition ).xyz ), 1.0 );\nmvPosition.xy += cnr * isc;\ngl_Position = projectionMatrix * mvPosition;');
       };
       function trunkGeo(h, forks) {                              // ствол сужается кверху, у кроны расходится на ветки
         const parts = [[new THREE.CylinderGeometry(1.1, 2.3, h, 7, 1, true).translate(0, h / 2, 0), new THREE.Matrix4()]];
@@ -20257,7 +20286,7 @@ vec3 cwarp( vec3 p ) {
     const farTex = new THREE.TextureLoader().load('chi/map.jpg'); farTex.colorSpace = THREE.SRGBColorSpace; farTex.anisotropy = maxAniso;
     const far = new THREE.Mesh(new THREE.PlaneGeometry(CWX + 400000, CWY + 400000).rotateX(-Math.PI / 2), waterPatch(new THREE.MeshStandardMaterial({ color: '#3f6e93', roughness: .9 })));
     far.position.set(CWX / 2, -WL - 2, CWY / 2); far.renderOrder = -3; far.material.depthWrite = false; scene.add(far);       // вокруг — озеро/пригороды одним цветом
-    const farMap = new THREE.Mesh(new THREE.PlaneGeometry(CWX, CWY).rotateX(-Math.PI / 2), waterPatch(new THREE.MeshStandardMaterial({ map: farTex, roughness: .95 })));
+    const farMap = new THREE.Mesh(new THREE.PlaneGeometry(CWX, CWY, Math.round(CWX / 1600), Math.round(CWY / 1600)).rotateX(-Math.PI / 2), waterPatch(new THREE.MeshStandardMaterial({ map: farTex, roughness: .95 })));
     farMap.position.set(CWX / 2, -WL, CWY / 2); farMap.renderOrder = -2; farMap.material.depthWrite = false; scene.add(farMap);   // рисуются первыми, всё остальное — поверх
     // ---------- небоскрёбы всего города: видны издалека, пока их квадрат не подгружен ----------
     const TALL = new Map();
