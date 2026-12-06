@@ -1669,6 +1669,12 @@
             done.add(l.nm);
             for (const sd of [-1, 1]) { const x = x0 + fx * (cw / 2 + 1.6 * CU) - fy * sd * (l.w / 2 + 1.2 * CU), y = y0 + fy * (cw / 2 + 1.6 * CU) + fx * sd * (l.w / 2 + 1.2 * CU);
               if (x < 0 || y < 0 || x >= CTS || y >= CTS || inBld(x, y) || onRoad(x, y)) continue; T.ows.push({ x, y, fx, fy }); } }
+          for (let q = 0; q < a.length; q += 2) { const l = D.L[a[q]], k = a[q + 1]; if (!(l.fl & 4) || l.k < 3 || k < 2) continue;   // DO NOT ENTER: одностороннее движение кончается здесь — въезд в эту улицу отсюда против движения
+            let cont = false; for (let e = 0; e < a.length; e += 2) { const l2 = D.L[a[e]]; if (l2.nm === l.nm && (l2.fl & 4) && a[e + 1] + 2 < l2.p.length) cont = true; } if (cont) continue;
+            let fx = l.p[k] - l.p[k - 2], fy = l.p[k + 1] - l.p[k - 1]; const L = Math.hypot(fx, fy); if (L < 6 * CU) continue; fx /= L; fy /= L;
+            let cw = 0; for (let e = 0; e < a.length; e += 2) { const l2 = D.L[a[e]]; if (l2.nm !== l.nm) cw = Math.max(cw, l2.w); } if (!cw) continue;
+            for (const sd of [-1, 1]) { const x = x0 - fx * (cw / 2 + 4.5 * CU) - fy * sd * (l.w / 2 + 1 * CU), y = y0 - fy * (cw / 2 + 4.5 * CU) + fx * sd * (l.w / 2 + 1 * CU);
+              if (x < 0 || y < 0 || x >= CTS || y >= CTS || inBld(x, y) || onRoad(x, y)) continue; T.ows.push({ x, y, fx, fy, dne: 1 }); } }
         }
       }
       D.L.forEach((l, li) => {                                   // уличные фонари у бордюра, через ~36 м, попеременно с двух сторон (по правилу)
@@ -20182,8 +20188,18 @@ vec3 cwarp( vec3 p ) {
           for (const [y0, d] of [[0, 1], [128, -1]]) { const X = x => d > 0 ? x : 384 - x; g.fillStyle = '#111'; g.fillRect(0, y0, 384, 128); g.fillStyle = '#f6f6f2'; g.beginPath(); g.moveTo(X(18), y0 + 40); g.lineTo(X(276), y0 + 40); g.lineTo(X(276), y0 + 14); g.lineTo(X(368), y0 + 64); g.lineTo(X(276), y0 + 114); g.lineTo(X(276), y0 + 88); g.lineTo(X(18), y0 + 88); g.closePath(); g.fill();
             g.fillStyle = '#111'; g.font = 'bold 40px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ONE WAY', X(150), y0 + 66); }
           const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso; STF.owM = new THREE.MeshStandardMaterial({ map: tex, roughness: .45 }); }
+        if (!STF.dneM) { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');   // слева — DO NOT ENTER, справа — серая изнанка
+          g.fillStyle = '#f6f6f2'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#c8102e'; g.beginPath(); g.arc(64, 64, 58, 0, 6.2832); g.fill(); g.fillStyle = '#f6f6f2'; g.fillRect(14, 55, 100, 18);
+          g.font = 'bold 19px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('DO NOT', 64, 34); g.fillText('ENTER', 64, 95); g.fillStyle = '#8d9196'; g.fillRect(128, 0, 128, 128);
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso; STF.dneM = new THREE.MeshStandardMaterial({ map: tex, roughness: .45 }); }
+        const dp = [], du = [], di = [];
+        for (const e of T.ows) if (e.dne) { const Rx = e.fy, Ry = -e.fx, W2 = .38 * CU, G0 = 2.1 * CU, G1 = G0 + .76 * CU;   // лицом к тем, кто поехал бы против движения (смотрят вдоль −f)
+          for (const f of [1, -1]) { const b = dp.length / 3, u0 = f > 0 ? 0 : .5; for (const [s2, h, u, v] of [[-1, G0, 0, 0], [1, G0, 1, 0], [1, G1, 1, 1], [-1, G1, 0, 1]]) { dp.push(e.x + Rx * s2 * f * W2 + e.fx * f * .02 * CU, h, e.y + Ry * s2 * f * W2 + e.fy * f * .02 * CU); du.push(u0 + u * .5, v); } di.push(b, b + 1, b + 2, b, b + 2, b + 3); } }
+        if (dp.length) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(du, 2)); geo.setIndex(di); geo.computeVertexNormals();
+          const m = new THREE.Mesh(geo, STF.dneM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m); }
         const pos = [], uv = [], idx = [], posts = [], W = .46 * CU, H0 = 2.3 * CU, H1 = H0 + .3 * CU;
-        for (const e of T.ows) { for (const sd of [1, -1]) { const Nx = -e.fy * sd, Ny = e.fx * sd, Rx = Ny, Ry = -Nx, fl = e.fx * Rx + e.fy * Ry < 0, b = pos.length / 3;   // R — «право» для того, кто смотрит на эту сторону
+        for (const e of T.ows) { if (e.dne) { posts.push([new THREE.BoxGeometry(.06 * CU, 2.82 * CU, .06 * CU), new THREE.Matrix4().makeTranslation(e.x - e.fx * .05 * CU, 1.41 * CU, e.y - e.fy * .05 * CU)]); continue; }
+          for (const sd of [1, -1]) { const Nx = -e.fy * sd, Ny = e.fx * sd, Rx = Ny, Ry = -Nx, fl = e.fx * Rx + e.fy * Ry < 0, b = pos.length / 3;   // R — «право» для того, кто смотрит на эту сторону
             for (const [s2, h, u, v] of [[-1, H0, 0, 0], [1, H0, 1, 0], [1, H1, 1, 1], [-1, H1, 0, 1]]) { pos.push(e.x + Rx * s2 * W + Nx * .02 * CU, h, e.y + Ry * s2 * W + Ny * .02 * CU); uv.push(u, fl ? v * .5 : .5 + v * .5); }
             idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
           posts.push([new THREE.BoxGeometry(.06 * CU, H1 + .1 * CU, .06 * CU), new THREE.Matrix4().makeTranslation(e.x, (H1 + .1 * CU) / 2, e.y)]); }
