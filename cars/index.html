@@ -1358,7 +1358,7 @@
       if ((l.k !== 21 && l.k !== 20) || (l.fl & 2) || l.p.length < 4) continue;   // 20 — железная дорога (Metra и грузовые), 21 — «L»
       const p = new Float32Array(l.p.length); let len = 0; for (let k = 0; k < p.length; k++) p[k] = l.p[k] + (k & 1 ? oy : ox);
       for (let k = 0; k + 3 < p.length; k += 2) len += Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]);
-      const ri = RR.length; RR.push({ p, el: l.k === 21 && !!(l.fl & 1), m: l.k === 20 ? 1 : 0, len, n: p.length / 2 - 1 });
+      const ri = RR.length; RR.push({ p, el: l.k === 21 && !!(l.fl & 1), m: l.k === 20 ? 1 : 0, len, n: p.length / 2 - 1, nm: l.nm });
       for (let q = 0; q + 3 < p.length; q += 2) {
         const ax = p[q], ay = p[q + 1], bx = p[q + 2], by = p[q + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 128)); let last = -1;
         for (let e = 0; e <= n; e++) { const key = Math.floor((ax + (bx - ax) * e / n) / TRC) * 4096 + Math.floor((ay + (by - ay) * e / n) / TRC); if (key === last) continue; last = key; let a = G2.get(key); if (!a) G2.set(key, a = []); a.push(ri, q >> 1); }
@@ -1707,6 +1707,8 @@
         }
       }
       T.apl = []; T.awr = []; T.cart = [];                       // переулки: деревянные столбы с проводами по одной стороне, мусорные баки (чёрный — мусор, синий — вторсырьё) по другой (места — по правилу)
+      const LS = []; for (const l of D.L) if (l.k === 21 && (l.fl & 1)) for (let k = 0; k + 3 < l.p.length; k += 2) LS.push(l.p[k], l.p[k + 1], l.p[k + 2], l.p[k + 3]);
+      const underL = (x, y) => { for (let k = 0; k < LS.length; k += 4) { const ax = LS[k], ay = LS[k + 1], dx = LS[k + 2] - ax, dy = LS[k + 3] - ay, L2 = dx * dx + dy * dy || 1, f = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); if (Math.hypot(ax + dx * f - x, ay + dy * f - y) < 7 * CU) return true; } return false; };   // под эстакадой «L» столбов нет
       const tallB = D.B.filter(b => b.o && b.h > 30 * CU), PM = 30 * CU, hiRise = (x, y) => tallB.some(b => x > b.o.x0 - PM && x < b.o.x1 + PM && y > b.o.y0 - PM && y < b.o.y1 + PM);   // в высотной застройке (даунтаун) сети под землёй — столбов нет
       D.L.forEach((l, li) => {
         if (l.k !== 8 || l.w < 4 * CU || (l.fl & 3) || l.p.length < 4) return;
@@ -1714,7 +1716,7 @@
         let d = 6 * CU + rnd() * 10 * CU, dc = rnd() * 15 * CU, prev = null; const PS = 38 * CU, off = l.w / 2 + .5 * CU;
         for (let k = 0; k + 3 < l.p.length; k += 2) {
           const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue; const ux = (bx - ax) / L, uy = (by - ay) / L;
-          for (; d < L; d += PS) { const x = ax + ux * d + uy * off, y = ay + uy * d - ux * off; if (!poles || x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, .3 * CU) || inBld(x, y) || hiRise(x + ox, y + oy)) { prev = null; continue; }
+          for (; d < L; d += PS) { const x = ax + ux * d + uy * off, y = ay + uy * d - ux * off; if (!poles || x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, .3 * CU) || inBld(x, y) || hiRise(x + ox, y + oy) || underL(x, y)) { prev = null; continue; }
             if (prev && Math.hypot(prev[0] - x, prev[1] - y) < 52 * CU) T.awr.push(prev[0], prev[1], x, y); prev = [x, y]; T.apl.push(x, y, Math.atan2(uy, ux), rnd() < .15 ? 1 : 0);
             const o = { t: 'c', x: x + ox, y: y + oy, r: .3 * CU, top: 10 * CU, bot: 0 }; put(o, o.x - o.r, o.y - o.r, o.x + o.r, o.y + o.r); }
           d -= L;
@@ -21013,6 +21015,10 @@ vec3 cwarp( vec3 p ) {
       return { geo: new THREE.BoxGeometry(205, 37, 25).translate(0, 22, 0), mats: [plain, plain, plain, plain, side, side], lgeo: new THREE.BoxGeometry(160, 33, 25).translate(0, 20, 0), lmats: [lend, lend, lend, lend, lside, lside] };
     })();
     const TRAINS = [];
+    const L_COL = { Red: '#c60c30', Blue: '#00a1de', Brown: '#62361b', Green: '#009b3a', Orange: '#f9461c', Purple: '#522398', Pink: '#e27ea6', Yellow: '#f9e300' };
+    const L_BR = [[/North Side Main/, 'Red Brown Purple'], [/Ravenswood/, 'Brown'], [/Evanston/, 'Purple'], [/Skokie/, 'Yellow'], [/Dan Ryan/, 'Red'], [/O'Hare Branch|Forest Park/, 'Blue'], [/Lake Branch|South Side Elevated|Ashland Branch|63rd/, 'Green'],
+      [/Midway/, 'Orange'], [/Cermak|Paulina/, 'Pink'], [/Loop/, 'Brown Orange Pink Purple Green']];   // какие линии CTA ходят по какой ветке
+    const lineOf = (o, R) => { if (o.m || !R.nm) return; const b = L_BR.find(([re]) => re.test(R.nm)); if (!b) return; const L = b[1].split(' '); if (!L.includes(o.ln)) o.ln = L[Math.floor(Math.random() * L.length)]; };
     function railQuery(x, y, rad, fn) {
       const T = chwTileAt(x, y); if (!T || !T.rr) return; const { R, G } = T.rr;
       for (let cx = Math.floor((x - rad) / TRC); cx <= Math.floor((x + rad) / TRC); cx++) for (let cy = Math.floor((y - rad) / TRC); cy <= Math.floor((y + rad) / TRC); cy++) {
@@ -21038,7 +21044,7 @@ vec3 cwarp( vec3 p ) {
       const R = pool[Math.floor(Math.random() * pool.length)], si = Math.floor(Math.random() * R.n), i = si * 2;
       const x = (R.p[i] + R.p[i + 2]) / 2, y = (R.p[i + 1] + R.p[i + 3]) / 2, d = Math.hypot(x - car.x, y - car.y);
       if (d < 500 || d > 3600 || TRAINS.some(t => t !== o && t.R && Math.hypot(t.x - x, t.y - y) < 1500)) return false;
-      Object.assign(o, { R, si, dir: Math.random() < .5 ? 1 : -1, x, y, z: R.el ? 54 : 1, v: o.m ? 200 : 150, buf: [], stop: 0 });
+      Object.assign(o, { R, si, dir: Math.random() < .5 ? 1 : -1, x, y, z: R.el ? 54 : 1, v: o.m ? 200 : 150, buf: [], stop: 0, ln: null }); lineOf(o, R);
       const [ax, ay, bx, by] = rSeg(o), L = Math.hypot(bx - ax, by - ay) || 1;
       for (let k = o.nc * o.cs; k > 0; k -= 8) o.buf.push(x - (bx - ax) / L * k, y - (by - ay) / L * k, o.z);   // вагоны позади — по прямой
       o.G.visible = true; return true;
@@ -21047,20 +21053,24 @@ vec3 cwarp( vec3 p ) {
       const split = (geo, mats) => { const by = new Map(); for (const g of geo.groups) { const m = mats[g.materialIndex]; if (!by.has(m)) by.set(m, []); by.get(m).push(g); }
         const out = []; for (const [m, gs] of by) { const idx = []; for (const g of gs) for (let k = g.start; k < g.start + g.count; k++) idx.push(geo.index.getX(k)); const q = geo.clone(); q.setIndex(idx); q.clearGroups(); out.push([q, m]); } return out; };
       const mk = (geo, mats, n) => split(geo, mats).map(([g, m]) => { const im = new THREE.InstancedMesh(g, m, n); im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.userData.keep = 1; for (let k = 0; k < n; k++) im.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0)); scene.add(im); return im; });
-      return { L: mk(LT.geo, LT.mats, 24), M: mk(MT.geo, MT.mats, 10), ML: mk(MT.lgeo, MT.lmats, 2), B: mk(LT.bogie, [LT.bm], 36) };
+      const S = new THREE.InstancedMesh(new THREE.BoxGeometry(.6, 3.2, 12), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 8); S.frustumCulled = false; S.userData.keep = 1;   // табло линии на торцах поезда: светится цветом линии CTA
+      for (let k = 0; k < 8; k++) { S.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0)); S.setColorAt(k, new THREE.Color('#333')); } scene.add(S);
+      return { L: mk(LT.geo, LT.mats, 24), M: mk(MT.geo, MT.mats, 10), ML: mk(MT.lgeo, MT.lmats, 2), B: mk(LT.bogie, [LT.bm], 36), S };
     })();
-    { let nL = 0, nM = 0, nML = 0, nB = 0;
+    { let nL = 0, nM = 0, nML = 0, nB = 0, nS = 0;
       for (let k = 0; k < 6; k++) {                             // 4 поезда «L» (6 вагонов) и 2 состава Metra (тепловоз и 5 двухэтажных вагонов)
         const mt = k >= 4 ? 1 : 0, nc = 6, cars = [];
         for (let c = 0; c < nc; c++) cars.push(mt ? (c ? { p: TI.M, i: nM++ } : { p: TI.ML, i: nML++ }) : { p: TI.L, i: nL++ }), cars[c].b = nB++;
+        if (!mt) { cars[0].s = nS++; cars[nc - 1].s = nS++; }
         TRAINS.push({ G: { visible: false }, cars, R: null, m: mt, nc, cs: mt ? 210 : 121, cl: mt ? 205 : 117 });
       } }
-    const tM4 = new THREE.Matrix4(), tQ4 = new THREE.Quaternion(), tV4 = new THREE.Vector3(), tS4 = new THREE.Vector3(), Z4 = new THREE.Matrix4().makeScale(0, 0, 0), BS = new THREE.Matrix4().makeScale(1.8, 1, 1.1), tB4 = new THREE.Matrix4();
+    const SGM = new THREE.Matrix4(), tCol = new THREE.Color(), tM4 = new THREE.Matrix4(), tQ4 = new THREE.Quaternion(), tV4 = new THREE.Vector3(), tS4 = new THREE.Vector3(), Z4 = new THREE.Matrix4().makeScale(0, 0, 0), BS = new THREE.Matrix4().makeScale(1.8, 1, 1.1), tB4 = new THREE.Matrix4();
     function carPut(o, c, x, y, z, yaw) {                       // поставить вагон (или спрятать, если x === null)
       const s = o.cars[c];
       if (x === null) tM4.copy(Z4); else tM4.compose(tV4.set(x, y, z), tQ4.setFromAxisAngle(Y_AX, yaw), tS4.set(1, 1, 1));
       for (const im of s.p) im.setMatrixAt(s.i, tM4);
       tB4.copy(tM4); if (o.m && x !== null) tB4.multiply(BS); for (const im of TI.B) im.setMatrixAt(s.b, tB4);
+      if (s.s !== undefined) { if (x === null) TI.S.setMatrixAt(s.s, Z4); else { TI.S.setMatrixAt(s.s, tB4.copy(tM4).multiply(SGM.makeTranslation(c ? -58.8 : 58.8, 25.5, 0))); const cc = L_COL[o.ln] || '#d8d8d8'; if (s.lc !== cc) { s.lc = cc; TI.S.setColorAt(s.s, tCol.set(cc)); TI.S.instanceColor.needsUpdate = true; } } TI.S.instanceMatrix.needsUpdate = true; }
     }
     let trT = 0;
     function trainTick(t) {
@@ -21088,7 +21098,7 @@ vec3 cwarp( vec3 p ) {
           mv -= rem; o.x = bx; o.y = by;
           const nx = railNext(o, bx, by, (bx - ax) / L, (by - ay) / L);
           if (!nx) { o.dir = -o.dir; o.buf.length = 0; for (let k = o.nc * o.cs; k > 0; k -= 8) o.buf.push(o.x, o.y, o.z); break; }   // конечная — разворот
-          o.R = nx.R; o.si = nx.si; o.dir = nx.dir;
+          o.R = nx.R; o.si = nx.si; o.dir = nx.dir; lineOf(o, o.R);
         }
         o.z += ((o.R.el ? 54 : 1) - o.z) * Math.min(1, dt * .8);
         const b = o.buf, n = b.length; if (!n || Math.hypot(b[n - 3] - o.x, b[n - 2] - o.y) > 8) b.push(o.x, o.y, o.z);
@@ -21113,7 +21123,7 @@ vec3 cwarp( vec3 p ) {
         }
       }
     }
-    lmTicks.push(t => { trainTick(t); for (const k in TI) for (const im of TI[k]) im.instanceMatrix.needsUpdate = true; }); window.__chwTrains = TRAINS;
+    lmTicks.push(t => { trainTick(t); for (const k in TI) for (const im of [].concat(TI[k])) im.instanceMatrix.needsUpdate = true; }); window.__chwTrains = TRAINS;
     // ---------- лодки на озере: прогулочные теплоходы и яхты ----------
     function mergeByMat(root) {                                // склеить детали модели: по одной сетке на материал (меньше вызовов отрисовки)
       root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), by = new Map();
