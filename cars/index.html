@@ -1200,6 +1200,7 @@
   const CHW = await fetch('chi/index.json').then(r => r.ok ? r.json() : null).catch(() => null);
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
   if (CHW) { CHW.aero = []; fetch('chi/aero.json').then(r => r.ok ? r.json() : []).then(d => { for (const a of d) { const p = a[3]; a.x0 = a.y0 = 1e9; a.x1 = a.y1 = -1e9; for (let k = 0; k < p.length; k += 2) { a.x0 = Math.min(a.x0, p[k]); a.x1 = Math.max(a.x1, p[k]); a.y0 = Math.min(a.y0, p[k + 1]); a.y1 = Math.max(a.y1, p[k + 1]); } } CHW.aero = d; }).catch(() => {}); }   // аэропорты: полосы и рулёжки (линии OSM)
+  if (CHW) CHW.power = await fetch('chi/power.json').then(r => r.ok ? r.json() : []).catch(() => []);   // ЛЭП из OSM: [высота м, точки, тип опоры 1 — решётчатая, 2 — столб, 0 — не указан]
   if (CHW) CHW.tall = await fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);   // все небоскрёбы города (видны издалека)
   const CU = 8;                                                // единиц игры в метре
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
@@ -1342,6 +1343,11 @@
       for (let k = 0; k < n; k++) { const x = P[k * 2] = p[k * 2] + ox, y = P[k * 2 + 1] = p[k * 2 + 1] + oy; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       const o = { t: 'p', P, x0, y0, x1, y1, top: b.h, bot: b.mh, H: b.h };
       b.o = o; put(o, x0, y0, x1, y1);
+    }
+    for (const pl of CHW.power || []) {                        // опоры ЛЭП — препятствия
+      const p = pl[1];
+      for (let k = 0; k < p.length; k += 2) { const x = p[k], y = p[k + 1]; if (x < ox || y < oy || x >= ox + CTS || y >= oy + CTS) continue;
+        const r = pl[2][k / 2] === 1 ? 3.2 * CU : .6 * CU, o = { t: 'c', x, y, r, top: pl[0] * CU, bot: 0 }; put(o, x - r, y - r, x + r, y + r); }
     }
     T.jb = [];                                                 // бетонные отбойники «джерси» по левой кромке каждой проезжей части скоростных шоссе (разделитель направлений; места — по правилу)
     {
@@ -19587,6 +19593,46 @@ vec3 cwarp( vec3 p ) {
         }
       });
       window.__chwStands = ST;
+    }
+    {   // ЛЭП: решётчатые опоры и столбы по точкам OSM, провода с провисом; строим квадратами по 2 км рядом с камерой
+      const PW = CHW.power || [], CK = 16000, chunks = new Map(), byC = new Map();
+      PW.forEach((pl, li) => { const p = pl[1]; for (let k = 0; k < p.length; k += 2) { const c = Math.floor(p[k + 1] / CK) * 1000 + Math.floor(p[k] / CK); let a = byC.get(c); if (!a) byC.set(c, a = []); a.push(li, k / 2); } });
+      const lat = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); g.strokeStyle = '#8e959b'; g.lineWidth = 5;
+        g.strokeRect(2, 0, 60, 256); g.lineWidth = 3; g.beginPath(); for (let y = 0; y < 256; y += 32) { g.moveTo(2, y); g.lineTo(62, y + 32); g.moveTo(62, y); g.lineTo(2, y + 32); g.moveTo(2, y); g.lineTo(62, y); } g.stroke();
+        const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
+      const latM = new THREE.MeshStandardMaterial({ map: lat, alphaTest: .4, transparent: false, side: THREE.DoubleSide, roughness: .7, metalness: .15 });
+      lat.repeat.set(4, 6);
+      const poleM = new THREE.MeshStandardMaterial({ color: '#9aa0a5', roughness: .6, metalness: .2 }), wireM = new THREE.LineBasicMaterial({ color: '#2a2b2d' });
+      const towerGeo = mergeGeos([[new THREE.CylinderGeometry(1.1 * CU, 5.4 * CU, 1, 4, 1, true).rotateY(Math.PI / 4).translate(0, .5, 0), new THREE.Matrix4()]]);   // высота 1 — тянем по высоте опоры
+      const armGeo = mergeGeos([.72, .86].map(f => [new THREE.BoxGeometry(14 * CU, .02, 1.3 * CU), new THREE.Matrix4().makeTranslation(0, f, 0)]).concat([[new THREE.BoxGeometry(.5 * CU, .1, .5 * CU), new THREE.Matrix4().makeTranslation(0, 1.04, 0)]]));
+      const poleGeo = mergeGeos([[new THREE.CylinderGeometry(.28 * CU, .45 * CU, 1, 8).translate(0, .5, 0), new THREE.Matrix4()], [new THREE.BoxGeometry(6.5 * CU, .025, .35 * CU), new THREE.Matrix4().makeTranslation(0, .9, 0)]]);
+      const ATT = { 1: [[-7, .72], [7, .72], [-7, .86], [7, .86], [0, 1.04]], 0: [[-3.1, .9], [3.1, .9], [-3.1, .9], [3.1, .9], [0, 1]] };
+      const yawAt = (p, k) => { const n = p.length / 2, a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1); return Math.atan2(p[b * 2 + 1] - p[a * 2 + 1], p[b * 2] - p[a * 2]); };
+      const attach = (pl, k) => { const p = pl[1], t = pl[2][k] === 1 ? 1 : 0, h = (t ? pl[0] : pl[0] * .8) * CU, a = yawAt(p, k), px = -Math.sin(a), py = Math.cos(a);
+        return ATT[t].map(([o, f]) => [p[k * 2] + px * o * CU, h * f, p[k * 2 + 1] + py * o * CU]); };
+      function build(c) {
+        const L = byC.get(c); if (!L) return null; const G = new THREE.Group(), tw = [], pl0 = [], wires = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
+        for (let e = 0; e < L.length; e += 2) {
+          const pl = PW[L[e]], k = L[e + 1], p = pl[1], t = pl[2][k] === 1, h = (t ? pl[0] : pl[0] * .8) * CU, a = yawAt(p, k);
+          m4.compose(v.set(p[k * 2], 0, p[k * 2 + 1]), q.setFromAxisAngle(up, -a + Math.PI / 2), sc.set(1, h, 1)); (t ? tw : pl0).push(m4.clone());
+          if (k * 2 + 3 < p.length) {                          // пролёт до следующей опоры — 5 проводов, провис ~3% пролёта
+            const A = attach(pl, k), B = attach(pl, k + 1), span = Math.hypot(p[k * 2 + 2] - p[k * 2], p[k * 2 + 3] - p[k * 2 + 1]), sag = Math.min(8 * CU, span * .03);
+            for (let w = 0; w < 5; w++) { let prev = A[w]; for (let i = 1; i <= 6; i++) { const f = i / 6, cur = [A[w][0] + (B[w][0] - A[w][0]) * f, A[w][1] + (B[w][1] - A[w][1]) * f - 4 * sag * f * (1 - f), A[w][2] + (B[w][2] - A[w][2]) * f]; wires.push(...prev, ...cur); prev = cur; } }
+          }
+        }
+        const inst = (list, geo, mat) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; G.add(im); };
+        inst(tw, towerGeo, latM); inst(tw, armGeo, poleM); inst(pl0, poleGeo, poleM);
+        if (wires.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); G.add(new THREE.LineSegments(g, wireM)); }
+        scene.add(G); return G;
+      }
+      let fr = 0;
+      lmTicks.push(() => {
+        if (!PW.length || (fr++ % 20)) return;
+        const cp = camera.position, ci = Math.floor(cp.x / CK), cj = Math.floor(cp.z / CK);
+        for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const c = (cj + dj) * 1000 + ci + di; if (!chunks.has(c)) chunks.set(c, build(c)); }
+        for (const [c, G] of chunks) { const i = c % 1000, j = Math.floor(c / 1000); if (Math.abs(i - ci) > 3 || Math.abs(j - cj) > 3) { if (G) { scene.remove(G); G.traverse(o => { if (o.isLineSegments) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); } chunks.delete(c); } }
+      });
+      window.__chwPower = chunks;
     }
     const LAMP = (() => {
       const pole = new THREE.CylinderGeometry(.9, 1.3, 62, 6).translate(0, 31, 0), arm = new THREE.BoxGeometry(22, 1.2, 1.2).translate(11, 61, 0);
