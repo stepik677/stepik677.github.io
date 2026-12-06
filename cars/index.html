@@ -1409,7 +1409,12 @@
         if (k === 20) { it.r = Math.max(2 * CU, it.r || 6 * CU); it.h = it.h || Math.min(18 * CU, Math.max(4 * CU, it.r * .9)); }   // высота резервуара — по правилу (в OSM почти нет)
         if (k === 22) { it.r = Math.max(1.2 * CU, Math.min(5 * CU, it.r || 2.2 * CU)); it.h = it.h || 45 * CU; }                       // труба: 45 м, если высоты нет
         T.ex.push(it);
-        if (k === 23) it.r = Math.max(1.4 * CU, Math.min(4 * CU, it.r || 0));                                                      // памятник: постамент по размеру из OSM (или 1.4 м)
+        if (k === 23) it.r = Math.max(1.4 * CU, Math.min(4 * CU, it.r || 0));
+        if (k === 27) {                                          // детская площадка: покрытие, башенка с горкой, качели; к ближайшей дорожке — боком
+          it.r = Math.max(7 * CU, Math.min(13 * CU, it.r || 0)); const r = nearRd(x, y, 60 * CU); if (r) it.a = Math.atan2(r.uy, r.ux);
+          const ca = Math.cos(it.a), sa = Math.sin(it.a), pt = (u, v) => [wx + ca * u - sa * v, wy + sa * u + ca * v];
+          for (const [u, v, rr, hh] of [[-2 * CU, -1.5 * CU, 2 * CU, 4.2 * CU], [-2.2 * CU, 3.5 * CU, .3 * CU, 2.7 * CU], [2.2 * CU, 3.5 * CU, .3 * CU, 2.7 * CU]]) { const [px, py] = pt(u, v), o2 = { t: 'c', x: px, y: py, r: rr, top: hh, bot: 0 }; put(o2, px - rr, py - rr, px + rr, py + rr); }
+        }                                                      // памятник: постамент по размеру из OSM (или 1.4 м)
         const cr = k === 20 ? it.r : k === 22 ? it.r : k === 21 && !roof ? 5 * CU : k === 23 ? it.r : 0;
         if (cr) { const o2 = { t: 'c', x: wx, y: wy, r: cr, top: k === 21 ? 30 * CU : k === 23 ? 4.5 * CU : it.h, bot: 0 }; put(o2, wx - cr, wy - cr, wx + cr, wy + cr); }
       }
@@ -18358,6 +18363,10 @@ vec3 cwarp( vec3 p ) {
       { const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);       // спортплощадки: корты, футбольные поля, бейсбольные «ромбы» — разметка по размерам из OSM
         if (E && E.s && E.s.length) for (const S of E.s) drawPitch(g, S, T.i * CTS, T.j * CTS, s);
       }
+      for (const t of T.ex || []) if (t.k === 27) {             // детская площадка: резиновое покрытие или щепа, бетонный бортик
+        const r = Math.min(t.r, 10 * CU), h = ((t.x * 7 + t.y * 3) | 0) % 3; g.fillStyle = h === 0 ? '#a77b52' : h === 1 ? '#b65a43' : '#8b8e8a'; g.strokeStyle = '#d8d3c8'; g.lineWidth = Math.max(1, .4 * CU * s);
+        g.beginPath(); g.arc(t.x * s, t.y * s, r * s, 0, 7); g.fill(); g.stroke();
+      }
       for (const t of T.ex || []) if (t.k === 24) {             // бетонная площадка заправки под навесом и до улицы
         g.save(); g.translate(t.x * s, t.y * s); g.rotate(t.a); g.fillStyle = '#b8b4ab'; const ex = 7 * CU;
         g.fillRect((-t.L / 2 - ex) * s, (-t.W / 2 - ex) * s, (t.L + 2 * ex) * s, (t.W + 2 * ex) * s);
@@ -19181,6 +19190,7 @@ vec3 cwarp( vec3 p ) {
             case 20: add(VC, X.tank, mat(t, 0, t.r, t.h, t.r), col('#dcdcd6')); break;
             case 22: add(VC, X.chim, mat(t, 0, t.r, t.h, t.r), col('#8a4f3d')); break;
             case 21: if (t.roof) add(VC, X.roofTank, mat(t, t.roof), col('#7b5b3e')); else add(VC, X.wTower, mat(t, 0), col('#c9ccc8')); break;
+            case 27: add(VC, X.plPost, mat(t, 0), col('#2f6fb8')); add(VC, X.plDeck, mat(t, 0), col('#e3b03c')); add(VC, X.plRoof, mat(t, 0), col('#d2412f')); add(VC, X.plSlide, mat(t, 0), col('#f2c330')); add(VC, X.plSeat, mat(t, 0), col('#26292c')); break;   // детская площадка
             case 25: add(VC, X.goal, mat(t, 0, 1, t.r, t.r), col('#f2f2f0')); break;   // футбольные ворота (ширина по полю)
             case 24: {                                         // заправка: навес (свой), столбы, островки с колонками, стела с маркой
               const BC = ['#c43c3c', '#0a8f3c', '#fbce07', '#123f82', '#d71920', '#e4002b', '#d0202f', '#c8102e', '#1d4fa0', '#2b6cb0'][t.br || 0], ca = Math.cos(t.a), sa = Math.sin(t.a);
@@ -19282,6 +19292,11 @@ vec3 cwarp( vec3 p ) {
           wTower: mergeGeos([...[[-3, -3], [3, -3], [3, 3], [-3, 3]].map(([x, z]) => C(.28, .28, 30, x, 15, z, 6)), C(6, 6, 7, 0, 33.5, 0, 20), C(.5, 6.1, 2.2, 0, 38.1, 0, 20), C(.9, .9, 30, 0, 15, 0, 8)]), mWT: new THREE.MeshStandardMaterial({ color: '#c9ccc8', roughness: .5, metalness: .4 }),
           roofTank: mergeGeos([...[[-1.4, -1.4], [1.4, -1.4], [1.4, 1.4], [-1.4, 1.4]].map(([x, z]) => C(.1, .1, 2.6, x, 1.3, z, 5)), C(2.3, 2.3, 4, 0, 4.6, 0, 14), C(.15, 2.45, 1.3, 0, 7.25, 0, 14)]), mRT: new THREE.MeshStandardMaterial({ color: '#7b5b3e', roughness: .9 }),
           ub: new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0),
+          plPost: mergeGeos([[-.95, -.95], [.95, -.95], [.95, .95], [-.95, .95]].map(([x, z]) => C(.07, .07, 3.1, x - 2, 1.55, z - 1.5, 6)).concat([-2.2, 2.2].flatMap(x => [T(.08, 2.75, .08, x, 1.3, 3.5 - .55, .2), T(.08, 2.75, .08, x, 1.3, 3.5 + .55, -.2)]), [T(4.5, .1, .1, 0, 2.62, 3.5)])),
+          plDeck: mergeGeos([T(2.1, .12, 2.1, -2, 1.5, -1.5), T(.05, .7, 2.1, -3.02, 1.9, -1.5), T(2.1, .7, .05, -2, 1.9, -2.53), T(2.1, .7, .05, -2, 1.9, -.47)]),
+          plRoof: new THREE.ConeGeometry(M(1.6), M(1), 4).rotateY(Math.PI / 4).translate(M(-2), M(3.6), M(-1.5)),
+          plSlide: mergeGeos([[new THREE.BoxGeometry(M(3.4), M(.08), M(.7)).rotateZ(-.47), new THREE.Matrix4().makeTranslation(M(.45), M(.78), M(-1.5))], [new THREE.BoxGeometry(M(3.4), M(.3), M(.05)).rotateZ(-.47), new THREE.Matrix4().makeTranslation(M(.45), M(.9), M(-1.86))], [new THREE.BoxGeometry(M(3.4), M(.3), M(.05)).rotateZ(-.47), new THREE.Matrix4().makeTranslation(M(.45), M(.9), M(-1.14))]]),
+          plSeat: mergeGeos([-1, 1].flatMap(x => [T(.45, .05, .2, x, .55, 3.5), T(.02, 2.05, .02, x - .2, 1.6, 3.5), T(.02, 2.05, .02, x + .2, 1.6, 3.5)])),
           goal: mergeGeos([T(.12, 2.44, .12, 0, 1.22, -3.66), T(.12, 2.44, .12, 0, 1.22, 3.66), T(.12, .12, 7.44, 0, 2.44, 0), T(1.8, .06, .06, .9, .03, -3.66), T(1.8, .06, .06, .9, .03, 3.66), T(.06, .06, 7.32, 1.8, .03, 0)]),
           ped: mergeGeos([T(2.6, .5, 2.6, 0, .25, 0), T(2, 2, 2, 0, 1.5, 0), T(2.3, .25, 2.3, 0, 2.62, 0)]),
           fig: mergeGeos([[new THREE.CapsuleGeometry(M(.32), M(1.1), 4, 10), new THREE.Matrix4().makeTranslation(0, M(3.75), 0)], [new THREE.SphereGeometry(M(.2), 10, 8), new THREE.Matrix4().makeTranslation(0, M(4.62), 0)], C(.28, .36, .9, 0, 3.2, 0, 10), [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(.5), new THREE.Matrix4().makeTranslation(M(.38), M(4.1), 0)], [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(-.25), new THREE.Matrix4().makeTranslation(M(-.36), M(3.85), 0)]]),
