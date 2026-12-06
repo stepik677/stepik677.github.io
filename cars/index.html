@@ -18902,7 +18902,34 @@ vec3 cwarp( vec3 p ) {
         const p = new Float32Array(n * 2); for (let e = 0; e < n * 2; e++) { p[e] = dv.getInt16(o, true) * .8; o += 2; }
         const key = j * CHW.nx + i; if (!by.has(key)) by.set(key, { i, j, B: [] }); by.get(key).B.push({ h, mh, k, c, p });
       }
-      for (const [key, g] of by) { const m = new THREE.Mesh(bldGeo(g.B), MATS); m.position.set(g.i * CTS, 0, g.j * CTS); m.castShadow = true; scene.add(m); TALL.set(key, m); }
+      for (const [key, g] of by) {                            // склеиваем куски 4 × 4 квадрата (2 км): одна группа на материал — в разы меньше вызовов отрисовки
+        const ck = Math.floor(g.j / 4) * 4096 + Math.floor(g.i / 4); let C = TALL.get(ck);
+        if (!C) TALL.set(ck, C = { i0: Math.floor(g.i / 4) * 4, j0: Math.floor(g.j / 4) * 4, t: [], sig: null, m: null });
+        C.t.push({ key, i: g.i, j: g.j, g: bldGeo(g.B) });
+      }
+    }
+    function tallMerge(C, list) {                              // геометрии квадратов → одна геометрия куска (сдвиг на место квадрата, группы по материалам)
+      const nm = MATS.length, cnt = new Array(nm).fill(0);
+      for (const t of list) for (const gr of t.g.groups) cnt[gr.materialIndex] += gr.count;
+      const nv = cnt.reduce((a, b) => a + b, 0), P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), Cl = new Float32Array(nv * 3), U = new Float32Array(nv * 2), geo = new THREE.BufferGeometry();
+      let o = 0;
+      for (let mi = 0; mi < nm; mi++) {
+        const st = o;
+        for (const t of list) {
+          const dx = (t.i - C.i0) * CTS, dz = (t.j - C.j0) * CTS, a = t.g.attributes;
+          for (const gr of t.g.groups) if (gr.materialIndex === mi) {
+            const s0 = gr.start, n = gr.count;
+            P.set(a.position.array.subarray(s0 * 3, (s0 + n) * 3), o * 3); N.set(a.normal.array.subarray(s0 * 3, (s0 + n) * 3), o * 3);
+            Cl.set(a.color.array.subarray(s0 * 3, (s0 + n) * 3), o * 3); U.set(a.uv.array.subarray(s0 * 2, (s0 + n) * 2), o * 2);
+            for (let v = o; v < o + n; v++) { P[v * 3] += dx; P[v * 3 + 2] += dz; }
+            o += n;
+          }
+        }
+        if (o > st) geo.addGroup(st, o - st, mi);
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(Cl, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+      geo.computeBoundingSphere(); return geo;
     }
     let loading = 0, budgetT = 0;
     function frame() {
@@ -18930,7 +18957,12 @@ vec3 cwarp( vec3 p ) {
         if (w.d <= 1 && w.T.pm === undefined && w.T.pk) { buildParked(w.T); continue; }
         if (w.d <= 1 && w.T.fm === undefined && w.T.bm) { buildFurn(w.T); continue; }
       }
-      for (const [key, m] of TALL) { const T = CHT.get(key); m.visible = !(T && T.bm); }
+      for (const C of TALL.values()) {                         // в куске прячем квадраты, где уже стоят настоящие дома
+        const vis = C.t.filter(t => { const T = CHT.get(t.key); return !(T && T.bm); }), sig = vis.map(t => t.key).join();
+        if (sig === C.sig) continue; C.sig = sig;
+        if (C.m) { scene.remove(C.m); C.m.geometry.dispose(); C.m = null; }
+        if (vis.length) { C.m = new THREE.Mesh(tallMerge(C, vis), MATS); C.m.position.set(C.i0 * CTS, 0, C.j0 * CTS); C.m.castShadow = true; scene.add(C.m); }
+      }
       for (const [key, T] of CHT) {                            // далёкие квадраты выгружаем
         const d = Math.max(Math.abs(T.i - ci), Math.abs(T.j - cj));
         if (d > RG + 1 && (T.gm || T.bm)) unload(T);
