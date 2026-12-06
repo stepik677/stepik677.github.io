@@ -1384,6 +1384,26 @@
         acc = (acc + L) % (14 * CU);
       }
     }
+    T.lst = [];                                                // станции надземки: точка станции из OSM рядом с эстакадой → платформы вдоль путей
+    for (const q of D.P) if (q.k === 5) {
+      let best = null;
+      for (const l of D.L) if (l.k === 21 && (l.fl & 1)) for (let k = 0; k + 3 < l.p.length; k += 2) {
+        const ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy; if (L2 < 1) continue;
+        const t = Math.max(0, Math.min(1, ((q.x - ax) * dx + (q.y - ay) * dy) / L2)), d = Math.hypot(ax + dx * t - q.x, ay + dy * t - q.y);
+        if (d < 45 * CU && (!best || d < best.d)) { const L = Math.sqrt(L2); best = { d, x: ax + dx * t, y: ay + dy * t, ux: dx / L, uy: dy / L }; }
+      }
+      if (!best) continue;
+      let o0 = 0, o1 = 0;                                        // соседние параллельные пути (второй путь линии) — платформы ставим снаружи
+      for (const l of D.L) if (l.k === 21 && (l.fl & 1)) for (let k = 0; k + 3 < l.p.length; k += 2) {
+        const ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy; if (L2 < 1) continue;
+        if (Math.abs((dx * best.ux + dy * best.uy) / Math.sqrt(L2)) < .95) continue;
+        const t = ((best.x - ax) * dx + (best.y - ay) * dy) / L2; if (t < -.05 || t > 1.05) continue;
+        const off = (ax + dx * t - best.x) * -best.uy + (ay + dy * t - best.y) * best.ux; if (Math.abs(off) > 12 * CU) continue;
+        o0 = Math.min(o0, off); o1 = Math.max(o1, off);
+      }
+      if (T.lst.some(s => Math.hypot(s.x - best.x, s.y - best.y) < 60 * CU)) continue;
+      T.lst.push({ x: best.x, y: best.y, ux: best.ux, uy: best.uy, o0, o1, wx: best.x + ox, wy: best.y + oy });
+    }
     T.cells = cells;
   }
   function chwTileAt(x, y) { const i = Math.floor(x / CTS), j = Math.floor(y / CTS); const T = CHT.get(j * CHW.nx + i); return T && T.cells ? T : null; }
@@ -18515,6 +18535,25 @@ vec3 cwarp( vec3 p ) {
         for (let k = 0; k < T.lcol.length; k += 2) parts.push([LGEO.col, new THREE.Matrix4().makeTranslation(T.lcol[k], 25, T.lcol[k + 1])]);
         if (parts.length) { const lm = new THREE.Mesh(mergeGeos(parts), LGEO.mat); lm.position.set(T.i * CTS, 0, T.j * CTS); lm.castShadow = lm.receiveShadow = true; scene.add(lm); (T.tm ||= []).push(lm); }
       }
+      if (T.lst && T.lst.length) {   // станции «L»: бетонные платформы снаружи путей, навес на стойках, ограждение, лестница на улицу, ночью — свет под навесом
+        const PL = 92 * CU, HPL = PL / 2, pc = [], pr = [], pl = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), ps = new THREE.Vector3();
+        const at = (st, along, off, y) => ps.set(st.x + st.ux * along - st.uy * off, y, st.y + st.uy * along + st.ux * off);
+        for (const st of T.lst) {
+          q.setFromAxisAngle(Y_AX, -Math.atan2(st.uy, st.ux));
+          for (const sd of [-1, 1]) {
+            const base = sd > 0 ? st.o1 + 19 : st.o0 - 19, c = base + sd * 15;
+            pc.push([STN.plat(PL), new THREE.Matrix4().compose(at(st, 0, c, 52).clone(), q, one)]);
+            pr.push([STN.rail(PL), new THREE.Matrix4().compose(at(st, 0, base + sd * 29.5, 59).clone(), q, one)]);
+            pr.push([STN.roof(PL * .72), new THREE.Matrix4().compose(at(st, 0, c - sd * 1, 82).clone(), q, one)]);
+            pl.push([STN.strip(PL * .7), new THREE.Matrix4().compose(at(st, 0, c - sd * 1, 80.6).clone(), q, one)]);
+            for (let a = -PL * .34; a <= PL * .34 + 1; a += 12 * CU) pr.push([STN.post, new THREE.Matrix4().compose(at(st, a, c + sd * 9, 54).clone(), q, one)]);
+            const ex = sd > 0 ? HPL : -HPL;                        // лестница с конца платформы вниз на тротуар
+            const sq = new THREE.Quaternion().setFromAxisAngle(Y_AX, -Math.atan2(st.uy, st.ux)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), sd > 0 ? -.62 : .62));
+            pc.push([STN.stair, new THREE.Matrix4().compose(at(st, ex + sd * 34, c, 27).clone(), sq, one)]);
+          }
+        }
+        for (const [L, mat] of [[pc, STN.conc], [pr, STN.steel], [pl, STN.light]]) if (L.length) { const m = new THREE.Mesh(mergeGeos(L), mat); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = mat !== STN.light; m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m); }
+      }
       const fo = D.P.filter(q => q.k === 2);
       if (fo.length) {   // фонтаны: у точечных — чаша со струёй, у бассейнов из OSM — только струя в центре
         const inW = q => chwMaskAt(T.i * CTS + q.x, T.j * CTS + q.y) === 1, sm = fo.filter(q => !q.s && !inW(q)), bg = fo.filter(q => q.s || inW(q)), m4 = new THREE.Matrix4(), add = (geo, mat, list) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((t, k) => { m4.makeTranslation(t.x, 0, t.y); im.setMatrixAt(k, m4); }); im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); };
@@ -18532,6 +18571,10 @@ vec3 cwarp( vec3 p ) {
       }
     }
     const Y_AX = new THREE.Vector3(0, 1, 0);
+    const STN = { plat: L => new THREE.BoxGeometry(L, 4, 30), rail: L => new THREE.BoxGeometry(L, 10, .8), roof: L => new THREE.BoxGeometry(L, 1.6, 34), strip: L => new THREE.BoxGeometry(L, .5, 2.2),
+      post: new THREE.BoxGeometry(1.4, 28, 1.4).translate(0, 14, 0), stair: new THREE.BoxGeometry(88, 3, 13),
+      conc: new THREE.MeshStandardMaterial({ color: '#a29d93', roughness: .9 }), steel: new THREE.MeshStandardMaterial({ color: '#3f5249', roughness: .55, metalness: .4 }),
+      light: new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffe2a8', emissiveIntensity: 0, roughness: .5 }) };
     const LGEO = { deck: L => new THREE.BoxGeometry(L, 4, 38), girder: L => new THREE.BoxGeometry(L, 9, 2.5), col: new THREE.BoxGeometry(3.2, 50, 3.2), mat: new THREE.MeshStandardMaterial({ color: '#4d5a52', roughness: .7, metalness: .35 }) };
     const TREE = {
       trunk: new THREE.CylinderGeometry(1.6, 2.4, 34, 5, 1, true).translate(0, 17, 0), trunkM: new THREE.MeshStandardMaterial({ color: '#5d4636', roughness: 1 }),
@@ -18786,6 +18829,18 @@ vec3 cwarp( vec3 p ) {
       for (const o of TRAINS) {
         if (!o.R) { for (let k = 0; k < 3 && !trainSpawn(o); k++); continue; }
         if (Math.hypot(o.x - car.x, o.y - car.y) > 5200 || !chwTileAt(o.x, o.y)) { o.R = null; o.G.visible = false; continue; }
+        {   // остановка у платформы: голова поезда встаёт у дальнего края, стоим ~14 с, потом разгон
+          const [ax, ay, bx, by] = rSeg(o), L = Math.hypot(bx - ax, by - ay) || 1, hx = (bx - ax) / L, hy = (by - ay) / L, T = chwTileAt(o.x, o.y);
+          let vt = 150;
+          if (o.stop > 0) { o.stop -= dt; vt = 0; if (o.stop <= 0) o.stop = 0; }
+          else if (T && T.lst) for (const st of T.lst) {
+            if (st === o.lastSt) continue;
+            const al = (o.x - st.wx) * hx + (o.y - st.wy) * hy, lat = Math.abs((o.x - st.wx) * -hy + (o.y - st.wy) * hx); if (lat > 16 * CU || al < -1400 || al > 380) continue;
+            const left = 360 - al; if (left <= 6) { o.stop = 14; o.lastSt = st; vt = 0; break; }
+            vt = Math.min(vt, Math.sqrt(2 * 55 * left));
+          }
+          o.v = vt < o.v ? Math.max(vt, o.v - 70 * dt) : Math.min(vt, o.v + 35 * dt);
+        }
         let mv = o.v * dt;
         while (mv > 0) {
           const [ax, ay, bx, by] = rSeg(o), L = Math.hypot(bx - ax, by - ay) || 1, rem = Math.hypot(bx - o.x, by - o.y);
@@ -18839,6 +18894,7 @@ vec3 cwarp( vec3 p ) {
       wat: new THREE.MeshStandardMaterial({ color: '#4f86a3', roughness: .06, metalness: .3, envMap: ENV }),
       spray: new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: .5, depthWrite: false, emissive: '#bcd8e6', emissiveIntensity: .2 }),
     };
+    lmTicks.push(() => { STN.light.emissiveIntensity = 2.2 * Math.max(0, NIGHT.k); });
     lmTicks.push(t => { WATER_U.uWT.value = t / 1000 % 1000; WATER_U.uWE.value = 1 - .85 * Math.max(0, NIGHT.k); });
     return { frame() { frame(); const t = performance.now(); for (const f of lmTicks) f(t); }, far, farMap, drawMap };
   })();
