@@ -18699,15 +18699,6 @@ vec3 cwarp( vec3 p ) {
         }
         for (const [L, mat] of [[pc, STN.conc], [pr, STN.steel], [pl, STN.light]]) if (L.length) { const m = new THREE.Mesh(mergeGeos(L), mat); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = mat !== STN.light; m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m); }
       }
-      {   // уличные мелочи — инстансами
-        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
-        const inst = (list, geo, mat, rot, shadow) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
-          list.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, rot ? -(t.a || 0) : (t.x * 7 + t.y) % 6.28), one); im.setMatrixAt(k, m4); });
-          im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); };
-        const sh = D.P.filter(t => t.k === 13);
-        inst(sh, STF.frame, STF.mFrame, 1, 1); inst(sh, STF.glass, STF.mGlass, 1); inst(sh, STF.ad, STF.mAd, 1); inst(sh, STF.sign, STF.mSign, 1);
-        inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
-      }
       for (const b of D.B) if (b.bowl === 1) {                 // чаша стадиона: наружная стена, ступени трибун к полю, стенка у поля
         const p = b.p, n = p.length / 2, pos = [], col = []; let cx = 0, cy = 0; for (let k = 0; k < n; k++) { cx += p[k * 2]; cy += p[k * 2 + 1]; } cx /= n; cy /= n;
         const H = Math.max(18 * CU, b.h), ring = (s0, z) => { const r = []; for (let k = 0; k < n; k++) r.push(cx + (p[k * 2] - cx) * s0, z, cy + (p[k * 2 + 1] - cy) * s0); return r; };
@@ -18739,6 +18730,15 @@ vec3 cwarp( vec3 p ) {
       }
     }
     const Y_AX = new THREE.Vector3(0, 1, 0);
+    function buildFurn(T) {                                   // уличные мелочи — инстансами, только в ближних квадратах
+      const D = T.d, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(); T.fm = [];
+      const inst = (list, geo, mat, rot, shadow) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
+        list.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, rot ? -(t.a || 0) : (t.x * 7 + t.y) % 6.28), one); im.setMatrixAt(k, m4); });
+        im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); };
+      const sh = D.P.filter(t => t.k === 13);
+      inst(sh, STF.frame, STF.mFrame, 1, 1); inst(sh, STF.glass, STF.mGlass, 1); inst(sh, STF.ad, STF.mAd, 1); inst(sh, STF.sign, STF.mSign, 1);
+      inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
+    }
     const BOWLM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide });
     const STF = (() => {                                        // уличные мелочи: павильон остановки, гидрант, урна
       const M = v => v * CU, B = (w, h, d, x, y, z) => [new THREE.BoxGeometry(M(w), M(h), M(d)), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
@@ -18858,6 +18858,7 @@ vec3 cwarp( vec3 p ) {
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
       if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null;
       if (T.pm) { dropMesh(T.pm); T.pm = undefined; }
+      if (T.fm) { T.fm.forEach(dropMesh); T.fm = undefined; }
     }
     // ---------- далёкая земля: вся карта одной картинкой ----------
     const farTex = new THREE.TextureLoader().load('chi/map.jpg'); farTex.colorSpace = THREE.SRGBColorSpace; farTex.anisotropy = maxAniso;
@@ -18900,6 +18901,7 @@ vec3 cwarp( vec3 p ) {
         if (w.gr && w.T.gr !== w.gr) { setGround(w.T, w.gr); continue; }
         if (w.b && (!w.T.bm || w.T.bl !== w.lod)) { buildBuildings(w.T, w.lod); continue; }
         if (w.d <= 1 && w.T.pm === undefined && w.T.pk) { buildParked(w.T); continue; }
+        if (w.d <= 1 && w.T.fm === undefined && w.T.bm) { buildFurn(w.T); continue; }
       }
       for (const [key, m] of TALL) { const T = CHT.get(key); m.visible = !(T && T.bm); }
       for (const [key, T] of CHT) {                            // далёкие квадраты выгружаем
@@ -18907,6 +18909,7 @@ vec3 cwarp( vec3 p ) {
         if (d > RG + 1 && (T.gm || T.bm)) unload(T);
         else if (d > RB + 1 && T.bm) { dropMesh(T.bm); T.bm = null; if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; }
         if (d > 2 && T.pm !== undefined) { dropMesh(T.pm); T.pm = undefined; }
+        if (d > 1 && T.fm !== undefined) { T.fm.forEach(dropMesh); T.fm = undefined; }
         if (d > RG + 4 && T.d) CHT.delete(key);
       }
     }
