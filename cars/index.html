@@ -1460,7 +1460,7 @@
         const f = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * f - x, ay + dy * f - y); if (d > R || (b && d >= b.d)) continue;
         const L = Math.sqrt(L2); b = { d, ux: dx / L, uy: dy / L, w: l.w, sd: Math.sign((x - ax) * -dy / L + (y - ay) * dx / L) || 1 }; } } return b; };
       if (E) for (const q of E.p) {
-        const k = q[0], wx = q[1], wy = q[2], x = wx - ox, y = wy - oy; let roof = 0;
+        const k = q[0], wx = q[1], wy = q[2], x = wx - ox, y = wy - oy; let roof = 0; if (k === 13) continue;   // велополосы рисуются на земле (drawGround)
         if (k === 1 || k === 2 || k === 21) for (const b of D.B) { const o = b.o; if (o && wx >= o.x0 && wx <= o.x1 && wy >= o.y0 && wy <= o.y1 && chwPip(o.P, wx, wy)) roof = Math.max(roof, b.h); }
         const it = { k, x, y, a: (x * 7 + y) % 6.28, roof, r: q[3], h: q[4] * CU };
         if (k === 24) {                                          // заправка (OSM): навес с колонками — навес из OSM, если есть, иначе свой 7,5·n × 11 м у улицы; стела с маркой у тротуара
@@ -19145,6 +19145,15 @@ vec3 cwarp( vec3 p ) {
           g.stroke(); g.setLineDash([]);
           if (l.k <= 2) { g.strokeStyle = 'rgba(240,240,235,.8)'; g.beginPath(); offsetLine(g, l.p, l.w / 2 - .5 * CU, s); offsetLine(g, l.p, -l.w / 2 + .5 * CU, s); g.stroke(); }
           g.lineCap = 'round';
+        }
+        const EB = CHW && CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i), BK = EB ? EB.p.filter(q => q[0] === 13).map(q => [q[1] - T.i * CTS, q[2] - T.j * CTS, Math.cos(q[3] / 1000), Math.sin(q[3] / 1000), q[4]]) : [];
+        if (BK.length) {                                         // велополосы (OSM cycleway=lane): сплошная белая линия в 1,8 м от края проезжей части — с той стороны, где полоса
+          g.strokeStyle = '#f4f4ef'; g.lineWidth = lw(.2 * CU, 1.4); g.lineCap = 'butt'; g.beginPath();
+          for (const l of roads) { if (l.k < 2 || l.k > 7 || (l.fl & 3) || l.w < 7 * CU) continue; const o = l.w / 2 - 1.8 * CU;
+            for (let k = 0; k + 3 < l.p.length; k += 2) { const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue; const ux = (bx - ax) / L, uy = (by - ay) / L; let sd = 0;
+              for (const b of BK) { const t = (b[0] - ax) * ux + (b[1] - ay) * uy; if (t < -14 * CU || t > L + 14 * CU || Math.abs((b[0] - ax) * -uy + (b[1] - ay) * ux) > l.w / 2) continue; const dt = b[2] * ux + b[3] * uy; if (Math.abs(dt) < .8) continue; sd |= dt > 0 ? b[4] : ((b[4] & 1) << 1) | ((b[4] & 2) >> 1); }
+              if (sd & 1) offsetLine(g, [ax, ay, bx, by], o, s); if (sd & 2) offsetLine(g, [ax, ay, bx, by], -o, s); } }
+          g.stroke(); g.lineCap = 'round';
         }
       }
       for (const l of L) if (l.k >= 20 && l.k <= 22) {           // рельсы: щебень и две нитки
