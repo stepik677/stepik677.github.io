@@ -1449,7 +1449,7 @@
       for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
       if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
     T.crn = [];
-    T.ex = [];                                                 // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
+    T.ex = []; T.exs = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
       const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
       const nearRd = (x, y, R) => { let b = null; for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) {
@@ -1482,6 +1482,14 @@
           const n = Math.max(1, Math.floor((C.L - 2 * CU) / (7.5 * CU)));
           for (let e = 0; e < n; e++) { const u = (e - (n - 1) / 2) * 7.5 * CU, cx = C.x + ca * u + ox, cy = C.y + sa * u + oy, o2 = { t: 'c', x: cx, y: cy, r: 1.3 * CU, top: 2.2 * CU, bot: 0 }; put(o2, cx - o2.r, cy - o2.r, cx + o2.r, cy + o2.r); }
           T.ex.push(it); continue;
+        }
+        if (k === 10) {                                          // указатель съезда со скоростной дороги (OSM destination): в развилке слева от съезда, где нет проезжей части
+          const a = q[3] / 1000, ux = Math.cos(a), uy = Math.sin(a), lx = uy, ly = -ux; let ok = null;
+          for (const al of [45, 60, 75, 35, 90]) { for (const lo of [5, 7, 9]) { const px = x + ux * al * CU + lx * lo * CU, py = y + uy * al * CU + ly * lo * CU, r = nearRd(px, py, 12 * CU); if (!r || r.d > r.w / 2 + 2 * CU) { ok = [px, py]; break; } } if (ok) break; }
+          if (!ok || ok[0] < 0 || ok[1] < 0 || ok[0] >= CTS || ok[1] >= CTS) continue;
+          (T.exs ||= []).push({ x: ok[0], y: ok[1], ux, uy, t: q[5] });
+          for (const e of [-1, 1]) { const px = ok[0] + ly * e * 3 * CU + ox, py = ok[1] - lx * e * 3 * CU + oy, o = { t: 'c', x: px, y: py, r: .3 * CU, top: 7 * CU, bot: 0 }; put(o, px - o.r, py - o.r, px + o.r, py + o.r); }
+          continue;
         }
         if (k === 7 || k === 8) {                               // остановка автобуса (OSM): у бордюра ближайшей улицы, лицом к дороге; 7 — с павильоном, 8 — столбик со знаком
           const r = nearRd(x, y, 30 * CU); if (!r) continue;
@@ -20091,6 +20099,27 @@ vec3 cwarp( vec3 p ) {
           const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
           const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .5 })); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         }
+      }
+      if (T.exs && T.exs.length) {                            // зелёные указатели съездов: номер съезда на жёлтой плашке, номер трассы и направления (как на настоящих щитах)
+        const RW = 512, RH = 264, cv = document.createElement('canvas'); cv.width = RW; cv.height = RH * T.exs.length; const g = cv.getContext('2d');
+        const fit = (t, x, y, w) => { const tw = g.measureText(t).width; g.save(); g.translate(x, y); g.scale(Math.min(1, w / tw), 1); g.fillText(t, 0, 0); g.restore(); };
+        T.exs.forEach((e, r) => { const [ex, ref, ...nm] = e.t.split('|'), y0 = r * RH;
+          g.fillStyle = '#00703c'; g.fillRect(0, y0, RW, RH); g.strokeStyle = '#ffffff'; g.lineWidth = 6; g.strokeRect(8, y0 + 8, RW - 16, RH - 16);
+          g.textAlign = 'center'; g.textBaseline = 'middle'; const top = ex ? 66 : 16, bh = (ref ? 60 : 0) + nm.length * 66; let yy = y0 + top + Math.max(0, (RH - top - 16 - bh) / 2);
+          if (ex) { g.fillStyle = '#f4c20d'; g.fillRect(RW - 190, y0 + 14, 170, 46); g.fillStyle = '#111'; g.font = 'bold 32px Arial, sans-serif'; fit('EXIT ' + ex, RW - 105, y0 + 38, 156); }
+          g.fillStyle = '#ffffff';
+          if (ref) { g.font = 'bold 44px Arial, sans-serif'; fit(ref, RW / 2, yy + 30, RW - 60); yy += 60; }
+          g.font = 'bold 54px Arial, sans-serif'; for (const n of nm) { fit(n, RW / 2, yy + 35, RW - 50); yy += 66; } });
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+        const n = T.exs.length, pos = [], uv = [], idx = [], HW = 3.6 * CU, H0 = 3 * CU, H1 = H0 + 3.6 * CU * RH / RW * 2 * .97, posts = [];
+        T.exs.forEach((e, r) => { const v0 = 1 - (r + 1) / n, v1 = 1 - r / n, sx = -e.uy, sy = e.ux;   // щит поперёк дороги, лицом к едущим навстречу съезду
+          for (const f of [1, -1]) { const b = pos.length / 3, ox2 = -e.ux * f * .05 * CU, oy2 = -e.uy * f * .05 * CU;
+            for (const [s2, h, u, v] of [[-1, H0, 0, v0], [1, H0, 1, v0], [1, H1, 1, v1], [-1, H1, 0, v1]]) { const ss = s2 * f; pos.push(e.x + sx * ss * HW + ox2, h, e.y + sy * ss * HW + oy2); uv.push(f > 0 ? u : u, v); }
+            idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+          for (const sd of [-1, 1]) posts.push([new THREE.BoxGeometry(.25 * CU, H1, .25 * CU), new THREE.Matrix4().makeTranslation(e.x + sx * sd * 3 * CU + e.ux * .2 * CU, H1 / 2, e.y + sy * sd * 3 * CU + e.uy * .2 * CU)]); });
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .4, side: THREE.DoubleSide })); m.castShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
+        const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.castShadow = true; pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
       if (T.grv && T.grv.length) {                            // надгробия: плита, обелиск (редко), низкий камень — тремя инстансами, гранит разных оттенков
         if (!STF.grv) { const M = m => m * CU; STF.grv = [new THREE.BoxGeometry(M(.75), M(.95), M(.22)).translate(0, M(.47), 0), mergeGeos([[new THREE.BoxGeometry(M(.7), M(.5), M(.7)), new THREE.Matrix4().makeTranslation(0, M(.25), 0)], [new THREE.CylinderGeometry(M(.12), M(.25), M(2.4), 4).rotateY(Math.PI / 4), new THREE.Matrix4().makeTranslation(0, M(1.7), 0)]]), new THREE.BoxGeometry(M(.8), M(.35), M(.35)).translate(0, M(.17), 0)];
