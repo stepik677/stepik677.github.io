@@ -1551,6 +1551,31 @@
           d -= L;
         }
       });
+      T.lot = [];                                                // открытые стоянки из OSM: места 2,7 × 5,4 м рядами вдоль длинной стороны, проезд 7 м; машины — на половине мест
+      for (const a of D.A) {
+        if (a.k !== 5 || T.lot.length > 4 * 2500) continue;
+        const r0 = a.R[0], n0 = r0.length / 2; if (n0 < 3) continue;
+        let bL = 0, ux = 1, uy = 0;
+        for (let k = 0; k < n0; k++) { const k2 = (k + 1) % n0, dx = r0[k2 * 2] - r0[k * 2], dy = r0[k2 * 2 + 1] - r0[k * 2 + 1], L = Math.hypot(dx, dy); if (L > bL) { bL = L; ux = dx / L; uy = dy / L; } }
+        const vx = -uy, vy = ux; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+        for (let k = 0; k < n0; k++) { const u = r0[k * 2] * ux + r0[k * 2 + 1] * uy, v = r0[k * 2] * vx + r0[k * 2 + 1] * vy; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+        if ((u1 - u0) * (v1 - v0) < 150 * CU * CU) continue;
+        const W = 2.7 * CU, Dp = 5.4 * CU, MOD = 2 * Dp + 7 * CU;
+        const ins = (x, y) => { if (!chwPip(r0, x, y)) return false; for (let q = 1; q < a.R.length; q++) if (chwPip(a.R[q], x, y)) return false; return true; };
+        for (let vb = v0 + .6 * CU; vb + Dp <= v1; vb += MOD) for (const row of [0, 1]) {
+          const vc = vb + Dp * (row + .5); if (vc + Dp / 2 > v1) break;
+          for (let u = u0 + .8 * CU + W / 2; u + W / 2 <= u1; u += W) {
+            const x = ux * u + vx * vc, y = uy * u + vy * vc; if (x < 0 || y < 0 || x >= CTS || y >= CTS) continue;
+            let ok = true; for (const [su, sv] of [[0, 0], [-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5]]) if (!ins(x + ux * su * W + vx * sv * Dp, y + uy * su * W + vy * sv * Dp)) { ok = false; break; }
+            if (!ok || nearRoad(x, y, -1, 1.5 * CU) || inBld(x, y)) continue;
+            T.lot.push(x, y, ux, uy);
+            if (rnd() > .55) continue;
+            const h = Math.atan2(vy, vx) + (row ? 0 : Math.PI) + (rnd() < .3 ? Math.PI : 0) + (rnd() - .5) * .08;
+            T.pk.push(x, y, h, Math.floor(rnd() * 64));
+            for (const e of [-1, 1]) { const o = { t: 'c', x: x + ox + Math.cos(h) * e * 10, y: y + oy + Math.sin(h) * e * 10, r: 8.5, top: 15, bot: 0, pk: 1 }; put(o, o.x - 9, o.y - 9, o.x + 9, o.y + 9); }
+          }
+        }
+      }
     }
     for (const q of D.P) {
       const r = q.k === 1 ? 3.5 : q.k === 2 ? (q.s ? Math.max(14, q.s / 4 * CU) : 24) : q.k === 3 || q.k === 4 ? 1.6 : q.k === 10 ? 1.8 : q.k === 11 ? 2.6 : q.k === 14 ? 1.2 : 0; if (!r) continue;
@@ -18248,6 +18273,13 @@ vec3 cwarp( vec3 p ) {
           }
           g.restore();
         }
+      }
+      if (T.lot && T.lot.length && R >= 512) {                  // разметка мест на стоянках: белые линии между местами
+        g.strokeStyle = 'rgba(236,234,226,.85)'; g.lineWidth = Math.max(.6, .14 * CU * s); g.lineCap = 'butt'; g.beginPath();
+        const hw = 1.35 * CU, hd = 2.7 * CU;
+        for (let k = 0; k < T.lot.length; k += 4) { const x = T.lot[k], y = T.lot[k + 1], ux = T.lot[k + 2], uy = T.lot[k + 3], vx = -uy, vy = ux;
+          for (const e of [-1, 1]) { g.moveTo((x + ux * e * hw - vx * hd) * s, (y + uy * e * hw - vy * hd) * s); g.lineTo((x + ux * e * hw + vx * hd) * s, (y + uy * e * hw + vy * hd) * s); } }
+        g.stroke();
       }
       { const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);       // бассейны во дворах и парках (OSM): бетонный бортик и голубая вода
         if (E) for (const q of E.a) { const p = q[1].map((v, i) => v - (i & 1 ? T.j * CTS : T.i * CTS));
