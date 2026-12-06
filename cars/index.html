@@ -1597,6 +1597,24 @@
           d -= L;
         }
       });
+      T.grv = [];                                                // кладбища (OSM): ряды надгробий 1,8 × 3 м; не на дорожках и не в зданиях (места — по правилу)
+      for (const a of D.A) {
+        if (a.k !== 12 || T.grv.length > 4 * 5000) continue;
+        const r0 = a.R[0], n0 = r0.length / 2; if (n0 < 3) continue;
+        let bL = 0, ux = 1, uy = 0; for (let k = 0; k < n0; k++) { const k2 = (k + 1) % n0, dx = r0[k2 * 2] - r0[k * 2], dy = r0[k2 * 2 + 1] - r0[k * 2 + 1], L = Math.hypot(dx, dy); if (L > bL) { bL = L; ux = dx / L; uy = dy / L; } }
+        const vx = -uy, vy = ux; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+        for (let k = 0; k < n0; k++) { const u = r0[k * 2] * ux + r0[k * 2 + 1] * uy, v = r0[k * 2] * vx + r0[k * 2 + 1] * vy; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+        const su = 1.9 * CU, sv = 3.2 * CU, bu = 22 * CU, bv = 26 * CU;   // кварталы участков 22 × 26 м, между ними проходы 3 м
+        for (let v = v0 + 2 * CU; v < v1; v += sv) { if (((v - v0) % (bv + 3 * CU)) > bv) continue;
+          for (let u = u0 + 2 * CU; u < u1; u += su) { if (((u - u0) % (bu + 3 * CU)) > bu) continue;
+            const x = ux * u + vx * v + (rnd() - .5) * .5 * CU, y = uy * u + vy * v + (rnd() - .5) * .5 * CU; if (x < 0 || y < 0 || x >= CTS || y >= CTS) continue;
+            if (rnd() < .22 || !chwPip(r0, x, y)) continue; let hole = false; for (let q = 1; q < a.R.length; q++) if (chwPip(a.R[q], x, y)) hole = true; if (hole) continue;
+            if (nearRoad(x, y, -1, 1.2 * CU) || inBld(x, y)) continue;
+            const t = rnd(); T.grv.push(x, y, Math.atan2(vy, vx) + (rnd() - .5) * .1, t < .06 ? 1 : t < .25 ? 2 : 0);
+            if (t < .06) { const o = { t: 'c', x: x + ox, y: y + oy, r: .5 * CU, top: 3 * CU, bot: 0 }; put(o, o.x - o.r, o.y - o.r, o.x + o.r, o.y + o.r); }
+          }
+        }
+      }
       T.lot = [];                                                // открытые стоянки из OSM: места 2,7 × 5,4 м рядами вдоль длинной стороны, проезд 7 м; машины — на половине мест
       for (const a of D.A) {
         if (a.k !== 5 || T.lot.length > 4 * 2500) continue;
@@ -19164,6 +19182,14 @@ vec3 cwarp( vec3 p ) {
           const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .5 })); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         }
       }
+      if (T.grv && T.grv.length) {                            // надгробия: плита, обелиск (редко), низкий камень — тремя инстансами, гранит разных оттенков
+        if (!STF.grv) { const M = m => m * CU; STF.grv = [new THREE.BoxGeometry(M(.75), M(.95), M(.22)).translate(0, M(.47), 0), mergeGeos([[new THREE.BoxGeometry(M(.7), M(.5), M(.7)), new THREE.Matrix4().makeTranslation(0, M(.25), 0)], [new THREE.CylinderGeometry(M(.12), M(.25), M(2.4), 4).rotateY(Math.PI / 4), new THREE.Matrix4().makeTranslation(0, M(1.7), 0)]]), new THREE.BoxGeometry(M(.8), M(.35), M(.35)).translate(0, M(.17), 0)];
+          STF.grvM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .7 }); STF.grvC = ['#b8b6ae', '#9a9c9d', '#cfcac0', '#8a807a', '#c2b8a8', '#dedad0'].map(c => new THREE.Color(c)); }
+        for (let ty = 0; ty < 3; ty++) { const L = []; for (let k = 0; k < T.grv.length; k += 4) if (T.grv[k + 3] === ty) L.push(k); if (!L.length) continue;
+          const im = new THREE.InstancedMesh(STF.grv[ty], STF.grvM, L.length);
+          L.forEach((k, i) => { m4.compose(v.set(T.grv[k], 0, T.grv[k + 1]), q.setFromAxisAngle(Y_AX, -T.grv[k + 2] + Math.PI / 2), one); im.setMatrixAt(i, m4); im.setColorAt(i, STF.grvC[(k * 7 + (T.grv[k] | 0)) % 6]); });
+          im.castShadow = ty === 1; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); }
+      }
       if (T.jb && T.jb.length) {                              // отбойники шоссе: кусок 1 ед. растянут на длину участка
         const n = T.jb.length / 5, im = new THREE.InstancedMesh(STF.jersey, STF.mJersey, n), sc = new THREE.Vector3(1, 1, 1);
         for (let k = 0; k < n; k++) { const j = k * 5; m4.compose(v.set(T.jb[j], 0, T.jb[j + 1]), q.setFromAxisAngle(Y_AX, -Math.atan2(T.jb[j + 3], T.jb[j + 2])), sc.set(T.jb[j + 4] + 1.5, 1, 1)); im.setMatrixAt(k, m4); }
@@ -19411,7 +19437,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
       im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
     }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
