@@ -1223,7 +1223,8 @@
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
   const CWX = CHW ? CHW.nx * CTS : 0, CWY = CHW ? CHW.ny * CTS : 0;   // размер всего мира Чикаго
   const CHLMH = [[41.897172, -87.624446, 0], [41.888205, -87.628474, 24], [41.887956, -87.629138, 24], [41.878885, -87.635876, 4], [41.878881, -87.636198, 4], [41.898818, -87.623287, 4], [41.898821, -87.622911, 4], [41.889502, -87.624822, 10], [41.890383, -87.623697, 0], [41.877638, -87.63227, 19]];
-  const CHWHITE = [[41.88965, -87.62483, 60]];   // Wrigley Building — белая глазурованная терракота   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
+  const CHWHITE = [[41.88965, -87.62483, 60]];   // Wrigley Building — белая глазурованная терракота
+  const CHGOLD = [[41.886609, -87.62501, 8]];     // Carbide & Carbon Building — тёмно-зелёная терракота, золотая верхушка   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
   const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU, (CHW.lat0 - lat) * CHW.ky * CU];   // широта/долгота → x, y игры
   const CHT = new Map();                                       // загруженные тайлы: ключ j * nx + i
   const chwKind = (i, j) => (i < 0 || j < 0 || i >= CHW.nx || j >= CHW.ny) ? 0 : +CHW.k[j * CHW.nx + i];   // 0 — за городом, 1 — есть данные, 2 — озеро
@@ -1364,6 +1365,7 @@
       b.o = o; put(o, x0, y0, x1, y1);
       for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (r ? Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && x1 - x0 < 2 * r * CU : hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }
       for (const [la, lo, r] of CHWHITE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && b.h > 30 * CU && !b.lmh) b.wht = 1; }
+      for (const [la, lo, r] of CHGOLD) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && b.h > 60 * CU) b.wht = 2; }
     }
     for (const pl of CHW.power || []) {                        // опоры ЛЭП — препятствия
       const p = pl[1];
@@ -19198,7 +19200,14 @@ vec3 cwarp( vec3 p ) {
       for (const b of T.d.B) if (b.wht) {   // белая терракота (Wrigley Building): контур из OSM, свой фасад с окнами; ночью здание подсвечено прожекторами
         const P = b.p, sh = new THREE.Shape(); for (let k = 0; k < P.length; k += 2) k ? sh.lineTo(P[k], -P[k + 1]) : sh.moveTo(P[k], -P[k + 1]);
         const g = new THREE.ExtrudeGeometry(sh, { depth: b.h - b.mh, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, b.mh, 0);
-        const m = new THREE.Mesh(g, WHTM); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m); }
+        const m = new THREE.Mesh(g, b.wht === 2 ? GRNM : WHTM); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m);
+        if (b.wht === 2) {   // золотая верхушка: контур, сжатый к центру, три уступа и шпиль (+27 м)
+          let cx = 0, cy = 0; const n = P.length / 2; for (let k = 0; k < P.length; k += 2) { cx += P[k] / n; cy += P[k + 1] / n; }
+          const L = []; let y = b.h;
+          for (const [f, hh] of [[.62, 6 * CU], [.42, 6 * CU], [.25, 5 * CU]]) { const s2 = new THREE.Shape(); for (let k = 0; k < P.length; k += 2) { const X = cx + (P[k] - cx) * f, Y = cy + (P[k + 1] - cy) * f; k ? s2.lineTo(X, -Y) : s2.moveTo(X, -Y); }
+            L.push([new THREE.ExtrudeGeometry(s2, { depth: hh, bevelEnabled: false }).rotateX(-Math.PI / 2), new THREE.Matrix4().setPosition(0, y, 0)]); y += hh; }
+          L.push([new THREE.ConeGeometry(1.2 * CU, 10 * CU, 8), new THREE.Matrix4().setPosition(cx, y + 5 * CU, cy)]);
+          const gm = new THREE.Mesh(mergeGeos(L), GOLDM); gm.position.set(T.i * CTS, 0, T.j * CTS); gm.castShadow = true; scene.add(gm); T.tm.push(gm); } }
       { const ms = T.d.B.filter(b => b.mst); if (ms.length) {   // шпили и антенны на небоскрёбах: сужающаяся мачта с площадками
         const L = [], ox = T.i * CTS, oy = T.j * CTS;
         for (const b of ms) { const o = b.o, x = (o.x0 + o.x1) / 2 - ox, y = (o.y0 + o.y1) / 2 - oy, r = Math.max(.6 * CU, Math.min(2.2 * CU, (o.x1 - o.x0 + o.y1 - o.y0) / 4)), H = b.h - b.mb;
@@ -19381,6 +19390,15 @@ vec3 cwarp( vec3 p ) {
       const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / (3 * CU), 1 / (3.8 * CU)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
       const wall = new THREE.MeshStandardMaterial({ map: t, roughness: .6, emissive: '#fff4e0', emissiveIntensity: 0 }); wall.userData.glow = .32; nightFacades.push(wall);
       return [new THREE.MeshStandardMaterial({ color: '#b9b6ad', roughness: .9 }), wall]; })();
+    const GRNM = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), ec = document.createElement('canvas'); ec.width = ec.height = 128; const eg = ec.getContext('2d');
+      g.fillStyle = '#1f3a2e'; g.fillRect(0, 0, 128, 128); eg.fillStyle = '#000'; eg.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const x = i * 32, y = j * 32; g.fillStyle = '#2c4d3d'; g.fillRect(x, y, 4, 32); g.fillRect(x + 28, y, 4, 32);
+        g.fillStyle = '#0f1a16'; g.fillRect(x + 10, y + 7, 12, 18); g.fillStyle = '#b8954a'; g.fillRect(x + 10, y + 26, 12, 2); if (Math.random() < .4) { eg.fillStyle = Math.random() < .5 ? '#ffd9a0' : '#fff0d0'; eg.fillRect(x + 10, y + 7, 12, 18); } }
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / (4 * 2.6 * CU), 1 / (4 * 3.6 * CU)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      const et = new THREE.CanvasTexture(ec); et.wrapS = et.wrapT = THREE.RepeatWrapping; et.repeat.copy(t.repeat); et.colorSpace = THREE.SRGBColorSpace;
+      const wall = new THREE.MeshStandardMaterial({ map: t, roughness: .5, metalness: .2, emissive: '#ffffff', emissiveMap: et, emissiveIntensity: 0 }); wall.userData.glow = .35; nightFacades.push(wall);
+      return [new THREE.MeshStandardMaterial({ color: '#1f3a2e', roughness: .8 }), wall]; })();
+    const GOLDM = new THREE.MeshStandardMaterial({ color: '#d4a63a', metalness: .85, roughness: .25, envMap: scene.userData.env, emissive: '#5a4210', emissiveIntensity: .5 });
     const M_ST = m => m * CU;
     const STADL = new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: .5, metalness: .3, emissive: '#fff6dc', emissiveIntensity: 0 }); STADL.userData.glow = .9; nightFacades.push(STADL);   // мачты прожекторов: ночью светятся
     const BOWLF = new Map();
@@ -19868,8 +19886,8 @@ vec3 cwarp( vec3 p ) {
         }
       }
       {   // Wrigley Building: часовая башня (часы на 4 сторонах, ярусы, купол со шпилем) и Tribune Tower: известняковый ствол, восьмигранная готическая корона с контрфорсами и пинаклями
-        const tc = ST('#f4f1e8', { roughness: .7, emissive: '#3a3832' }), cf = ST('#f8f6ee', { roughness: .5 }), ch = ST('#1d1f22'), lime = ST('#d9d2bf', { roughness: .9, emissive: '#2c2a24' }), lmD = ST('#bfb59c', { roughness: .9, emissive: '#221f18' }), win = ST('#3a3d40', { roughness: .4 });
-        DAYEM.push(tc, lime, lmD);
+        const tc = ST('#f4f1e8', { roughness: .7, emissive: '#fff4e0', emissiveIntensity: 0 }), cf = ST('#f8f6ee', { roughness: .5 }), ch = ST('#1d1f22'), lime = ST('#d9d2bf', { roughness: .9, emissive: '#2c2a24' }), lmD = ST('#bfb59c', { roughness: .9, emissive: '#221f18' }), win = ST('#3a3d40', { roughness: .4 });
+        DAYEM.push(lime, lmD); tc.userData.glow = .32; nightFacades.push(tc);   // башня Wrigley ночью подсвечена, как и корпуса
         { const G = at(41.889502, -87.624822, 0);
           put(G, new THREE.BoxGeometry(M_(17), M_(98), M_(17)), tc, 0, 49, 0); put(G, new THREE.BoxGeometry(M_(18), M_(1.2), M_(18)), tc, 0, 98.4, 0);
           for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) { const s = Math.sin(r), c = Math.cos(r); put(G, new THREE.CylinderGeometry(M_(3.6), M_(3.6), M_(.3), 24), cf, s * 8.6, 90, c * 8.6, Math.PI / 2, r, 0);
