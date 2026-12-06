@@ -1452,7 +1452,7 @@
       for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
       if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
     T.crn = [];
-    T.ex = []; T.exs = []; T.spd = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
+    T.ex = []; T.exs = []; T.spd = []; T.shl = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
       const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
       const nearRd = (x, y, R) => { let b = null; for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) {
@@ -1499,6 +1499,13 @@
           const rx = -uy, ry = ux, fx = x - (-r.uy * r.sd) * r.d, fy = y - (r.ux * r.sd) * r.d, off = r.w / 2 + (q[5] ? 3 : 1.2) * CU, px = fx + rx * off, py = fy + ry * off;
           if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; const r2 = nearRd(px, py, 8 * CU); if (r2 && r2.d < r2.w / 2 + .5 * CU) continue;
           (T.spd ||= []).push({ x: px, y: py, ux, uy, v: q[4] }); continue;
+        }
+        if (k === 14) {                                          // щиты номеров трасс (OSM ref): Interstate, US, IL — справа от скоростной дороги
+          const a = q[3] / 1000, ux = Math.cos(a), uy = Math.sin(a), r = nearRd(x, y, 25 * CU); if (!r || (r.fl & 1)) continue;
+          const fx = x - (-r.uy * r.sd) * r.d, fy = y - (r.ux * r.sd) * r.d; let ok = null;
+          for (const off of [3.5, 6, 9]) { const px = fx - uy * (r.w / 2 + off * CU), py = fy + ux * (r.w / 2 + off * CU), r2 = nearRd(px, py, 10 * CU); if (!r2 || r2.d > r2.w / 2 + 1.5 * CU) { ok = [px, py]; break; } }
+          if (!ok || ok[0] < 0 || ok[1] < 0 || ok[0] >= CTS || ok[1] >= CTS) continue;
+          (T.shl ||= []).push({ x: ok[0], y: ok[1], ux, uy, t: q[5].split(';') }); continue;
         }
         if (k === 7 || k === 8) {                               // остановка автобуса (OSM): у бордюра ближайшей улицы, лицом к дороге; 7 — с павильоном, 8 — столбик со знаком
           const r = nearRd(x, y, 30 * CU); if (!r) continue;
@@ -20210,6 +20217,27 @@ vec3 cwarp( vec3 p ) {
           posts.push([new THREE.BoxGeometry(.06 * CU, H1 - .05 * CU, .06 * CU), new THREE.Matrix4().makeTranslation(e.x + e.ux * .05 * CU, (H1 - .05 * CU) / 2, e.y + e.uy * .05 * CU)]); }
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
         const m = new THREE.Mesh(geo, STF.spdM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
+        const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
+      }
+      if (T.shl && T.shl.length) {                            // щиты трасс: Interstate — синий с красной шапкой, US — белый щит, IL — белый прямоугольник
+        const SW = 128, n = T.shl.length, cv = document.createElement('canvas'); cv.width = SW * 4; cv.height = SW * n; const g = cv.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#8d9196'; g.fillRect(SW * 3, 0, SW, SW * n);   // 4-й столбец — изнанка
+        T.shl.forEach((e, r) => e.t.forEach((ref, c) => { const [ty, num] = ref.split(' '), x0 = c * SW, y0 = r * SW, fs = num.length > 2 ? 46 : 58;
+          if (ty === 'I') { const P = () => { g.beginPath(); g.moveTo(x0 + 10, y0 + 14); g.quadraticCurveTo(x0 + 37, y0 + 4, x0 + 64, y0 + 14); g.quadraticCurveTo(x0 + 91, y0 + 4, x0 + 118, y0 + 14); g.quadraticCurveTo(x0 + 124, y0 + 80, x0 + 64, y0 + 122); g.quadraticCurveTo(x0 + 4, y0 + 80, x0 + 10, y0 + 14); g.closePath(); };
+            P(); g.fillStyle = '#fff'; g.fill(); g.save(); P(); g.clip(); g.fillStyle = '#003f87'; g.fillRect(x0, y0 + 40, SW, 90); g.fillStyle = '#c8102e'; g.fillRect(x0, y0, SW, 36); g.restore();
+            g.fillStyle = '#fff'; g.font = 'bold 15px Arial, sans-serif'; g.fillText('INTERSTATE', x0 + 64, y0 + 25); g.font = `bold ${fs}px Arial, sans-serif`; g.fillText(num, x0 + 64, y0 + 76); }
+          else if (ty === 'US') { g.fillStyle = '#111'; g.fillRect(x0 + 4, y0 + 4, 120, 120); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x0 + 18, y0 + 12); g.lineTo(x0 + 110, y0 + 12); g.quadraticCurveTo(x0 + 104, y0 + 30, x0 + 114, y0 + 48); g.quadraticCurveTo(x0 + 116, y0 + 96, x0 + 64, y0 + 118); g.quadraticCurveTo(x0 + 12, y0 + 96, x0 + 14, y0 + 48); g.quadraticCurveTo(x0 + 24, y0 + 30, x0 + 18, y0 + 12); g.fill();
+            g.fillStyle = '#111'; g.font = `bold ${fs}px Arial, sans-serif`; g.fillText(num, x0 + 64, y0 + 64); }
+          else { g.fillStyle = '#111'; g.fillRect(x0 + 4, y0 + 4, 120, 120); g.fillStyle = '#fff'; g.fillRect(x0 + 10, y0 + 10, 108, 108); g.fillStyle = '#111'; g.font = `bold ${fs}px Arial, sans-serif`; g.fillText(num, x0 + 64, y0 + 66); } }));
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+        const pos = [], uv = [], idx = [], posts = [], S = .92 * CU, H0 = 2.1 * CU;
+        T.shl.forEach((e, r) => { const m = e.t.length, rx = -e.uy, ry = e.ux, v0 = 1 - (r + 1) / n, v1 = 1 - r / n;   // лицом к едущим (смотрят вдоль u), стоят в ряд поперёк дороги
+          for (let c = 0; c < m; c++) { const cx = e.x + rx * (c - (m - 1) / 2) * S * 1.05, cy = e.y + ry * (c - (m - 1) / 2) * S * 1.05;
+            for (const f of [1, -1]) { const b = pos.length / 3, u0 = f > 0 ? c / 4 : .76, u1 = f > 0 ? (c + 1) / 4 : .99;
+              for (const [s2, h, u, v] of [[-1, H0, u0, v0], [1, H0, u1, v0], [1, H0 + S, u1, v1], [-1, H0 + S, u0, v1]]) pos.push(cx + rx * s2 * f * S / 2 - e.ux * f * .02 * CU, h, cy + ry * s2 * f * S / 2 - e.uy * f * .02 * CU), uv.push(u, v);
+              idx.push(b, b + 1, b + 2, b, b + 2, b + 3); } }
+          for (const sd of m > 1 ? [-1, 1] : [0]) posts.push([new THREE.BoxGeometry(.08 * CU, H0 + S, .08 * CU), new THREE.Matrix4().makeTranslation(e.x + rx * sd * S * .5 + e.ux * .06 * CU, (H0 + S) / 2, e.y + ry * sd * S * .5 + e.uy * .06 * CU)]); });
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .45, alphaTest: .5 })); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
       if (T.ows && T.ows.length) {                            // таблички ONE WAY: с обеих сторон стрелка смотрит по направлению движения
