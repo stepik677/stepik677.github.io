@@ -7165,6 +7165,9 @@ vec3 cwarp( vec3 p ) {
   function trLane(R) { return R.ow ? (R.w > 70 ? R.w * .2 : 0) : Math.min(R.w * .25, 30); }
   function trHide(tc) { tc.R = null; tc.x = tc.y = -1e6; tc.v = 0; }
   let trPool = [], trPoolT = 0;
+  function dayLoad(h) {                                       // загрузка улиц по часам (как в городских подсчётах трафика): ночью — в разы меньше, пик утром и вечером
+    const P = [.18, .12, .1, .1, .14, .3, .6, .9, 1, .85, .8, .82, .85, .85, .88, .95, 1, 1, .85, .7, .6, .5, .4, .28];
+    const i = Math.floor(((h % 24) + 24) % 24), f = h - Math.floor(h); return P[i] + (P[(i + 1) % 24] - P[i]) * f; }
   function trPlace(tc) {                                      // новая машина на случайной улице рядом с игроком (но не на глазах)
     if (performance.now() - trPoolT > 1000) { trPoolT = performance.now(); trPool = []; for (const T of CHT.values()) if (T.rd && T.bm && T.rd.R.length) trPool.push(T); }
     if (!trPool.length) return false;
@@ -7208,7 +7211,9 @@ vec3 cwarp( vec3 p ) {
     return null;
   }
   function trDrive(tc, dt) {
-    if (!tc.R) { if (Math.random() < .2) trPlace(tc); return; }
+    const idle = !tc.bus && traffic.indexOf(tc) >= traffic.length * dayLoad(NIGHT.hour);   // ночью часть машин «стоит в гараже»
+    if (!tc.R) { if (!idle && Math.random() < .2) trPlace(tc); return; }
+    if (idle && Math.hypot(tc.x - car.x, tc.y - car.y) > 2400) { trHide(tc); return; }
     if (Math.hypot(tc.x - car.x, tc.y - car.y) > 5600 || !chwTileAt(tc.x, tc.y)) { trHide(tc); return; }
     let [ax, ay, bx, by] = trSeg(tc), L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L;
     let off = trLane(tc.R), pr = (tc.x - ax) * ux + (tc.y - ay) * uy;
@@ -7406,7 +7411,7 @@ vec3 cwarp( vec3 p ) {
       if (!trPool.length) return;
       const T = trPool[Math.floor(Math.random() * trPool.length)];
       if (T.pden === undefined) T.pden = Math.min(1, .2 + ((CHW.poi && CHW.poi[T.i + '_' + T.j]) || []).length / 60 + T.d.B.filter(b => b.h > 30 * CU).length / 25);   // людно там, где магазины и высотки (даунтаун, торговые улицы), на жилых улицах — редко
-      if (Math.random() > T.pden) continue;
+      if (Math.random() > T.pden * Math.min(1, dayLoad(NIGHT.hour) * 1.1) ** 2) continue;   // и ночью людей меньше
       const W = chwWalkLines(T); if (!W.length) continue;
       const pts = W[Math.floor(Math.random() * W.length)], q = pts[Math.floor(Math.random() * pts.length)], d = Math.hypot(q[0] - car.x, q[1] - car.y);
       if (d < 300 || d > 2000) continue;
