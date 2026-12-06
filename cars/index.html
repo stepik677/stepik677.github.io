@@ -1224,7 +1224,7 @@
   const CWX = CHW ? CHW.nx * CTS : 0, CWY = CHW ? CHW.ny * CTS : 0;   // размер всего мира Чикаго
   const CHLMH = [[41.897172, -87.624446, 0], [41.888205, -87.628474, 24], [41.887956, -87.629138, 24], [41.878885, -87.635876, 4], [41.878881, -87.636198, 4], [41.898818, -87.623287, 4], [41.898821, -87.622911, 4], [41.889502, -87.624822, 10], [41.890383, -87.623697, 0], [41.877638, -87.63227, 19], [41.862255, -87.6179, 12], [41.86238, -87.61556, 12]];
   const CHWHITE = [[41.88965, -87.62483, 60]];   // Wrigley Building — белая глазурованная терракота
-  const CHMARBLE = [[41.866226, -87.616668, 30], [41.867552, -87.61386, 25], [41.867618, -87.613086, 8], [41.867128, -87.613396, 8], [41.790816, -87.582721, 30]];   // Field Museum, Shedd Aquarium, Museum of Science and Industry — белый мрамор/светлый камень
+  const CHMARBLE = [[41.866226, -87.616668, 30], [41.867552, -87.61386, 25], [41.867618, -87.613086, 8], [41.867128, -87.613396, 8], [41.790816, -87.582721, 30], [41.879567, -87.623665, 15], [41.879749, -87.623679, 6], [41.879389, -87.623669, 6]];   // Field Museum, Shedd Aquarium, Museum of Science and Industry, Art Institute — белый мрамор/светлый известняк, без витрин
   const CHGOLD = [[41.886609, -87.62501, 8]];     // Carbide & Carbon Building — тёмно-зелёная терракота, золотая верхушка   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
   const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU, (CHW.lat0 - lat) * CHW.ky * CU];   // широта/долгота → x, y игры
   const CHT = new Map();                                       // загруженные тайлы: ключ j * nx + i
@@ -1366,7 +1366,7 @@
       b.o = o; put(o, x0, y0, x1, y1);
       for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (r ? Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && x1 - x0 < 2 * r * CU : hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }
       for (const [la, lo, r] of CHWHITE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && b.h > 30 * CU && !b.lmh) b.wht = 1; }
-      for (const [la, lo, r] of CHMARBLE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU) b.c = [228, 224, 212]; }
+      for (const [la, lo, r] of CHMARBLE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU) { b.c = [228, 224, 212]; b.k = 7; } }
       for (const [la, lo, r] of CHGOLD) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && b.h > 60 * CU) b.wht = 2; }
     }
     for (const pl of CHW.power || []) {                        // опоры ЛЭП — препятствия
@@ -20171,6 +20171,20 @@ vec3 cwarp( vec3 p ) {
           for (let k = -7.5; k <= 7.5; k += 1) for (const sd of [-1, 1]) for (const pr of [-.9, .9]) put(G, new THREE.CylinderGeometry(M_(.62), M_(.75), M_(9.6), 10), stone, sd * 3.6, 22.6, k * 6.8 + pr);
           put(G, new THREE.BoxGeometry(M_(10.4), M_(2.6), M_(106)), stone, 0, 28.7, 0); put(G, new THREE.BoxGeometry(M_(10.8), M_(.5), M_(106.4)), dk, 0, 30.1, 0);   // антаблемент и карниз
           const c = G.position; CHLM.push({ t: 'c', x: c.x, y: c.z, r: M_(5), top: M_(30), bot: 0 }); for (const e of [-1, 1]) for (const f of [.25, .5]) CHLM.push({ t: 'c', x: c.x + Math.sin(G.rotation.y) * M_(52) * e * f * 2, y: c.z + Math.cos(G.rotation.y) * M_(52) * e * f * 2, r: M_(5), top: M_(30), bot: 0 });
+        }
+      }
+      {   // бронзовые львы Art Institute (1894) по сторонам лестницы на Michigan Avenue, мордами на запад; южный «стоит с вызовом», северный «на охоте» (места — OSM)
+        const br = ST('#7d8a68', { metalness: .3, roughness: .55 }), gran = ST('#aaa69d', { roughness: .8 });
+        for (const [la, lo, hunt] of [[41.879395, -87.624144, 0], [41.879727, -87.624151, 1]]) {
+          const G = at(la, lo, -Math.PI / 2), y0 = 1.8, dy = hunt ? -.25 : 0;
+          put(G, new THREE.BoxGeometry(M_(1.7), M_(y0), M_(4)), gran, 0, y0 / 2, 0); put(G, new THREE.BoxGeometry(M_(1.9), M_(.2), M_(4.2)), gran, 0, y0 + .1, 0);
+          put(G, new THREE.CapsuleGeometry(M_(.5), M_(1.5), 4, 10), br, 0, y0 + 1.35 + dy / 2, -.15, Math.PI / 2 + (hunt ? .08 : -.06), 0, 0);   // туловище
+          put(G, new THREE.SphereGeometry(M_(.72), 12, 10), br, 0, y0 + 1.7 + dy, .85);                                                     // грива
+          put(G, new THREE.BoxGeometry(M_(.62), M_(.62), M_(.7)), br, 0, y0 + 1.95 + dy, 1.3); put(G, new THREE.BoxGeometry(M_(.42), M_(.36), M_(.4)), br, 0, y0 + 1.8 + dy, 1.75);   // голова и морда
+          for (const sx of [-1, 1]) { put(G, new THREE.ConeGeometry(M_(.12), M_(.22), 6), br, sx * .24, y0 + 2.32 + dy, 1.2);                              // уши
+            for (const [z, dz] of [[.8, hunt ? .25 * sx : 0], [-.95, 0]]) put(G, new THREE.CylinderGeometry(M_(.15), M_(.18), M_(1.05), 8), br, sx * .3, y0 + .52, z + dz); }   // лапы
+          put(G, new THREE.CylinderGeometry(M_(.06), M_(.08), M_(1.2), 6), br, 0, y0 + 1.05, -1.45, -.5, 0, 0); put(G, new THREE.SphereGeometry(M_(.12), 6, 6), br, 0, y0 + .55, -1.75);   // хвост с кисточкой
+          CHLM.push({ t: 'c', x: G.position.x, y: G.position.z, r: M_(1.6), top: M_(y0 + 2.3), bot: 0 });
         }
       }
       {   // маяк Chicago Harbor (1893) на волноломе и водозаборные «крибы» в озере: круглые башни с фонарём; ночью фонари горят
