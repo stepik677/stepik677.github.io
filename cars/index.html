@@ -19085,17 +19085,31 @@ vec3 cwarp( vec3 p ) {
       for (let k = o.nc * o.cs; k > 0; k -= 8) o.buf.push(x - (bx - ax) / L * k, y - (by - ay) / L * k, o.z);   // вагоны позади — по прямой
       o.G.visible = true; return true;
     }
-    for (let k = 0; k < 6; k++) {                               // 4 поезда «L» (6 вагонов) и 2 состава Metra (тепловоз и 5 двухэтажных вагонов)
-      const mt = k >= 4 ? 1 : 0, nc = 6, G = new THREE.Group(); G.visible = false; G.userData.keep = 1; scene.add(G); const cars = [];
-      for (let c = 0; c < nc; c++) { const m = mt ? new THREE.Mesh(c ? MT.geo : MT.lgeo, c ? MT.mats : MT.lmats) : new THREE.Mesh(LT.geo, LT.mats); m.castShadow = true; const b = new THREE.Mesh(LT.bogie, LT.bm); if (mt) b.scale.set(1.8, 1, 1.1); m.add(b); G.add(m); cars.push(m); }
-      TRAINS.push({ G, cars, R: null, m: mt, nc, cs: mt ? 210 : 121, cl: mt ? 205 : 117 });
+    const TI = (() => {                                         // все вагоны — инстансами: по одному вызову отрисовки на деталь, а не на каждый вагон
+      const split = (geo, mats) => { const by = new Map(); for (const g of geo.groups) { const m = mats[g.materialIndex]; if (!by.has(m)) by.set(m, []); by.get(m).push(g); }
+        const out = []; for (const [m, gs] of by) { const idx = []; for (const g of gs) for (let k = g.start; k < g.start + g.count; k++) idx.push(geo.index.getX(k)); const q = geo.clone(); q.setIndex(idx); q.clearGroups(); out.push([q, m]); } return out; };
+      const mk = (geo, mats, n) => split(geo, mats).map(([g, m]) => { const im = new THREE.InstancedMesh(g, m, n); im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.userData.keep = 1; for (let k = 0; k < n; k++) im.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0)); scene.add(im); return im; });
+      return { L: mk(LT.geo, LT.mats, 24), M: mk(MT.geo, MT.mats, 10), ML: mk(MT.lgeo, MT.lmats, 2), B: mk(LT.bogie, [LT.bm], 36) };
+    })();
+    { let nL = 0, nM = 0, nML = 0, nB = 0;
+      for (let k = 0; k < 6; k++) {                             // 4 поезда «L» (6 вагонов) и 2 состава Metra (тепловоз и 5 двухэтажных вагонов)
+        const mt = k >= 4 ? 1 : 0, nc = 6, cars = [];
+        for (let c = 0; c < nc; c++) cars.push(mt ? (c ? { p: TI.M, i: nM++ } : { p: TI.ML, i: nML++ }) : { p: TI.L, i: nL++ }), cars[c].b = nB++;
+        TRAINS.push({ G: { visible: false }, cars, R: null, m: mt, nc, cs: mt ? 210 : 121, cl: mt ? 205 : 117 });
+      } }
+    const tM4 = new THREE.Matrix4(), tQ4 = new THREE.Quaternion(), tV4 = new THREE.Vector3(), tS4 = new THREE.Vector3(), Z4 = new THREE.Matrix4().makeScale(0, 0, 0), BS = new THREE.Matrix4().makeScale(1.8, 1, 1.1), tB4 = new THREE.Matrix4();
+    function carPut(o, c, x, y, z, yaw) {                       // поставить вагон (или спрятать, если x === null)
+      const s = o.cars[c];
+      if (x === null) tM4.copy(Z4); else tM4.compose(tV4.set(x, y, z), tQ4.setFromAxisAngle(Y_AX, yaw), tS4.set(1, 1, 1));
+      for (const im of s.p) im.setMatrixAt(s.i, tM4);
+      tB4.copy(tM4); if (o.m && x !== null) tB4.multiply(BS); for (const im of TI.B) im.setMatrixAt(s.b, tB4);
     }
     let trT = 0;
     function trainTick(t) {
       const dt = Math.min(.05, trT ? (t - trT) / 1000 : 0); trT = t;
       for (const o of TRAINS) {
         if (!o.R) { for (let k = 0; k < 3 && !trainSpawn(o); k++); continue; }
-        if (Math.hypot(o.x - car.x, o.y - car.y) > 5200 || !chwTileAt(o.x, o.y)) { o.R = null; o.G.visible = false; continue; }
+        if (Math.hypot(o.x - car.x, o.y - car.y) > 5200 || !chwTileAt(o.x, o.y)) { o.R = null; o.G.visible = false; for (let c = 0; c < o.nc; c++) carPut(o, c, null); continue; }
         {   // остановка у платформы: голова поезда встаёт у дальнего края, стоим ~14 с, потом разгон
           const [ax, ay, bx, by] = rSeg(o), L = Math.hypot(bx - ax, by - ay) || 1, hx = (bx - ax) / L, hy = (by - ay) / L, T = chwTileAt(o.x, o.y);
           let vt = o.m ? 200 : 150;
@@ -19127,8 +19141,8 @@ vec3 cwarp( vec3 p ) {
           return [px, py, pz];
         };
         for (let c = 0; c < o.nc; c++) {
-          const cl = o.m && !c ? 160 : o.cl, s0 = o.m && c ? 165 + (c - 1) * o.cs : c * o.cs, f = at(s0), r = at(s0 + cl), m = o.cars[c];
-          m.position.set((f[0] + r[0]) / 2, (f[2] + r[2]) / 2, (f[1] + r[1]) / 2); m.rotation.set(0, -Math.atan2(f[1] - r[1], f[0] - r[0]), 0);
+          const cl = o.m && !c ? 160 : o.cl, s0 = o.m && c ? 165 + (c - 1) * o.cs : c * o.cs, f = at(s0), r = at(s0 + cl);
+          carPut(o, c, (f[0] + r[0]) / 2, (f[2] + r[2]) / 2, (f[1] + r[1]) / 2, -Math.atan2(f[1] - r[1], f[0] - r[0]));
           if (o.z < 20 && car.z < 30 && !isFly()) {               // поезд на земле: машину и человечка отталкивает вбок
             const ux = f[0] - r[0], uy = f[1] - r[1], L = Math.hypot(ux, uy) || 1, cx = (f[0] + r[0]) / 2, cy = (f[1] + r[1]) / 2, dx = car.x - cx, dy = car.y - cy;
             const al = (dx * ux + dy * uy) / L, la = (dx * -uy + dy * ux) / L, hw = 13 + (car.onFoot ? 8 : 16);
@@ -19141,8 +19155,13 @@ vec3 cwarp( vec3 p ) {
         }
       }
     }
-    lmTicks.push(trainTick); window.__chwTrains = TRAINS;
+    lmTicks.push(t => { trainTick(t); for (const k in TI) for (const im of TI[k]) im.instanceMatrix.needsUpdate = true; }); window.__chwTrains = TRAINS;
     // ---------- лодки на озере: прогулочные теплоходы и яхты ----------
+    function mergeByMat(root) {                                // склеить детали модели: по одной сетке на материал (меньше вызовов отрисовки)
+      root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), by = new Map();
+      root.traverse(o => { if (!o.isMesh || o.isSkinnedMesh || Array.isArray(o.material) || !o.visible) return; let a = by.get(o.material); if (!a) by.set(o.material, a = []); a.push([o.geometry, inv.clone().multiply(o.matrixWorld)]); });
+      const G = new THREE.Group(); for (const [m, list] of by) { const me = new THREE.Mesh(mergeGeos(list), m); me.castShadow = true; G.add(me); } return G;
+    }
     const BOATG = (() => {
       const white = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: .5 }), dark = new THREE.MeshStandardMaterial({ color: '#27313a', roughness: .2, metalness: .4, envMap: scene.userData.env }), navy = new THREE.MeshStandardMaterial({ color: '#1d3557', roughness: .5 }), wood = new THREE.MeshStandardMaterial({ color: '#9a7652', roughness: .7 });
       const tour = new THREE.Group();                            // теплоход ~26 м: корпус, салон со стёклами, открытая верхняя палуба с ограждением
@@ -19160,8 +19179,7 @@ vec3 cwarp( vec3 p ) {
       const sm = new THREE.MeshStandardMaterial({ color: '#fbfbf6', roughness: .8, side: THREE.DoubleSide });
       const main = new THREE.Mesh(tri(5 * CU, 11.5 * CU), sm); main.position.set(.9 * CU, 1.2 * CU, 0); main.rotation.y = .25; sail.add(main);
       const jib = new THREE.Mesh(tri(4 * CU, 10 * CU), sm); jib.position.set(5.2 * CU, 1.1 * CU, 0); jib.rotation.y = .3; sail.add(jib);
-      for (const G of [tour, sail]) G.traverse(o => { if (o.isMesh) o.castShadow = true; });
-      return { tour, sail };
+      return { tour: mergeByMat(tour), sail: mergeByMat(sail) };
     })();
     const BOATS = [];
     for (let k = 0; k < 9; k++) { const tour = k < 3, G = (tour ? BOATG.tour : BOATG.sail).clone(); G.visible = false; G.userData.keep = 1; scene.add(G); BOATS.push({ G, tour, on: false }); }
@@ -19198,7 +19216,7 @@ vec3 cwarp( vec3 p ) {
     const PLANES = [], PPOOL = [];
     const lainer = CARS.find(c => c.id === 'lainer');
     for (let k = 0; k < 5; k++) {
-      const v = buildVehicle(lainer), R = v.root; R.scale.setScalar(3); R.visible = false; R.userData.keep = 1;
+      const R = mergeByMat(buildVehicle(lainer).root); R.scale.setScalar(3); R.visible = false; R.userData.keep = 1;
       R.traverse(o => { if (o.isMesh) { o.castShadow = false; for (const m of [].concat(o.material)) m.fog = false; } });
       scene.add(R); PPOOL.push(R);
     }
