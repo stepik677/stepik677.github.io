@@ -6980,6 +6980,39 @@ vec3 cwarp( vec3 p ) {
       scene.add(im); parts.push({ m: im, paint: k === 'paint', light: k === 'head' || k === 'tail' });
     }
   }
+  {   // автобус CTA (низкопольный New Flyer, 12 м): коробка с вертикальным лобовым стеклом, ряд окон, синяя и красная полосы, табло маршрута, двери справа
+    const V = T_VARS[T_BUS]; for (const P of [...V.parts, ...V.far]) { scene.remove(P.m); P.m.dispose(); }
+    const I4 = new THREE.Matrix4(), G = { paint: [], glass: [], dark: [], blue: [], red: [], tire: [], chrome: [], head: [], tail: [], led: [] };
+    const bx = (k, x0, x1, y0, y1, z0, z1) => G[k].push([new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), I4]);
+    const ARCH = [[-24.8, -13.2], [23.2, 34.8]], seg = (x0, x1, f) => { let a = x0; for (const [p, q] of ARCH) { if (q <= a || p >= x1) continue; f(a, p, true); f(p, q, false); a = q; } f(a, x1, true); };   // колёсные арки
+    seg(-48, 48, (x0, x1, full) => bx('paint', x0, x1, full ? 2.6 : 9.2, 10.8, -10.2, 10.2));
+    for (const [p, q] of ARCH) bx('dark', p, q, 2, 9.2, -9.9, 9.9);                                                    // ниши колёс
+    bx('glass', -47.7, 47.7, 10.8, 21, -10, 10); bx('paint', -48, 48, 21, 25.6, -10.2, 10.2);   // низ, окна, верх
+    bx('paint', -22, 12, 25.6, 27.4, -7.5, 7.5);                                                                      // кондиционер на крыше
+    for (let x = -44; x <= 36; x += 10) for (const z of [-1, 1]) if (!(z > 0 && ((x > 35 && x < 46) || (x > -6 && x < 5)))) bx('paint', x - .6, x + .6, 10.8, 21, z * 10 - .2, z * 10 + .2);   // стойки окон
+    for (const z of [-1, 1]) { bx('blue', -48.05, 48.05, 9.5, 10.8, z * 10.2 - .06, z * 10.2 + .06); seg(-48.05, 48.05, (x0, x1, full) => full && bx('red', x0, x1, 7.4, 8.4, z * 10.2 - .06, z * 10.2 + .06)); }   // полосы
+    bx('glass', 47.9, 48.35, 5.6, 21.2, -9.6, 9.6); bx('glass', -48.3, -47.9, 12, 21, -9, 9);                         // лобовое и заднее стёкла
+    bx('led', 48.1, 48.45, 21.8, 24.6, -8, 8); bx('led', 40, 46, 21.8, 24, 10.15, 10.3);                               // табло маршрута спереди и сбоку
+    bx('dark', 37.5, 46.5, 2.8, 21, 10.1, 10.32); bx('dark', -5.5, 4.5, 2.8, 21, 10.1, 10.32);                           // двери (справа)
+    bx('glass', 38.2, 41.8, 4, 20.5, 10.25, 10.4); bx('glass', 42.2, 45.8, 4, 20.5, 10.25, 10.4); bx('glass', -4.8, -.7, 4, 20.5, 10.25, 10.4); bx('glass', -.3, 3.8, 4, 20.5, 10.25, 10.4);
+    bx('dark', 47.9, 48.9, 2.2, 5, -10, 10); bx('dark', -48.9, -47.9, 2.2, 5, -10, 10); bx('dark', -46, 46, 1.8, 2.6, -9.6, 9.6);   // бамперы и низ
+    for (const z of [-1, 1]) { bx('head', 48.3, 48.7, 5.4, 7.2, z * 7.6 - 1.6, z * 7.6 + 1.6); bx('tail', -48.7, -48.3, 5.5, 10.5, z * 8.6 - 1, z * 8.6 + 1); }
+    for (const x of [24, -24]) for (const z of [-1, 1]) {   // колёса — в центре арок
+      G.tire.push([new THREE.CylinderGeometry(4.4, 4.4, 2.8, 12).rotateX(Math.PI / 2).translate(x + 5, 4.4, z * 8.6), I4]);
+      G.chrome.push([new THREE.CylinderGeometry(1.9, 1.9, 2.9, 8).rotateX(Math.PI / 2).translate(x + 5, 4.4, z * 8.6), I4]);
+    }
+    const MAT = { paint: tBodyMat, glass: tMat.glass, dark: tDark, chrome: tChrome, tire: tMat.tire, head: tMat.head, tail: tMat.tail,
+      blue: new THREE.MeshStandardMaterial({ color: '#1d4e9e', roughness: .5 }), red: new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: .5 }),
+      led: new THREE.MeshStandardMaterial({ color: '#2a1a08', emissive: '#ffb21e', emissiveIntensity: 1.3 }) };
+    for (const lod of [1, 2]) {
+      const parts = lod === 1 ? (V.parts = []) : (V.far = []);
+      for (const k in G) {
+        const im = new THREE.InstancedMesh(mergeGeos(G[k].map(([g, m]) => [g.clone(), m])), MAT[k], TCAP); im.count = 0; im.frustumCulled = false; im.castShadow = !['head', 'tail', 'led'].includes(k); im.receiveShadow = true;
+        if (k === 'paint') for (let i = 0; i < TCAP; i++) im.setColorAt(i, tColor0.set('#ffffff'));
+        scene.add(im); parts.push({ m: im, paint: k === 'paint', light: k === 'head' || k === 'tail' || k === 'led' });
+      }
+    }
+  }
   function pickTrafficVar(van) { if (van) return T_VAN; let r = Math.random(); for (let i = 0; i < T_VARS.length; i++) { r -= T_VARS[i].w; if (r <= 0) return i; } return 0; }
   {  // свет фар машин на дороге — ночью видно, где едут машины
     const c = document.createElement('canvas'); c.width = 128; c.height = 64;
