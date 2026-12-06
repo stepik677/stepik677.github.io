@@ -7422,6 +7422,15 @@ vec3 cwarp( vec3 p ) {
     return (T.pw = out);
   }
   let chwPedTries = 0;
+  if (CHIW) {                                                 // название района при въезде (границы районов Чикаго и пригородов — из OSM), как в играх: внизу справа, плавно гаснет
+    let AR = null, cur = null; fetch('chi/areas.json').then(r => r.ok ? r.json() : []).then(d => { AR = d.map(([nm, lv, rings]) => ({ nm, lv, rings: rings.map(r => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < r.length; k += 2) { x0 = Math.min(x0, r[k]); x1 = Math.max(x1, r[k]); y0 = Math.min(y0, r[k + 1]); y1 = Math.max(y1, r[k + 1]); } return { P: r, x0, y0, x1, y1 }; }) })); }).catch(() => {});
+    const el = document.createElement('div'); el.style.cssText = 'position:fixed;right:24px;bottom:calc(200px + env(safe-area-inset-bottom));z-index:6;pointer-events:none;font:italic 800 26px system-ui,sans-serif;color:#fff;text-shadow:0 2px 0 #000,0 0 10px rgba(0,0,0,.8);letter-spacing:.5px;opacity:0;transition:opacity .8s'; document.body.appendChild(el);
+    let hideT = 0;
+    setInterval(() => { if (!AR) return; let best = null;
+      for (const A of AR) { if (best && best.lv >= A.lv) continue; for (const R of A.rings) if (car.x >= R.x0 && car.x <= R.x1 && car.y >= R.y0 && car.y <= R.y1 && chwPip(R.P, car.x, car.y)) { best = A; break; } }
+      const nm = best ? best.nm : null; if (nm === cur) return; cur = nm; if (!nm) return;
+      el.textContent = nm; el.style.opacity = '1'; clearTimeout(hideT); hideT = setTimeout(() => { el.style.opacity = '0'; }, 3500); }, 1000);
+  }
   function tileBusy(T) {                                      // насколько людно в квадрате: магазины и высотки (даунтаун, торговые улицы) — людно, жилые улицы — тихо
     if (T.pden === undefined) T.pden = Math.min(1, .2 + ((CHW.poi && CHW.poi[T.i + '_' + T.j]) || []).length / 60 + T.d.B.filter(b => b.h > 30 * CU).length / 25);
     return T.pden; }
