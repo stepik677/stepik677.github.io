@@ -1251,9 +1251,10 @@
     T.rd = { R, G };
     const RR = [], G2 = new Map();                             // пути надземки «L» и метро на поверхности
     for (const l of T.d.L) {
-      if (l.k !== 21 || (l.fl & 2) || l.p.length < 4) continue;
-      const p = new Float32Array(l.p.length); for (let k = 0; k < p.length; k++) p[k] = l.p[k] + (k & 1 ? oy : ox);
-      const ri = RR.length; RR.push({ p, el: !!(l.fl & 1), n: p.length / 2 - 1 });
+      if ((l.k !== 21 && l.k !== 20) || (l.fl & 2) || l.p.length < 4) continue;   // 20 — железная дорога (Metra и грузовые), 21 — «L»
+      const p = new Float32Array(l.p.length); let len = 0; for (let k = 0; k < p.length; k++) p[k] = l.p[k] + (k & 1 ? oy : ox);
+      for (let k = 0; k + 3 < p.length; k += 2) len += Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]);
+      const ri = RR.length; RR.push({ p, el: l.k === 21 && !!(l.fl & 1), m: l.k === 20 ? 1 : 0, len, n: p.length / 2 - 1 });
       for (let q = 0; q + 3 < p.length; q += 2) {
         const ax = p[q], ay = p[q + 1], bx = p[q + 2], by = p[q + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 128)); let last = -1;
         for (let e = 0; e <= n; e++) { const key = Math.floor((ax + (bx - ax) * e / n) / TRC) * 4096 + Math.floor((ay + (by - ay) * e / n) / TRC); if (key === last) continue; last = key; let a = G2.get(key); if (!a) G2.set(key, a = []); a.push(ri, q >> 1); }
@@ -18907,7 +18908,22 @@ vec3 cwarp( vec3 p ) {
       const geo = new THREE.BoxGeometry(117, 26, 22).translate(0, 17, 0);
       return { geo, mats: [end, end, plain, plain, side, side], bogie: new THREE.BoxGeometry(100, 4, 16).translate(0, 3, 0), bm: new THREE.MeshStandardMaterial({ color: '#222', roughness: .8 }) };
     })();
-    const TRAINS = [], NCAR = 6, CSP = 121;
+    const MT = (() => {                                         // пригородный Metra: двухэтажные вагоны из нержавейки и тепловоз
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d');
+      g.fillStyle = '#cfd3d6'; g.fillRect(0, 0, 1024, 128); g.fillStyle = 'rgba(0,0,0,.07)'; for (let x = 0; x < 1024; x += 7) g.fillRect(x, 0, 2, 128);
+      for (let k = 0; k < 13; k++) { g.fillStyle = '#26303a'; g.fillRect(40 + k * 72, 22, 52, 26); g.fillRect(40 + k * 72, 66, 52, 26); }   // два ряда окон
+      for (const x of [6, 990]) { g.fillStyle = '#a9b0b6'; g.fillRect(x, 50, 28, 74); g.fillStyle = '#26303a'; g.fillRect(x + 6, 56, 16, 30); }
+      g.fillStyle = '#1f4e8c'; g.fillRect(0, 100, 1024, 6);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
+      const side = new THREE.MeshStandardMaterial({ map: t, metalness: .55, roughness: .35, envMap: scene.userData.env }), plain = new THREE.MeshStandardMaterial({ color: '#c3c8cc', metalness: .5, roughness: .4, envMap: scene.userData.env });
+      const lc = document.createElement('canvas'); lc.width = 512; lc.height = 128; const lg = lc.getContext('2d');
+      lg.fillStyle = '#1f4e8c'; lg.fillRect(0, 0, 512, 128); lg.fillStyle = '#c3c8cc'; lg.fillRect(0, 62, 512, 18); lg.fillStyle = '#b7202e'; lg.fillRect(0, 82, 512, 6);
+      lg.fillStyle = '#26303a'; lg.fillRect(440, 18, 50, 30); lg.fillRect(22, 18, 50, 30); lg.fillStyle = 'rgba(0,0,0,.25)'; for (let x = 120; x < 400; x += 16) lg.fillRect(x, 14, 8, 36);
+      const lt = new THREE.CanvasTexture(lc); lt.colorSpace = THREE.SRGBColorSpace;
+      const lside = new THREE.MeshStandardMaterial({ map: lt, metalness: .3, roughness: .45 }), lend = new THREE.MeshStandardMaterial({ color: '#1f4e8c', metalness: .3, roughness: .45 });
+      return { geo: new THREE.BoxGeometry(205, 37, 25).translate(0, 22, 0), mats: [plain, plain, plain, plain, side, side], lgeo: new THREE.BoxGeometry(160, 33, 25).translate(0, 20, 0), lmats: [lend, lend, lend, lend, lside, lside] };
+    })();
+    const TRAINS = [];
     function railQuery(x, y, rad, fn) {
       const T = chwTileAt(x, y); if (!T || !T.rr) return; const { R, G } = T.rr;
       for (let cx = Math.floor((x - rad) / TRC); cx <= Math.floor((x + rad) / TRC); cx++) for (let cy = Math.floor((y - rad) / TRC); cy <= Math.floor((y + rad) / TRC); cy++) {
@@ -18920,7 +18936,7 @@ vec3 cwarp( vec3 p ) {
       if (o.dir < 0 && o.si > 0) return { R: o.R, si: o.si - 1, dir: -1 };
       let best = null;
       railQuery(bx, by, 40, (R, q) => {
-        if (R === o.R) return; const p = R.p, i = q * 2, ax = p[i], ay = p[i + 1], ex = p[i + 2] - ax, ey = p[i + 3] - ay, L2 = ex * ex + ey * ey || 1, f = Math.max(0, Math.min(1, ((bx - ax) * ex + (by - ay) * ey) / L2));
+        if (R === o.R || R.m !== o.R.m) return; const p = R.p, i = q * 2, ax = p[i], ay = p[i + 1], ex = p[i + 2] - ax, ey = p[i + 3] - ay, L2 = ex * ex + ey * ey || 1, f = Math.max(0, Math.min(1, ((bx - ax) * ex + (by - ay) * ey) / L2));
         if (Math.hypot(ax + ex * f - bx, ay + ey * f - by) > 24) return;
         const dot = (ex * hx + ey * hy) / Math.sqrt(L2);
         if (Math.abs(dot) > .8 && (!best || Math.abs(dot) > best.d)) best = { R, si: q, dir: dot > 0 ? 1 : -1, d: Math.abs(dot) };
@@ -18928,20 +18944,20 @@ vec3 cwarp( vec3 p ) {
       return best;
     }
     function trainSpawn(o) {
-      const pool = []; for (const T of CHT.values()) if (T.rr && T.bm && T.rr.R.length) pool.push(T);
+      const pool = []; for (const T of CHT.values()) if (T.rr && T.bm) for (const R of T.rr.R) if (R.m === o.m && (!o.m || R.len > 300 * CU)) pool.push(R);
       if (!pool.length) return false;
-      const T = pool[Math.floor(Math.random() * pool.length)], R = T.rr.R[Math.floor(Math.random() * T.rr.R.length)], si = Math.floor(Math.random() * R.n), i = si * 2;
+      const R = pool[Math.floor(Math.random() * pool.length)], si = Math.floor(Math.random() * R.n), i = si * 2;
       const x = (R.p[i] + R.p[i + 2]) / 2, y = (R.p[i + 1] + R.p[i + 3]) / 2, d = Math.hypot(x - car.x, y - car.y);
       if (d < 500 || d > 3600 || TRAINS.some(t => t !== o && t.R && Math.hypot(t.x - x, t.y - y) < 1500)) return false;
-      Object.assign(o, { R, si, dir: Math.random() < .5 ? 1 : -1, x, y, z: R.el ? 54 : 1, v: 150, buf: [], stop: 0 });
+      Object.assign(o, { R, si, dir: Math.random() < .5 ? 1 : -1, x, y, z: R.el ? 54 : 1, v: o.m ? 200 : 150, buf: [], stop: 0 });
       const [ax, ay, bx, by] = rSeg(o), L = Math.hypot(bx - ax, by - ay) || 1;
-      for (let k = NCAR * CSP; k > 0; k -= 8) o.buf.push(x - (bx - ax) / L * k, y - (by - ay) / L * k, o.z);   // вагоны позади — по прямой
+      for (let k = o.nc * o.cs; k > 0; k -= 8) o.buf.push(x - (bx - ax) / L * k, y - (by - ay) / L * k, o.z);   // вагоны позади — по прямой
       o.G.visible = true; return true;
     }
-    for (let k = 0; k < 4; k++) {
-      const G = new THREE.Group(); G.visible = false; G.userData.keep = 1; scene.add(G); const cars = [];
-      for (let c = 0; c < NCAR; c++) { const m = new THREE.Mesh(LT.geo, LT.mats); m.castShadow = true; const b = new THREE.Mesh(LT.bogie, LT.bm); m.add(b); G.add(m); cars.push(m); }
-      TRAINS.push({ G, cars, R: null });
+    for (let k = 0; k < 6; k++) {                               // 4 поезда «L» (6 вагонов) и 2 состава Metra (тепловоз и 5 двухэтажных вагонов)
+      const mt = k >= 4 ? 1 : 0, nc = 6, G = new THREE.Group(); G.visible = false; G.userData.keep = 1; scene.add(G); const cars = [];
+      for (let c = 0; c < nc; c++) { const m = mt ? new THREE.Mesh(c ? MT.geo : MT.lgeo, c ? MT.mats : MT.lmats) : new THREE.Mesh(LT.geo, LT.mats); m.castShadow = true; const b = new THREE.Mesh(LT.bogie, LT.bm); if (mt) b.scale.set(1.8, 1, 1.1); m.add(b); G.add(m); cars.push(m); }
+      TRAINS.push({ G, cars, R: null, m: mt, nc, cs: mt ? 210 : 121, cl: mt ? 205 : 117 });
     }
     let trT = 0;
     function trainTick(t) {
@@ -18951,8 +18967,9 @@ vec3 cwarp( vec3 p ) {
         if (Math.hypot(o.x - car.x, o.y - car.y) > 5200 || !chwTileAt(o.x, o.y)) { o.R = null; o.G.visible = false; continue; }
         {   // остановка у платформы: голова поезда встаёт у дальнего края, стоим ~14 с, потом разгон
           const [ax, ay, bx, by] = rSeg(o), L = Math.hypot(bx - ax, by - ay) || 1, hx = (bx - ax) / L, hy = (by - ay) / L, T = chwTileAt(o.x, o.y);
-          let vt = 150;
-          if (o.stop > 0) { o.stop -= dt; vt = 0; if (o.stop <= 0) o.stop = 0; }
+          let vt = o.m ? 200 : 150;
+          if (o.m) vt = 200;                                     // Metra идёт без остановок
+          else if (o.stop > 0) { o.stop -= dt; vt = 0; if (o.stop <= 0) o.stop = 0; }
           else if (T && T.lst) for (const st of T.lst) {
             if (st === o.lastSt) continue;
             const al = (o.x - st.wx) * hx + (o.y - st.wy) * hy, lat = Math.abs((o.x - st.wx) * -hy + (o.y - st.wy) * hx); if (lat > 16 * CU || al < -1400 || al > 380) continue;
@@ -18967,20 +18984,29 @@ vec3 cwarp( vec3 p ) {
           if (mv < rem) { o.x += (bx - ax) / L * mv; o.y += (by - ay) / L * mv; mv = 0; break; }
           mv -= rem; o.x = bx; o.y = by;
           const nx = railNext(o, bx, by, (bx - ax) / L, (by - ay) / L);
-          if (!nx) { o.dir = -o.dir; o.buf.length = 0; for (let k = NCAR * CSP; k > 0; k -= 8) o.buf.push(o.x, o.y, o.z); break; }   // конечная — разворот
+          if (!nx) { o.dir = -o.dir; o.buf.length = 0; for (let k = o.nc * o.cs; k > 0; k -= 8) o.buf.push(o.x, o.y, o.z); break; }   // конечная — разворот
           o.R = nx.R; o.si = nx.si; o.dir = nx.dir;
         }
         o.z += ((o.R.el ? 54 : 1) - o.z) * Math.min(1, dt * .8);
         const b = o.buf, n = b.length; if (!n || Math.hypot(b[n - 3] - o.x, b[n - 2] - o.y) > 8) b.push(o.x, o.y, o.z);
-        if (b.length > (NCAR * CSP / 8 + 20) * 3) b.splice(0, b.length - (NCAR * CSP / 8 + 20) * 3);
+        if (b.length > (o.nc * o.cs / 8 + 20) * 3) b.splice(0, b.length - (o.nc * o.cs / 8 + 20) * 3);
         const at = dist => {                                  // точка на пройденном пути в dist позади головы
           let acc = 0, px = o.x, py = o.y, pz = o.z;
           for (let k = b.length - 3; k >= 0; k -= 3) { const L = Math.hypot(b[k] - px, b[k + 1] - py); if (acc + L >= dist) { const f = (dist - acc) / (L || 1); return [px + (b[k] - px) * f, py + (b[k + 1] - py) * f, pz + (b[k + 2] - pz) * f]; } acc += L; px = b[k]; py = b[k + 1]; pz = b[k + 2]; }
           return [px, py, pz];
         };
-        for (let c = 0; c < NCAR; c++) {
-          const f = at(c * CSP), r = at(c * CSP + 117), m = o.cars[c];
+        for (let c = 0; c < o.nc; c++) {
+          const cl = o.m && !c ? 160 : o.cl, s0 = o.m && c ? 165 + (c - 1) * o.cs : c * o.cs, f = at(s0), r = at(s0 + cl), m = o.cars[c];
           m.position.set((f[0] + r[0]) / 2, (f[2] + r[2]) / 2, (f[1] + r[1]) / 2); m.rotation.set(0, -Math.atan2(f[1] - r[1], f[0] - r[0]), 0);
+          if (o.z < 20 && car.z < 30 && !isFly()) {               // поезд на земле: машину и человечка отталкивает вбок
+            const ux = f[0] - r[0], uy = f[1] - r[1], L = Math.hypot(ux, uy) || 1, cx = (f[0] + r[0]) / 2, cy = (f[1] + r[1]) / 2, dx = car.x - cx, dy = car.y - cy;
+            const al = (dx * ux + dy * uy) / L, la = (dx * -uy + dy * ux) / L, hw = 13 + (car.onFoot ? 8 : 16);
+            if (Math.abs(al) < cl / 2 + 10 && Math.abs(la) < hw) {
+              const sg = la < 0 ? -1 : 1, nx = -uy / L * sg, ny = ux / L * sg, push = hw - Math.abs(la);
+              car.x += nx * push; car.y += ny * push; const vn = car.vx * nx + car.vy * ny; if (vn < 0) { car.vx -= vn * 1.6 * nx; car.vy -= vn * 1.6 * ny; }
+              car.vx += ux / L * o.v * .5 * dt * 10; car.vy += uy / L * o.v * .5 * dt * 10;
+            }
+          }
         }
       }
     }
