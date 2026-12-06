@@ -19682,7 +19682,8 @@ vec3 cwarp( vec3 p ) {
     const LMG = new THREE.Group(); LMG.userData.keep = 1; scene.add(LMG);
     const ENV = scene.userData.env, M_ = m => CU * m;               // метры → единицы игры
     const lmPos = (lat, lon) => chwLL(lat, lon);
-    const lmTicks = [];
+    const lmTicks = [], DAYEM = [];                             // DAYEM — материалы с подсветкой «от неба»: ночью она гаснет
+    lmTicks.push(() => { const k = 1 - Math.max(0, Math.min(1, NIGHT.k || 0)); for (const m of DAYEM) m.emissiveIntensity = k; });
     {   // Cloud Gate («Боб»): 20 × 13 × 10 м, зеркальная сталь, арка снизу
       const [x, y] = lmPos(41.882686, -87.623339), [ax, ay] = lmPos(41.882624, -87.623448), [bx, by] = lmPos(41.882794, -87.623404);
       const ang = Math.atan2(by - ay, bx - ax), g = new THREE.SphereGeometry(1, 72, 36), p = g.attributes.position;
@@ -19704,7 +19705,7 @@ vec3 cwarp( vec3 p ) {
       const put = (G, geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(M_(x), M_(y), M_(z)); o.rotation.set(rx, ry, rz); o.castShadow = o.receiveShadow = true; G.add(o); return o; };
       const at = (la, lo, a = 0) => { const [x, y] = lmPos(la, lo), G = new THREE.Group(); G.position.set(x, 0, y); G.rotation.y = a; LMG.add(G); return G; };
       {   // «Чикагский Пикассо», Дейли-плаза: 15 м, сталь кортен; «лицо» с тросами, два «крыла», наклонное основание; смотрит на юг, на площадь
-        const G = at(41.883628, -87.629992, Math.PI), m = ST('#8f5634', { roughness: .85, emissive: new THREE.Color('#3b2416') });
+        const G = at(41.883628, -87.629992, Math.PI), m = ST('#8f5634', { roughness: .85, emissive: new THREE.Color('#3b2416') }); DAYEM.push(m);
         put(G, new THREE.BoxGeometry(M_(10), M_(1), M_(6)), m, 0, .5, 0);
         put(G, new THREE.BoxGeometry(M_(5), M_(.3), M_(6.6)), m, 0, 1.6, -1.2, -.42, 0, 0);                     // скат спереди
         const face = put(G, new THREE.CylinderGeometry(M_(3), M_(3), M_(.35), 28), m, 0, 9.2, -.8, Math.PI / 2, 0, 0); face.scale.set(1, 1, 1.75);
@@ -19798,7 +19799,7 @@ vec3 cwarp( vec3 p ) {
         }
       }
       {   // Водонапорная башня (1869, Мичиган-авеню): известняк, готика — квадратное основание с угловыми башенками, восьмигранный ствол, купол со шпилем, всего ~47 м
-        const lime = ST('#ebe2c6', { roughness: .9, emissive: '#2a261c' }), dk = ST('#cfc29f', { roughness: .9, emissive: '#221f16' }), win = ST('#3b3a36', { roughness: .5 }), cop = ST('#6b7f74', { roughness: .6 }), G = at(41.897172, -87.624446, 0);
+        const lime = ST('#ebe2c6', { roughness: .9, emissive: '#2a261c' }), dk = ST('#cfc29f', { roughness: .9, emissive: '#221f16' }); DAYEM.push(lime, dk); const win = ST('#3b3a36', { roughness: .5 }), cop = ST('#6b7f74', { roughness: .6 }), G = at(41.897172, -87.624446, 0);
         put(G, new THREE.BoxGeometry(M_(18), M_(11), M_(18)), lime, 0, 5.5, 0); put(G, new THREE.BoxGeometry(M_(19), M_(.8), M_(19)), dk, 0, 11.2, 0);
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) { put(G, new THREE.CylinderGeometry(M_(1.3), M_(1.5), M_(14), 8), lime, sx * 8.6, 7, sz * 8.6); put(G, new THREE.ConeGeometry(M_(1.5), M_(4), 8), dk, sx * 8.6, 16, sz * 8.6); }
         for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) { const o = put(G, new THREE.BoxGeometry(M_(2.6), M_(5), M_(.3)), win, Math.sin(r) * 9.05, 4.5, Math.cos(r) * 9.05, 0, r, 0);   // арка входа
@@ -19812,12 +19813,12 @@ vec3 cwarp( vec3 p ) {
         CHLM.push({ t: 'c', x: G.position.x, y: G.position.z, r: M_(11), top: M_(48), bot: 0 });
       }
       {   // Marina City (1964): две башни-«початка» 179 м — внизу 19 этажей открытого спирального паркинга с машинами по краю, выше 40 этажей с полукруглыми балконами-«лепестками»
-        const conc = ST('#eeebe4', { roughness: .85, emissive: '#5f5c55' }), dark = ST('#1d1f22', { roughness: 1 });
+        const conc = ST('#eeebe4', { roughness: .85, emissive: '#5f5c55' }); DAYEM.push(conc); const dark = ST('#1d1f22', { roughness: 1 });
         const wc = document.createElement('canvas'); wc.width = 256; wc.height = 32; const wg = wc.getContext('2d'), ec = document.createElement('canvas'); ec.width = 256; ec.height = 32; const eg = ec.getContext('2d');
         wg.fillStyle = '#3e4a55'; wg.fillRect(0, 0, 256, 32); eg.fillStyle = '#000'; eg.fillRect(0, 0, 256, 32);
-        for (let x = 0; x < 256; x += 16) { wg.fillStyle = '#c9c6be'; wg.fillRect(x, 0, 3, 32); wg.fillStyle = '#6d7f8e'; wg.fillRect(x + 4, 4, 11, 12); if (Math.random() < .45) { eg.fillStyle = Math.random() < .5 ? '#ffd9a0' : '#ffeccc'; eg.fillRect(x + 3, 2, 13, 28); } }
+        for (let x = 0; x < 256; x += 16) { wg.fillStyle = '#c9c6be'; wg.fillRect(x, 0, 3, 32); wg.fillStyle = '#6d7f8e'; wg.fillRect(x + 4, 4, 11, 12); if (Math.random() < .35) { eg.fillStyle = Math.random() < .5 ? '#ffd9a0' : '#e8c890'; eg.fillRect(x + 4, 4, 11, 18); } }
         const wt = new THREE.CanvasTexture(wc), et = new THREE.CanvasTexture(ec); for (const t of [wt, et]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 40); } wt.colorSpace = et.colorSpace = THREE.SRGBColorSpace;
-        const glass = new THREE.MeshStandardMaterial({ map: wt, roughness: .35, metalness: .2, emissive: '#ffffff', emissiveMap: et, emissiveIntensity: 0 }); glass.userData.glow = .9; nightFacades.push(glass);
+        const glass = new THREE.MeshStandardMaterial({ map: wt, roughness: .35, metalness: .2, emissive: '#ffffff', emissiveMap: et, emissiveIntensity: 0 }); glass.userData.glow = .55; nightFacades.push(glass);
         const ps = new THREE.Shape(); for (let k = 0; k <= 192; k++) { const a = k / 192 * Math.PI * 2, r = M_(15.6 + 4.2 * Math.sqrt(Math.abs(Math.sin(8 * a)))); k ? ps.lineTo(Math.cos(a) * r, Math.sin(a) * r) : ps.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
         const petal = new THREE.ExtrudeGeometry(ps, { depth: M_(.35), bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2), slab = new THREE.CylinderGeometry(M_(16.5), M_(16.5), M_(.4), 32), col = new THREE.CylinderGeometry(M_(.35), M_(.35), M_(2.9), 6), carG = new THREE.BoxGeometry(M_(1.8), M_(1.4), M_(4.2));
         const CC = ['#c8ccd0', '#2b2f36', '#8a1c1c', '#f1f1ee', '#1f3b6b', '#5c6066'], mx = (x, y, z, ry = 0) => new THREE.Matrix4().makeRotationY(ry).setPosition(M_(x), M_(y), M_(z));
@@ -19844,7 +19845,7 @@ vec3 cwarp( vec3 p ) {
         }
       }
       {   // павильон Прицкера (Гери): изогнутые ленты нержавейки над сценой до 37 м и решётка из стальных труб над Большой лужайкой
-        const steel = ST('#e2e6e9', { metalness: .25, roughness: .3, emissive: '#2a2e33' }), G = at(41.88345, -87.62189, 0);
+        const steel = ST('#e2e6e9', { metalness: .25, roughness: .3, emissive: '#2a2e33' }); DAYEM.push(steel); const G = at(41.88345, -87.62189, 0);
         const ribbon = (cx, cy, cz, r, a0, a1, h, ry, rz) => { const o = put(G, new THREE.CylinderGeometry(M_(r), M_(r), M_(h), 24, 1, true, a0, a1 - a0), steel, cx, cy, cz, 0, ry, rz); o.material.side = THREE.DoubleSide; return o; };
         steel.side = THREE.DoubleSide;
         [[-14, 22, 2, 9, 2.2, 4.4, 22, .2, .25], [14, 22, 2, 9, 5.0, 7.2, 22, -.2, -.25], [-9, 29, 4, 7, 1.6, 4.0, 16, .5, .35], [9, 29, 4, 7, 5.4, 7.8, 16, -.5, -.35], [-20, 15, 3, 8, 2.6, 4.8, 18, .9, .15],
