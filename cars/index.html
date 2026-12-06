@@ -1214,6 +1214,7 @@
     const u = new Uint8Array(b, 0, 2); if (u[0] !== 0x1f || u[1] !== 0x8b) return b;
     return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   }
+  const CHBALL = [[41.9484, -87.6553, 24]];                     // Wrigley Field: центр поля, высота трибун (м)
   function chwParse(buf, i, j) {                               // разбор двоичного тайла (формат CHT1, координаты в дециметрах от угла тайла)
     const dv = new DataView(buf); let o = 4;
     const nN = dv.getUint32(o, true), nA = dv.getUint32(o + 4, true), nL = dv.getUint32(o + 8, true), nB = dv.getUint32(o + 12, true), nP = dv.getUint32(o + 16, true); o += 20;
@@ -1231,6 +1232,15 @@
       if (Math.abs(h / CU - 59.74) < .05 && CHSKIP.some(([sx, sy]) => Math.hypot(i * CTS + p[0] - sx, j * CTS + p[1] - sy) < 400)) continue;   // колесо обозрения строится отдельно
       B.push({ h, mh, k, c, p }); }
     for (let q = 0; q < nP; q++) { P.push({ k: dv.getUint8(o), s: dv.getUint8(o + 1), x: dv.getInt16(o + 2, true) * .8, y: dv.getInt16(o + 4, true) * .8 }); o += 6; }
+    for (const [lat, lon, hm] of CHBALL) {                      // бейсбольный стадион, у которого в OSM есть только поле (Wrigley Field), — достраиваем чашу вокруг поля
+      const [wx, wy] = chwLL(lat, lon), lx = wx - i * CTS, ly = wy - j * CTS; if (lx < -800 || ly < -800 || lx > CTS + 800 || ly > CTS + 800) continue;
+      for (const a of A) if (a.k === 10) {
+        const r = a.R[0], n = r.length / 2; let cx = 0, cy = 0, S = 0; for (let k = 0; k < n; k++) { cx += r[k * 2]; cy += r[k * 2 + 1]; const k2 = (k + 1) % n; S += r[k * 2] * r[k2 * 2 + 1] - r[k2 * 2] * r[k * 2 + 1]; }
+        cx /= n; cy /= n; if (Math.abs(S) / 2 < 8000 * CU * CU || Math.hypot(cx - lx, cy - ly) > 90 * CU || B.some(b => chwPip(b.p, cx, cy))) continue;
+        const p = new Float32Array(r.length); for (let k = 0; k < n; k++) { p[k * 2] = cx + (r[k * 2] - cx) * 1.34; p[k * 2 + 1] = cy + (r[k * 2 + 1] - cy) * 1.34; }
+        B.push({ h: hm * CU, mh: 0, k: 11, c: [92, 104, 84], p });
+      }
+    }
     if (A.some(a => a.k === 10)) for (const b of B) {           // стадион: большое здание, внутри контура которого есть поле, — открытая чаша (трибуны строятся отдельно)
       const p = b.p; let S = 0; for (let k = 0; k < p.length; k += 2) { const k2 = (k + 2) % p.length; S += p[k] * p[k2 + 1] - p[k2] * p[k + 1]; }
       if (Math.abs(S) / 2 < 12000 * CU * CU) continue;
