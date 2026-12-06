@@ -1209,6 +1209,7 @@
   const CHM = 16;                                              // клетка маски воды/границы: 2 м
   const CHMN = CTS / CHM;                                      // 250 клеток на сторону тайла
   const CHC = 8, CHCS = CTS / CHC;                             // сетка столкновений внутри тайла: 8 × 8 клеток
+  const CHSKIP = [chwLL(41.891702, -87.607475)];
   function chwParse(buf, i, j) {                               // разбор двоичного тайла (формат CHT1, координаты в дециметрах от угла тайла)
     const dv = new DataView(buf); let o = 4;
     const nN = dv.getUint32(o, true), nA = dv.getUint32(o + 4, true), nL = dv.getUint32(o + 8, true), nB = dv.getUint32(o + 12, true), nP = dv.getUint32(o + 16, true); o += 20;
@@ -1217,7 +1218,9 @@
     const A = [], L = [], B = [], P = [];
     for (let q = 0; q < nA; q++) { const k = dv.getUint8(o), nr = dv.getUint8(o + 1); o += 4; const R = []; for (let r = 0; r < nr; r++) { const n = dv.getUint16(o, true); o += 2; R.push(rd(n)); } A.push({ k, R }); }
     for (let q = 0; q < nL; q++) { const k = dv.getUint8(o), w = dv.getUint8(o + 1) / 4 * CU, fl = dv.getUint8(o + 2), lay = dv.getInt8(o + 3), ni = dv.getUint16(o + 4, true), n = dv.getUint16(o + 6, true); o += 8; L.push({ k, w, fl, lay, nm: ni ? names[ni - 1] : '', p: rd(n) }); }
-    for (let q = 0; q < nB; q++) { const n = dv.getUint16(o, true), h = dv.getUint16(o + 2, true) / 10 * CU, mh = dv.getUint16(o + 4, true) / 10 * CU, k = dv.getUint8(o + 6), c = [dv.getUint8(o + 7), dv.getUint8(o + 8), dv.getUint8(o + 9)]; o += 10; B.push({ h, mh, k, c, p: rd(n) }); }
+    for (let q = 0; q < nB; q++) { const n = dv.getUint16(o, true), h = dv.getUint16(o + 2, true) / 10 * CU, mh = dv.getUint16(o + 4, true) / 10 * CU, k = dv.getUint8(o + 6), c = [dv.getUint8(o + 7), dv.getUint8(o + 8), dv.getUint8(o + 9)]; o += 10; const p = rd(n);
+      if (Math.abs(h / CU - 59.74) < .05 && CHSKIP.some(([sx, sy]) => Math.hypot(i * CTS + p[0] - sx, j * CTS + p[1] - sy) < 400)) continue;   // колесо обозрения строится отдельно
+      B.push({ h, mh, k, c, p }); }
     for (let q = 0; q < nP; q++) { P.push({ k: dv.getUint8(o), s: dv.getUint8(o + 1), x: dv.getInt16(o + 2, true) * .8, y: dv.getInt16(o + 4, true) * .8 }); o += 6; }
     return { A, L, B, P, names };
   }
@@ -1275,7 +1278,7 @@
       });
     }
     for (const q of D.P) {
-      const r = q.k === 1 ? 3.5 : q.k === 2 ? Math.max(14, q.s / 4 * CU) : q.k === 3 || q.k === 4 ? 1.6 : 0; if (!r) continue;
+      const r = q.k === 1 ? 3.5 : q.k === 2 ? (q.s ? Math.max(14, q.s / 4 * CU) : 24) : q.k === 3 || q.k === 4 ? 1.6 : 0; if (!r) continue;
       const x = q.x + ox, y = q.y + oy, o = { t: 'c', x, y, r, top: q.k === 2 ? 6 : q.k === 1 ? 200 : 60, bot: 0 };
       put(o, x - r, y - r, x + r, y + r);
     }
@@ -1303,7 +1306,9 @@
     return T.mask[Math.min(CHMN - 1, Math.floor((y - j * CTS) / CHM)) * CHMN + Math.min(CHMN - 1, Math.floor((x - i * CTS) / CHM))];
   }
   function chwPip(P, x, y) { let c = false; const n = P.length / 2; for (let a = 0, b = n - 1; a < n; b = a++) { const ya = P[a * 2 + 1], yb = P[b * 2 + 1]; if ((ya > y) !== (yb > y) && x < (P[b * 2] - P[a * 2]) * (y - ya) / (yb - ya) + P[a * 2]) c = !c; } return c; }
+  const CHLM = [];                                             // препятствия достопримечательностей (круги, в координатах мира)
   function chwObsAt(px, py, z, fn) {                           // все препятствия в этой точке на высоте машины
+    for (const o of CHLM) if ((px - o.x) ** 2 + (py - o.y) ** 2 < o.r * o.r && fn(o)) return o;
     const T = chwTileAt(px, py); if (!T) return null;
     const cx = Math.min(CHC - 1, Math.floor((px - T.i * CTS) / CHCS)), cy = Math.min(CHC - 1, Math.floor((py - T.j * CTS) / CHCS));
     for (const o of T.cells[cy * CHC + cx]) {
@@ -14243,7 +14248,7 @@ vec3 cwarp( vec3 p ) {
     bctx.setTransform(1, 0, 0, 1, 0, 0); bctx.fillStyle = bmStyle === 'sat' ? '#1d6a99' : '#1f3d57'; bctx.fillRect(0, 0, px, px);
     bctx.setTransform(s, 0, 0, s, px / 2 - bmView.cx * s, px / 2 - bmView.cy * s);
     bctx.imageSmoothingQuality = 'high';
-    if (CHIW) { const hw = px / 2 / s; CHR.drawMap(bctx, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw, s); }   // весь Чикаго
+    if (CHIW) { const hw = px / 2 / s; CHR.drawMap(bctx, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw, s, true); }   // весь Чикаго
     else {
     bctx.drawImage(worldCanvas(bmStyle === 'sat'), GX0, GY0, GX1 - GX0, GY1 - GY0);   // весь мир
     { const hw = px / 2 / s; window.__wmDetail?.(bctx, s, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw); }   // улицы и дома стран при приближении
@@ -17804,25 +17809,44 @@ vec3 cwarp( vec3 p ) {
       const e = document.createElement('canvas'); e.width = e.height = S; const ge = e.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
       g.fillStyle = '#fff'; g.fillRect(0, 0, S, S);
       for (let q = 0; q < 1400; q++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .06})`; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
-      const bays = 4, fl = 4, bw = S / bays, fh = S / fl;
+      if (kind === 'store') storeFacade(g, ge, S);
+      const bays = 4, fl = kind === 'store' ? 0 : 4, bw = S / bays, fh = S / 4;
       for (let f = 0; f < fl; f++) for (let b = 0; b < bays; b++) {
         const x = b * bw, y = f * fh, lit = Math.random() < .38;
         let wx, wy, ww, wh;
-        if (kind === 'tower') { wx = x + 3; wy = y + fh * .14; ww = bw - 6; wh = fh * .74; g.fillStyle = '#3d4a58'; g.fillRect(x, y + fh * .1, bw, fh * .8); g.fillStyle = 'rgba(255,255,255,.15)'; g.fillRect(x, y + fh * .1, bw * .45, fh * .8); g.fillStyle = '#e6e6e6'; g.fillRect(x, y, 3, fh); }
+        if (kind === 'tower') { wx = x + 3; wy = y + fh * .14; ww = bw - 6; wh = fh * .74; const gr = g.createLinearGradient(x, y, x + bw, y + fh); gr.addColorStop(0, '#9fb3c6'); gr.addColorStop(.5, '#7f95aa'); gr.addColorStop(1, '#8ea3b8'); g.fillStyle = gr; g.fillRect(x, y + fh * .1, bw, fh * .8); g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(x, y + fh * .1, bw * .4, fh * .8); g.fillStyle = '#dfe3e6'; g.fillRect(x, y, 3, fh); g.fillStyle = '#c9ced3'; g.fillRect(x, y, bw, fh * .1); }
+        else if (kind === 'office') { wx = x + bw * .2; wy = y + fh * .2; ww = bw * .6; wh = fh * .58; g.fillStyle = '#d9d4ca'; g.fillRect(wx - 2, wy + wh, ww + 4, 4); g.fillStyle = '#4a5662'; g.fillRect(wx, wy, ww, wh); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(wx, wy, ww * .35, wh); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(wx + ww / 2 - 1, wy, 2, wh); }
         else if (kind === 'ind') { if (f % 2 || b % 2) continue; wx = x + bw * .1; wy = y + fh * .2; ww = bw * .8; wh = fh * .3; g.fillStyle = '#4d5560'; g.fillRect(wx, wy, ww, wh); }
         else { wx = x + bw * .3; wy = y + fh * .25; ww = bw * .4; wh = fh * .5; g.fillStyle = '#ece8df'; g.fillRect(wx - 3, wy - 3, ww + 6, wh + 7); g.fillStyle = '#39424c'; g.fillRect(wx, wy, ww, wh); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(wx, wy, ww * .4, wh); }
         if (lit) { ge.fillStyle = ['#ffd9a0', '#ffe9c4', '#fff3d6', '#cfe3ff'][Math.floor(Math.random() * 4)]; ge.fillRect(wx, wy, ww, wh); }
       }
       const mk = cv => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t; };
-      const m = new THREE.MeshStandardMaterial({ map: mk(c), vertexColors: true, roughness: kind === 'tower' ? .35 : .85, metalness: kind === 'tower' ? .25 : 0, emissive: '#ffffff', emissiveMap: mk(e), emissiveIntensity: 0 });
-      m.userData.glow = kind === 'tower' ? 1.1 : .9; nightFacades.push(m); return m;
+      const gl = kind === 'tower', m = new THREE.MeshStandardMaterial({ map: mk(c), vertexColors: true, roughness: gl ? .2 : kind === 'store' ? .5 : .85, metalness: gl ? .35 : 0, envMap: gl ? scene.userData.env : null, envMapIntensity: .9, emissive: '#ffffff', emissiveMap: mk(e), emissiveIntensity: 0 });
+      m.userData.glow = gl ? 1.1 : kind === 'store' ? 1.3 : .9; nightFacades.push(m); return m;
     }
-    const FAC = { res: facade('res'), tower: facade('tower'), ind: facade('ind') };
+    function storeFacade(g, ge, S) {                           // первый этаж: витрины, вывески, маркизы (два магазина на повтор)
+      const AW = ['#a3312b', '#2d5d3b', '#24456e', '#7a5a2a', '#383838', '#8a2c55'], r = Math.random;
+      g.fillStyle = '#efece6'; g.fillRect(0, 0, S, S);
+      for (let sh = 0; sh < 2; sh++) {
+        const x0 = sh * S / 2, w = S / 2;
+        g.fillStyle = ['#2c2f33', '#3b2f2a', '#d9d3c6', '#1f3b57'][Math.floor(r() * 4)]; g.fillRect(x0 + 4, 8, w - 8, S * .2);   // вывеска
+        g.fillStyle = 'rgba(255,255,255,.75)'; for (let k = 0; k < 6; k++) g.fillRect(x0 + 14 + k * (w - 28) / 6, 8 + S * .07, (w - 28) / 6 - 5, S * .06);
+        g.fillStyle = '#2a2d31'; g.fillRect(x0 + 6, S * .34, w - 12, S * .66);
+        const gr = g.createLinearGradient(0, S * .36, 0, S); gr.addColorStop(0, '#8fa4b5'); gr.addColorStop(1, '#4b5c6a'); g.fillStyle = gr;
+        g.fillRect(x0 + 10, S * .36, w * .55, S * .6); g.fillRect(x0 + 24 + w * .55, S * .36, w - w * .55 - 34, S * .6);
+        g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(x0 + 10, S * .36, w * .2, S * .6);
+        ge.fillStyle = ['#ffd9a0', '#fff0d0', '#ffe2b8'][Math.floor(r() * 3)]; ge.fillRect(x0 + 10, S * .36, w * .55, S * .6); ge.fillRect(x0 + 4, 8, w - 8, S * .2);
+        if (r() < .55) { const c = AW[Math.floor(r() * AW.length)]; for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#f4f1ea' : c; g.fillRect(x0 + 6 + k * (w - 12) / 8, S * .28, (w - 12) / 8, S * .08); } }
+      }
+    }
+    const FAC = { res: facade('res'), tower: facade('tower'), ind: facade('ind'), office: facade('office'), store: facade('store') };
     const roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 });
-    const MATS = [FAC.res, FAC.tower, FAC.ind, roofMat];
-    const famOf = b => (b.k === 11 || b.h > 40 * CU) ? 1 : (b.k === 3 || b.k === 5 || b.k === 9) ? 2 : 0;
-    const BW = [3.2 * CU * 4, 3 * CU * 4, 5 * CU * 4], BH = [3.3 * CU * 4, 3.6 * CU * 4, 5 * CU * 4];   // размер одного повтора текстуры (4 окна × 4 этажа)
-    const col = new THREE.Color();
+    const MATS = [FAC.res, FAC.tower, FAC.ind, roofMat, FAC.office, FAC.store];
+    const isGlass = b => b.c[2] > b.c[0] + 6;                  // голубовато-серые цвета из OSM-палитры стекла
+    const famOf = b => (b.k === 11 || b.h > 40 * CU) ? (isGlass(b) ? 1 : 4) : (b.k === 3 || b.k === 5 || b.k === 9) ? 2 : (b.k === 4 && b.h > 11 * CU) ? 4 : 0;
+    const BW = [3.2 * CU * 4, 3 * CU * 4, 5 * CU * 4, 1, 3.4 * CU * 4, 13 * CU], BH = [3.3 * CU * 4, 3.6 * CU * 4, 5 * CU * 4, 1, 3.8 * CU * 4, 4.6 * CU];
+    const hasStore = b => b.mh < CU && b.h > 7 * CU && (b.k === 4 || b.k === 11 || b.h > 40 * CU);   // размер одного повтора текстуры (4 окна × 4 этажа)
+    const col = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1);
     function obb(p, n, area) {                                 // самый тесный повёрнутый прямоугольник вокруг дома
       let best = null;
       for (let k = 0; k < n; k++) {
@@ -17856,7 +17880,7 @@ vec3 cwarp( vec3 p ) {
       else { const uv = P => [0, P.y / BH[0]]; tri3(W, P1, P4, R1, endW(-1), wallC, uv); tri3(W, P2, P3, R2, endW(1), wallC, uv); }
     }
     function bldGeo(list) {                                    // стены (с окнами) и крыши всех домов списка — одна геометрия
-      const bufs = [0, 1, 2, 3].map(() => ({ p: [], n: [], c: [], u: [] }));
+      const bufs = [0, 1, 2, 3, 4, 5].map(() => ({ p: [], n: [], c: [], u: [] }));
       for (const b of list) {
         const p = b.p, n = p.length / 2; if (n < 3) continue;
         let A = 0; for (let k = 0; k < n; k++) { const q = (k + 1) % n; A += p[k * 2] * p[q * 2 + 1] - p[q * 2] * p[k * 2 + 1]; }
@@ -17866,16 +17890,22 @@ vec3 cwarp( vec3 p ) {
         const roofH = ob ? Math.min(4.2 * CU, ob.b * .75) : 0, h = ob ? Math.max(mh + 2.6 * CU, b.h - roofH * .45) : b.h;
         const sh = .92 + ((n * 7 + Math.round(h)) % 9) / 60;
         col.setRGB(b.c[0] / 255 * sh, b.c[1] / 255 * sh, b.c[2] / 255 * sh, THREE.SRGBColorSpace);
+        if (f === 1) col.lerp(WHITE, .45);
+        const sb = hasStore(b) ? mh + 4.6 * CU : 0, SC = bufs[5], scol = col.clone().lerp(WHITE, .6);
         let along = 0;
         for (let k = 0; k < n; k++) {
           const q = (k + 1) % n, x0 = p[k * 2], y0 = p[k * 2 + 1], x1 = p[q * 2], y1 = p[q * 2 + 1], L = Math.hypot(x1 - x0, y1 - y0); if (L < .01) continue;
           const nx = sg * (y1 - y0) / L, ny = -sg * (x1 - x0) / L;
           // треугольники стены лицом наружу
-          const v = sg > 0 ? [[x0, mh, y0], [x1, h, y1], [x1, mh, y1], [x0, mh, y0], [x0, h, y0], [x1, h, y1]] : [[x0, mh, y0], [x1, mh, y1], [x1, h, y1], [x0, mh, y0], [x1, h, y1], [x0, h, y0]];
-          for (const [X, Y, Z] of v) {
-            W.p.push(X, Y, Z); W.n.push(nx, 0, ny); W.c.push(col.r, col.g, col.b);
-            W.u.push((along + ((X === x1 && Z === y1) ? L : 0)) / BW[f], Y / BH[f]);
-          }
+          const wall = (B, fi, lo, hi, cc, v0) => {
+            const v = sg > 0 ? [[x0, lo, y0], [x1, hi, y1], [x1, lo, y1], [x0, lo, y0], [x0, hi, y0], [x1, hi, y1]] : [[x0, lo, y0], [x1, lo, y1], [x1, hi, y1], [x0, lo, y0], [x1, hi, y1], [x0, hi, y0]];
+            for (const [X, Y, Z] of v) {
+              B.p.push(X, Y, Z); B.n.push(nx, 0, ny); B.c.push(cc.r, cc.g, cc.b);
+              B.u.push((along + ((X === x1 && Z === y1) ? L : 0)) / BW[fi], (Y - v0) / BH[fi]);
+            }
+          };
+          if (sb && L > 5 * CU) { wall(SC, 5, mh, sb, scol, mh); wall(W, f, sb, h, col, 0); }
+          else wall(W, f, mh, h, col, 0);
           along += L;
         }
         if (ob) { pitched(RB, W, ob, h, roofH, hs, col); continue; }
@@ -17920,6 +17950,11 @@ vec3 cwarp( vec3 p ) {
         for (let k = 0; k < T.lcol.length; k += 2) parts.push([LGEO.col, new THREE.Matrix4().makeTranslation(T.lcol[k], 25, T.lcol[k + 1])]);
         if (parts.length) { const lm = new THREE.Mesh(mergeGeos(parts), LGEO.mat); lm.position.set(T.i * CTS, 0, T.j * CTS); lm.castShadow = lm.receiveShadow = true; scene.add(lm); (T.tm ||= []).push(lm); }
       }
+      const fo = D.P.filter(q => q.k === 2);
+      if (fo.length) {   // фонтаны: у точечных — чаша со струёй, у бассейнов из OSM — только струя в центре
+        const inW = q => chwMaskAt(T.i * CTS + q.x, T.j * CTS + q.y) === 1, sm = fo.filter(q => !q.s && !inW(q)), bg = fo.filter(q => q.s || inW(q)), m4 = new THREE.Matrix4(), add = (geo, mat, list) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((t, k) => { m4.makeTranslation(t.x, 0, t.y); im.setMatrixAt(k, m4); }); im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); };
+        add(FONT.basin, FONT.stone, sm); add(FONT.water, FONT.wat, sm); add(FONT.jet, FONT.spray, sm); add(FONT.bigJet, FONT.spray, bg);
+      }
       if (poles.length) {
         const im = new THREE.InstancedMesh(TREE.pole, TREE.poleM, poles.length), m4 = new THREE.Matrix4();
         poles.forEach((t, k) => { m4.makeTranslation(t.x, 0, t.y); im.setMatrixAt(k, m4); });
@@ -17934,7 +17969,7 @@ vec3 cwarp( vec3 p ) {
       cols: ['#4f7d3a', '#5b8a3f', '#466f35', '#628f45', '#3f6a33', '#6d9a4c'],
       pole: new THREE.CylinderGeometry(1.1, 1.4, 64, 6).translate(0, 32, 0), poleM: new THREE.MeshStandardMaterial({ color: '#3b3f44', roughness: .6, metalness: .5 }),
     };
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && m.geometry !== TREE.trunk && m.geometry !== TREE.crown && m.geometry !== TREE.pole) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && m.geometry !== TREE.trunk && m.geometry !== TREE.crown && m.geometry !== TREE.pole && !Object.values(FONT).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
@@ -17989,15 +18024,133 @@ vec3 cwarp( vec3 p ) {
         if (d > RG + 4 && T.d) CHT.delete(key);
       }
     }
-    function drawMap(g, x0, y0, x1, y1, s) {                   // карта: вся картинка города, вблизи — подробные квадраты
+    function drawMap(g, x0, y0, x1, y1, s, labels) {                   // карта: вся картинка города, вблизи — подробные квадраты
       const im = farTex.image; if (im && im.complete && im.naturalWidth) g.drawImage(im, 0, 0, CWX, CWY);
       if (s * CTS < 120) return;
       for (const T of CHT.values()) {
         const tx = T.i * CTS, ty = T.j * CTS; if (tx > x1 || ty > y1 || tx + CTS < x0 || ty + CTS < y0) continue;
         const c = T.gm && T.gm.material.map && T.gm.material.map.image; if (c) g.drawImage(c, tx, ty, CTS, CTS);
       }
+      if (labels && s * CTS >= 700 && s * CTS < 1e9) drawNames(g, x0, y0, x1, y1, s);
     }
-    return { frame, far, farMap, drawMap };
+    function drawNames(g, x0, y0, x1, y1, s) {                 // названия улиц вдоль самого длинного отрезка улицы в каждом квадрате
+      const fs = 12 / s, seen = [];
+      g.save(); g.font = `600 ${fs}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      g.lineWidth = 3.2 / s; g.strokeStyle = 'rgba(255,255,255,.92)'; g.fillStyle = '#2b2f36';
+      for (const T of CHT.values()) {
+        if (!T.d) continue; const tx = T.i * CTS, ty = T.j * CTS; if (tx > x1 || ty > y1 || tx + CTS < x0 || ty + CTS < y0) continue;
+        const best = new Map();
+        for (const l of T.d.L) {
+          if (!l.nm || l.k > 7 || (l.fl & 2)) continue;
+          for (let k = 0; k + 3 < l.p.length; k += 2) { const L = Math.hypot(l.p[k + 2] - l.p[k], l.p[k + 3] - l.p[k + 1]); const b = best.get(l.nm); if (!b || L > b.L) best.set(l.nm, { L, ax: l.p[k], ay: l.p[k + 1], bx: l.p[k + 2], by: l.p[k + 3], k: l.k }); }
+        }
+        for (const [nm, b] of best) {
+          const w = g.measureText(nm).width; if (b.L < w * .8 && b.k > 4) continue;
+          const cx = tx + (b.ax + b.bx) / 2, cy = ty + (b.ay + b.by) / 2; if (cx < x0 || cy < y0 || cx > x1 || cy > y1) continue;
+          if (seen.some(q => q.nm === nm && Math.hypot(q.x - cx, q.y - cy) < w * 2.5 || Math.hypot(q.x - cx, q.y - cy) < fs * 1.6)) continue; seen.push({ nm, x: cx, y: cy });
+          let a = Math.atan2(b.by - b.ay, b.bx - b.ax); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI;
+          g.save(); g.translate(cx, cy); g.rotate(a); g.strokeText(nm, 0, 0); g.fillText(nm, 0, 0); g.restore();
+        }
+      }
+      g.restore();
+    }
+    // ---------- достопримечательности на настоящих координатах ----------
+    const LMG = new THREE.Group(); LMG.userData.keep = 1; scene.add(LMG);
+    const ENV = scene.userData.env, M_ = m => CU * m;               // метры → единицы игры
+    const lmPos = (lat, lon) => chwLL(lat, lon);
+    const lmTicks = [];
+    {   // Cloud Gate («Боб»): 20 × 13 × 10 м, зеркальная сталь, арка снизу
+      const [x, y] = lmPos(41.882686, -87.623339), [ax, ay] = lmPos(41.882624, -87.623448), [bx, by] = lmPos(41.882794, -87.623404);
+      const ang = Math.atan2(by - ay, bx - ax), g = new THREE.SphereGeometry(1, 72, 36), p = g.attributes.position;
+      for (let k = 0; k < p.count; k++) {
+        const u = p.getX(k), v = p.getY(k), w = p.getZ(k);
+        let h = v >= 0 ? v * M_(5.6) : v * M_(4.4);
+        h += M_(4.4);
+        const arch = M_(3.6) * Math.max(0, 1 - (u / .62) ** 2) * Math.max(0, 1 - (w / .9) ** 2), bot = Math.max(0, -v);
+        if (v < 0) h = Math.max(h, arch * bot ** .5 + h * (1 - bot ** .5));
+        p.setXYZ(k, u * M_(10), h, w * M_(6.5));
+      }
+      g.computeVertexNormals();
+      const bean = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#c9cfd6', metalness: 1, roughness: .06, envMap: ENV, envMapIntensity: 1.15 }));
+      bean.position.set(x, 0, y); bean.rotation.y = -ang; bean.castShadow = true; LMG.add(bean);
+      for (const s of [-1, 1]) CHLM.push({ t: 'c', x: x + Math.cos(ang) * s * M_(6.5), y: y + Math.sin(ang) * s * M_(6.5), r: M_(4.2), top: M_(10), bot: 0 });
+    }
+    {   // фонтан Букингема: розовый мрамор, три чаши, четыре морских конька, центральная струя
+      const [x, y] = lmPos(41.875802, -87.618972), G = new THREE.Group(); G.position.set(x, 0, y); LMG.add(G);
+      const marble = new THREE.MeshStandardMaterial({ color: '#e2bfae', roughness: .55 }), wat = new THREE.MeshStandardMaterial({ color: '#5f93ad', roughness: .08, metalness: .3, envMap: ENV }),
+        spray = new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: .55, roughness: .2, depthWrite: false, emissive: '#bcd8e6', emissiveIntensity: .25 }),
+        bronze = new THREE.MeshStandardMaterial({ color: '#4c7a68', roughness: .45, metalness: .6, envMap: ENV });
+      const add = (geo, m, px, py, pz) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.castShadow = true; G.add(o); return o; };
+      // чаши: радиус, высота края, ножка
+      const tiers = [[15.5, 2.4, 0], [9, 4.9, 2.4], [3.6, 7.2, 4.9]];
+      let prev = 0;
+      for (const [r, top, base] of tiers) {
+        add(new THREE.CylinderGeometry(M_(r), M_(r * .86), M_(1.1), 48), marble, 0, M_(top - .55), 0);
+        add(new THREE.CylinderGeometry(M_(r * .93), M_(r * .93), M_(.2), 48), wat, 0, M_(top - .05), 0);
+        add(new THREE.CylinderGeometry(M_(r * .35), M_(r * .45), M_(top - 1.1 - base), 24), marble, 0, M_(base + (top - 1.1 - base) / 2), 0);
+        add(new THREE.CylinderGeometry(M_(r * 1.02), M_(r * 1.02), M_(top - .6 - prev), 48, 1, true), spray, 0, M_(prev + (top - .6 - prev) / 2), 0).castShadow = false;   // водяная завеса с края
+        prev = top - .3;
+      }
+      const jet = add(new THREE.CylinderGeometry(M_(.5), M_(1.4), M_(38), 12, 1, true), spray, 0, M_(7.2 + 19), 0); jet.castShadow = false;
+      const cap = add(new THREE.SphereGeometry(M_(2.2), 12, 8), spray, 0, M_(45), 0); cap.castShadow = false;
+      for (let k = 0; k < 4; k++) {   // морские коньки по диагоналям
+        const a = Math.PI / 4 + k * Math.PI / 2, r = M_(19.5), sx = Math.cos(a) * r, sz = Math.sin(a) * r, h = new THREE.Group(); h.position.set(sx, 0, sz); h.rotation.y = -a + Math.PI; G.add(h);
+        const part = (geo, px, py, pz, rz = 0) => { const o = new THREE.Mesh(geo, bronze); o.position.set(px, py, pz); o.rotation.z = rz; o.castShadow = true; h.add(o); };
+        part(new THREE.BoxGeometry(M_(3), M_(1.2), M_(2.4)), 0, M_(.6), 0);
+        part(new THREE.CapsuleGeometry(M_(.7), M_(2.4), 4, 8), 0, M_(2.4), 0, .35);
+        part(new THREE.CapsuleGeometry(M_(.5), M_(1.2), 4, 8), M_(-.9), M_(4), 0, 1.2);
+        part(new THREE.TorusGeometry(M_(.9), M_(.35), 6, 12, Math.PI * 1.4), M_(1.2), M_(1.5), 0, 2.4);
+        const arc = new THREE.Mesh(new THREE.CylinderGeometry(M_(.15), M_(.45), M_(6), 6, 1, true), spray); arc.position.set(M_(-3.6), M_(4.6), 0); arc.rotation.z = 1.15; h.add(arc);
+      }
+    }
+    {   // колесо обозрения Centennial Wheel на Navy Pier: ~60 м, 42 кабинки, плоскость колеса — север-юг
+      const [x, y] = lmPos(41.891702, -87.607475), R = M_(27.5), HC = M_(31.5), G = new THREE.Group(); G.position.set(x, 0, y); LMG.add(G);
+      const wht = new THREE.MeshStandardMaterial({ color: '#eef1f3', roughness: .35, metalness: .6, envMap: ENV }), W = new THREE.Group(); W.position.y = HC; G.add(W);
+      for (const s of [-1, 1]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(R, M_(.45), 6, 96), wht); rim.rotation.y = Math.PI / 2; rim.position.x = s * M_(2.2); W.add(rim);
+        const inner = new THREE.Mesh(new THREE.TorusGeometry(R * .93, M_(.25), 6, 96), wht); inner.rotation.y = Math.PI / 2; inner.position.x = s * M_(2.2); W.add(inner); }
+      const NS = 42, spG = new THREE.CylinderGeometry(M_(.09), M_(.09), R, 4), sp = new THREE.InstancedMesh(spG, wht, NS * 2), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+      for (let k = 0; k < NS * 2; k++) { const a = (k >> 1) / NS * Math.PI * 2, s = k & 1 ? 1 : -1; q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), a); v.set(s * M_(1.1), 0, 0).add(new THREE.Vector3(0, R / 2, 0).applyQuaternion(q)); m4.compose(v, q, one); sp.setMatrixAt(k, m4); }
+      W.add(sp);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(M_(1.6), M_(1.6), M_(6), 16), wht); hub.rotation.z = Math.PI / 2; W.add(hub);
+      for (const s of [-1, 1]) for (const e of [-1, 1]) {   // А-образные опоры
+        const L = Math.hypot(M_(14), HC), leg = new THREE.Mesh(new THREE.CylinderGeometry(M_(.6), M_(.9), L, 8), wht);
+        leg.position.set(s * M_(4.5), HC / 2, e * M_(7)); leg.rotation.x = -e * Math.atan2(M_(14), HC); leg.castShadow = true; G.add(leg);
+        CHLM.push({ t: 'c', x: x + s * M_(4.5), y: y + e * M_(14), r: M_(1.2), top: M_(8), bot: 0 });
+      }
+      const gon = new THREE.InstancedMesh(new THREE.CapsuleGeometry(M_(1.25), M_(1.6), 4, 10).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#a9c7d8', roughness: .15, metalness: .4, envMap: ENV, transparent: true, opacity: .9 }), NS);
+      gon.castShadow = true; G.add(gon);
+      lmTicks.push(t => {   // медленно вращается, кабинки висят ровно
+        const rot = t * .00012; W.rotation.x = rot;
+        for (let k = 0; k < NS; k++) { const a = k / NS * Math.PI * 2 + rot; m4.makeTranslation(0, HC + Math.cos(a) * (R + M_(.2)) - M_(1.6), Math.sin(a) * (R + M_(.2))); gon.setMatrixAt(k, m4); }
+        gon.instanceMatrix.needsUpdate = true;
+      });
+    }
+    {   // Crown Fountain: экраны с лицами на внутренних сторонах башен, тёмный гранитный бассейн
+      const faceT = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d');
+        g.fillStyle = '#bcd4e0'; g.fillRect(0, 0, 128, 256); g.fillStyle = '#d6a283'; g.beginPath(); g.ellipse(64, 120, 46, 68, 0, 0, 7); g.fill();
+        g.fillStyle = '#3a2a20'; g.beginPath(); g.ellipse(64, 66, 48, 28, 0, Math.PI, 0); g.fill();
+        g.fillStyle = '#2b1d16'; g.fillRect(36, 104, 18, 8); g.fillRect(74, 104, 18, 8); g.fillStyle = '#8a3c33'; g.beginPath(); g.ellipse(64, 160, 14, 9, 0, 0, 7); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.3)'; for (let k = 0; k < 256; k += 8) { g.beginPath(); g.moveTo(0, k); g.lineTo(128, k); g.stroke(); } for (let k = 0; k < 128; k += 8) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, 256); g.stroke(); }
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+      const fM = new THREE.MeshStandardMaterial({ map: faceT, emissive: '#ffffff', emissiveMap: faceT, emissiveIntensity: .45, roughness: .3 });
+      const [nx, ny] = lmPos(41.881716, -87.623753), [sx, sy] = lmPos(41.881255, -87.623735);
+      const gM = new THREE.MeshStandardMaterial({ color: '#d4e3ea', roughness: .25, metalness: .1, envMap: ENV, emissive: '#cfe6f2', emissiveIntensity: .12 });
+      for (const [px, py, d] of [[nx, ny, 1], [sx, sy, -1]]) {   // башня из стеклоблоков, лицо — на стороне бассейна
+        const tw = new THREE.Mesh(new THREE.BoxGeometry(M_(7), M_(15.3), M_(4.9)), d > 0 ? [gM, gM, gM, gM, fM, gM] : [gM, gM, gM, gM, gM, fM]); tw.position.set(px, M_(7.65), py); tw.castShadow = true; LMG.add(tw);
+      }
+      const [cx, cy] = lmPos(41.881487, -87.623752), pool = new THREE.Mesh(new THREE.PlaneGeometry(M_(13), M_(46)), new THREE.MeshStandardMaterial({ color: '#15191c', roughness: .04, metalness: .6, envMap: ENV }));
+      pool.rotation.x = -Math.PI / 2; pool.position.set(cx, 1.2, cy); pool.receiveShadow = true; LMG.add(pool);
+    }
+    const FONT = {   // мелкие фонтаны из OSM: чаша, вода, струя
+      basin: new THREE.CylinderGeometry(M_(2.8), M_(3), M_(.7), 20).translate(0, M_(.35), 0),
+      water: new THREE.CircleGeometry(M_(2.5), 20).rotateX(-Math.PI / 2).translate(0, M_(.62), 0),
+      jet: new THREE.CylinderGeometry(M_(.12), M_(.5), M_(3), 8, 1, true).translate(0, M_(2), 0),
+      bigJet: new THREE.CylinderGeometry(M_(.2), M_(.9), M_(6), 10, 1, true).translate(0, M_(3), 0),
+      stone: new THREE.MeshStandardMaterial({ color: '#b9b2a6', roughness: .8 }),
+      wat: new THREE.MeshStandardMaterial({ color: '#4f86a3', roughness: .06, metalness: .3, envMap: ENV }),
+      spray: new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: .5, depthWrite: false, emissive: '#bcd8e6', emissiveIntensity: .2 }),
+    };
+    return { frame() { frame(); const t = performance.now(); for (const f of lmTicks) f(t); }, far, farMap, drawMap };
   })();
   // ================== Цикл ==================
   const coinsEl = document.getElementById('coins'), moneyEl = document.getElementById('money'), jackpotEl = document.getElementById('jackpot');
