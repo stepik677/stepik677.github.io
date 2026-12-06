@@ -1342,6 +1342,35 @@
       const o = { t: 'p', P, x0, y0, x1, y1, top: b.h, bot: b.mh, H: b.h };
       b.o = o; put(o, x0, y0, x1, y1);
     }
+    T.jb = [];                                                 // бетонные отбойники «джерси» по левой кромке каждой проезжей части скоростных шоссе (разделитель направлений; места — по правилу)
+    {
+      const PC = 10 * CU, xr = D.L.filter(l => isRoadK(l.k) && l.k !== 14 && !(l.fl & 2));
+      for (const l of D.L) {
+        if (l.k !== 1 || !(l.fl & 4) || (l.fl & 3)) continue;
+        for (let k = 0; k + 3 < l.p.length; k += 2) {
+          const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 4) continue;
+          const ux = (bx - ax) / L, uy = (by - ay) / L, off = l.w / 2 + .45 * CU, n = Math.max(1, Math.round(L / PC));
+          for (let q = 0; q < n; q++) {
+            const t0 = L * q / n, t1 = L * (q + 1) / n, cx = ax + ux * (t0 + t1) / 2 + uy * off, cy = ay + uy * (t0 + t1) / 2 - ux * off;
+            if (cx < 0 || cy < 0 || cx >= CTS || cy >= CTS) continue;
+            let gap = false;                                     // где шоссе пересекает улица (в игре всё на одном уровне) — проезд
+            for (const r of xr) { if (r === l || gap) continue;
+              for (let m = 0; m + 3 < r.p.length; m += 2) {
+                const rx = r.p[m], ry = r.p[m + 1], dx = r.p[m + 2] - rx, dy = r.p[m + 3] - ry, L2 = dx * dx + dy * dy; if (L2 < 1) continue;
+                const f = Math.max(0, Math.min(1, ((cx - rx) * dx + (cy - ry) * dy) / L2)), d = Math.hypot(rx + dx * f - cx, ry + dy * f - cy);
+                if (d > r.w / 2 + PC / 2 + 4 * CU) continue;
+                if (Math.abs((dx * ux + dy * uy) / Math.sqrt(L2)) < (r.k === 6 ? .5 : r.k === 1 ? .7 : .93)) { gap = true; break; }   // съезды отходят под малым углом — им отбойник не мешает
+              }
+            }
+            if (gap) continue;
+            T.jb.push(cx, cy, ux, uy, t1 - t0);
+            const hl = (t1 - t0) / 2 + 1, hw = .8 * CU, P = new Float64Array([cx - ux * hl - uy * hw, cy - uy * hl + ux * hw, cx + ux * hl - uy * hw, cy + uy * hl + ux * hw, cx + ux * hl + uy * hw, cy + uy * hl - ux * hw, cx - ux * hl + uy * hw, cy - uy * hl - ux * hw]);
+            let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let e = 0; e < 8; e += 2) { P[e] += ox; P[e + 1] += oy; x0 = Math.min(x0, P[e]); x1 = Math.max(x1, P[e]); y0 = Math.min(y0, P[e + 1]); y1 = Math.max(y1, P[e + 1]); }
+            put({ t: 'p', P, x0, y0, x1, y1, top: .85 * CU, bot: 0, H: .85 * CU }, x0, y0, x1, y1);
+          }
+        }
+      }
+    }
     {   // деревья на газонной полосе вдоль жилых улиц (в Чикаго так обсажена почти каждая улица; места — по правилу, не по данным)
       const SC = 16 * CU, segs = new Map(), sk = (x, y) => Math.floor(x / SC) * 4096 + Math.floor(y / SC);
       D.L.forEach((l, li) => { if (!isRoadK(l.k) || l.k === 14 || (l.fl & 3)) return; for (let k = 0; k + 3 < l.p.length; k += 2) { const x0 = Math.min(l.p[k], l.p[k + 2]) - l.w, x1 = Math.max(l.p[k], l.p[k + 2]) + l.w, y0 = Math.min(l.p[k + 1], l.p[k + 3]) - l.w, y1 = Math.max(l.p[k + 1], l.p[k + 3]) + l.w; for (let gx = Math.floor(x0 / SC); gx <= Math.floor(x1 / SC); gx++) for (let gy = Math.floor(y0 / SC); gy <= Math.floor(y1 / SC); gy++) { const key = gx * 4096 + gy; if (!segs.has(key)) segs.set(key, []); segs.get(key).push([li, k]); } } });
@@ -18904,6 +18933,11 @@ vec3 cwarp( vec3 p ) {
           const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .5 })); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         }
       }
+      if (T.jb && T.jb.length) {                              // отбойники шоссе: кусок 1 ед. растянут на длину участка
+        const n = T.jb.length / 5, im = new THREE.InstancedMesh(STF.jersey, STF.mJersey, n), sc = new THREE.Vector3(1, 1, 1);
+        for (let k = 0; k < n; k++) { const j = k * 5; m4.compose(v.set(T.jb[j], 0, T.jb[j + 1]), q.setFromAxisAngle(Y_AX, -Math.atan2(T.jb[j + 3], T.jb[j + 2])), sc.set(T.jb[j + 4] + 1.5, 1, 1)); im.setMatrixAt(k, m4); }
+        im.castShadow = true; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im);
+      }
       const sto = D.P.filter(t => t.k === 14);
       inst(sto, STF.stopPost, STF.mStopB, 1, 1); inst(sto, STF.stopFace, STF.mStop, 1); inst(sto, STF.stopBack, STF.mStopB, 1);
       const sh = D.P.filter(t => t.k === 13);
@@ -18928,6 +18962,9 @@ vec3 cwarp( vec3 p ) {
       const sign = mergeGeos([B(.5, .66, .03, -2.65, 2.62, .72)]);
       const hyd = mergeGeos([C(.15, .17, .62, 0, .31, 0), [new THREE.SphereGeometry(M(.15), 10, 6, 0, 6.3, 0, 1.6), new THREE.Matrix4().makeTranslation(0, M(.62), 0)], C(.22, .22, .06, 0, .05, 0), B(.44, .1, .1, 0, .42, 0), B(.1, .1, .3, 0, .4, .1)]);
       const can = mergeGeos([C(.29, .26, .86, 0, .43, 0, 12), C(.31, .31, .06, 0, .89, 0, 12)]);
+      const jersey = (() => { const sh = new THREE.Shape(); [[-.3, 0], [-.21, .25], [-.08, .81], [.08, .81], [.21, .25], [.3, 0]].forEach(([x, y], i) => i ? sh.lineTo(M(x), M(y)) : sh.moveTo(M(x), M(y)));
+        return new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-.5, 0, 0); })();   // профиль «нью-джерси»
+      const mJersey = new THREE.MeshStandardMaterial({ color: '#bdb9b0', roughness: .92 });
       const oc = document.createElement('canvas'); oc.width = oc.height = 128; const og = oc.getContext('2d');   // знак STOP: красный восьмиугольник с белой каймой
       og.fillStyle = '#ffffff'; og.fillRect(0, 0, 128, 128); og.fillStyle = '#c8191e'; og.beginPath(); for (let k = 0; k < 8; k++) { const t = Math.PI / 8 + k * Math.PI / 4; og.lineTo(64 + Math.cos(t) * 56, 64 + Math.sin(t) * 56); } og.fill();
       og.fillStyle = '#ffffff'; og.font = 'bold 34px Arial, sans-serif'; og.textAlign = 'center'; og.textBaseline = 'middle'; og.fillText('STOP', 64, 66);
@@ -18936,7 +18973,7 @@ vec3 cwarp( vec3 p ) {
       const stopFace = new THREE.CircleGeometry(M(.38), 8, Math.PI / 8).rotateY(Math.PI / 2).translate(M(.04), M(2.15), 0);
       const stopBack = new THREE.CircleGeometry(M(.38), 8, Math.PI / 8).rotateY(-Math.PI / 2).translate(M(.02), M(2.15), 0);
       return {
-        frame, glass, ad, sign, hyd, can, stopPost, stopFace, stopBack,
+        frame, glass, ad, sign, hyd, can, stopPost, stopFace, stopBack, jersey, mJersey,
         mStop: new THREE.MeshStandardMaterial({ map: ot, roughness: .45 }), mStopB: new THREE.MeshStandardMaterial({ color: '#8d9196', roughness: .5, metalness: .5 }),
         mFrame: new THREE.MeshStandardMaterial({ color: '#37424a', roughness: .5, metalness: .6 }),
         mGlass: new THREE.MeshStandardMaterial({ color: '#cfe3ee', roughness: .05, metalness: .2, transparent: true, opacity: .32, depthWrite: false, envMap: scene.userData.env }),
