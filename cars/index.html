@@ -1373,6 +1373,29 @@
         const k = q[0], wx = q[1], wy = q[2], x = wx - ox, y = wy - oy; let roof = 0;
         if (k === 1 || k === 2 || k === 21) for (const b of D.B) { const o = b.o; if (o && wx >= o.x0 && wx <= o.x1 && wy >= o.y0 && wy <= o.y1 && chwPip(o.P, wx, wy)) roof = Math.max(roof, b.h); }
         const it = { k, x, y, a: (x * 7 + y) % 6.28, roof, r: q[3], h: q[4] * CU };
+        if (k === 24) {                                          // заправка (OSM): навес с колонками — навес из OSM, если есть, иначе свой 7,5·n × 11 м у улицы; стела с маркой у тротуара
+          const R0 = Math.max(q[3] || 0, 18 * CU), rd = nearRd(x, y, R0 + 60 * CU); let C = null;
+          for (const b of D.B) { if (b.k !== 8 || !b.o) continue; const o = b.o, cx = (o.x0 + o.x1) / 2 - ox, cy = (o.y0 + o.y1) / 2 - oy; if (Math.hypot(cx - x, cy - y) > R0 + 15 * CU) continue;
+            const P = o.P, n = P.length / 2; let bL = 0, ux = 1, uy = 0; for (let e = 0; e < n; e++) { const e2 = (e + 1) % n, dx = P[e2 * 2] - P[e * 2], dy = P[e2 * 2 + 1] - P[e * 2 + 1], L = Math.hypot(dx, dy); if (L > bL) { bL = L; ux = dx / L; uy = dy / L; } }
+            let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (let e = 0; e < n; e++) { const px = P[e * 2] - ox, py = P[e * 2 + 1] - oy, u = px * ux + py * uy, v = -px * uy + py * ux; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+            if (u1 - u0 < 6 * CU || v1 - v0 < 4 * CU || u1 - u0 > 80 * CU) continue; const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+            b.mh = Math.max(4.6 * CU, b.mh); b.h = Math.max(b.h, b.mh + 1 * CU); o.bot = b.mh; o.top = o.H = b.h; b.cnp = 1;   // навес — на столбах, под ним проезд; рисуем сами (не как дом с окнами)
+            C = { x: ux * uc - uy * vc, y: uy * uc + ux * vc, a: Math.atan2(uy, ux), L: u1 - u0, W: v1 - v0, own: 1, ch: b.mh, ct: b.h }; break; }
+          if (!C && rd) {
+            const n = R0 > 28 * CU ? 4 : 3, L = 7.5 * CU * n, W = 11 * CU, nx = -rd.uy * rd.sd, ny = rd.ux * rd.sd, px = x - nx * rd.d, py = y - ny * rd.d;
+            const free = (cx, cy) => { for (const [su, sv] of [[0, 0], [-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5], [0, -.5], [0, .5]]) { const X = cx + rd.ux * su * L + nx * sv * W, Y = cy + rd.uy * su * L + ny * sv * W;
+              for (const b of D.B) { const o = b.o; if (o && b.k !== 8 && X + ox >= o.x0 && X + ox <= o.x1 && Y + oy >= o.y0 && Y + oy <= o.y1 && chwPip(o.P, X + ox, Y + oy)) return false; }
+              const r2 = nearRd(X, Y, 30 * CU); if (r2 && r2.d < r2.w / 2 + 2 * CU) return false; } return true; };
+            for (const off of [13, 16, 20, 25]) { const cx = px + nx * (rd.w / 2 + off * CU), cy = py + ny * (rd.w / 2 + off * CU); if (Math.hypot(cx - x, cy - y) < R0 + 12 * CU && free(cx, cy)) { C = { x: cx, y: cy, a: Math.atan2(rd.uy, rd.ux), L, W, own: 1 }; break; } }
+          }
+          if (!C) continue;
+          Object.assign(it, C, { br: q[4] }); const ca = Math.cos(C.a), sa = Math.sin(C.a);
+          if (rd) { const nx = -rd.uy * rd.sd, ny = rd.ux * rd.sd, px = x - nx * rd.d, py = y - ny * rd.d, t = ((C.x - px) * rd.ux + (C.y - py) * rd.uy) + C.L / 2 + 4 * CU;   // стела — у тротуара, сбоку от навеса
+            it.sg = [px + rd.ux * t + nx * (rd.w / 2 + 3.5 * CU), py + rd.uy * t + ny * (rd.w / 2 + 3.5 * CU), Math.atan2(ny, nx)]; const o2 = { t: 'c', x: it.sg[0] + ox, y: it.sg[1] + oy, r: .6 * CU, top: 10 * CU, bot: 0 }; put(o2, o2.x - o2.r, o2.y - o2.r, o2.x + o2.r, o2.y + o2.r); }
+          const n = Math.max(1, Math.floor((C.L - 2 * CU) / (7.5 * CU)));
+          for (let e = 0; e < n; e++) { const u = (e - (n - 1) / 2) * 7.5 * CU, cx = C.x + ca * u + ox, cy = C.y + sa * u + oy, o2 = { t: 'c', x: cx, y: cy, r: 1.3 * CU, top: 2.2 * CU, bot: 0 }; put(o2, cx - o2.r, cy - o2.r, cx + o2.r, cy + o2.r); }
+          T.ex.push(it); continue;
+        }
         if (k === 6) {                                           // переезд: два андреевских креста — справа от дороги перед путями, лицом к машинам
           const r = nearRd(x, y, 20 * CU); if (!r) continue; const o = r.w / 2 + 1.8 * CU, f = 4 * CU;
           T.ex.push({ k, x: x - r.ux * f - r.uy * o, y: y - r.uy * f + r.ux * o, a: Math.atan2(r.uy, r.ux) }, { k, x: x + r.ux * f + r.uy * o, y: y + r.uy * f - r.ux * o, a: Math.atan2(r.uy, r.ux) + Math.PI });
@@ -18274,6 +18297,12 @@ vec3 cwarp( vec3 p ) {
           g.restore();
         }
       }
+      for (const t of T.ex || []) if (t.k === 24) {             // бетонная площадка заправки под навесом и до улицы
+        g.save(); g.translate(t.x * s, t.y * s); g.rotate(t.a); g.fillStyle = '#b8b4ab'; const ex = 7 * CU;
+        g.fillRect((-t.L / 2 - ex) * s, (-t.W / 2 - ex) * s, (t.L + 2 * ex) * s, (t.W + 2 * ex) * s);
+        if (t.own) g.fillRect((-t.L / 2 - ex) * s, (-t.W / 2 - 22 * CU) * s, (t.L + 2 * ex) * s, (t.W + 22 * CU) * s), g.fillRect((-t.L / 2 - ex) * s, 0, (t.L + 2 * ex) * s, (t.W / 2 + 22 * CU) * s);
+        g.restore();
+      }
       if (T.lot && T.lot.length && R >= 512) {                  // разметка мест на стоянках: белые линии между местами
         g.strokeStyle = 'rgba(236,234,226,.85)'; g.lineWidth = Math.max(.6, .14 * CU * s); g.lineCap = 'butt'; g.beginPath();
         const hw = 1.35 * CU, hd = 2.7 * CU;
@@ -18914,8 +18943,8 @@ vec3 cwarp( vec3 p ) {
       geo.computeBoundingSphere(); return geo;
     }
     function buildBuildings(T, lod) {
-      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
-      const D = T.d, geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar), lod); T.bl = lod;
+      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
+      const D = T.d, geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp), lod); T.bl = lod;
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m;
       // деревья, фонари, светофоры — инстансами
@@ -19076,7 +19105,7 @@ vec3 cwarp( vec3 p ) {
         const add = (dst, geo, M4, c, uvf) => { const g = STF.ni(geo), P = g.attributes.position.array, N = g.attributes.normal.array, U = g.attributes.uv && g.attributes.uv.array; nm3.getNormalMatrix(M4);
           for (let i = 0; i < P.length / 3; i++) { v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).applyMatrix4(M4); dst.pos.push(v.x, v.y, v.z); nv.set(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]).applyMatrix3(nm3).normalize(); dst.nor.push(nv.x, nv.y, nv.z);
             if (c) dst.col.push(c.r, c.g, c.b); if (uvf) uvf(dst, U[i * 2], U[i * 2 + 1]); } };
-        const mat = (t, y, sx = 1, sy = 1, sz = 1) => m4.compose(v.set(t.x, y, t.y), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(sx, sy, sz));
+        const mat = (t, y, sx = 1, sy = 1, sz = 1) => m4.compose(v.set(t.x, y, t.y), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(sx, sy, sz)), v3 = new THREE.Vector3();
         const uv1 = (d, u, w) => d.uv.push(u, w);
         let adI = 0;
         for (const t of T.ex || []) {
@@ -19091,6 +19120,20 @@ vec3 cwarp( vec3 p ) {
             case 20: add(VC, X.tank, mat(t, 0, t.r, t.h, t.r), col('#dcdcd6')); break;
             case 22: add(VC, X.chim, mat(t, 0, t.r, t.h, t.r), col('#8a4f3d')); break;
             case 21: if (t.roof) add(VC, X.roofTank, mat(t, t.roof), col('#7b5b3e')); else add(VC, X.wTower, mat(t, 0), col('#c9ccc8')); break;
+            case 24: {                                         // заправка: навес (свой), столбы, островки с колонками, стела с маркой
+              const BC = ['#c43c3c', '#0a8f3c', '#fbce07', '#123f82', '#d71920', '#e4002b', '#d0202f', '#c8102e', '#1d4fa0', '#2b6cb0'][t.br || 0], ca = Math.cos(t.a), sa = Math.sin(t.a);
+              const ub = (u, v, a, y, sx, sy, sz, c) => add(VC, X.ub, m4.compose(v3.set(t.x + ca * u - sa * v, y, t.y + sa * u + ca * v), q.setFromAxisAngle(Y_AX, -a), sc.set(sx, sy, sz)), col(c));
+              const ch = t.ch || 5.05 * CU, ct = Math.max(ch + .9 * CU, t.ct || 6.1 * CU);
+              if (t.own) { ub(0, 0, t.a, ch + .15 * CU, t.L, ct - ch - .15 * CU, t.W, BC); ub(0, 0, t.a, ch, t.L - .3 * CU, .2 * CU, t.W - .3 * CU, '#f1f1ee'); ub(0, 0, t.a, ct, t.L - .4 * CU, .1 * CU, t.W - .4 * CU, '#d9dad7'); }
+              const n = Math.max(1, Math.floor((t.L - 2 * CU) / (7.5 * CU)));
+              for (let e = 0; e < n; e++) { const u = (e - (n - 1) / 2) * 7.5 * CU;
+                ub(u, 0, t.a, 0, 1.3 * CU, .2 * CU, 5.6 * CU, '#c9c6bf');
+                ub(u, 0, t.a, 0, .45 * CU, ch, .45 * CU, '#e9e9e6');
+                for (const sv of [-1.6, 1.6]) { ub(u, sv * CU, t.a, .2 * CU, .7 * CU, 1.75 * CU, .55 * CU, '#ecebe7'); ub(u, sv * CU, t.a, 1.95 * CU, .74 * CU, .28 * CU, .6 * CU, BC); ub(u + .38 * CU, sv * CU, t.a, 1.0 * CU, .06 * CU, .5 * CU, .3 * CU, '#22262b'); } }
+              if (t.sg) { const g = { x: t.sg[0], y: t.sg[1] }, a = t.sg[2] + Math.PI / 2, c2 = Math.cos(a), s2 = Math.sin(a), sb = (u, y, sx, sy, sz, c) => add(VC, X.ub, m4.compose(v3.set(g.x + c2 * u, y, g.y + s2 * u), q.setFromAxisAngle(Y_AX, -a), sc.set(sx, sy, sz)), col(c));
+                sb(0, 0, .35 * CU, 6.8 * CU, .35 * CU, '#8d9196'); sb(0, 4.4 * CU, 2.4 * CU, 2.4 * CU, .45 * CU, '#1f2326'); sb(0, 6.8 * CU, 2.6 * CU, 2.1 * CU, .5 * CU, BC); sb(0, 6.75 * CU, 2.7 * CU, .12 * CU, .55 * CU, '#f4f4f2');
+                for (let r = 0; r < 3; r++) sb(.15 * CU, (4.75 + r * .7) * CU, 1.4 * CU, .4 * CU, .5 * CU, r === 2 ? '#3fd16b' : '#ff4a3a'); }
+              break; }
             case 23: { const sp = t.r / (1.4 * CU); add(VC, X.ped, mat(t, 0, sp, 1, sp), col('#8f8b84')); add(VC, X.fig, mat(t, 0, Math.min(sp, 1.6), Math.min(sp, 1.6), Math.min(sp, 1.6)), col('#4d6b5c')); break; }   // памятник: гранитный постамент, бронзовая фигура
           }
         }
@@ -19176,6 +19219,7 @@ vec3 cwarp( vec3 p ) {
           tank: mergeGeos([[new THREE.CylinderGeometry(1, 1, 1, 24).translate(0, .5, 0), new THREE.Matrix4()], [new THREE.ConeGeometry(1.01, .08, 24).translate(0, 1.04, 0), new THREE.Matrix4()]]), mTank: new THREE.MeshStandardMaterial({ color: '#dcdcd6', roughness: .5, metalness: .3 }),
           wTower: mergeGeos([...[[-3, -3], [3, -3], [3, 3], [-3, 3]].map(([x, z]) => C(.28, .28, 30, x, 15, z, 6)), C(6, 6, 7, 0, 33.5, 0, 20), C(.5, 6.1, 2.2, 0, 38.1, 0, 20), C(.9, .9, 30, 0, 15, 0, 8)]), mWT: new THREE.MeshStandardMaterial({ color: '#c9ccc8', roughness: .5, metalness: .4 }),
           roofTank: mergeGeos([...[[-1.4, -1.4], [1.4, -1.4], [1.4, 1.4], [-1.4, 1.4]].map(([x, z]) => C(.1, .1, 2.6, x, 1.3, z, 5)), C(2.3, 2.3, 4, 0, 4.6, 0, 14), C(.15, 2.45, 1.3, 0, 7.25, 0, 14)]), mRT: new THREE.MeshStandardMaterial({ color: '#7b5b3e', roughness: .9 }),
+          ub: new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0),
           ped: mergeGeos([T(2.6, .5, 2.6, 0, .25, 0), T(2, 2, 2, 0, 1.5, 0), T(2.3, .25, 2.3, 0, 2.62, 0)]),
           fig: mergeGeos([[new THREE.CapsuleGeometry(M(.32), M(1.1), 4, 10), new THREE.Matrix4().makeTranslation(0, M(3.75), 0)], [new THREE.SphereGeometry(M(.2), 10, 8), new THREE.Matrix4().makeTranslation(0, M(4.62), 0)], C(.28, .36, .9, 0, 3.2, 0, 10), [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(.5), new THREE.Matrix4().makeTranslation(M(.38), M(4.1), 0)], [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(-.25), new THREE.Matrix4().makeTranslation(M(-.36), M(3.85), 0)]]),
           chim: new THREE.CylinderGeometry(.75, 1, 1, 14).translate(0, .5, 0), mChim: new THREE.MeshStandardMaterial({ color: '#8a4f3d', roughness: .85 }),
