@@ -1452,7 +1452,7 @@
       for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
       if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
     T.crn = [];
-    T.ex = []; T.exs = []; T.spd = []; T.shl = []; T.hmp = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
+    T.ex = []; T.exs = []; T.spd = []; T.shl = []; T.hmp = []; T.cam = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
       const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
       const nearRd = (x, y, R) => { let b = null; for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) {
@@ -1499,6 +1499,10 @@
           const rx = -uy, ry = ux, fx = x - (-r.uy * r.sd) * r.d, fy = y - (r.ux * r.sd) * r.d, off = r.w / 2 + (q[5] ? 3 : 1.2) * CU, px = fx + rx * off, py = fy + ry * off;
           if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; const r2 = nearRd(px, py, 8 * CU); if (r2 && r2.d < r2.w / 2 + .5 * CU) continue;
           (T.spd ||= []).push({ x: px, y: py, ux, uy, v: q[4] }); continue;
+        }
+        if (k === 16) {                                          // камера контроля скорости (OSM highway=speed_camera): столб у бордюра с той стороны, где точка, табличка PHOTO ENFORCED
+          const r = nearRd(x, y, 25 * CU); if (!r || (r.fl & 1)) continue; const nx = -r.uy * r.sd, ny = r.ux * r.sd, px = x - nx * r.d + nx * (r.w / 2 + 1.2 * CU), py = y - ny * r.d + ny * (r.w / 2 + 1.2 * CU);
+          if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; (T.cam ||= []).push({ x: px, y: py, ux: ny, uy: -nx }); continue;   // u — направление машин на этой стороне (правостороннее движение)
         }
         if (k === 15) {                                          // «лежачий полицейский» (OSM traffic_calming): поперёк всей проезжей части
           const r = nearRd(x, y, 6 * CU); if (!r || (r.fl & 1)) continue; const fx = x - (-r.uy * r.sd) * r.d, fy = y - (r.ux * r.sd) * r.d;
@@ -20234,6 +20238,18 @@ vec3 cwarp( vec3 p ) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
         const m = new THREE.Mesh(geo, STF.spdM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
+      }
+      if (T.cam && T.cam.length) {                            // камеры скорости: столб 4,5 м, серый корпус камеры смотрит навстречу машинам, под ним PHOTO ENFORCED
+        if (!STF.camM) { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#f6f6f2'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#111'; g.lineWidth = 5; g.strokeRect(6, 6, 116, 116);
+          g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 27px Arial, sans-serif'; g.fillText('PHOTO', 64, 44); g.fillText('ENFORCED', 64, 84); g.fillStyle = '#8d9196'; g.fillRect(128, 0, 128, 128);
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso; STF.camM = new THREE.MeshStandardMaterial({ map: tex, roughness: .45 }); STF.camBox = new THREE.MeshStandardMaterial({ color: '#9a9ea3', roughness: .5, metalness: .3 }); }
+        const pos = [], uv = [], idx = [], parts = [], boxes = [];
+        for (const e of T.cam) { const W = .3 * CU, H0 = 2.1 * CU, H1 = H0 + .6 * CU, rx = -e.uy, ry = e.ux;
+          for (const f of [1, -1]) { const b = pos.length / 3, u0 = f > 0 ? 0 : .5; for (const [s2, h, u, v] of [[-1, H0, 0, 0], [1, H0, 1, 0], [1, H1, 1, 1], [-1, H1, 0, 1]]) { pos.push(e.x + rx * s2 * f * W - e.ux * f * .04 * CU, h, e.y + ry * s2 * f * W - e.uy * f * .04 * CU); uv.push(u0 + u * .5, v); } idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+          parts.push([new THREE.BoxGeometry(.12 * CU, 4.6 * CU, .12 * CU), new THREE.Matrix4().makeTranslation(e.x, 2.3 * CU, e.y)]);
+          boxes.push([new THREE.BoxGeometry(.45 * CU, .45 * CU, .8 * CU), new THREE.Matrix4().makeRotationY(Math.atan2(e.ux, e.uy)).setPosition(e.x - e.ux * .3 * CU, 4.3 * CU, e.y - e.uy * .3 * CU)]); }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+        for (const [g2, mat] of [[geo, STF.camM], [mergeGeos(parts), STF.mFrame], [mergeGeos(boxes), STF.camBox]]) { const m = new THREE.Mesh(g2, mat); m.castShadow = mat !== STF.camM; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m); }
       }
       if (T.hmp && T.hmp.length) {                            // лежачие полицейские: плавный горб (hump 3,7 м, bump 0,6 м, table 6 м с пандусами) с жёлтыми полосами
         if (!STF.hmpM) { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#4d4e51'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#e2b93b'; for (let k = 0; k < 4; k++) g.fillRect(k * 16 + 2, 0, 7, 64);
