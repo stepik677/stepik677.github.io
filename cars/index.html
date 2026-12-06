@@ -1143,6 +1143,7 @@
   function t(key, params) {
     let s = (I18N[LANG] && I18N[LANG][key]) ?? I18N.ru[key] ?? key;
     if (params) for (const k in params) s = s.replace('{' + k + '}', params[k]);
+    if (window.__usd && typeof s === 'string') s = s.replace(/(\d(?:[\d\u00a0\u202f ,.]*\d)?)\s?€/g, '$$$1').replace(/💶/g, '💵');   // в Чикаго — доллары
     return s;
   }
   const langHooks = [];               // игра подписывается сюда, чтобы перерисовать свои тексты
@@ -1214,6 +1215,7 @@
   // каждое здание с его высотой, деревья, фонтаны, фонари и светофоры. 1 метр = 8 единиц игры. Север — вверх карты (−y).
   const CHW = await fetch('chi/index.json').then(r => r.ok ? r.json() : null).catch(() => null);
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
+  if (CHIW) { window.__usd = true; for (const el of document.querySelectorAll('.pill.money')) if (el.firstChild && el.firstChild.nodeType === 3) el.firstChild.textContent = '💵 '; }   // в Чикаго платят долларами
   // настоящий рельеф Чикаго (USGS 3DEP через тайлы Terrarium): высота над уровнем озера Мичиган, сетка 25 м, шаг 0,2 м.
   // Русла рек, выемки шоссе и узкие насыпи сглажены — улицы остаются ровными поперёк, а город плавно поднимается к западу и к хребту Beverly
   const TERR = CHW && !/[?&]flat/.test(location.search) ? await (async () => { try {
@@ -5694,7 +5696,7 @@ vec3 cwarp( vec3 p ) {
   const garageEl = document.getElementById('garage');
   const gridEl = document.getElementById('cars');
   let garageOpen = false;
-  const fmt = n => n.toLocaleString(t('locale')) + ' €';
+  const fmt = n => window.__usd ? '$' + n.toLocaleString('en-US') : n.toLocaleString(t('locale')) + ' €';
   const carName = c => (I18N[LANG].cars || {})[c.id]?.[0] ?? c.name;
   const carDesc = c => (I18N[LANG].cars || {})[c.id]?.[1] ?? c.desc;
   const TOP = { max: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.max)), accel: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.accel)), hand: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.turn * c.grip)) };
