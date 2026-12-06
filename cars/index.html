@@ -1452,7 +1452,7 @@
       for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
       if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
     T.crn = [];
-    T.ex = []; T.exs = []; T.spd = []; T.shl = []; T.hmp = []; T.cam = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
+    T.ex = []; T.exs = []; T.spd = []; T.shl = []; T.hmp = []; T.cam = []; T.pod = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
       const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
       const nearRd = (x, y, R) => { let b = null; for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) {
@@ -1499,6 +1499,10 @@
           const rx = -uy, ry = ux, fx = x - (-r.uy * r.sd) * r.d, fy = y - (r.ux * r.sd) * r.d, off = r.w / 2 + (q[5] ? 3 : 1.2) * CU, px = fx + rx * off, py = fy + ry * off;
           if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; const r2 = nearRd(px, py, 8 * CU); if (r2 && r2.d < r2.w / 2 + .5 * CU) continue;
           (T.spd ||= []).push({ x: px, y: py, ux, uy, v: q[4] }); continue;
+        }
+        if (k === 17) {                                          // полицейская камера POD (OSM: Chicago Police Department, surveillance=public): у бордюра ближайшей улицы
+          const r = nearRd(x, y, 30 * CU); if (!r || (r.fl & 1)) continue; const nx = -r.uy * r.sd, ny = r.ux * r.sd, px = x - nx * r.d + nx * (r.w / 2 + .9 * CU), py = y - ny * r.d + ny * (r.w / 2 + .9 * CU);
+          if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; T.pod.push(px, py); continue;
         }
         if (k === 16) {                                          // камера контроля скорости (OSM highway=speed_camera): столб у бордюра с той стороны, где точка, табличка PHOTO ENFORCED
           const r = nearRd(x, y, 25 * CU); if (!r || (r.fl & 1)) continue; const nx = -r.uy * r.sd, ny = r.ux * r.sd, px = x - nx * r.d + nx * (r.w / 2 + 1.2 * CU), py = y - ny * r.d + ny * (r.w / 2 + 1.2 * CU);
@@ -20239,6 +20243,15 @@ vec3 cwarp( vec3 p ) {
         const m = new THREE.Mesh(geo, STF.spdM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
+      if (T.pod && T.pod.length) {                            // POD: столб 6 м, серый корпус с камерами, сверху синий маячок (мигает)
+        if (!STF.podB) { STF.podB = new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: .5, metalness: .2 }); STF.podL = new THREE.MeshBasicMaterial({ color: '#2f6bff', toneMapped: false }); }
+        const parts = [], box = [], lt = [];
+        for (let k = 0; k < T.pod.length; k += 2) { const x = T.pod[k], y = T.pod[k + 1];
+          parts.push([new THREE.BoxGeometry(.14 * CU, 5.6 * CU, .14 * CU), new THREE.Matrix4().makeTranslation(x, 2.8 * CU, y)]);
+          box.push([new THREE.BoxGeometry(.55 * CU, .6 * CU, .55 * CU), new THREE.Matrix4().makeTranslation(x, 5.2 * CU, y)], [new THREE.SphereGeometry(.2 * CU, 8, 6, 0, 6.283, 0, 1.6), new THREE.Matrix4().makeTranslation(x, 4.85 * CU, y).multiply(new THREE.Matrix4().makeScale(1, -1, 1))]);
+          lt.push([new THREE.CylinderGeometry(.12 * CU, .14 * CU, .22 * CU, 10), new THREE.Matrix4().makeTranslation(x, 5.62 * CU, y)]); }
+        for (const [L, mat] of [[parts, STF.mFrame], [box, STF.podB], [lt, STF.podL]]) { const m = new THREE.Mesh(mergeGeos(L), mat); m.castShadow = mat !== STF.podL; m.position.set(T.i * CTS, 0, T.j * CTS); if (mat === STF.podL) m.userData.pod = 1; scene.add(m); T.fm.push(m); }
+      }
       if (T.cam && T.cam.length) {                            // камеры скорости: столб 4,5 м, серый корпус камеры смотрит навстречу машинам, под ним PHOTO ENFORCED
         if (!STF.camM) { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#f6f6f2'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#111'; g.lineWidth = 5; g.strokeRect(6, 6, 116, 116);
           g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 27px Arial, sans-serif'; g.fillText('PHOTO', 64, 44); g.fillText('ENFORCED', 64, 84); g.fillStyle = '#8d9196'; g.fillRect(128, 0, 128, 128);
@@ -21588,6 +21601,7 @@ vec3 cwarp( vec3 p ) {
       const lm = ['#ff2a1a', '#ffb31a', '#2aff7a'].map(c => new THREE.MeshBasicMaterial({ color: c }));
       return { pole: [pole, TREE.poleM], head: [head, new THREE.MeshStandardMaterial({ color: '#2b2a22', roughness: .6 })], lamp, lm };
     })();
+    lmTicks.push(() => { if (STF.podL) STF.podL.color.setHex((performance.now() % 1400) < 140 ? 0x8fb4ff : 0x1d3f9a); });   // маячок POD: короткая синяя вспышка раз в 1,4 с
     lmTicks.push(() => {                                       // «лежачий полицейский»: на скорости машину встряхивает
       if (car.onFoot) return; const T = chwTileAt(car.x, car.y); if (!T || !T.hmp || !T.hmp.length) return;
       const lx = car.x - T.i * CTS, ly = car.y - T.j * CTS, sp = Math.hypot(car.vx, car.vy), now = performance.now();
