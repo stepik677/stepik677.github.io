@@ -1452,7 +1452,7 @@
       for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
       if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
     T.crn = [];
-    T.ex = []; T.exs = []; T.spd = []; T.shl = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
+    T.ex = []; T.exs = []; T.spd = []; T.shl = []; T.hmp = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
       const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
       const nearRd = (x, y, R) => { let b = null; for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) {
@@ -1499,6 +1499,10 @@
           const rx = -uy, ry = ux, fx = x - (-r.uy * r.sd) * r.d, fy = y - (r.ux * r.sd) * r.d, off = r.w / 2 + (q[5] ? 3 : 1.2) * CU, px = fx + rx * off, py = fy + ry * off;
           if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; const r2 = nearRd(px, py, 8 * CU); if (r2 && r2.d < r2.w / 2 + .5 * CU) continue;
           (T.spd ||= []).push({ x: px, y: py, ux, uy, v: q[4] }); continue;
+        }
+        if (k === 15) {                                          // «лежачий полицейский» (OSM traffic_calming): поперёк всей проезжей части
+          const r = nearRd(x, y, 6 * CU); if (!r || (r.fl & 1)) continue; const fx = x - (-r.uy * r.sd) * r.d, fy = y - (r.ux * r.sd) * r.d;
+          if (fx < 0 || fy < 0 || fx >= CTS || fy >= CTS) continue; (T.hmp ||= []).push({ x: fx, y: fy, ux: r.ux, uy: r.uy, w: r.w, t: q[5] }); continue;
         }
         if (k === 14) {                                          // щиты номеров трасс (OSM ref): Interstate, US, IL — справа от скоростной дороги
           const a = q[3] / 1000, ux = Math.cos(a), uy = Math.sin(a), r = nearRd(x, y, 25 * CU); if (!r || (r.fl & 1)) continue;
@@ -1736,6 +1740,7 @@
             if (rnd() > fill) continue;
             const x = ax + ux * d - uy * sd * off, y = ay + uy * d + ux * sd * off;
             if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, 5 * CU) || inBld(x, y)) continue;
+            if (T.hmp.some(e => Math.abs((x - e.x) * e.ux + (y - e.y) * e.uy) < 5 * CU && Math.abs((x - e.x) * -e.uy + (y - e.y) * e.ux) < e.w / 2 + CU)) continue;   // на «лежачем полицейском» не паркуются
             const h = Math.atan2(uy, ux) + (sd > 0 ? 0 : Math.PI) + (rnd() - .5) * .06;
             T.pk.push(x, y, h, Math.floor(rnd() * 64));
             for (const e of [-1, 1]) { const o = { t: 'c', x: x + ox + Math.cos(h) * e * 10, y: y + oy + Math.sin(h) * e * 10, r: 8.5, top: 15, bot: 0, pk: 1 }; put(o, o.x - 9, o.y - 9, o.x + 9, o.y + 9); }
@@ -20226,6 +20231,17 @@ vec3 cwarp( vec3 p ) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
         const m = new THREE.Mesh(geo, STF.spdM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
+      }
+      if (T.hmp && T.hmp.length) {                            // лежачие полицейские: плавный горб (hump 3,7 м, bump 0,6 м, table 6 м с пандусами) с жёлтыми полосами
+        if (!STF.hmpM) { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#4d4e51'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#e2b93b'; for (let k = 0; k < 4; k++) g.fillRect(k * 16 + 2, 0, 7, 64);
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; STF.hmpM = new THREE.MeshStandardMaterial({ map: tex, roughness: .9, side: THREE.DoubleSide }); }
+        const pos = [], uv = [], idx = [];
+        for (const e of T.hmp) { const L = (e.t === 't' ? 6 : e.t === 'b' ? .6 : 3.7) * CU, H = (e.t === 't' ? .09 : .08) * CU, rx = -e.uy, ry = e.ux, hw = e.w / 2 - .2 * CU, NS = 8, b = pos.length / 3;
+          for (let i = 0; i <= NS; i++) { const t = i / NS, u = (t - .5) * L, h = e.t === 't' ? H * Math.min(1, Math.min(t, 1 - t) * 6) : H * Math.sin(Math.PI * t);   // профиль вдоль дороги
+            for (const sd of [-1, 1]) { pos.push(e.x + e.ux * u + rx * sd * hw, h + .02 * CU, e.y + e.uy * u + ry * sd * hw); uv.push(sd < 0 ? 0 : hw * 2 / (4.4 * CU), t); } }
+          for (let i = 0; i < NS; i++) { const a = b + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, STF.hmpM); m.receiveShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
       }
       if (T.shl && T.shl.length) {                            // щиты трасс: Interstate — синий с красной шапкой, US — белый щит, IL — белый прямоугольник
         const SW = 128, n = T.shl.length, cv = document.createElement('canvas'); cv.width = SW * 4; cv.height = SW * n; const g = cv.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#8d9196'; g.fillRect(SW * 3, 0, SW, SW * n);   // 4-й столбец — изнанка
