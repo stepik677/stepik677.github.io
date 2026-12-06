@@ -1616,6 +1616,21 @@
           if (life) { const o = { t: 'c', x: x + ox, y: y + oy, r: 1.3 * CU, top: 3.5 * CU, bot: 0 }; put(o, o.x - o.r, o.y - o.r, o.x + o.r, o.y + o.r); }
         }
       }
+      T.apl = []; T.awr = []; T.cart = [];                       // переулки: деревянные столбы с проводами по одной стороне, мусорные баки (чёрный — мусор, синий — вторсырьё) по другой (места — по правилу)
+      D.L.forEach((l, li) => {
+        if (l.k !== 8 || l.w < 4 * CU || (l.fl & 3) || l.p.length < 4) return;
+        let d = 6 * CU + rnd() * 10 * CU, dc = rnd() * 15 * CU, prev = null; const PS = 38 * CU, off = l.w / 2 + .5 * CU;
+        for (let k = 0; k + 3 < l.p.length; k += 2) {
+          const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue; const ux = (bx - ax) / L, uy = (by - ay) / L;
+          for (; d < L; d += PS) { const x = ax + ux * d + uy * off, y = ay + uy * d - ux * off; if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, .3 * CU) || inBld(x, y)) { prev = null; continue; }
+            if (prev && Math.hypot(prev[0] - x, prev[1] - y) < 52 * CU) T.awr.push(prev[0], prev[1], x, y); prev = [x, y]; T.apl.push(x, y, Math.atan2(uy, ux), rnd() < .15 ? 1 : 0);
+            const o = { t: 'c', x: x + ox, y: y + oy, r: .3 * CU, top: 10 * CU, bot: 0 }; put(o, o.x - o.r, o.y - o.r, o.x + o.r, o.y + o.r); }
+          d -= L;
+          for (; dc < L; dc += 22 * CU) { if (rnd() < .4) continue; const x = ax + ux * dc - uy * (l.w / 2 + .5 * CU), y = ay + uy * dc + ux * (l.w / 2 + .5 * CU); if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, .2 * CU) || inBld(x, y)) continue;
+            const a = Math.atan2(ux, -uy); T.cart.push(x - ux * .45 * CU, y - uy * .45 * CU, a, 0, x + ux * .45 * CU, y + uy * .45 * CU, a, rnd() < .7 ? 1 : 0); }
+          dc -= L;
+        }
+      });
       T.grv = [];                                                // кладбища (OSM): ряды надгробий 1,8 × 3 м; не на дорожках и не в зданиях (места — по правилу)
       for (const a of D.A) {
         if (a.k !== 12 || T.grv.length > 4 * 5000) continue;
@@ -19248,12 +19263,19 @@ vec3 cwarp( vec3 p ) {
           L.forEach((k, i) => { m4.compose(v.set(T.grv[k], 0, T.grv[k + 1]), q.setFromAxisAngle(Y_AX, -T.grv[k + 2] + Math.PI / 2), one); im.setMatrixAt(i, m4); im.setColorAt(i, STF.grvC[(k * 7 + (T.grv[k] | 0)) % 6]); });
           im.castShadow = ty === 1; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); }
       }
+      if (T.awr && T.awr.length) {                            // провода в переулках: три провисающих провода от столба к столбу
+        const P = [], hs = [9.4, 9.4, 8.2], offs = [-1, 1, 0];
+        for (let k = 0; k < T.awr.length; k += 4) { const ax = T.awr[k], ay = T.awr[k + 1], bx = T.awr[k + 2], by = T.awr[k + 3], L = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / L, ny = (bx - ax) / L;
+          for (let w = 0; w < 3; w++) { const h = hs[w] * CU, o = offs[w] * 1.1 * CU; let px = ax + nx * o, py = ay + ny * o, pz = h; for (let q = 1; q <= 6; q++) { const t = q / 6, x = ax + (bx - ax) * t + nx * o, y = ay + (by - ay) * t + ny * o, z = h - Math.sin(Math.PI * t) * L * .03; P.push(px, pz, py, x, z, y); px = x; py = y; pz = z; } } }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const ln = new THREE.LineSegments(g, STF.wireM ||= new THREE.LineBasicMaterial({ color: '#222326' }));
+        ln.position.set(T.i * CTS, 0, T.j * CTS); scene.add(ln); T.fm.push(ln);
+      }
       if (T.jb && T.jb.length) {                              // отбойники шоссе: кусок 1 ед. растянут на длину участка
         const n = T.jb.length / 5, im = new THREE.InstancedMesh(STF.jersey, STF.mJersey, n), sc = new THREE.Vector3(1, 1, 1);
         for (let k = 0; k < n; k++) { const j = k * 5; m4.compose(v.set(T.jb[j], 0, T.jb[j + 1]), q.setFromAxisAngle(Y_AX, -Math.atan2(T.jb[j + 3], T.jb[j + 2])), sc.set(T.jb[j + 4] + 1.5, 1, 1)); im.setMatrixAt(k, m4); }
         im.castShadow = true; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im);
       }
-      if ((T.ex && T.ex.length) || (T.fen && T.fen.length)) {   // мелочи и заборы из OSM: одноцветное — одной сеткой с цветами вершин, текстурное — по сетке на текстуру
+      if ((T.ex && T.ex.length) || (T.fen && T.fen.length) || (T.apl && T.apl.length) || (T.cart && T.cart.length)) {   // мелочи и заборы из OSM: одноцветное — одной сеткой с цветами вершин, текстурное — по сетке на текстуру
         const X = STF.ex, FM = STF.fenM, B = n => ({ pos: [], nor: [], uv: [], col: [] }), VC = B(), TX = { ad: B(), flag: B(), chain: B(), bars: B(), wood: B() };
         const nm3 = new THREE.Matrix3(), nv = new THREE.Vector3(), sc = new THREE.Vector3(), CC = {}, col = h => CC[h] ||= new THREE.Color(h);
         const add = (dst, geo, M4, c, uvf) => { const g = STF.ni(geo), P = g.attributes.position.array, N = g.attributes.normal.array, U = g.attributes.uv && g.attributes.uv.array; nm3.getNormalMatrix(M4);
@@ -19296,6 +19318,8 @@ vec3 cwarp( vec3 p ) {
             case 23: { const sp = t.r / (1.4 * CU); add(VC, X.ped, mat(t, 0, sp, 1, sp), col('#8f8b84')); add(VC, X.fig, mat(t, 0, Math.min(sp, 1.6), Math.min(sp, 1.6), Math.min(sp, 1.6)), col('#4d6b5c')); break; }   // памятник: гранитный постамент, бронзовая фигура
           }
         }
+        for (let k = 0; k < (T.apl || []).length; k += 4) { const t = { x: T.apl[k], y: T.apl[k + 1], a: T.apl[k + 2] }; add(VC, X.uPole, mat(t, 0), col('#5b4a3a')); if (T.apl[k + 3]) add(VC, X.uTr, mat(t, 0), col('#8a8f93')); }
+        for (let k = 0; k < (T.cart || []).length; k += 4) { const t = { x: T.cart[k], y: T.cart[k + 1], a: T.cart[k + 2] }; add(VC, X.cart, mat(t, 0), col(T.cart[k + 3] ? '#1f5fa8' : '#1e2022')); }
         const quad = (o, c, ax, ay, bx, by, z0, z1, nx, ny, u0, u1) => { o.pos.push(ax, z0, ay, bx, z0, by, bx, z1, by, ax, z0, ay, bx, z1, by, ax, z1, ay);
           for (let e = 0; e < 6; e++) { o.nor.push(nx, 0, ny); if (c) o.col.push(c.r, c.g, c.b); } if (!c) o.uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1); };
         const box = (c, ax, ay, bx, by, th, h) => { const L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy * th / 2, ny = ux * th / 2;
@@ -19392,6 +19416,7 @@ vec3 cwarp( vec3 p ) {
           wTower: mergeGeos([...[[-3, -3], [3, -3], [3, 3], [-3, 3]].map(([x, z]) => C(.28, .28, 30, x, 15, z, 6)), C(6, 6, 7, 0, 33.5, 0, 20), C(.5, 6.1, 2.2, 0, 38.1, 0, 20), C(.9, .9, 30, 0, 15, 0, 8)]), mWT: new THREE.MeshStandardMaterial({ color: '#c9ccc8', roughness: .5, metalness: .4 }),
           roofTank: mergeGeos([...[[-1.4, -1.4], [1.4, -1.4], [1.4, 1.4], [-1.4, 1.4]].map(([x, z]) => C(.1, .1, 2.6, x, 1.3, z, 5)), C(2.3, 2.3, 4, 0, 4.6, 0, 14), C(.15, 2.45, 1.3, 0, 7.25, 0, 14)]), mRT: new THREE.MeshStandardMaterial({ color: '#7b5b3e', roughness: .9 }),
           ub: new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0),
+          uPole: mergeGeos([C(.12, .16, 10.5, 0, 5.25, 0, 6), T(.12, .12, 2.4, 0, 9.6, 0)]), uTr: mergeGeos([C(.32, .32, 1, .35, 8.4, 0, 8)]), cart: mergeGeos([T(.6, 1.0, .7, 0, .55, 0), T(.64, .06, .76, 0, 1.08, .02), C(.1, .1, .06, -.25, .1, -.3, 8), C(.1, .1, .06, .25, .1, -.3, 8)]),
           umbPole: mergeGeos([C(.025, .025, 2.2, 0, 1.1, 0, 5), T(.9, .02, 1.8, 1.2, .01, 0)]), umbTop: new THREE.ConeGeometry(M(1.2), M(.45), 8).translate(0, M(2.15), 0), towel: new THREE.BoxGeometry(M(.85), M(.02), M(1.75)).translate(M(1.2), M(.025), 0),
           lgFrame: mergeGeos([[-.6, -.6], [.6, -.6], [.6, .6], [-.6, .6]].map(([x, z]) => C(.05, .05, 2.2, x * .8, 1.1, z * .8, 5)).concat([T(1.2, .08, 1.2, 0, 2.2, 0), T(.08, .9, 1.2, -.6, 2.65, 0), T(.6, .06, .8, .9, 1.1, 0), T(.6, .06, .8, 1.5, .5, 0)])), lgCross: mergeGeos([T(.06, .9, .3, -.66, 2.7, 0), T(.06, .3, .9, -.66, 2.7, 0)]),
           plPost: mergeGeos([[-.95, -.95], [.95, -.95], [.95, .95], [-.95, .95]].map(([x, z]) => C(.07, .07, 3.1, x - 2, 1.55, z - 1.5, 6)).concat([-2.2, 2.2].flatMap(x => [T(.08, 2.75, .08, x, 1.3, 3.5 - .55, .2), T(.08, 2.75, .08, x, 1.3, 3.5 + .55, -.2)]), [T(4.5, .1, .1, 0, 2.62, 3.5)])),
