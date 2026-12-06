@@ -2985,7 +2985,7 @@ vec3 cwarp( vec3 p ) {
   const DAYC = { sun: C_('#fff0d4'), sky: C_('#dceeff'), gnd: C_('#55683f'), fog: HORIZON.clone() };
   const NITC = { sun: C_('#c2ceff'), sky: C_('#6273a8'), gnd: C_('#3a342c'), fog: C_('#33304a') };   // ночное небо подсвечено городом
   const DUSK = { sun: C_('#ff9a5a'), fog: C_('#d98a66') };
-  const envMats = [];
+  const envMats = [], cityEnvMats = [];                      // cityEnvMats — фасады Чикаго (подгружаются позже)
   function updateDayNight(dt) {
     NIGHT.hour = (NIGHT.hour + dt / 20) % 24;
     const h = NIGHT.hour;
@@ -3017,6 +3017,7 @@ vec3 cwarp( vec3 p ) {
     if (NIGHT.headMat) { NIGHT.headMat.emissiveIntensity = 1.8 + 3.5 * night; if (NIGHT.poolMat) NIGHT.poolMat.opacity = .75 * night; if (NIGHT.beamMat) NIGHT.beamMat.opacity = .55 * night; if (NIGHT.tMat) { NIGHT.tMat.head.emissiveIntensity = 2 + 3 * night; NIGHT.tMat.tail.emissiveIntensity = .5 + 2 * night; } NIGHT.pools.visible = night > .02; if (NIGHT.pools2) NIGHT.pools2.visible = night > .02; }
     if (!envMats.length) scene.traverse(o => { const ms = o.material ? [].concat(o.material) : []; for (const m of ms) if (m.envMap && !envMats.includes(m)) { m.userData.env0 = m.envMapIntensity; envMats.push(m); } });
     for (const m of envMats) m.envMapIntensity = m.userData.env0 * (.12 + .88 * day);
+    for (const m of cityEnvMats) m.envMapIntensity = .12 + .88 * day;
     for (const m of NIGHT.heroMats || []) m.envMapIntensity = m.userData.env0 * (.12 + .88 * day);   // человечек
     stars.material.opacity = sstep(.5, 1, night); stars.visible = night > .5;
     moon.material.opacity = sstep(.4, 1, night); moon.visible = night > .4;
@@ -17798,31 +17799,208 @@ vec3 cwarp( vec3 p ) {
       else { T.gm.material.map.dispose(); T.gm.material.map = tex; T.gm.material.needsUpdate = true; }
       T.gr = R;
     }
-    // ---------- фасады: белая основа (цвет даёт сам дом) и окна; ночью окна светятся ----------
-    function facade(kind) {
-      const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
-      const e = document.createElement('canvas'); e.width = e.height = S; const ge = e.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
-      g.fillStyle = '#fff'; g.fillRect(0, 0, S, S);
-      for (let q = 0; q < 1400; q++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .06})`; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
-      const bays = 4, fl = 4, bw = S / bays, fh = S / fl;
-      for (let f = 0; f < fl; f++) for (let b = 0; b < bays; b++) {
-        const x = b * bw, y = f * fh, lit = Math.random() < .38;
-        let wx, wy, ww, wh;
-        if (kind === 'tower') { wx = x + 3; wy = y + fh * .14; ww = bw - 6; wh = fh * .74; g.fillStyle = '#3d4a58'; g.fillRect(x, y + fh * .1, bw, fh * .8); g.fillStyle = 'rgba(255,255,255,.15)'; g.fillRect(x, y + fh * .1, bw * .45, fh * .8); g.fillStyle = '#e6e6e6'; g.fillRect(x, y, 3, fh); }
-        else if (kind === 'ind') { if (f % 2 || b % 2) continue; wx = x + bw * .1; wy = y + fh * .2; ww = bw * .8; wh = fh * .3; g.fillStyle = '#4d5560'; g.fillRect(wx, wy, ww, wh); }
-        else { wx = x + bw * .3; wy = y + fh * .25; ww = bw * .4; wh = fh * .5; g.fillStyle = '#ece8df'; g.fillRect(wx - 3, wy - 3, ww + 6, wh + 7); g.fillStyle = '#39424c'; g.fillRect(wx, wy, ww, wh); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(wx, wy, ww * .4, wh); }
-        if (lit) { ge.fillStyle = ['#ffd9a0', '#ffe9c4', '#fff3d6', '#cfe3ff'][Math.floor(Math.random() * 4)]; ge.fillRect(wx, wy, ww, wh); }
+    // ---------- фасады: настоящие материалы (кирпич, стекло, камень, обшивка, витрины) ----------
+    // У каждого вида стены 4 карты: цвет, рельеф (normal map), ORM (R — красить ли в цвет дома, G — шероховатость, B — металл) и ночные окна.
+    // Кирпич и камень красятся в цвет дома из OSM, а рамы, стёкла и подоконники — нет. Стёкла гладкие и отражают небо.
+    const FX = IS_TOUCH ? 1 : 2;                                // на компьютере текстуры вдвое подробнее
+    function facadeKit(W, H, paint) {
+      const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+      const cC = mk(W, H), cO = mk(W, H), cH = mk(W, H), cE = mk(W / 2, H / 2);
+      const gC = cC.getContext('2d'), gO = cO.getContext('2d'), gH = cH.getContext('2d'), gE = cE.getContext('2d');
+      gE.fillStyle = '#000'; gE.fillRect(0, 0, W / 2, H / 2);
+      const P = {   // r(x, y, w, h, свойства): c — цвет, m — красить (0..1), r — шероховатость, me — металл, h — высота рельефа (0..1), e — свет ночью
+        W, H, gC, gO, gH, gE,
+        r(x, y, w, h, o) {
+          if (o.c) { gC.fillStyle = o.c; gC.fillRect(x, y, w, h); }
+          if (o.r !== undefined) { gO.fillStyle = `rgb(${Math.round((o.m ?? 0) * 255)},${Math.round(o.r * 255)},${Math.round((o.me ?? 0) * 255)})`; gO.fillRect(x, y, w, h); }
+          if (o.h !== undefined) { gH.fillStyle = `rgb(${Math.round(o.h * 255)},0,0)`; gH.fillRect(x, y, w, h); }
+          if (o.e) { gE.fillStyle = o.e; gE.fillRect(x / 2, y / 2, w / 2, h / 2); }
+        },
+        grad(x, y, w, h, c0, c1) { const g = gC.createLinearGradient(x, y, x, y + h); g.addColorStop(0, c0); g.addColorStop(1, c1); gC.fillStyle = g; gC.fillRect(x, y, w, h); },
+        noise(x, y, w, h, n, a, sz = 2) { for (let q = 0; q < n; q++) { gC.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * a})`; gC.fillRect(x + Math.random() * w, y + Math.random() * h, sz, sz); } },
+      };
+      paint(P);
+      // рельеф → карта нормалей
+      const hd = gH.getImageData(0, 0, W, H).data, nd = gH.createImageData(W, H), N = nd.data, st = 2.2 * FX;
+      const hv = (x, y) => hd[(((y + H) % H) * W + ((x + W) % W)) * 4];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const dx = (hv(x + 1, y) - hv(x - 1, y)) / 255 * st, dy = (hv(x, y + 1) - hv(x, y - 1)) / 255 * st, l = Math.hypot(dx, dy, 1), q = (y * W + x) * 4;
+        N[q] = (-dx / l * .5 + .5) * 255; N[q + 1] = (dy / l * .5 + .5) * 255; N[q + 2] = (1 / l * .5 + .5) * 255; N[q + 3] = 255;
       }
-      const mk = cv => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t; };
-      const m = new THREE.MeshStandardMaterial({ map: mk(c), vertexColors: true, roughness: kind === 'tower' ? .35 : .85, metalness: kind === 'tower' ? .25 : 0, emissive: '#ffffff', emissiveMap: mk(e), emissiveIntensity: 0 });
-      m.userData.glow = kind === 'tower' ? 1.1 : .9; nightFacades.push(m); return m;
+      const cN = mk(W, H); cN.getContext('2d').putImageData(nd, 0, 0);
+      const tx = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t; };
+      return { map: tx(cC, true), orm: tx(cO), nrm: tx(cN), emi: tx(cE, true) };
     }
-    const FAC = { res: facade('res'), tower: facade('tower'), ind: facade('ind') };
-    const roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 });
-    const MATS = [FAC.res, FAC.tower, FAC.ind, roofMat];
-    const famOf = b => (b.k === 11 || b.h > 40 * CU) ? 1 : (b.k === 3 || b.k === 5 || b.k === 9) ? 2 : 0;
-    const BW = [3.2 * CU * 4, 3 * CU * 4, 5 * CU * 4], BH = [3.3 * CU * 4, 3.6 * CU * 4, 5 * CU * 4];   // размер одного повтора текстуры (4 окна × 4 этажа)
-    const col = new THREE.Color();
+    const LIT = ['#d9b27a', '#e0bf8c', '#cfa66c', '#e8cc9c', '#b8c4d4', '#c99a5e'];
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+    function glassPane(P, x, y, w, h, o = {}) {                // стекло: сверху отражает светлое небо, снизу темнее; иногда шторы или жалюзи
+      P.grad(x, y, w, h, o.top || '#6d7d8f', o.bot || '#1d252e');
+      P.r(x, y, w, h, { r: .06, me: .55, m: 0, h: .05 });
+      const v = Math.random(), lit = Math.random() < (o.lit ?? .26);
+      if (v < .22) { P.gC.fillStyle = pick(['rgba(232,224,205,.75)', 'rgba(214,206,190,.7)', 'rgba(240,238,230,.8)']); const bh = h * (.2 + Math.random() * .5); P.gC.fillRect(x, y, w, bh); P.gC.fillStyle = 'rgba(0,0,0,.12)'; for (let k = 0; k < bh; k += 2 * FX) P.gC.fillRect(x, y + k, w, FX * .6); }   // жалюзи
+      else if (v < .4) { P.gC.fillStyle = pick(['rgba(150,60,50,.55)', 'rgba(200,180,140,.6)', 'rgba(60,80,120,.5)', 'rgba(230,225,215,.65)']); const cw = w * (.18 + Math.random() * .12); P.gC.fillRect(x, y, cw, h); P.gC.fillRect(x + w - cw, y, cw, h); }   // шторы
+      if (lit) { const c = pick(LIT); P.r(x, y, w, h, { e: c }); if (v < .22) P.gE.fillStyle = 'rgba(0,0,0,.45)', P.gE.fillRect(x / 2, y / 2, w / 2, h * .3 / 2); }
+      // блик неба
+      P.gC.fillStyle = 'rgba(255,255,255,.07)'; P.gC.beginPath(); P.gC.moveTo(x, y + h * .55); P.gC.lineTo(x + w * .6, y); P.gC.lineTo(x + w * .85, y); P.gC.lineTo(x, y + h * .85); P.gC.fill();
+    }
+    function bricks(P, x0, y0, w, h, ch) {                    // кирпичная кладка: ряды со смещением, швы светлее и утоплены
+      P.r(x0, y0, w, h, { c: '#d9d6d0', m: 1, r: .92, h: .42 });
+      const bw = ch * 2.6;
+      for (let y = y0, row = 0; y < y0 + h; y += ch, row++) for (let x = x0 - (row & 1 ? bw / 2 : 0); x < x0 + w; x += bw) {
+        const s = 222 + Math.floor(Math.random() * 34), tw = Math.random() * 10 - 5;
+        P.r(Math.max(x0, x + .5 * FX), y, Math.min(bw - FX, x0 + w - x), ch - FX, { c: `rgb(${s},${s + tw},${s + tw * .5})`, h: .5 });
+      }
+      P.noise(x0, y0, w, h, w * h / 60, .07, FX);
+    }
+    const KITS = {
+      res: { plinth: 1, nx: 4, ny: 4, bw: 3.0, bh: 3.1, glow: .8, kit: facadeKit(256 * FX, 256 * FX, P => {   // кирпичный жилой дом: подъёмные окна, каменные перемычки и подоконники
+        const cw = P.W / 4, ch = P.H / 4, px = cw / 3.0;      // пикселей в метре
+        bricks(P, 0, 0, P.W, P.H, Math.max(3, .077 * px));
+        for (let f = 0; f < 4; f++) for (let b = 0; b < 4; b++) {
+          const x = b * cw, y = f * ch, ww = 1.05 * px, wh = 1.65 * px, wx = x + (cw - ww) / 2, wy = y + ch - .85 * px - wh;
+          P.r(wx - .1 * px, wy - .24 * px, ww + .2 * px, .2 * px, { c: '#e9e3d6', m: .15, r: .8, h: .62 });              // перемычка
+          P.r(wx - .08 * px, wy + wh, ww + .16 * px, .11 * px, { c: '#ece6da', m: .15, r: .75, h: .85 });               // подоконник
+          P.r(wx - .07 * px, wy + wh + .11 * px, ww + .14 * px, .05 * px, { c: '#5b544c', h: .3 });                       // тень под подоконником
+          P.r(wx, wy, ww, wh, { c: '#f1efe9', m: 0, r: .55, h: .25 });                                                  // рама
+          const fr = .07 * px;
+          glassPane(P, wx + fr, wy + fr, ww - 2 * fr, wh / 2 - fr * 1.2);
+          glassPane(P, wx + fr, wy + wh / 2 + fr * .2, ww - 2 * fr, wh / 2 - fr * 1.2);
+        }
+      }) },
+      glass: { nx: 4, ny: 8, bw: 1.6, bh: 3.9, glow: .75, kit: facadeKit(256 * FX, 512 * FX, P => {   // навесная стеклянная стена небоскрёба
+        const cw = P.W / 4, ch = P.H / 8;
+        for (let f = 0; f < 8; f++) {
+          const y = f * ch, flit = Math.random() < .45, warm = Math.random() < .35;
+          for (let b = 0; b < 4; b++) {
+            const x = b * cw, s = 120 + Math.floor(Math.random() * 18);
+            P.r(x, y, cw, ch, { c: `rgb(${s},${s + 6},${s + 12})`, m: 1, r: .05 + Math.random() * .04, me: .8, h: .2 });   // стекло (цвет из OSM)
+            P.grad(x, y, cw, ch * .3, 'rgba(255,255,255,.12)', 'rgba(255,255,255,0)');
+            P.r(x, y + ch * .76, cw, ch * .24, { c: `rgb(${s - 40},${s - 34},${s - 28})`, m: 1, r: .18, me: .7, h: .25 });   // непрозрачная панель перекрытия
+            const lit = flit ? Math.random() < .75 : Math.random() < .08;
+            if (lit) { const g = P.gE.createLinearGradient(0, (y + ch * .04) / 2, 0, (y + ch * .74) / 2); g.addColorStop(0, warm ? '#c9ad80' : '#b4c0cf'); g.addColorStop(1, warm ? '#6e5a3e' : '#56606c'); P.gE.fillStyle = g; P.gE.fillRect(x / 2, (y + ch * .04) / 2, cw / 2, ch * .7 / 2); P.gE.fillStyle = warm ? '#fff2d8' : '#f2f6ff'; P.gE.fillRect(x / 2 + cw / 8, (y + ch * .05) / 2, cw / 4, Math.max(1, FX * .7)); }   // лампы на потолке
+          }
+        }
+        for (let b = 0; b <= 4; b++) P.r(b * cw - 2 * FX, 0, 4 * FX, P.H, { c: '#7f858b', m: 0, r: .35, me: .85, h: .7 });   // стойки
+        for (let f = 0; f <= 8; f++) { P.r(0, f * ch - 3 * FX, P.W, 6 * FX, { c: '#767c82', m: 0, r: .35, me: .85, h: .7 }); P.r(0, f * ch + ch * .74, P.W, 3 * FX, { c: '#6c7278', m: 0, r: .35, me: .85, h: .6 }); }
+      }) },
+      office: { plinth: 1, nx: 4, ny: 8, bw: 2.6, bh: 3.8, glow: .7, kit: facadeKit(256 * FX, 512 * FX, P => {   // каменный офис старого Лупа: сплошные простенки вверх, окна «по-чикагски» на три части
+        const cw = P.W / 4, ch = P.H / 8, px = cw / 2.6;
+        P.r(0, 0, P.W, P.H, { c: '#ece9e2', m: 1, r: .85, h: .7 });
+        for (let y = 0; y < P.H; y += .6 * px) P.r(0, y, P.W, FX * .8, { c: '#c9c5bd', h: .6 });   // швы каменных блоков
+        P.noise(0, 0, P.W, P.H, P.W * P.H / 40, .06, FX);
+        for (let f = 0; f < 8; f++) {
+          const y = f * ch, lit = Math.random() < .3;
+          for (let b = 0; b < 4; b++) {
+            const x = b * cw, pier = .42 * px, wx = x + pier / 2, ww = cw - pier, wy = y + .35 * px, wh = 2.45 * px;
+            P.r(wx, y + .1 * px, ww, ch - .1 * px, { c: '#dcd8cf', m: 1, r: .85, h: .45 });              // утопленная ниша между простенками
+            P.r(wx + .1 * px, wy + wh + .15 * px, ww - .2 * px, .7 * px, { c: '#d3cec4', m: 1, h: .5 });    // филёнка под окном
+            P.r(wx, wy, ww, wh, { c: '#3a342e', m: 0, r: .5, me: .3, h: .3 });                             // бронзовая рама
+            const fr = .08 * px, side = (ww - 4 * fr) * .25;
+            glassPane(P, wx + fr, wy + fr, side, wh - 2 * fr, { lit: lit ? .7 : .04 });
+            glassPane(P, wx + 2 * fr + side, wy + fr, ww - 4 * fr - 2 * side, wh - 2 * fr, { lit: lit ? .7 : .04 });
+            glassPane(P, wx + ww - fr - side, wy + fr, side, wh - 2 * fr, { lit: lit ? .7 : .04 });
+          }
+        }
+      }) },
+      ind: { plinth: 1, nx: 2, ny: 2, bw: 5.2, bh: 5.0, glow: .6, kit: facadeKit(256 * FX, 256 * FX, P => {   // склад/завод: кирпич, большие стальные окна в мелкую клетку
+        const cw = P.W / 2, ch = P.H / 2, px = cw / 5.2;
+        bricks(P, 0, 0, P.W, P.H, Math.max(3, .077 * px));
+        for (let f = 0; f < 2; f++) for (let b = 0; b < 2; b++) {
+          const x = b * cw, y = f * ch, ww = 3.4 * px, wh = 3.1 * px, wx = x + (cw - ww) / 2, wy = y + ch - 1.1 * px - wh;
+          P.r(wx - .15 * px, wy - .3 * px, ww + .3 * px, .3 * px, { c: '#cfc8bb', m: .3, r: .85, h: .65 });
+          P.r(wx - .1 * px, wy + wh, ww + .2 * px, .14 * px, { c: '#bdb6aa', m: .2, r: .85, h: .8 });
+          const blind = Math.random() < .2;
+          P.r(wx, wy, ww, wh, { c: '#39433e', m: 0, r: .6, me: .4, h: .35 });
+          const nc = 6, nr = 5, pw = ww / nc, ph = wh / nr, lit = Math.random() < .2;
+          for (let i = 0; i < nc; i++) for (let j = 0; j < nr; j++) {
+            const gx = wx + i * pw + FX, gy = wy + j * ph + FX, gw = pw - 2 * FX, gh = ph - 2 * FX;
+            if (blind) { P.r(gx, gy, gw, gh, { c: '#8d8a80', m: 0, r: .9, h: .3 }); continue; }
+            const s = 60 + Math.floor(Math.random() * 50); P.grad(gx, gy, gw, gh, `rgb(${s + 40},${s + 48},${s + 52})`, `rgb(${s - 20},${s - 14},${s - 10})`);
+            P.r(gx, gy, gw, gh, { r: .25, me: .3, m: 0, h: .1 }); if (lit) P.r(gx, gy, gw, gh, { e: '#ffe0a8' });
+          }
+        }
+      }) },
+      siding: { plinth: 1, nx: 4, ny: 2, bw: 2.8, bh: 2.9, glow: .85, kit: facadeKit(256 * FX, 128 * FX, P => {   // деревянный дом: обшивка доской, окна в белых наличниках
+        const cw = P.W / 4, ch = P.H / 2, px = cw / 2.8, bd = .18 * px;
+        for (let y = 0; y < P.H; y += bd) { P.grad(0, y, P.W, bd, '#f4f4f2', '#dcdcd8'); P.r(0, y, P.W, bd, { m: 1, r: .7 }); P.gH.fillStyle = '#000'; const g = P.gH.createLinearGradient(0, y, 0, y + bd); g.addColorStop(0, 'rgb(90,0,0)'); g.addColorStop(1, 'rgb(170,0,0)'); P.gH.fillStyle = g; P.gH.fillRect(0, y, P.W, bd); P.r(0, y, P.W, FX * .7, { c: '#9c9c98' }); }
+        for (let f = 0; f < 2; f++) for (let b = 0; b < 4; b++) {
+          if ((b === 1 || b === 2) && Math.random() < .25) continue;   // глухие места
+          const x = b * cw, y = f * ch, ww = .95 * px, wh = 1.5 * px, wx = x + (cw - ww) / 2, wy = y + ch - .9 * px - wh, tr = .14 * px;
+          P.r(wx - tr, wy - tr * 1.4, ww + 2 * tr, wh + tr * 2.4, { c: '#f6f5f0', m: 0, r: .6, h: .8 });   // наличник
+          P.r(wx, wy, ww, wh, { c: '#f8f7f3', m: 0, r: .5, h: .4 });
+          const fr = .05 * px;
+          glassPane(P, wx + fr, wy + fr, ww - 2 * fr, wh / 2 - fr * 1.2);
+          glassPane(P, wx + fr, wy + wh / 2 + fr * .2, ww - 2 * fr, wh / 2 - fr * 1.2);
+          if (Math.random() < .35) { const sc = pick(['#2f3b2f', '#22303f', '#4a2a24', '#2b2b2b']); for (const sx of [wx - tr - .4 * px, wx + ww + tr]) P.r(sx, wy - tr * .5, .38 * px, wh + tr, { c: sc, m: 0, r: .7, h: .9 }); }   // ставни
+        }
+      }) },
+      store: { nx: 4, ny: 1, bw: 6.0, bh: 4.5, glow: .95, kit: facadeKit(512 * FX, 128 * FX, P => {   // первый этаж: витрины, двери, вывески
+        const cw = P.W / 4, H = P.H, px = H / 4.5, py = px;      // px — пикселей на метр по высоте; по ширине cw/6
+        const mx = cw / 6;
+        const NAMES = ['CAFE', 'DELI', 'PHARMACY', 'BAKERY', 'BOOKS', 'PIZZA', 'MARKET', 'SALON', 'BANK', 'FLOWERS', 'TACOS', 'LAUNDRY', 'DINER', 'SHOES', 'OPTICS', 'GROCERY', 'BAR', 'HARDWARE'];
+        P.r(0, 0, P.W, H, { c: '#e6e2da', m: 1, r: .8, h: .7 });
+        for (let b = 0; b < 4; b++) {
+          const x = b * cw, pier = .45 * mx, x0 = x + pier, x1 = x + cw - pier, sy = .2 * py, sh = .8 * py, gy = 1.25 * py, gb = H - .55 * py;
+          const sc = pick(['#1f3b5c', '#7a1f1f', '#1d4a33', '#2b2b2b', '#5c3a1e', '#0f5a66', '#6b5a1e', '#3d2b5c']);
+          P.r(x0, sy, x1 - x0, sh, { c: sc, m: 0, r: .4, me: .2, h: .9 });                                           // вывеска
+          P.gC.fillStyle = pick(['#f4e9c8', '#ffffff', '#ffd54f', '#e8e8e8']); P.gC.font = `700 ${Math.round(sh * .62)}px Georgia, "Times New Roman", serif`; P.gC.textAlign = 'center'; P.gC.textBaseline = 'middle';
+          const nm = pick(NAMES); P.gC.fillText(nm, (x0 + x1) / 2, sy + sh * .54, (x1 - x0) * .86);
+          P.gE.fillStyle = '#000'; P.gE.font = P.gC.font.replace(/\d+px/, Math.round(sh * .31) + 'px'); P.gE.fillStyle = '#ffe7b0'; P.gE.textAlign = 'center'; P.gE.textBaseline = 'middle'; P.gE.fillText(nm, (x0 + x1) / 4, (sy + sh * .54) / 2, (x1 - x0) * .43);
+          P.r(x0, gy - .2 * py, x1 - x0, .2 * py, { c: '#2d2a27', m: 0, r: .5, me: .5, h: .6 });                   // карниз витрины
+          P.r(x0, gb, x1 - x0, H - gb, { c: '#3a3633', m: 0, r: .35, me: .1, h: .55 });                            // цоколь витрины (гранит)
+          // внутри: тёмный зал, полки, товары, лампы
+          P.grad(x0, gy, x1 - x0, gb - gy, '#4a4440', '#1e1b19');
+          P.gC.fillStyle = 'rgba(255,240,210,.18)'; P.gC.fillRect(x0, gy, x1 - x0, 3 * FX);                                  // свет потолка
+          for (let sy2 = gy + (gb - gy) * .3; sy2 < gb - 4 * FX; sy2 += (gb - gy) * .18) {                                     // полки с товаром
+            P.gC.fillStyle = 'rgba(20,16,12,.55)'; P.gC.fillRect(x0, sy2, x1 - x0, 2 * FX);
+            for (let gx2 = x0; gx2 < x1; gx2 += 3 * FX + Math.random() * 5 * FX) { P.gC.fillStyle = `hsla(${Math.random() * 360},${15 + Math.random() * 25}%,${40 + Math.random() * 25}%,.45)`; P.gC.fillRect(gx2, sy2 - (2 + Math.random() * 5) * FX, (2 + Math.random() * 2) * FX, (2 + Math.random() * 5) * FX); }
+          }
+          for (let q = 0; q < 2; q++) { const fx2 = x0 + (x1 - x0) * (.2 + Math.random() * .6), fh2 = (gb - gy) * (.45 + Math.random() * .2); P.gC.fillStyle = 'rgba(15,12,10,.55)'; P.gC.fillRect(fx2, gb - fh2, 4 * FX, fh2); P.gC.beginPath(); P.gC.arc(fx2 + 2 * FX, gb - fh2 - 3 * FX, 3 * FX, 0, 7); P.gC.fill(); }   // силуэты людей внутри
+          P.r(x0, gy, x1 - x0, gb - gy, { r: .05, me: .45, m: 0, h: .1 });
+          P.gE.drawImage(P.gC.canvas, x0, gy, x1 - x0, gb - gy, x0 / 2, gy / 2, (x1 - x0) / 2, (gb - gy) / 2);   // ночью видно зал: полки, людей
+          P.gE.globalCompositeOperation = 'lighter'; P.gE.fillStyle = pick(['rgb(120,84,40)', 'rgb(110,96,70)', 'rgb(128,78,30)']); P.gE.fillRect(x0 / 2, gy / 2, (x1 - x0) / 2, (gb - gy) / 2); P.gE.globalCompositeOperation = 'source-over';
+          P.grad(x0, gy, x1 - x0, (gb - gy) * .5, 'rgba(190,205,220,.28)', 'rgba(190,205,220,0)');
+          const door = b % 2 ? x0 + .3 * mx : x1 - 1.3 * mx;                                                         // дверь
+          P.r(door, gy, 1.0 * mx, gb - gy + .5 * py, { c: '#2d2a27', m: 0, r: .45, me: .5, h: .5 });
+          P.grad(door + .1 * mx, gy + .1 * py, .8 * mx, gb - gy + .3 * py, '#5a6470', '#1c1f22'); P.r(door + .1 * mx, gy + .1 * py, .8 * mx, gb - gy + .3 * py, { r: .05, me: .5, h: .15 });
+          for (const mxp of [x0, (x0 + x1) / 2, x1 - 2 * FX]) P.r(mxp, gy, 2 * FX, gb - gy, { c: '#2d2a27', m: 0, r: .45, me: .5, h: .6 });   // стойки витрины
+          if (Math.random() < .5) { const ac = pick(['#7a1f1f', '#1d4a33', '#1f3b5c', '#2b2b2b']); for (let k = 0; k < 8; k++) P.r(x0 + (x1 - x0) * k / 8, gy - .05 * py, (x1 - x0) / 16, .1 * py, { c: ac }); }
+        }
+        for (let b = 0; b <= 4; b++) P.r(b * cw - .45 * mx, 0, .9 * mx, H, { c: '#e2ddd3', m: 1, r: .8, h: .8 });   // простенки
+      }) },
+    };
+    function kitMat(K) {
+      const m = new THREE.MeshStandardMaterial({ map: K.kit.map, normalMap: K.kit.nrm, roughnessMap: K.kit.orm, metalnessMap: K.kit.orm, roughness: 1, metalness: 1, vertexColors: true,
+        envMap: scene.userData.env, envMapIntensity: 1, emissive: '#ffffff', emissiveMap: K.kit.emi, emissiveIntensity: 0 });
+      m.normalScale.set(1, 1);
+      m.onBeforeCompile = sh => {                               // красим только кладку (маска в канале R), низ стен темнее — копоть и пыль у земли
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vBH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBH = position.y;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= .15 + 1.1 * fract( ( vColor.r * 13.1 + vColor.g * 31.7 + vColor.b * 71.3 ) * 9.17 );').replace('#include <common>', '#include <common>\nvarying float vBH;').replace('#include <color_fragment>',
+          'float tintK = texture2D( roughnessMap, vRoughnessMapUv ).r;\ndiffuseColor.rgb *= mix( vec3( 1.0 ), vColor, tintK ) * ( .8 + .2 * smoothstep( 0.0, 30.0, vBH ) );' + (K.plinth ? '\nif ( vBH < 4.4 ) diffuseColor.rgb = vec3( .34, .33, .31 ) * ( .85 + .3 * texture2D( map, vMapUv * 3.0 ).g );' : ''));
+      };
+      m.userData.glow = K.glow; nightFacades.push(m); cityEnvMats.push(m); return m;
+    }
+    const roofTex = (() => {                                     // крыши: битум/гравий с пятнами
+      const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+      g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, S, S);
+      for (let q = 0; q < 30; q++) { const r = 10 + Math.random() * 40, x = Math.random() * S, y = Math.random() * S, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},.08)`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, S, S); }
+      for (let q = 0; q < 9000; q++) { const s = 150 + Math.random() * 105; g.fillStyle = `rgba(${s},${s},${s},.35)`; g.fillRect(Math.random() * S, Math.random() * S, 1.2, 1.2); }
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
+    })();
+    const FAM = ['res', 'glass', 'ind', null, 'office', 'siding', 'store'];
+    const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, vertexColors: true, roughness: .9, envMap: scene.userData.env }); cityEnvMats.push(roofMat);
+    const MATS = FAM.map(f => f ? kitMat(KITS[f]) : roofMat);
+    const RU = 6 * CU;                                           // повтор текстуры крыши: 6 м
+    const SIDING_C = ['#e9e6dc', '#c9d3d6', '#d8cfb8', '#a9b7a3', '#8fa3b5', '#efe9da', '#b9b2a3', '#d9c7a7', '#9aa1a8', '#f1efe8'].map(c => new THREE.Color(c));
+    const col = new THREE.Color(), tcol = new THREE.Color();
+    function famOf(b, hs) {                                    // вид стены по типу здания, высоте и цвету
+      const c = b.c, blu = c[2] > c[0] + 8, dark = c[0] + c[1] + c[2] < 290, light = c[0] > 165 && c[1] > 150 && Math.abs(c[0] - c[2]) < 45;
+      if (b.k === 11 || b.h > 40 * CU) return (blu || dark || hs % 5 < 2) ? 1 : 4;
+      if (b.k === 3 || b.k === 5 || b.k === 9) return 2;
+      if (b.h > 16 * CU) return light ? 4 : 0;
+      if (b.k === 1 && b.h <= 9 * CU && hs % 7 < 3) return 5;
+      return 0;
+    }
     function obb(p, n, area) {                                 // самый тесный повёрнутый прямоугольник вокруг дома
       let best = null;
       for (let k = 0; k < n; k++) {
@@ -17837,57 +18015,186 @@ vec3 cwarp( vec3 p ) {
       const ca = (a0 + a1) / 2, cb = (b0 + b1) / 2;
       return { cx: ca * ux - cb * uy, cy: ca * uy + cb * ux, ux, uy, a: (a1 - a0) / 2, b: (b1 - b0) / 2 };
     }
-    const RCOL = ['#4a4643', '#5b524c', '#3d3f44', '#6b5a4a', '#55504d', '#7a4e3a', '#46494f'].map(c => new THREE.Color(c));
+    const RCOL = ['#4a4643', '#5b524c', '#3d3f44', '#6b5a4a', '#55504d', '#7a4e3a', '#46494f', '#5e6066', '#3a3a38'].map(c => new THREE.Color(c));
     const _ta = new THREE.Vector3(), _tb = new THREE.Vector3(), _tn = new THREE.Vector3();
     function tri3(B, A, Bv, C, want, c, uvs) {                  // треугольник, повёрнутый лицом в сторону want
       _ta.subVectors(Bv, A); _tb.subVectors(C, A); _tn.crossVectors(_ta, _tb).normalize();
       let v = [A, Bv, C]; if (_tn.dot(want) < 0) { v = [A, C, Bv]; _tn.negate(); }
-      for (const P of v) { B.p.push(P.x, P.y, P.z); B.n.push(_tn.x, _tn.y, _tn.z); B.c.push(c.r, c.g, c.b); if (uvs) B.u.push(uvs(P)[0], uvs(P)[1]); else B.u.push(0, 0); }
+      for (const P of v) { B.p.push(P.x, P.y, P.z); B.n.push(_tn.x, _tn.y, _tn.z); B.c.push(c.r, c.g, c.b); const uv = uvs ? uvs(P) : [P.x / RU, P.z / RU + P.y / RU]; B.u.push(uv[0], uv[1]); }
     }
-    function pitched(RB, W, o, e, rh, hs, wallC) {             // вальмовая или двускатная крыша над прямоугольником o, карниз на высоте e
+    function pitched(RB, W, o, e, rh, hs, wallC, K) {          // вальмовая или двускатная крыша над прямоугольником o, карниз на высоте e
       const V = (s, t, y) => new THREE.Vector3(o.cx + o.ux * s - o.uy * t, y, o.cy + o.uy * s + o.ux * t);
-      const ov = .35 * CU, a = o.a + ov, b = o.b + ov, hip = hs % 3 !== 0, r = hip ? Math.max(0, a - b) : a, top = e + rh;
+      const ov = .4 * CU, a = o.a + ov, b = o.b + ov, hip = hs % 3 !== 0, r = hip ? Math.max(0, a - b) : a, top = e + rh;
       const P1 = V(-a, -b, e), P2 = V(a, -b, e), P3 = V(a, b, e), P4 = V(-a, b, e), R1 = V(-r, 0, top), R2 = V(r, 0, top);
       const rc = RCOL[hs % RCOL.length], up = (t) => new THREE.Vector3(-o.uy * t * .3, 1, o.ux * t * .3);
-      tri3(RB, P1, P2, R2, up(-1), rc); tri3(RB, P1, R2, R1, up(-1), rc);
-      tri3(RB, P4, P3, R2, up(1), rc); tri3(RB, P4, R2, R1, up(1), rc);
+      const suv = (sd) => P => { const t = (P.x - o.cx) * -o.uy + (P.z - o.cy) * o.ux, s = (P.x - o.cx) * o.ux + (P.z - o.cy) * o.uy; return [s / RU, (Math.abs(t) * sd + P.y) / RU * 1.2]; };
+      tri3(RB, P1, P2, R2, up(-1), rc, suv(1)); tri3(RB, P1, R2, R1, up(-1), rc, suv(1));
+      tri3(RB, P4, P3, R2, up(1), rc, suv(1)); tri3(RB, P4, R2, R1, up(1), rc, suv(1));
       const endW = s => new THREE.Vector3(o.ux * s, hip ? 1 : 0, o.uy * s);
-      if (hip) { tri3(RB, P1, P4, R1, endW(-1), rc); tri3(RB, P2, P3, R2, endW(1), rc); }
-      else { const uv = P => [0, P.y / BH[0]]; tri3(W, P1, P4, R1, endW(-1), wallC, uv); tri3(W, P2, P3, R2, endW(1), wallC, uv); }
+      if (hip) { tri3(RB, P1, P4, R1, endW(-1), rc, suv(1)); tri3(RB, P2, P3, R2, endW(1), rc, suv(1)); }
+      else { const uv = P => [((P.x - o.cx) * -o.uy + (P.z - o.cy) * o.ux) / (K.bw * CU * K.nx), P.y / (K.bh * CU * K.ny)]; tri3(W, P1, P4, R1, endW(-1), wallC, uv); tri3(W, P2, P3, R2, endW(1), wallC, uv); }
+      // свесы снизу и торцевая доска по краю крыши
+      const fc = tcol.setRGB(.93, .92, .89), dn = new THREE.Vector3(0, -1, 0), fb = .22 * CU;
+      const Q1 = V(-a, -b, e - fb), Q2 = V(a, -b, e - fb), Q3 = V(a, b, e - fb), Q4 = V(-a, b, e - fb);
+      tri3(RB, Q1, Q2, Q3, dn, fc); tri3(RB, Q1, Q3, Q4, dn, fc);
+      const sideF = (A, B, A2, B2, w) => { tri3(RB, A, B, B2, w, fc); tri3(RB, A, B2, A2, w, fc); };
+      sideF(P1, P2, Q1, Q2, new THREE.Vector3(o.uy, 0, -o.ux)); sideF(P4, P3, Q4, Q3, new THREE.Vector3(-o.uy, 0, o.ux));
+      sideF(P1, P4, Q1, Q4, new THREE.Vector3(-o.ux, 0, -o.uy)); sideF(P2, P3, Q2, Q3, new THREE.Vector3(o.ux, 0, o.uy));
     }
-    function bldGeo(list) {                                    // стены (с окнами) и крыши всех домов списка — одна геометрия
-      const bufs = [0, 1, 2, 3].map(() => ({ p: [], n: [], c: [], u: [] }));
+    function offPoly(p, n, sg, d) {                            // контур, сдвинутый наружу на d (внутрь — d < 0); углы — по биссектрисе
+      const out = new Float64Array(n * 2);
+      for (let k = 0; k < n; k++) {
+        const a = (k + n - 1) % n, c = (k + 1) % n;
+        let e1x = p[k * 2] - p[a * 2], e1y = p[k * 2 + 1] - p[a * 2 + 1], e2x = p[c * 2] - p[k * 2], e2y = p[c * 2 + 1] - p[k * 2 + 1];
+        const l1 = Math.hypot(e1x, e1y) || 1, l2 = Math.hypot(e2x, e2y) || 1; e1x /= l1; e1y /= l1; e2x /= l2; e2y /= l2;
+        const n1x = sg * e1y, n1y = -sg * e1x, n2x = sg * e2y, n2y = -sg * e2x;
+        let mx = n1x + n2x, my = n1y + n2y; const ml = Math.hypot(mx, my);
+        if (ml < 1e-3) { mx = n1x; my = n1y; } else { mx /= ml; my /= ml; }
+        const cs = Math.max(.4, mx * n1x + my * n1y);
+        out[k * 2] = p[k * 2] + mx * d / cs; out[k * 2 + 1] = p[k * 2 + 1] + my * d / cs;
+      }
+      return out;
+    }
+    function quad(B, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz, c, uv) {   // четырёхугольник a-b-c-d, развернём лицом к (nx, ny, nz)
+      const ux = bx - ax, uy = by - ay, uz = bz - az, vx = dx - ax, vy = dy - ay, vz = dz - az;
+      const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx, flip = fx * nx + fy * ny + fz * nz < 0;
+      const V = [[ax, ay, az, 0], [bx, by, bz, 1], [cx, cy, cz, 2], [dx, dy, dz, 3]], ord = flip ? [0, 3, 2, 0, 2, 1] : [0, 1, 2, 0, 2, 3];
+      for (const i of ord) { const v = V[i]; B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); B.c.push(c.r, c.g, c.b); if (uv) B.u.push(uv[i * 2], uv[i * 2 + 1]); else B.u.push(v[0] / RU + v[2] / RU * .3, v[1] / RU + v[2] / RU); }
+    }
+    function band(B, p, n, sg, P0, P1, y0, y1, c, outward) {    // вертикальная лента между y0 и y1 по контуру P0 (низ) — P1 (верх)
+      for (let k = 0; k < n; k++) {
+        const q = (k + 1) % n, ex = P0[q * 2] - P0[k * 2], ey = P0[q * 2 + 1] - P0[k * 2 + 1], L = Math.hypot(ex, ey); if (L < .01) continue;
+        const s = outward ? 1 : -1, nx = s * sg * ey / L, nz = -s * sg * ex / L;
+        quad(B, P0[k * 2], y0, P0[k * 2 + 1], P0[q * 2], y0, P0[q * 2 + 1], P1[q * 2], y1, P1[q * 2 + 1], P1[k * 2], y1, P1[k * 2 + 1], nx, 0, nz, c);
+      }
+    }
+    function ring(B, A, Bp, n, y, ny, c) {                       // горизонтальное кольцо между контурами A и Bp на высоте y (лицом вверх ny = 1 или вниз −1)
+      for (let k = 0; k < n; k++) { const q = (k + 1) % n; quad(B, A[k * 2], y, A[k * 2 + 1], A[q * 2], y, A[q * 2 + 1], Bp[q * 2], y, Bp[q * 2 + 1], Bp[k * 2], y, Bp[k * 2 + 1], 0, ny, 0, c); }
+    }
+    function box(B, cx, cz, y0, hw, hd, h, ux, uy, c, top) {    // коробка на крыше (вытяжки, кондиционеры, будки лестниц)
+      const V = (s, t) => [cx + ux * s - uy * t, cz + uy * s + ux * t], A = V(-hw, -hd), Bv = V(hw, -hd), C = V(hw, hd), D = V(-hw, hd), y1 = y0 + h;
+      const sides = [[A, Bv, uy, -ux], [Bv, C, ux, uy], [C, D, -uy, ux], [D, A, -ux, -uy]];
+      for (const [P, Q, nx, nz] of sides) quad(B, P[0], y0, P[1], Q[0], y0, Q[1], Q[0], y1, Q[1], P[0], y1, P[1], nx, 0, nz, c);
+      quad(B, A[0], y1, A[1], Bv[0], y1, Bv[1], C[0], y1, C[1], D[0], y1, D[1], 0, 1, 0, top || c);
+    }
+    function tank(B, cx, cz, y0, s) {                          // деревянный бак для воды на стальных ногах — как на крышах Чикаго и Нью-Йорка
+      const R = 2.1 * CU * s, H = 3.6 * CU * s, legH = 2.6 * CU * s, seg = 10, wood = tcol.setRGB(.42, .3, .2).clone(), steel = new THREE.Color(.22, .22, .23);
+      for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) box(B, cx + lx * R * .62, cz + lz * R * .62, y0, .18 * CU, .18 * CU, legH, 1, 0, steel);
+      const y1 = y0 + legH, y2 = y1 + H, ytop = y2 + 1.3 * CU * s;
+      for (let k = 0; k < seg; k++) {
+        const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2, am = (a0 + a1) / 2;
+        const x0 = cx + Math.cos(a0) * R, z0 = cz + Math.sin(a0) * R, x1 = cx + Math.cos(a1) * R, z1 = cz + Math.sin(a1) * R;
+        quad(B, x0, y1, z0, x1, y1, z1, x1, y2, z1, x0, y2, z0, Math.cos(am), 0, Math.sin(am), wood, [a0 * 3, 0, a1 * 3, 0, a1 * 3, 1.5, a0 * 3, 1.5]);
+        tri3(B, new THREE.Vector3(x0, y2, z0), new THREE.Vector3(x1, y2, z1), new THREE.Vector3(cx, ytop, cz), new THREE.Vector3(Math.cos(am), .8, Math.sin(am)), wood.clone().multiplyScalar(.8));
+        for (const hy of [.25, .6, .9]) { const yy = y1 + H * hy; quad(B, x0 * 1.0, yy, z0, x1, yy, z1, x1, yy + .12 * CU, z1, x0, yy + .12 * CU, z0, Math.cos(am), 0, Math.sin(am), steel, [0, 0, 0, 0, 0, 0, 0, 0]); }
+      }
+    }
+    const ptIn = (p, n, x, y) => { let c = false; for (let a = 0, b = n - 1; a < n; b = a++) { const ya = p[a * 2 + 1], yb = p[b * 2 + 1]; if ((ya > y) !== (yb > y) && x < (p[b * 2] - p[a * 2]) * (y - ya) / (yb - ya) + p[a * 2]) c = !c; } return c; };
+    function rectIn(p, n, o, s0, t0, hw, hd) {                // прямоугольник целиком внутри контура дома?
+      for (const [s, t] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd], [0, 0]]) { const S = s0 + s, T = t0 + t; if (!ptIn(p, n, o.cx + o.ux * S - o.uy * T, o.cy + o.uy * S + o.ux * T)) return false; }
+      return true;
+    }
+    const TRIM = { res: ['#e4ddcf', '#d8d2c6', '#8a7a6a', '#ece6da', '#6e6258'], office: ['#e9e4d8', '#d6cfc1'], glass: ['#5d6268', '#3e4348', '#8b9096'], ind: ['#8f877c', '#7d766c'], siding: ['#f2f1ec'], store: ['#e4ddcf'] };
+    const TR = Object.fromEntries(Object.entries(TRIM).map(([k, v]) => [k, v.map(c => new THREE.Color(c))]));
+    function bldGeo(list, lod = 1) {                          // lod 0 — вблизи, все детали; 1 — подальше, без мелочей                                    // стены (с окнами), карнизы, цоколи, крыши и всё на крышах — одна геометрия на квадрат
+      const bufs = FAM.map(() => ({ p: [], n: [], c: [], u: [] })), RB = bufs[3];
       for (const b of list) {
         const p = b.p, n = p.length / 2; if (n < 3) continue;
         let A = 0; for (let k = 0; k < n; k++) { const q = (k + 1) % n; A += p[k * 2] * p[q * 2 + 1] - p[q * 2] * p[k * 2 + 1]; }
-        const sg = A > 0 ? 1 : -1, f = famOf(b), W = bufs[f], RB = bufs[3], mh = b.mh;
+        const sg = A > 0 ? 1 : -1, area = Math.abs(A) / 2, mh = b.mh;
         const hs = (Math.round(p[0] * 7 + p[1] * 13) % 997 + 997) % 997;           // «случайность» дома, всегда одинаковая
-        const ob = (b.k === 1 && b.h <= 8.6 * CU && n <= 12 && hs % 10 < 8) ? obb(p, n, Math.abs(A) / 2) : null;   // частный дом — скатная крыша
+        const f = famOf(b, hs), fk = FAM[f], K = KITS[fk], W = bufs[f];
+        const ob = (b.k === 1 && b.h <= 8.6 * CU && n <= 12 && hs % 10 < 8) ? obb(p, n, area) : null;   // частный дом — скатная крыша
         const roofH = ob ? Math.min(4.2 * CU, ob.b * .75) : 0, h = ob ? Math.max(mh + 2.6 * CU, b.h - roofH * .45) : b.h;
-        const sh = .92 + ((n * 7 + Math.round(h)) % 9) / 60;
-        col.setRGB(b.c[0] / 255 * sh, b.c[1] / 255 * sh, b.c[2] / 255 * sh, THREE.SRGBColorSpace);
+        const sh = .9 + ((n * 7 + Math.round(h)) % 9) / 50;
+        if (f === 5) col.copy(SIDING_C[hs % SIDING_C.length]).multiplyScalar(sh);
+        else col.setRGB(b.c[0] / 255 * sh, b.c[1] / 255 * sh, b.c[2] / 255 * sh, THREE.SRGBColorSpace);
+        const wallC = col.clone();
+        // первый этаж с витринами: у высоких зданий и у торговых
+        const store = mh === 0 && h >= 7 * CU && f !== 2 && f !== 5 && (b.k === 4 || b.k === 8 || b.k === 11 || f === 1 || f === 4 || (b.k === 0 && h >= 9 * CU && hs % 3 !== 0)) && area > 60 * CU * CU;
+        const GF = store ? 4.5 * CU : 0, SB = bufs[6], SK = KITS.store;
+        const bwU = K.bw * CU, bhU = K.bh * CU, uOff = (hs % K.nx) / K.nx, vOff = f === 1 ? 0 : 0;
         let along = 0;
         for (let k = 0; k < n; k++) {
           const q = (k + 1) % n, x0 = p[k * 2], y0 = p[k * 2 + 1], x1 = p[q * 2], y1 = p[q * 2 + 1], L = Math.hypot(x1 - x0, y1 - y0); if (L < .01) continue;
           const nx = sg * (y1 - y0) / L, ny = -sg * (x1 - x0) / L;
-          // треугольники стены лицом наружу
-          const v = sg > 0 ? [[x0, mh, y0], [x1, h, y1], [x1, mh, y1], [x0, mh, y0], [x0, h, y0], [x1, h, y1]] : [[x0, mh, y0], [x1, mh, y1], [x1, h, y1], [x0, mh, y0], [x1, h, y1], [x0, h, y0]];
-          for (const [X, Y, Z] of v) {
-            W.p.push(X, Y, Z); W.n.push(nx, 0, ny); W.c.push(col.r, col.g, col.b);
-            W.u.push((along + ((X === x1 && Z === y1) ? L : 0)) / BW[f], Y / BH[f]);
-          }
+          // окна по целому числу пролётов: углы дома приходятся на простенки
+          let u0, u1; const nb = L / bwU;
+          if (nb >= 1.4) { u0 = uOff; u1 = uOff + Math.round(nb) / K.nx; } else { u0 = along / bwU / K.nx; u1 = (along + L) / bwU / K.nx; }
+          const wall = (B, ya, yb, ua, ub, va, vb) => {
+            if (sg > 0) [ua, ub] = [ub, ua];                     // снаружи стена читается слева направо — надписи не зеркальные
+            const v = sg > 0 ? [[x0, ya, y0, ua, va], [x1, yb, y1, ub, vb], [x1, ya, y1, ub, va], [x0, ya, y0, ua, va], [x0, yb, y0, ua, vb], [x1, yb, y1, ub, vb]]
+                             : [[x0, ya, y0, ua, va], [x1, ya, y1, ub, va], [x1, yb, y1, ub, vb], [x0, ya, y0, ua, va], [x1, yb, y1, ub, vb], [x0, yb, y0, ua, vb]];
+            for (const [X, Y, Z, U, V] of v) { B.p.push(X, Y, Z); B.n.push(nx, 0, ny); B.c.push(wallC.r, wallC.g, wallC.b); B.u.push(U, V); }
+          };
+          if (store && h > GF) {
+            const sb = L / (SK.bw * CU), su0 = (hs % 4) / 4, su1 = su0 + (sb >= .7 ? Math.max(1, Math.round(sb)) : sb) / 4;
+            wall(SB, 0, GF, su0, su1, 0, 1);
+            wall(W, GF, h, u0, u1, 0, (h - GF) / bhU / K.ny);
+          } else wall(W, mh, h, u0, u1, (mh - (f === 5 || f === 0 ? .5 * CU : 0)) / bhU / K.ny, (h - (f === 5 || f === 0 ? .5 * CU : 0)) / bhU / K.ny);
           along += L;
         }
-        if (ob) { pitched(RB, W, ob, h, roofH, hs, col); continue; }
+        if (ob) {
+          pitched(RB, W, ob, h, roofH, hs, wallC, K);
+          continue;
+        }
+        // плоская крыша: парапет с карнизом
+        const tall = h - mh, tc = TR[fk][hs % TR[fk].length];
+        let ov = 0, ch = 0, pp = 0;
+        if (tall >= 2.5 * CU) {
+          if (f === 0) { ov = .32 * CU; ch = .45 * CU; pp = .3 * CU; }
+          else if (f === 4) { ov = .6 * CU; ch = 1.1 * CU; pp = .9 * CU; }
+          else if (f === 1) { ov = .12 * CU; ch = 1.3 * CU; pp = 1.1 * CU; }
+          else if (f === 2) { ov = .12 * CU; ch = .3 * CU; pp = .6 * CU; }
+          else { ov = .3 * CU; ch = .3 * CU; pp = .1 * CU; }
+        }
+        const rc = col.clone().lerp(new THREE.Color(b.k === 1 ? '#5a5450' : '#8a8b8d'), .75);
+        if (ov) {
+          const Po = offPoly(p, n, sg, ov), Pi = offPoly(p, n, sg, -.28 * CU), yb = h - ch, yt = h + pp;
+          band(RB, p, n, sg, Po, Po, yb, yt, tc, true);         // лицевая сторона карниза
+          if (!lod) ring(RB, p, Po, n, yb, -1, tc.clone().multiplyScalar(.7));   // снизу (в тени)
+          ring(RB, Pi, Po, n, yt, 1, tc.clone().multiplyScalar(.9));   // верх парапета
+          if (!lod && pp > 0 && tall > 14 * CU) band(RB, p, n, sg, Pi, Pi, h, yt, rc.clone().multiplyScalar(1.1), false);   // парапет изнутри
+          if (!lod && f === 4 && tall > 20 * CU) { const Pm = offPoly(p, n, sg, .25 * CU); band(RB, p, n, sg, Pm, Pm, GF || 4.5 * CU, (GF || 4.5 * CU) + .5 * CU, tc, true); ring(RB, p, Pm, n, (GF || 4.5 * CU) + .5 * CU, 1, tc); ring(RB, p, Pm, n, GF || 4.5 * CU, -1, tc.clone().multiplyScalar(.7)); }   // пояс над первым этажом
+        }
+        if (!lod && mh === 0 && !store && h >= 12 * CU) { const pl = offPoly(p, n, sg, .12 * CU), pc = TR.office[0].clone().multiplyScalar(f === 2 ? .7 : .88); band(RB, p, n, sg, pl, pl, 0, .9 * CU, pc, true); ring(RB, p, pl, n, .9 * CU, 1, pc); }   // цоколь
+        if (store && h > GF) { const pl = offPoly(p, n, sg, .25 * CU), pc = wallC.clone().multiplyScalar(.85); band(RB, p, n, sg, pl, pl, GF, GF + .45 * CU, pc, true); if (!lod) { ring(RB, p, pl, n, GF + .45 * CU, 1, pc); ring(RB, p, pl, n, GF, -1, pc.clone().multiplyScalar(.6)); } }   // навес-карниз над витринами
         // крыша
         const pts = []; for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(p[k * 2], p[k * 2 + 1]));
         let tri; try { tri = THREE.ShapeUtils.triangulateShape(pts, []); } catch (e) { tri = []; }
-        const rc = col.clone().lerp(new THREE.Color(b.k === 1 ? '#5a5450' : '#77787a'), b.k === 1 ? .7 : .6);
         for (const t of tri) {
           const [a, bb, cc] = t, ax = p[a * 2], ay = p[a * 2 + 1], bx = p[bb * 2], by = p[bb * 2 + 1], cx = p[cc * 2], cy = p[cc * 2 + 1];
           const cr = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);   // по часовой в x-z — смотрит вверх
           const o = cr < 0 ? [a, bb, cc] : [a, cc, bb];
-          for (const k of o) { RB.p.push(p[k * 2], h, p[k * 2 + 1]); RB.n.push(0, 1, 0); RB.c.push(rc.r, rc.g, rc.b); RB.u.push(0, 0); }
+          for (const k of o) { RB.p.push(p[k * 2], h, p[k * 2 + 1]); RB.n.push(0, 1, 0); RB.c.push(rc.r, rc.g, rc.b); RB.u.push(p[k * 2] / RU, p[k * 2 + 1] / RU); }
+        }
+        // на крыше: вентиляция, кондиционеры, будка лестницы, бак для воды, техэтаж у небоскрёбов
+        if (tall >= 3 * CU && area > 90 * CU * CU && (!lod || h > 90 * CU)) {
+          const o = obb(p, n, area); if (!o) continue;
+          let s = hs; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+          const grey = new THREE.Color(.72, .73, .74), dgrey = new THREE.Color(.45, .46, .47);
+          if (h > 90 * CU && o.a > 8 * CU && o.b > 8 * CU) {    // техэтаж и антенны
+            const hw = o.a * .55, hd = o.b * .55, ph = (5 + rnd() * 5) * CU, pc = f === 1 ? new THREE.Color(.25, .27, .3) : wallC.clone().multiplyScalar(.85);
+            box(RB, o.cx, o.cy, h, hw, hd, ph, o.ux, o.uy, pc, rc);
+            box(RB, o.cx, o.cy, h + ph, hw + .3 * CU, hd + .3 * CU, .6 * CU, o.ux, o.uy, tc);
+            if (rnd() < .4) for (const sd of [-1, 1]) box(RB, o.cx + o.ux * hw * .5 * sd, o.cy + o.uy * hw * .5 * sd, h + ph, .35 * CU, .35 * CU, (12 + rnd() * 20) * CU, 1, 0, new THREE.Color(.8, .8, .8));
+          }
+          const nU = IS_TOUCH && area < 300 * CU * CU ? 0 : Math.min(7, 1 + Math.floor(area / (220 * CU * CU)));
+          for (let q = 0; q < nU; q++) {
+            const hw = (1 + rnd() * 1.4) * CU, hd = (.7 + rnd() * .8) * CU, s0 = (rnd() * 2 - 1) * (o.a - hw - CU), t0 = (rnd() * 2 - 1) * (o.b - hd - CU);
+            if (o.a - hw - CU < 0 || o.b - hd - CU < 0 || !rectIn(p, n, o, s0, t0, hw, hd)) continue;
+            const cx = o.cx + o.ux * s0 - o.uy * t0, cy = o.cy + o.uy * s0 + o.ux * t0, bh2 = (1 + rnd() * .9) * CU;
+            box(RB, cx, cy, h, hw, hd, bh2, o.ux, o.uy, grey, dgrey);
+            if (rnd() < .5) box(RB, cx, cy, h + bh2, hw * .45, hw * .45, .25 * CU, o.ux, o.uy, dgrey);   // вентилятор сверху
+          }
+          if (tall > 9 * CU && h < 90 * CU && f !== 1) {        // будка выхода на крышу
+            const hw = 1.5 * CU, hd = 1.4 * CU, s0 = (rnd() - .5) * o.a, t0 = (rnd() - .5) * o.b;
+            if (rectIn(p, n, o, s0, t0, hw, hd)) box(RB, o.cx + o.ux * s0 - o.uy * t0, o.cy + o.uy * s0 + o.ux * t0, h, hw, hd, 2.7 * CU, o.ux, o.uy, wallC.clone().multiplyScalar(.9), rc);
+          }
+          if (h > 18 * CU && h < 100 * CU && (f === 0 || f === 4) && hs % 3 === 0) {   // бак для воды
+            const s0 = (rnd() - .5) * o.a * .8, t0 = (rnd() - .5) * o.b * .8;
+            if (rectIn(p, n, o, s0, t0, 2.6 * CU, 2.6 * CU)) tank(RB, o.cx + o.ux * s0 - o.uy * t0, o.cy + o.uy * s0 + o.ux * t0, h, .9 + rnd() * .3);
+          }
         }
       }
       const geo = new THREE.BufferGeometry(), nv = bufs.reduce((s, B) => s + B.p.length / 3, 0), P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), C = new Float32Array(nv * 3), U = new Float32Array(nv * 2);
@@ -17897,8 +18204,9 @@ vec3 cwarp( vec3 p ) {
       geo.setAttribute('color', new THREE.BufferAttribute(C, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
       geo.computeBoundingSphere(); return geo;
     }
-    function buildBuildings(T) {
-      const D = T.d, geo = bldGeo(D.B);
+    function buildBuildings(T, lod) {
+      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; const g = bldGeo(T.d.B, lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
+      const D = T.d, geo = bldGeo(D.B, lod); T.bl = lod;
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m;
       // деревья, фонари, светофоры — инстансами
@@ -17972,14 +18280,14 @@ vec3 cwarp( vec3 p ) {
         }
         if (!T.d) continue;
         const gr = d <= 1 ? 1024 : d <= 2 ? 512 : d <= RG ? 256 : 0;
-        want.push({ T, d, gr, b: d <= RB });
+        want.push({ T, d, gr, b: d <= RB, lod: d <= 1 ? 0 : 1 });
       }
       want.sort((a, b) => a.d - b.d);
       const t0 = performance.now();
       for (const w of want) {
         if (performance.now() - t0 > 7) break;
         if (w.gr && w.T.gr !== w.gr) { setGround(w.T, w.gr); continue; }
-        if (w.b && !w.T.bm) { buildBuildings(w.T); continue; }
+        if (w.b && (!w.T.bm || w.T.bl !== w.lod)) { buildBuildings(w.T, w.lod); continue; }
       }
       for (const [key, m] of TALL) { const T = CHT.get(key); m.visible = !(T && T.bm); }
       for (const [key, T] of CHT) {                            // далёкие квадраты выгружаем
