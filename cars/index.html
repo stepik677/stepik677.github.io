@@ -1348,6 +1348,24 @@
           d -= L;
         }
       });
+      D.L.forEach((l, li) => {                                   // уличные мелочи (по правилу): остановки с павильонами на больших улицах, урны, гидранты
+        if (!(l.k >= 3 && l.k <= 7) || (l.fl & 3)) return;
+        const big = l.k <= 5;
+        const put1 = (st, off, pad, f) => { let d = rnd() * st;
+          for (let k = 0; k + 3 < l.p.length; k += 2) {
+            const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue;
+            const ux = (bx - ax) / L, uy = (by - ay) / L;
+            for (; d < L; d += st * (.8 + rnd() * .4)) { const sd = rnd() < .5 ? -1 : 1, x = ax + ux * d - uy * sd * off, y = ay + uy * d + ux * sd * off;
+              if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, pad) || inBld(x, y)) continue; f(x, y, ux, uy, sd); }
+            d -= L;
+          } };
+        if (big) put1(330 * CU, l.w / 2 + 2.3 * CU, 3 * CU, (x, y, ux, uy, sd) => {   // павильон остановки: открыт к дороге
+          D.P.push({ k: 13, s: 0, x, y, a: Math.atan2(uy, ux) + (sd > 0 ? Math.PI : 0) });
+          for (const e of [-1, 0, 1]) { const o = { t: 'c', x: x + ox + ux * e * 13, y: y + oy + uy * e * 13, r: 7, top: 22, bot: 0 }; put(o, o.x - 8, o.y - 8, o.x + 8, o.y + 8); }
+        });
+        if (big) put1(55 * CU, l.w / 2 + .75 * CU, 1.6 * CU, (x, y) => D.P.push({ k: 11, s: 0, x, y }));   // урны
+        put1((big ? 120 : 150) * CU, l.w / 2 + .55 * CU, 1.4 * CU, (x, y) => D.P.push({ k: 10, s: 0, x, y }));   // пожарные гидранты
+      });
       T.pk = [];                                                 // машины, припаркованные у тротуара (места — по правилу, не по данным)
       D.L.forEach((l, li) => {
         if (!(l.k === 7 || l.k === 5) || (l.fl & 3) || l.w < 7 * CU) return;
@@ -1368,7 +1386,7 @@
       });
     }
     for (const q of D.P) {
-      const r = q.k === 1 ? 3.5 : q.k === 2 ? (q.s ? Math.max(14, q.s / 4 * CU) : 24) : q.k === 3 || q.k === 4 ? 1.6 : 0; if (!r) continue;
+      const r = q.k === 1 ? 3.5 : q.k === 2 ? (q.s ? Math.max(14, q.s / 4 * CU) : 24) : q.k === 3 || q.k === 4 ? 1.6 : q.k === 10 ? 1.8 : q.k === 11 ? 2.6 : 0; if (!r) continue;
       const x = q.x + ox, y = q.y + oy, o = { t: 'c', x, y, r, top: q.k === 2 ? 6 : q.k === 1 ? 200 : 60, bot: 0 };
       put(o, x - r, y - r, x + r, y + r);
     }
@@ -18672,6 +18690,15 @@ vec3 cwarp( vec3 p ) {
         }
         for (const [L, mat] of [[pc, STN.conc], [pr, STN.steel], [pl, STN.light]]) if (L.length) { const m = new THREE.Mesh(mergeGeos(L), mat); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = mat !== STN.light; m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m); }
       }
+      {   // уличные мелочи — инстансами
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+        const inst = (list, geo, mat, rot, shadow) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
+          list.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, rot ? -(t.a || 0) : (t.x * 7 + t.y) % 6.28), one); im.setMatrixAt(k, m4); });
+          im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); };
+        const sh = D.P.filter(t => t.k === 13);
+        inst(sh, STF.frame, STF.mFrame, 1, 1); inst(sh, STF.glass, STF.mGlass, 1); inst(sh, STF.ad, STF.mAd, 1); inst(sh, STF.sign, STF.mSign, 1);
+        inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
+      }
       const fo = D.P.filter(q => q.k === 2);
       if (fo.length) {   // фонтаны: у точечных — чаша со струёй, у бассейнов из OSM — только струя в центре
         const inW = q => chwMaskAt(T.i * CTS + q.x, T.j * CTS + q.y) === 1, sm = fo.filter(q => !q.s && !inW(q)), bg = fo.filter(q => q.s || inW(q)), m4 = new THREE.Matrix4(), add = (geo, mat, list) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((t, k) => { m4.makeTranslation(t.x, 0, t.y); im.setMatrixAt(k, m4); }); im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); };
@@ -18689,6 +18716,33 @@ vec3 cwarp( vec3 p ) {
       }
     }
     const Y_AX = new THREE.Vector3(0, 1, 0);
+    const STF = (() => {                                        // уличные мелочи: павильон остановки, гидрант, урна
+      const M = v => v * CU, B = (w, h, d, x, y, z) => [new THREE.BoxGeometry(M(w), M(h), M(d)), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
+      const C = (r0, r1, h, x, y, z, n = 10) => [new THREE.CylinderGeometry(M(r0), M(r1), M(h), n), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
+      const frame = mergeGeos([B(4.3, .12, 1.7, 0, 2.45, 0), ...[-2.05, 2.05].flatMap(x => [B(.08, 2.4, .08, x, 1.2, -.75), B(.08, 2.4, .08, x, 1.2, .75)]), B(2.2, .08, .42, -.4, .46, -.45), B(.06, .46, .3, -1.4, .23, -.45), B(.06, .46, .3, .6, .23, -.45),
+        C(.035, .035, 2.9, -2.65, 1.45, .7, 6)]);
+      const glass = mergeGeos([B(4.1, 1.9, .03, 0, 1.3, -.73), B(.03, 1.9, 1.35, -2.07, 1.3, -.05)]);
+      const c = document.createElement('canvas'); c.width = 64; c.height = 96; const g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 0, 96); gr.addColorStop(0, '#f6c25a'); gr.addColorStop(.55, '#e0574a'); gr.addColorStop(1, '#3b2f6b'); g.fillStyle = gr; g.fillRect(0, 0, 64, 96);
+      g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(8, 62, 48, 6); g.fillRect(8, 72, 32, 4); g.beginPath(); g.arc(32, 30, 16, 0, 7); g.fill();
+      const at = new THREE.CanvasTexture(c); at.colorSpace = THREE.SRGBColorSpace;
+      const ad = mergeGeos([B(.1, 1.8, 1.3, 2.1, 1.3, -.05)]);
+      const sc = document.createElement('canvas'); sc.width = 32; sc.height = 48; const sg = sc.getContext('2d'); sg.fillStyle = '#f4f4f4'; sg.fillRect(0, 0, 32, 48); sg.fillStyle = '#1f5fae'; sg.fillRect(0, 0, 32, 14); sg.fillStyle = '#c8202f'; sg.fillRect(0, 14, 32, 3);
+      sg.fillStyle = '#222'; for (let k = 0; k < 4; k++) sg.fillRect(5, 22 + k * 6, 22 - (k & 1) * 6, 3);
+      const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
+      const sign = mergeGeos([B(.5, .66, .03, -2.65, 2.62, .72)]);
+      const hyd = mergeGeos([C(.15, .17, .62, 0, .31, 0), [new THREE.SphereGeometry(M(.15), 10, 6, 0, 6.3, 0, 1.6), new THREE.Matrix4().makeTranslation(0, M(.62), 0)], C(.22, .22, .06, 0, .05, 0), B(.44, .1, .1, 0, .42, 0), B(.1, .1, .3, 0, .4, .1)]);
+      const can = mergeGeos([C(.29, .26, .86, 0, .43, 0, 12), C(.31, .31, .06, 0, .89, 0, 12)]);
+      return {
+        frame, glass, ad, sign, hyd, can,
+        mFrame: new THREE.MeshStandardMaterial({ color: '#37424a', roughness: .5, metalness: .6 }),
+        mGlass: new THREE.MeshStandardMaterial({ color: '#cfe3ee', roughness: .05, metalness: .2, transparent: true, opacity: .32, depthWrite: false, envMap: scene.userData.env }),
+        mAd: new THREE.MeshStandardMaterial({ map: at, emissive: '#ffffff', emissiveMap: at, emissiveIntensity: 0, roughness: .4 }),
+        mSign: new THREE.MeshStandardMaterial({ map: st, roughness: .5 }),
+        mHyd: new THREE.MeshStandardMaterial({ color: '#b0272b', roughness: .45, metalness: .2 }),
+        mCan: new THREE.MeshStandardMaterial({ color: '#2b3a34', roughness: .6, metalness: .3 }),
+      };
+    })();
     const STN = { plat: L => new THREE.BoxGeometry(L, 4, 30), rail: L => new THREE.BoxGeometry(L, 10, .8), roof: L => new THREE.BoxGeometry(L, 1.6, 34), strip: L => new THREE.BoxGeometry(L, .5, 2.2),
       post: new THREE.BoxGeometry(1.4, 28, 1.4).translate(0, 14, 0), stair: new THREE.BoxGeometry(88, 3, 13),
       conc: new THREE.MeshStandardMaterial({ color: '#a29d93', roughness: .9 }), steel: new THREE.MeshStandardMaterial({ color: '#3f5249', roughness: .55, metalness: .4 }),
@@ -18774,7 +18828,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
       im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
     }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
@@ -19182,7 +19236,7 @@ vec3 cwarp( vec3 p ) {
       wat: new THREE.MeshStandardMaterial({ color: '#4f86a3', roughness: .06, metalness: .3, envMap: ENV }),
       spray: new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: .5, depthWrite: false, emissive: '#bcd8e6', emissiveIntensity: .2 }),
     };
-    lmTicks.push(() => { STN.light.emissiveIntensity = 2.2 * Math.max(0, NIGHT.k); });
+    lmTicks.push(() => { STN.light.emissiveIntensity = 2.2 * Math.max(0, NIGHT.k); STF.mAd.emissiveIntensity = .15 + 1.2 * Math.max(0, NIGHT.k); });
     lmTicks.push(t => { WATER_U.uWT.value = t / 1000 % 1000; WATER_U.uWE.value = 1 - .85 * Math.max(0, NIGHT.k); });
     return { frame() { frame(); const t = performance.now(); for (const f of lmTicks) f(t); }, far, farMap, drawMap };
   })();
