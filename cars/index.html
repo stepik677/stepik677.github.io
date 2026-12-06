@@ -4868,6 +4868,14 @@ vec3 cwarp( vec3 p ) {
     return { ...M, root, tg: at(T.paths.tg), body: at(T.paths.body), inner: at(T.paths.inner), driver: at(T.paths.driver), wheels: T.paths.wheels.map(at), pivots: T.paths.pivots.map(at),
       paint, hubMat: own.get(M.hubMat), glass: own.get(M.glass), tailMat: own.get(M.tailMat), topM: own.get(M.topM) || paint, lights: M.lights ? M.lights.map(L => own.get(L)) : null, carSpec: spec, tuneG: null, tuneW: null, rainbow: null };
   }
+  let CPDT = null;
+  function cpdTex() {                                          // боковина полиции Чикаго: прозрачный фон (виден белый кузов), сине-белая клетка, голубая полоса, POLICE
+    if (CPDT) return CPDT;
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
+    for (let i = 0; i < 32; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) & 1 ? '#ffffff' : '#1d3f8f'; g.fillRect(i * 16, 52 + j * 14, 16, 14); }
+    g.fillStyle = '#7fb6e6'; g.fillRect(0, 84, 512, 18); g.fillStyle = '#1d3f8f'; g.font = 'bold 34px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('POLICE', 256, 42);
+    CPDT = new THREE.CanvasTexture(c); CPDT.colorSpace = THREE.SRGBColorSpace; CPDT.anisotropy = 4; return CPDT;
+  }
   function buildDesignCar0(spec) {
     const LOD = spec.lod || 0, L2 = LOD > 1; let sideSeamM = null, tailLens = null, badgeM = null, pipeM = null; const soot = new THREE.MeshBasicMaterial({ color: '#050505' });
     const amberM = new THREE.MeshStandardMaterial({ color: '#c25a00', emissive: '#5a2400', emissiveIntensity: .4, roughness: .15 }); amberM.userData.tail = true;                                  // упрощённая модель для машин на дороге: меньше граней, без мелочей
@@ -5071,13 +5079,13 @@ vec3 cwarp( vec3 p ) {
         at(new THREE.BoxGeometry(2.6, .85, rw(rx) * 1.7), clearGlass, rx, ry + .85, 0); }
       else { at(new THREE.BoxGeometry(3.4, 1.6, rw(rx) * .7), red, rx, ry + 1.9, -rw(rx) * .4); at(new THREE.BoxGeometry(3.4, 1.6, rw(rx) * .7), blue, rx, ry + 1.9, rw(rx) * .4); }
       lights = [red, blue];
-      const pm2 = new THREE.MeshPhysicalMaterial({ color: '#141414', roughness: .3, clearcoat: .8, envMap: env, envMapIntensity: .5, side: THREE.DoubleSide });
-      if (spec.id !== 'army') for (const sg of [-1, 1]) {                                   // чёрные двери повторяют изгиб боковины
-        const x0 = wxR + AR + .6, x1 = wxF - AR - .6, NXp = 10, NYp = 6, pos = [], idx = [];
+      const pm2 = new THREE.MeshPhysicalMaterial({ map: cpdTex(), roughness: .3, clearcoat: .8, envMap: env, envMapIntensity: .5, side: THREE.DoubleSide, transparent: true });
+      if (spec.id !== 'army') for (const sg of [-1, 1]) {                                   // борт полиции Чикаго: голубая полоса и сине-белая «шашечка», надпись POLICE (по изгибу боковины)
+        const x0 = wxR + AR + .6, x1 = wxF - AR - .6, NXp = 10, NYp = 6, pos = [], idx = [], uv = [];
         for (let i = 0; i <= NXp; i++) { const x = x0 + (x1 - x0) * i / NXp, y0 = bot(x) + .3, y1 = belt(x) - .4;
-          for (let j = 0; j <= NYp; j++) { const y = y0 + (y1 - y0) * j / NYp; pos.push(x, y, sg * (sideZ(x, y) + .07)); } }
+          for (let j = 0; j <= NYp; j++) { const y = y0 + (y1 - y0) * j / NYp; pos.push(x, y, sg * (sideZ(x, y) + .07)); uv.push(sg > 0 ? i / NXp : 1 - i / NXp, j / NYp); } }
         for (let i = 0; i < NXp; i++) for (let j = 0; j < NYp; j++) { const q = i * (NYp + 1) + j; idx.push(q, q + NYp + 1, q + 1, q + 1, q + NYp + 1, q + NYp + 2); }
-        mesh(pos, idx, pm2); }
+        mesh(pos, idx, pm2).geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
     }
     if (spec.horseshoe) { const R2 = D.auto ? 1.5 : 2.4, hy = D.auto ? bot(xf) + 1.9 + R2 : bot(xf) + 3.2, hx = D.auto ? xf - .35 : xf + .15;   // подкова-решётка, утоплена в передок
       const hs = new THREE.Mesh(new THREE.TorusGeometry(R2, D.auto ? .3 : .42, 8, 20, Math.PI * 1.3).rotateY(Math.PI / 2), chrome); hs.rotation.x = Math.PI * 1.35; hs.position.set(hx, hy, 0); body.add(hs);
