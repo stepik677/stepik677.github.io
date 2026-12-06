@@ -13925,12 +13925,80 @@ vec3 cwarp( vec3 p ) {
   const gun = { cd: 0, fire: false, recoil: 0, wantedCd: 0 };
   const curW = () => save.weapons.cur && WEAPONS[save.weapons.cur];
   // модели оружия в правой руке человечка
+  const GUN3D = (() => {                                       // пистолеты: настоящие детали — затвор, рамка с рукоятью и спусковой скобой, ствол, мушка и целик; у револьвера — барабан с долами, курок, деревянные щёчки
+    const env = scene.userData.env;
+    const tex = (w, h, paint, rep) => { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); return t; };
+    const stipple = tex(64, 64, (g, w, h) => { g.fillStyle = '#8080ff'; g.fillRect(0, 0, w, h); for (let q = 0; q < 700; q++) { const x = Math.random() * w, y = Math.random() * h; g.fillStyle = `rgb(${100 + Math.random() * 56},${100 + Math.random() * 56},255)`; g.fillRect(x, y, 2, 2); } }, .5);
+    const grain = tex(128, 128, (g, w, h) => { g.fillStyle = '#6b3f22'; g.fillRect(0, 0, w, h); for (let q = 0; q < 90; q++) { const y = Math.random() * h; g.strokeStyle = `rgba(${Math.random() < .5 ? '40,20,8' : '150,95,55'},${.2 + Math.random() * .35})`; g.lineWidth = .5 + Math.random() * 2; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= w; x += 8) g.lineTo(x, y + Math.sin(x * .05 + q) * 3); g.stroke(); } }, .25);
+    grain.colorSpace = THREE.SRGBColorSpace;
+    const M = {
+      steel: new THREE.MeshStandardMaterial({ color: '#2a2d32', metalness: .85, roughness: .36, envMap: env }),
+      poly: new THREE.MeshStandardMaterial({ color: '#1e2023', metalness: .1, roughness: .7, normalMap: stipple, normalScale: new THREE.Vector2(.6, .6), envMap: env, envMapIntensity: .5 }),
+      gold: new THREE.MeshStandardMaterial({ color: '#f2cf63', metalness: 1, roughness: .18, envMap: env }),
+      goldD: new THREE.MeshStandardMaterial({ color: '#d2ab45', metalness: 1, roughness: .3, envMap: env }),
+      ss: new THREE.MeshStandardMaterial({ color: '#b8bdc3', metalness: 1, roughness: .24, envMap: env }),
+      ssD: new THREE.MeshStandardMaterial({ color: '#7d8389', metalness: 1, roughness: .32, envMap: env }),
+      wood: new THREE.MeshStandardMaterial({ map: grain, color: '#c08a5c', metalness: 0, roughness: .42, envMap: env, envMapIntensity: .6 }),
+      pearl: new THREE.MeshStandardMaterial({ color: '#efe6d2', metalness: .1, roughness: .28, envMap: env }),
+      black: new THREE.MeshStandardMaterial({ color: '#070707', roughness: .7 }),
+      dot: new THREE.MeshStandardMaterial({ color: '#f4f4f0', emissive: '#7dff9a', emissiveIntensity: .25, roughness: .4 }),
+    };
+    // профиль (z — вперёд, y — вверх, в сантиметрах), выдавленный по x на толщину d
+    const ext = (pts, d, bv = .15, holes = []) => {
+      const sh = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y)));
+      for (const hp of holes) sh.holes.push(new THREE.Path(hp.map(([z, y]) => new THREE.Vector2(z, y))));
+      return new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 2, curveSegments: 6 }).translate(0, 0, -d / 2).rotateY(-Math.PI / 2);
+    };
+    const box = (w, h, l, x, y, z) => new THREE.BoxGeometry(w, h, l).translate(x, y, z);
+    const cylZ = (r, l, z, y, seg = 14, x = 0) => new THREE.CylinderGeometry(r, r, l, seg).rotateX(Math.PI / 2).translate(x, y, z);
+    function build(id) {
+      const g = new THREE.Group(), put = (geo, m) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; g.add(o); return o; };
+      let anchor;
+      if (id !== 'revolver') {                                  // самозарядный пистолет
+        const gold = id === 'goldpistol', S = gold ? M.gold : M.steel, F = gold ? M.goldD : M.poly;
+        put(ext([[-3.2, 1.0], [15.6, 1.0], [15.6, 3.3], [15.0, 3.9], [-2.6, 3.9], [-3.2, 3.4]], 2.2), S);                                  // затвор
+        put(ext([[-3.0, 1.05], [14.4, 1.05], [14.4, 0.0], [8.2, -0.2], [7.6, -0.5], [7.2, -2.6], [6.6, -3.1], [2.6, -3.1], [1.6, -2.4], [1.0, -1.6], [-0.2, -6.0], [-0.6, -10.4], [-1.0, -10.8], [-5.6, -10.8], [-5.9, -10.3], [-4.0, -1.0], [-4.7, 0.1], [-4.0, 0.7]], 2.6, .25,
+          [[[6.4, -0.7], [6.1, -2.3], [5.7, -2.6], [2.9, -2.6], [2.2, -2.0], [1.9, -1.4], [2.2, -0.7]]]), F);                            // рамка, рукоять, скоба
+        if (gold) for (const sx of [-1, 1]) { put(ext([[-0.9, -2.6], [-1.4, -9.4], [-4.9, -9.4], [-3.9, -2.2]], .2, .12).translate(sx * 1.5, 0, 0), M.pearl); put(cylZ(.5, .1, 0, 0, 12).rotateY(Math.PI / 2).translate(sx * 1.68, -5.6, -2.8), M.gold); }   // перламутровые щёчки с медальоном
+        for (let k = 0; k < 7; k++) put(box(2.62, 2.0, .16, 0, 2.6, -2.5 + k * .42), M.black);                                           // насечки затвора
+        put(box(.95, .08, 3.6, .45, 3.95, 7.8), M.black);                                                                             // окно выброса гильз
+        put(cylZ(.62, 2.3, 14.6, 2.45), S); put(cylZ(.4, .1, 15.73, 2.45, 10), M.black);                                                // ствол и канал
+        put(box(1.9, .55, .7, 0, 4.15, -1.9), M.black); put(box(.45, .55, .55, 0, 4.15, 14.7), M.black);                                 // целик и мушка
+        for (const [x, y, z] of [[-.55, 4.2, -2.26], [.55, 4.2, -2.26], [0, 4.25, 14.42]]) put(box(.22, .22, .05, x, y, z), M.dot);
+        put(box(.45, 1.7, .5, 0, -1.55, 4.2).rotateX(.25), M.black);                                                                  // спуск
+        put(box(3.0, .55, 5.0, 0, -11.0, -3.2), F);                                                                                   // пятка магазина
+        put(box(.25, .45, 2.2, 1.45, .6, 3.2), M.black); put(box(.25, .4, .9, -1.45, .4, 5.2), M.black);                                // затворная задержка, рычаг разборки
+        anchor = [0, -5, -2.4];
+      } else {                                                   // револьвер из нержавейки, ствол 6"
+        put(ext([[-3.5, 2.6], [-1.0, 3.2], [5.6, 3.2], [5.6, -1.0], [3.8, -1.4], [3.4, -1.6], [2.8, -3.6], [2.2, -4.0], [-0.4, -4.0], [-1.0, -3.3], [-1.2, -2.2], [-2.2, -2.2], [-4.4, -1.2], [-4.4, .8], [-3.9, 2.0]], 2.0, .2,
+          [[[2.6, -1.7], [2.2, -3.2], [1.9, -3.5], [-.3, -3.5], [-.7, -3.0], [-.7, -1.9]]]), M.ss);                                     // рамка со скобой
+        const fl = []; for (let k = 0; k < 48; k++) { const a = k / 48 * Math.PI * 2, f = Math.cos((a - Math.PI / 6) * 6), r = f > .8 ? 1.95 - (f - .8) * 1.6 : 1.95; fl.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r)); }
+        put(new THREE.ExtrudeGeometry(new THREE.Shape(fl), { depth: 3.9, bevelEnabled: true, bevelThickness: .25, bevelSize: .18, bevelSegments: 2 }).translate(0, .9, 1.0), M.ss);   // барабан с долами
+        for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; put(cylZ(.42, .1, 5.17, .9 + Math.sin(a) * 1.2, 8, Math.cos(a) * 1.2), M.black); }   // каморы
+        put(cylZ(.85, 15, 13.1, 2.1, 16), M.ss); put(cylZ(.32, .1, 20.62, 2.1, 10), M.black);                                            // ствол
+        put(box(1.3, 1.3, 14.4, 0, 1.15, 13.0), M.ss); put(box(.7, .5, 15, 0, 3.0, 13.1), M.ssD);                                       // подствольный прилив и прицельная планка
+        put(box(.32, .9, 1.3, 0, 3.55, 19.8), M.ssD); put(box(1.1, .5, .8, 0, 3.5, -.6), M.black);                                      // мушка, целик
+        put(ext([[-3.0, 2.2], [-2.4, 2.2], [-2.8, 3.4], [-3.7, 3.9], [-3.9, 3.6], [-3.4, 3.1]], .7, .08), M.ssD);                        // курок
+        put(box(.45, 1.6, .5, 0, -2.4, 1.1).rotateX(.2), M.ssD);                                                                      // спуск
+        put(ext([[-1.3, -2.1], [-2.0, -6.5], [-2.6, -10.2], [-3.4, -10.9], [-6.6, -10.9], [-7.0, -10.3], [-5.8, -4.0], [-4.7, -1.0], [-4.3, .6], [-3.7, 1.0], [-2.6, -1.0]], 2.9, .4), M.wood);   // деревянная рукоять
+        put(box(.3, .6, 1.0, -1.15, 1.2, -1.2), M.ssD);                                                                               // защёлка барабана
+        anchor = [0, -5, -3.8];
+      }
+      // в кисти: ствол вдоль −y кисти, рукоять вниз — вдоль −x; 1 см = 0,237 единицы
+      const s = .237; g.scale.setScalar(s);
+      g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)));
+      const a = new THREE.Vector3(...anchor).multiplyScalar(s).applyQuaternion(g.quaternion); g.position.set(-.45 - a.x, -8.6 - a.y, -a.z);   // рукоять — в кулаке
+      return g;
+    }
+    return build;
+  })();
   const wpnMesh = {};
   for (const id of WPN_ORDER) {
     const W = WEAPONS[id], g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: W.col, roughness: .5, metalness: .4 });
     const dark = new THREE.MeshStandardMaterial({ color: '#1b1b1b', roughness: .6 });
     const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
     if (W.rocket) { add(new THREE.CylinderGeometry(1.6, 1.6, W.len, 10), mat, 0, -9.5, 0); add(new THREE.CylinderGeometry(2, 1.6, 1.5, 10), dark, 0, -9.5 - W.len / 2, 0); }
+    else if (id === 'pistol' || id === 'goldpistol' || id === 'revolver') g.add(GUN3D(id));
     else { add(new THREE.BoxGeometry(1.3, W.len, 1.3), mat, 0, -8.6 - W.len / 2 + 1.5, 0); add(new THREE.BoxGeometry(2.6, 1.2, 1.1), dark, -1.4, -8.4, 0); }
     if (id === 'smg') add(new THREE.BoxGeometry(2.2, 1, 1), dark, -1.6, -11.5, 0);          // магазин автомата
     const wood = new THREE.MeshStandardMaterial({ color: '#8d5a2b', roughness: .7 });
@@ -18416,6 +18484,29 @@ vec3 cwarp( vec3 p ) {
       }
       g.restore();
     }
+    function houseFronts(D) {                                  // для каждого частного дома — направление к ближайшей улице (там крыльцо, дверь и дорожка)
+      if (D.hf) return; D.hf = 1;
+      const C = 16 * CU, G = new Map(), S = [], key = (x, y) => (x + 64) * 4096 + y + 64;
+      for (const l of D.L) if (l.k >= 1 && l.k <= 7 && !(l.fl & 3)) for (let k = 0; k + 3 < l.p.length; k += 2) {
+        const si = S.length, ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3]; S.push(ax, ay, bx, by, l.w);
+        for (let x = Math.floor(Math.min(ax, bx) / C); x <= Math.floor(Math.max(ax, bx) / C); x++) for (let y = Math.floor(Math.min(ay, by) / C); y <= Math.floor(Math.max(ay, by) / C); y++) { const kk = key(x, y); let a = G.get(kk); if (!a) G.set(kk, a = []); a.push(si); }
+      }
+      if (!S.length) return;
+      for (const b of D.B) {
+        if (b.k !== 1 || b.h > 10 * CU || b.mh > 0 || b.gar) continue;
+        const p = b.p, n = p.length / 2; let cx = 0, cy = 0; for (let k = 0; k < n; k++) { cx += p[k * 2]; cy += p[k * 2 + 1]; } cx /= n; cy /= n;
+        const gx = Math.floor(cx / C), gy = Math.floor(cy / C); let bd = 40 * CU, bq = null;
+        for (let x = gx - 3; x <= gx + 3; x++) for (let y = gy - 3; y <= gy + 3; y++) for (const si of G.get(key(x, y)) || []) {
+          const ax = S[si], ay = S[si + 1], dx = S[si + 2] - ax, dy = S[si + 3] - ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / L2));
+          const qx = ax + dx * t, qy = ay + dy * t, d = Math.hypot(qx - cx, qy - cy) - S[si + 4] / 2; if (d < bd) { bd = d; bq = [qx, qy, S[si + 4]]; }
+        }
+        if (!bq) continue;
+        const d = Math.hypot(bq[0] - cx, bq[1] - cy) || 1; b.fd = [(bq[0] - cx) / d, (bq[1] - cy) / d];
+        let A = 0; for (let k = 0; k < n; k++) { const q = (k + 1) % n; A += p[k * 2] * p[q * 2 + 1] - p[q * 2] * p[k * 2 + 1]; }
+        const hs = (Math.round(p[0] * 7 + p[1] * 13) % 997 + 997) % 997, ob = (b.h <= 8.6 * CU && n <= 12 && hs % 10 < 8) ? obb(p, n, Math.abs(A) / 2) : null, fr = ob && frontOf(b, p, n, ob, hs);
+        if (fr) { const run = (bq[0] - fr.D0[0]) * fr.fx + (bq[1] - fr.D0[1]) * fr.fy - bq[2] / 2 - 1.5 * CU; if (run > CU && run < 25 * CU) b.walk = [fr.D0[0], fr.D0[1], fr.fx, fr.fy, run]; }
+      }
+    }
     function drawGround(T, R) {                               // текстура земли: участки, парки, вода, тротуары, дороги, разметка, рельсы
       const c = document.createElement('canvas'); c.width = c.height = R; const g = c.getContext('2d'), s = R / CTS, D = T.d;
       g.fillStyle = '#a3ad89'; g.fillRect(0, 0, R, R);
@@ -18507,6 +18598,9 @@ vec3 cwarp( vec3 p ) {
       // тротуары вдоль улиц
       g.strokeStyle = '#c9c4b8';
       for (const l of roads) if (l.k <= 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + (l.k === 7 ? 7 : 5.5) * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
+      houseFronts(D); g.lineCap = 'butt';                         // дорожки от крыльца к тротуару
+      for (const b of D.B) if (b.walk) { const [x, y, fx, fy, run] = b.walk; g.strokeStyle = '#c4bfb3'; g.lineWidth = lw(1.25 * CU); g.beginPath(); g.moveTo(x * s, y * s); g.lineTo((x + fx * run) * s, (y + fy * run) * s); g.stroke(); }
+      g.lineCap = 'round';
       g.strokeStyle = '#86a463';                                  // газонная полоса между бордюром и тротуаром
       for (const l of roads) if (l.k === 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + 3.6 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       for (const l of L) if (l.k >= 10 && l.k <= 13) { g.strokeStyle = l.k === 13 ? '#a89a7c' : '#d9d3c6'; g.lineWidth = lw(l.w); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
@@ -18865,6 +18959,67 @@ vec3 cwarp( vec3 p ) {
         for (let b = 0; b <= 4; b++) P.r(b * cw - .45 * mx, 0, .9 * mx, H, { c: '#e2ddd3', m: 1, r: .8, h: .8 });   // простенки
       }) },
     };
+    const SHK = facadeKit(512, 512, P => {                     // кровельная черепица (битумная, «архитектурная»): ряды язычков разной ширины и оттенка, тень под кромкой ряда
+      const rows = 32, rh = P.H / rows;
+      P.r(0, 0, P.W, P.H, { c: '#3a3a3a', r: .95, h: 0 });
+      for (let r = 0; r < rows; r++) {
+        const y = r * rh, base = 150 + Math.random() * 40;
+        for (let x = Math.random() * 20; x < P.W;) {
+          const w = 14 + Math.random() * 30, s = base + (Math.random() - .5) * 38, wt = (Math.random() - .5) * 8;
+          for (const ox of [0, -P.W]) {
+            const xx = x + ox + 1;
+            P.r(xx, y, w - 2, rh, { c: `rgb(${s + wt | 0},${s | 0},${s - wt | 0})`, r: .9 + Math.random() * .08, h: .45 });
+            P.r(xx, y + rh * .45, w - 2, rh * .55, { h: .7 });
+            P.r(xx, y + rh - 2, w - 2, 2, { h: .9 });
+            if (Math.random() < .3) { P.gC.fillStyle = `rgba(0,0,0,${.08 + Math.random() * .12})`; P.gC.fillRect(xx, y + rh * .5, w - 2, rh * .5); }   // тёмный нижний слой ламината
+          }
+          x += w;
+        }
+        P.gC.fillStyle = 'rgba(0,0,0,.45)'; P.gC.fillRect(0, y, P.W, 2.5);           // тень от кромки верхнего ряда
+      }
+      P.noise(0, 0, P.W, P.H, 26000, .18, 1.5);                 // посыпка
+      for (let q = 0; q < 14; q++) { const x = Math.random() * P.W, g = P.gC.createLinearGradient(0, 0, 0, P.H); g.addColorStop(0, 'rgba(30,40,30,0)'); g.addColorStop(1, `rgba(30,40,30,${Math.random() * .12})`); P.gC.fillStyle = g; P.gC.fillRect(x, 0, 20 + Math.random() * 60, P.H); }   // потёки
+    });
+    const shingleMat = new THREE.MeshStandardMaterial({ map: SHK.map, normalMap: SHK.nrm, roughnessMap: SHK.orm, roughness: 1, vertexColors: true, envMap: scene.userData.env });
+    shingleMat.normalScale.set(1.4, 1.4); cityEnvMats.push(shingleMat);
+    const DOOR_C = ['#7b2220', '#24412f', '#1f2c45', '#ece9e0'];
+    const PARTS = facadeKit(512, 512, P => {                   // входные двери (4 цвета) и секционные ворота гаража
+      const px = 128 / 1.3;                                     // пикселей в метре (дверь с наличником — 1,3 × 2,45 м)
+      for (let k = 0; k < 4; k++) {
+        const x0 = k * 128, dw = .94 * px, dh = 2.04 * px, dx = x0 + (128 - dw) / 2, dy = 256 - dh;
+        P.r(x0, 0, 128, 256, { c: '#f0eee8', r: .6, h: .7 });                                 // наличник
+        P.r(x0 + 8, 6, 112, 18, { c: '#f6f4ef', h: .9 });                                     // карниз над дверью
+        P.r(dx, dy - .32 * px, dw, .26 * px, { c: '#1c242c', r: .1, me: .4, h: .3, e: '#e9b36e' });   // фрамуга
+        for (let q = 1; q < 4; q++) P.r(dx + dw * q / 4 - 1, dy - .32 * px, 2, .26 * px, { c: '#f0eee8', h: .6 });
+        P.r(dx - 3, dy - 3, dw + 6, dh + 3, { c: '#c9c5bb', h: .5 });
+        P.r(dx, dy, dw, dh, { c: DOOR_C[k], r: .45, h: .55 });                                 // полотно
+        const pw = dw * .34, gl = k === 3 || k === 1;
+        for (let rr = 0; rr < 3; rr++) for (let cc = 0; cc < 2; cc++) {                        // филёнки (у двух дверей сверху стекло)
+          const x = dx + dw * .1 + cc * (pw + dw * .12), y = dy + dh * .06 + rr * dh * .31, h = dh * (rr ? .25 : .26);
+          if (gl && rr === 0) { P.r(x, y, pw, h, { c: '#26313b', r: .08, me: .4, h: .4, e: '#d9a362' }); continue; }
+          P.r(x, y, pw, h, { h: .45 }); P.r(x + 3, y + 3, pw - 6, h - 6, { h: .62 });
+          P.gC.fillStyle = 'rgba(0,0,0,.18)'; P.gC.fillRect(x, y, pw, 2); P.gC.fillStyle = 'rgba(255,255,255,.12)'; P.gC.fillRect(x, y + h - 2, pw, 2);
+        }
+        P.r(dx + dw * .8, dy + dh * .52, 6, 6, { c: '#c9a24a', me: 1, r: .3, h: 1 });         // ручка
+        P.r(x0 + 116, dy + 10, 8, 16, { c: '#2a2a2a', me: .6, r: .4, h: 1 });                // фонарь у двери
+        P.r(x0 + 117, dy + 13, 6, 9, { c: '#f3d9a0', e: '#ffd690' });
+        P.noise(x0, 0, 128, 256, 900, .05, 1);
+      }
+      const gy = 256, gh = 256;                                 // ворота гаража: 4 × 4 выпуклые панели, сверху ряд окошек
+      P.r(0, gy, 512, gh, { c: '#efede6', r: .55, h: .5 });
+      for (let rr = 0; rr < 4; rr++) {
+        const y = gy + 10 + rr * (gh - 20) / 4, h = (gh - 20) / 4;
+        P.r(0, y + h - 3, 512, 3, { c: '#a9a59b', h: .2 });
+        for (let cc = 0; cc < 4; cc++) {
+          const x = 14 + cc * 121, w = 108;
+          if (rr === 0) { P.r(x, y + 10, w, h - 24, { c: '#2b333b', r: .1, me: .4, h: .3, e: '#d9a362' }); continue; }
+          P.r(x, y + 8, w, h - 22, { h: .65 }); P.gC.fillStyle = 'rgba(0,0,0,.12)'; P.gC.fillRect(x, y + h - 16, w, 3); P.gC.fillStyle = 'rgba(255,255,255,.25)'; P.gC.fillRect(x, y + 8, w, 2);
+        }
+      }
+      P.noise(0, gy, 512, gh, 4000, .04, 1);
+    });
+    const partsMat = new THREE.MeshStandardMaterial({ map: PARTS.map, normalMap: PARTS.nrm, roughnessMap: PARTS.orm, metalnessMap: PARTS.orm, roughness: 1, metalness: 1, envMap: scene.userData.env, emissive: '#ffffff', emissiveMap: PARTS.emi, emissiveIntensity: 0 });
+    partsMat.userData.glow = .9; nightFacades.push(partsMat); cityEnvMats.push(partsMat);
     function kitMat(K) {
       const m = new THREE.MeshStandardMaterial({ map: K.kit.map, normalMap: K.kit.nrm, roughnessMap: K.kit.orm, metalnessMap: K.kit.orm, roughness: 1, metalness: 1, vertexColors: true,
         envMap: scene.userData.env, envMapIntensity: 1, emissive: '#ffffff', emissiveMap: K.kit.emi, emissiveIntensity: 0 });
@@ -18885,7 +19040,7 @@ vec3 cwarp( vec3 p ) {
     })();
     const FAM = ['res', 'glass', 'ind', null, 'office', 'siding', 'store'];
     const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, vertexColors: true, roughness: .9, envMap: scene.userData.env }); cityEnvMats.push(roofMat);
-    const MATS = FAM.map(f => f ? kitMat(KITS[f]) : roofMat);
+    const MATS = [...FAM.map(f => f ? kitMat(KITS[f]) : roofMat), partsMat, shingleMat];
     const RU = 6 * CU;                                           // повтор текстуры крыши: 6 м
     const SIDING_C = ['#e9e6dc', '#c9d3d6', '#d8cfb8', '#a9b7a3', '#8fa3b5', '#efe9da', '#b9b2a3', '#d9c7a7', '#9aa1a8', '#f1efe8'].map(c => new THREE.Color(c));
     const col = new THREE.Color(), tcol = new THREE.Color();
@@ -18918,16 +19073,18 @@ vec3 cwarp( vec3 p ) {
       let v = [A, Bv, C]; if (_tn.dot(want) < 0) { v = [A, C, Bv]; _tn.negate(); }
       for (const P of v) { B.p.push(P.x, P.y, P.z); B.n.push(_tn.x, _tn.y, _tn.z); B.c.push(c.r, c.g, c.b); const uv = uvs ? uvs(P) : [P.x / RU, P.z / RU + P.y / RU]; B.u.push(uv[0], uv[1]); }
     }
-    function pitched(RB, W, o, e, rh, hs, wallC, K) {          // вальмовая или двускатная крыша над прямоугольником o, карниз на высоте e
+    function pitched(RB, W, o, e, rh, hs, wallC, K, SB) {          // вальмовая или двускатная крыша над прямоугольником o, карниз на высоте e
       const V = (s, t, y) => new THREE.Vector3(o.cx + o.ux * s - o.uy * t, y, o.cy + o.uy * s + o.ux * t);
       const ov = .4 * CU, a = o.a + ov, b = o.b + ov, hip = hs % 3 !== 0, r = hip ? Math.max(0, a - b) : a, top = e + rh;
       const P1 = V(-a, -b, e), P2 = V(a, -b, e), P3 = V(a, b, e), P4 = V(-a, b, e), R1 = V(-r, 0, top), R2 = V(r, 0, top);
       const rc = RCOL[hs % RCOL.length], up = (t) => new THREE.Vector3(-o.uy * t * .3, 1, o.ux * t * .3);
-      const suv = (sd) => P => { const t = (P.x - o.cx) * -o.uy + (P.z - o.cy) * o.ux, s = (P.x - o.cx) * o.ux + (P.z - o.cy) * o.uy; return [s / RU, (Math.abs(t) * sd + P.y) / RU * 1.2]; };
-      tri3(RB, P1, P2, R2, up(-1), rc, suv(1)); tri3(RB, P1, R2, R1, up(-1), rc, suv(1));
-      tri3(RB, P4, P3, R2, up(1), rc, suv(1)); tri3(RB, P4, R2, R1, up(1), rc, suv(1));
+      const sl = rh / Math.max(b, 1e-3), kS = Math.sqrt(1 + sl * sl) / (1 + sl) / RU * 1.34;   // ряды черепицы — вдоль карниза, ~13 см
+      const suv = P => { const t = (P.x - o.cx) * -o.uy + (P.z - o.cy) * o.ux, s = (P.x - o.cx) * o.ux + (P.z - o.cy) * o.uy; return [s / RU, (P.y - Math.abs(t)) * kS]; };
+      const suvE = P => { const t = (P.x - o.cx) * -o.uy + (P.z - o.cy) * o.ux, s = (P.x - o.cx) * o.ux + (P.z - o.cy) * o.uy; return [t / RU, (P.y - Math.abs(s)) * kS]; };
+      tri3(SB, P1, P2, R2, up(-1), rc, suv); tri3(SB, P1, R2, R1, up(-1), rc, suv);
+      tri3(SB, P4, P3, R2, up(1), rc, suv); tri3(SB, P4, R2, R1, up(1), rc, suv);
       const endW = s => new THREE.Vector3(o.ux * s, hip ? 1 : 0, o.uy * s);
-      if (hip) { tri3(RB, P1, P4, R1, endW(-1), rc, suv(1)); tri3(RB, P2, P3, R2, endW(1), rc, suv(1)); }
+      if (hip) { tri3(SB, P1, P4, R1, endW(-1), rc, suvE); tri3(SB, P2, P3, R2, endW(1), rc, suvE); }
       else { const uv = P => [((P.x - o.cx) * -o.uy + (P.z - o.cy) * o.ux) / (K.bw * CU * K.nx), P.y / (K.bh * CU * K.ny)]; tri3(W, P1, P4, R1, endW(-1), wallC, uv); tri3(W, P2, P3, R2, endW(1), wallC, uv); }
       // свесы снизу и торцевая доска по краю крыши
       const fc = tcol.setRGB(.93, .92, .89), dn = new THREE.Vector3(0, -1, 0), fb = .22 * CU;
@@ -18971,7 +19128,7 @@ vec3 cwarp( vec3 p ) {
       const V = (s, t) => [cx + ux * s - uy * t, cz + uy * s + ux * t], A = V(-hw, -hd), Bv = V(hw, -hd), C = V(hw, hd), D = V(-hw, hd), y1 = y0 + h;
       const sides = [[A, Bv, uy, -ux], [Bv, C, ux, uy], [C, D, -uy, ux], [D, A, -ux, -uy]];
       for (const [P, Q, nx, nz] of sides) quad(B, P[0], y0, P[1], Q[0], y0, Q[1], Q[0], y1, Q[1], P[0], y1, P[1], nx, 0, nz, c);
-      quad(B, A[0], y1, A[1], Bv[0], y1, Bv[1], C[0], y1, C[1], D[0], y1, D[1], 0, 1, 0, top || c);
+      if (top !== false) quad(B, A[0], y1, A[1], Bv[0], y1, Bv[1], C[0], y1, C[1], D[0], y1, D[1], 0, 1, 0, top || c);
     }
     function tank(B, cx, cz, y0, s) {                          // деревянный бак для воды на стальных ногах — как на крышах Чикаго и Нью-Йорка
       const R = 2.1 * CU * s, H = 3.6 * CU * s, legH = 2.6 * CU * s, seg = 10, wood = tcol.setRGB(.42, .3, .2).clone(), steel = new THREE.Color(.22, .22, .23);
@@ -18990,10 +19147,69 @@ vec3 cwarp( vec3 p ) {
       for (const [s, t] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd], [0, 0]]) { const S = s0 + s, T = t0 + t; if (!ptIn(p, n, o.cx + o.ux * S - o.uy * T, o.cy + o.uy * S + o.ux * T)) return false; }
       return true;
     }
+    function rayHit(p, n, ox, oy, dx, dy) {                     // расстояние от точки до стены дома по лучу (dx, dy)
+      let best = Infinity;
+      for (let k = 0; k < n; k++) {
+        const q = (k + 1) % n, ax = p[k * 2], ay = p[k * 2 + 1], ex = p[q * 2] - ax, ey = p[q * 2 + 1] - ay, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+        const wx = ax - ox, wy = ay - oy, t = (wx * ey - wy * ex) / den, u = (wx * dy - wy * dx) / den; if (t > 0 && u >= 0 && u <= 1 && t < best) best = t;
+      }
+      return best;
+    }
+    const PORCH_C = ['#a19d94', '#8f8a82', '#7a6350', '#b0aca2'].map(c => new THREE.Color(c)), WHITE = new THREE.Color('#f1efe9');
+    const BRICK_C = ['#7d4434', '#6e3b2e', '#8a5a45', '#5f5550'].map(c => new THREE.Color(c));
+    function frontOf(b, p, n, o, hs) {                         // какой стороной дом к улице и где на ней дверь
+      const fd = b.fd, F = [[o.ux, o.uy, o.b], [-o.ux, -o.uy, o.b], [-o.uy, o.ux, o.a], [o.uy, -o.ux, o.a]];
+      let best = null, bd = .5; for (const c of F) { const d = c[0] * fd[0] + c[1] * fd[1]; if (d > bd) { bd = d; best = c; } }
+      if (!best) return null;
+      const [fx, fy, hw] = best, tx = -fy, ty = fx, W = hw * 2;
+      const wallAt = s => { const x = o.cx + tx * s, y = o.cy + ty * s, d = rayHit(p, n, x, y, fx, fy); return d < 1e8 ? [x + fx * d, y + fy * d] : null; };
+      const doff = W >= 7 * CU ? ((hs >> 1) % 3 - 1) * hw * .45 : 0, D0 = wallAt(doff); if (!D0) return null;
+      return { fx, fy, tx, ty, hw, W, wallAt, doff, D0 };
+    }
+    function frontage(b, p, n, o, h, rh, hs, wallC, RB, PB, SB, lod, bush) {   // сторона дома к улице: дверь, крыльцо с колоннами и навесом, кусты; на крыше — кирпичная труба
+      const M = CU, fd = b.fd;
+      if (hs % 3 === 0) {                                     // труба
+        const sc = (hs & 4 ? 1 : -1) * o.a * .55, tc = (hs & 8 ? 1 : -1) * o.b * .25, cx = o.cx + o.ux * sc - o.uy * tc, cz = o.cy + o.uy * sc + o.ux * tc, bc = BRICK_C[hs % 4];
+        box(RB, cx, cz, h - .3 * M, .36 * M, .3 * M, rh + 1.2 * M, o.ux, o.uy, bc, bc);
+        if (!lod) box(RB, cx, cz, h + rh + .9 * M, .43 * M, .37 * M, .14 * M, o.ux, o.uy, tcol.setRGB(.5, .49, .47).clone());
+      }
+      const fr = frontOf(b, p, n, o, hs); if (!fr) return;
+      const { fx, fy, tx, ty, hw, W, wallAt, doff, D0 } = fr;
+      const raised = h >= 3.3 * M, y0 = raised ? .55 * M : .12 * M, dk = (hs >> 3) % 4;
+      {                                                       // дверь с наличником
+        const ox = D0[0] + fx * .04 * M, oy = D0[1] + fy * .04 * M, a = .65 * M, dH = Math.min(2.45 * M, h - y0 - .15 * M);
+        quad(PB, ox + tx * a, y0, oy + ty * a, ox - tx * a, y0, oy - ty * a, ox - tx * a, y0 + dH, oy - ty * a, ox + tx * a, y0 + dH, oy + ty * a, fx, 0, fy, WHITE, [dk / 4, .5, (dk + 1) / 4, .5, (dk + 1) / 4, 1, dk / 4, 1]);
+      }
+      const porch = W >= 5.5 * M && hs % 5 !== 4;
+      const pd = porch ? 2.1 * M : 1.1 * M, pw = porch ? Math.min(W - .6 * M, Math.max(3 * M, W * .55)) : 1.8 * M;
+      const pc = porch ? Math.max(-hw + pw / 2 + .3 * M, Math.min(hw - pw / 2 - .3 * M, doff)) : doff, P0 = wallAt(pc) || D0;
+      const at = (s, t) => [P0[0] + tx * (s - pc) + fx * t, P0[1] + ty * (s - pc) + fy * t], pcol = PORCH_C[hs % 4];
+      { const [x, z] = at(pc, pd / 2 - .05 * M); box(RB, x, z, 0, pw / 2, pd / 2 + .05 * M, y0, tx, ty, pcol.clone().multiplyScalar(.92), pcol); }   // площадка
+      if (raised && !lod) for (const [t, k] of [[pd + .17 * M, .66], [pd + .5 * M, .33]]) { const [x, z] = at(doff, t); box(RB, x, z, 0, .7 * M, .17 * M, y0 * k, tx, ty, pcol.clone().multiplyScalar(.9), pcol); }   // ступени
+      const yR = Math.min(h - .2 * M, y0 + 2.75 * M);
+      if (porch && raised && yR - y0 > 2.2 * M) {             // колонны, балка, потолок и навес с черепицей
+        const cs = [pc - pw / 2 + .2 * M, pc + pw / 2 - .2 * M]; if (pw > 5 * M) cs.push(pc - pw / 6, pc + pw / 6);
+        for (const s of cs) { const [x, z] = at(s, pd - .2 * M); box(RB, x, z, y0, .11 * M, .11 * M, yR - .3 * M - y0, tx, ty, WHITE, false); }
+        { const [x, z] = at(pc, pd / 2); box(RB, x, z, yR - .3 * M, pw / 2 + .12 * M, pd / 2 + .1 * M, .3 * M, tx, ty, WHITE); }
+        const s0 = pc - pw / 2 - .2 * M, s1 = pc + pw / 2 + .2 * M, t1 = pd + .3 * M, rise = .5 * M;
+        const [ax, az] = at(s0, 0), [bx, bz] = at(s1, 0), [cx, cz] = at(s1, t1), [dx, dz] = at(s0, t1);
+        if (!lod) quad(RB, ax, yR - .3 * M, az, bx, yR - .3 * M, bz, cx, yR - .3 * M, cz, dx, yR - .3 * M, dz, 0, -1, 0, WHITE.clone().multiplyScalar(.8));   // потолок крыльца
+        const L = Math.hypot(t1, rise), nn = Math.hypot(rise, t1), rc = RCOL[hs % RCOL.length], v1 = L * 1.34 / RU, u1 = (s1 - s0) / RU;
+        quad(SB, dx, yR, dz, cx, yR, cz, bx, yR + rise, bz, ax, yR + rise, az, fx * rise / nn, t1 / nn, fy * rise / nn, rc, [0, 0, u1, 0, u1, v1, 0, v1]);
+        if (!lod) for (const [sx, sz, s] of [[ax, az, -1], [bx, bz, 1]]) { const [ex, ez] = at(s < 0 ? s0 : s1, t1); tri3(RB, new THREE.Vector3(sx, yR, sz), new THREE.Vector3(sx, yR + rise, sz), new THREE.Vector3(ex, yR, ez), new THREE.Vector3(tx * -s, 0, ty * -s).negate(), WHITE); }
+      }
+      if (hs % 4 !== 0) {                                     // кусты вдоль фасада
+        let s = -hw + .8 * M, k = 0;
+        while (s < hw - .7 * M && k < 12) {
+          if (Math.abs(s - pc) > pw / 2 + .6 * M) { const w = wallAt(s); if (w) { bush.push(w[0] + fx * .6 * M, w[1] + fy * .6 * M, .7 + ((hs + k * 7) % 5) / 10, hs + k); k++; } }
+          s += (1.1 + ((hs + k * 3) % 4) / 8) * M;
+        }
+      }
+    }
     const TRIM = { res: ['#e4ddcf', '#d8d2c6', '#8a7a6a', '#ece6da', '#6e6258'], office: ['#e9e4d8', '#d6cfc1'], glass: ['#5d6268', '#3e4348', '#8b9096'], ind: ['#8f877c', '#7d766c'], siding: ['#f2f1ec'], store: ['#e4ddcf'] };
     const TR = Object.fromEntries(Object.entries(TRIM).map(([k, v]) => [k, v.map(c => new THREE.Color(c))]));
     function bldGeo(list, lod = 1) {                          // lod 0 — вблизи, все детали; 1 — подальше, без мелочей                                    // стены (с окнами), карнизы, цоколи, крыши и всё на крышах — одна геометрия на квадрат
-      const bufs = FAM.map(() => ({ p: [], n: [], c: [], u: [] })), RB = bufs[3];
+      const bufs = [...FAM, 'parts', 'shingle'].map(() => ({ p: [], n: [], c: [], u: [] })), RB = bufs[3], bush = [];
       for (const b of list) {
         const p = b.p, n = p.length / 2; if (n < 3) continue;
         let A = 0; for (let k = 0; k < n; k++) { const q = (k + 1) % n; A += p[k * 2] * p[q * 2 + 1] - p[q * 2] * p[k * 2 + 1]; }
@@ -19031,7 +19247,8 @@ vec3 cwarp( vec3 p ) {
           along += L;
         }
         if (ob) {
-          pitched(RB, W, ob, h, roofH, hs, wallC, K);
+          pitched(RB, W, ob, h, roofH, hs, wallC, K, bufs[8]);
+          if (!mh && b.fd) frontage(b, p, n, ob, h, roofH, hs, wallC, RB, bufs[7], bufs[8], lod, bush);
           continue;
         }
         // плоская крыша: парапет с карнизом
@@ -19098,11 +19315,15 @@ vec3 cwarp( vec3 p ) {
       bufs.forEach((B, gi) => { P.set(B.p, start * 3); N.set(B.n, start * 3); C.set(B.c, start * 3); U.set(B.u, start * 2); const cnt = B.p.length / 3; if (cnt) geo.addGroup(start, cnt, gi); start += cnt; });
       geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(C, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
-      geo.computeBoundingSphere(); return geo;
+      geo.computeBoundingSphere(); geo.userData.bush = bush; return geo;
     }
     function buildBuildings(T, lod) {
       if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
-      const D = T.d, geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod); T.bl = lod;
+      const D = T.d; houseFronts(D); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod); T.bl = lod;
+      { const bl = geo.userData.bush, nb = bl.length / 4; if (nb) {   // кусты у домов: те же карточки листвы, что у деревьев, только низко и плотно
+        const im = new THREE.InstancedMesh(TREE.bush, TREE.crownM, nb), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
+        for (let k = 0; k < nb; k++) { const s = bl[k * 4 + 2], hh = bl[k * 4 + 3]; q.setFromAxisAngle(Y_AX, hh * 1.7); m4.compose(ps.set(bl[k * 4], 0, bl[k * 4 + 1]), q, sc.set(s, s * (.8 + (hh % 3) * .15), s)); im.setMatrixAt(k, m4); im.setColorAt(k, col.set(TREE.bushC[hh % TREE.bushC.length])); }
+        im.customDepthMaterial = TREE.crownD; im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); } }
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m;
       // деревья, фонари, светофоры — инстансами
@@ -19581,6 +19802,7 @@ vec3 cwarp( vec3 p ) {
         KINDS, trunkM: new THREE.MeshStandardMaterial({ map: bark, color: '#a8968a', roughness: 1 }),
         crownM: (() => { const m = new THREE.MeshStandardMaterial({ map: leaf, vertexColors: true, roughness: .85, envMap: scene.userData.env, envMapIntensity: .35, alphaTest: .45, side: THREE.DoubleSide }); m.onBeforeCompile = cardVS; m.customProgramCacheKey = () => 'treeCard'; return m; })(),
         crownD: (() => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaf, alphaTest: .45, side: THREE.DoubleSide }); m.onBeforeCompile = cardVS; m.customProgramCacheKey = () => 'treeCardD'; return m; })(),
+        bush: crown([[0, 5, 0, 6], [5, 4.5, 2, 5], [-5, 4.5, -2, 5], [1, 7.5, 1, 4.5]], 18, 5), bushC: ['#4f7a36', '#5d8a3c', '#41692e', '#6a8f45', '#557d3a', '#7b9a4e'],
         cols: ['#6f9a4a', '#7aa352', '#628c42', '#86ab57', '#5c8440', '#8fb060', '#7d9f45', '#a2b35a'],
         pole: new THREE.CylinderGeometry(1.1, 1.4, 64, 6).translate(0, 32, 0), poleM: new THREE.MeshStandardMaterial({ color: '#3b3f44', roughness: .6, metalness: .5 }),
       };
@@ -19604,7 +19826,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
       im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
     }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
