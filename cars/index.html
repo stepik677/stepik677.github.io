@@ -1707,12 +1707,14 @@
         }
       }
       T.apl = []; T.awr = []; T.cart = [];                       // переулки: деревянные столбы с проводами по одной стороне, мусорные баки (чёрный — мусор, синий — вторсырьё) по другой (места — по правилу)
+      const tallB = D.B.filter(b => b.o && b.h > 30 * CU), PM = 30 * CU, hiRise = (x, y) => tallB.some(b => x > b.o.x0 - PM && x < b.o.x1 + PM && y > b.o.y0 - PM && y < b.o.y1 + PM);   // в высотной застройке (даунтаун) сети под землёй — столбов нет
       D.L.forEach((l, li) => {
         if (l.k !== 8 || l.w < 4 * CU || (l.fl & 3) || l.p.length < 4) return;
+        const poles = !l.nm;                                     // столбы — только в безымянных переулках; у проездов с названием (подъезды, служебные дороги) их нет
         let d = 6 * CU + rnd() * 10 * CU, dc = rnd() * 15 * CU, prev = null; const PS = 38 * CU, off = l.w / 2 + .5 * CU;
         for (let k = 0; k + 3 < l.p.length; k += 2) {
           const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue; const ux = (bx - ax) / L, uy = (by - ay) / L;
-          for (; d < L; d += PS) { const x = ax + ux * d + uy * off, y = ay + uy * d - ux * off; if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, .3 * CU) || inBld(x, y)) { prev = null; continue; }
+          for (; d < L; d += PS) { const x = ax + ux * d + uy * off, y = ay + uy * d - ux * off; if (!poles || x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, .3 * CU) || inBld(x, y) || hiRise(x + ox, y + oy)) { prev = null; continue; }
             if (prev && Math.hypot(prev[0] - x, prev[1] - y) < 52 * CU) T.awr.push(prev[0], prev[1], x, y); prev = [x, y]; T.apl.push(x, y, Math.atan2(uy, ux), rnd() < .15 ? 1 : 0);
             const o = { t: 'c', x: x + ox, y: y + oy, r: .3 * CU, top: 10 * CU, bot: 0 }; put(o, o.x - o.r, o.y - o.r, o.x + o.r, o.y + o.r); }
           d -= L;
