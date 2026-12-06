@@ -1658,6 +1658,18 @@
             D.P.push({ k: 14, s: 0, x, y, a: Math.atan2(o.uy, o.ux), nm: first ? [o.nm, crossNm] : null, ux: o.ux, uy: o.uy }); first = false;
           }
         }
+        T.ows = [];                                            // ONE WAY: на перекрёстке с односторонней улицей (OSM oneway) — две таблички на дальних углах, стрелка по движению, видны с поперечной улицы
+        for (const a of vx.values()) {
+          if (a.length < 4) continue; const lines = new Set(); for (let q = 0; q < a.length; q += 2) lines.add(a[q]); if (new Set([...lines].map(li => D.L[li].nm)).size < 2) continue;
+          const x0 = D.L[a[0]].p[a[1]], y0 = D.L[a[0]].p[a[1] + 1]; if (x0 < 8 || y0 < 8 || x0 > CTS - 8 || y0 > CTS - 8) continue;
+          const done = new Set();
+          for (let q = 0; q < a.length; q += 2) { const l = D.L[a[q]], k = a[q + 1]; if (!(l.fl & 4) || l.k < 3 || done.has(l.nm)) continue;
+            const kb = k + 2 < l.p.length ? k : k - 2; if (kb < 0) continue; let fx = l.p[kb + 2] - l.p[kb], fy = l.p[kb + 3] - l.p[kb + 1]; const L = Math.hypot(fx, fy); if (L < 1) continue; fx /= L; fy /= L;
+            let cw = 0; for (let e = 0; e < a.length; e += 2) { const l2 = D.L[a[e]]; if (l2.nm !== l.nm) cw = Math.max(cw, l2.w); } if (!cw) continue;
+            done.add(l.nm);
+            for (const sd of [-1, 1]) { const x = x0 + fx * (cw / 2 + 1.6 * CU) - fy * sd * (l.w / 2 + 1.2 * CU), y = y0 + fy * (cw / 2 + 1.6 * CU) + fx * sd * (l.w / 2 + 1.2 * CU);
+              if (x < 0 || y < 0 || x >= CTS || y >= CTS || inBld(x, y) || onRoad(x, y)) continue; T.ows.push({ x, y, fx, fy }); } }
+        }
       }
       D.L.forEach((l, li) => {                                   // уличные фонари у бордюра, через ~36 м, попеременно с двух сторон (по правилу)
         if (!(l.k === 7 || l.k === 5 || l.k === 4 || l.k === 3) || (l.fl & 3)) return;
@@ -20163,6 +20175,20 @@ vec3 cwarp( vec3 p ) {
           posts.push([new THREE.BoxGeometry(.06 * CU, H1 - .05 * CU, .06 * CU), new THREE.Matrix4().makeTranslation(e.x + e.ux * .05 * CU, (H1 - .05 * CU) / 2, e.y + e.uy * .05 * CU)]); }
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
         const m = new THREE.Mesh(geo, STF.spdM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
+        const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
+      }
+      if (T.ows && T.ows.length) {                            // таблички ONE WAY: с обеих сторон стрелка смотрит по направлению движения
+        if (!STF.owM) { const cv = document.createElement('canvas'); cv.width = 384; cv.height = 256; const g = cv.getContext('2d');   // верх — стрелка вправо, низ — влево
+          for (const [y0, d] of [[0, 1], [128, -1]]) { const X = x => d > 0 ? x : 384 - x; g.fillStyle = '#111'; g.fillRect(0, y0, 384, 128); g.fillStyle = '#f6f6f2'; g.beginPath(); g.moveTo(X(18), y0 + 40); g.lineTo(X(276), y0 + 40); g.lineTo(X(276), y0 + 14); g.lineTo(X(368), y0 + 64); g.lineTo(X(276), y0 + 114); g.lineTo(X(276), y0 + 88); g.lineTo(X(18), y0 + 88); g.closePath(); g.fill();
+            g.fillStyle = '#111'; g.font = 'bold 40px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ONE WAY', X(150), y0 + 66); }
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso; STF.owM = new THREE.MeshStandardMaterial({ map: tex, roughness: .45 }); }
+        const pos = [], uv = [], idx = [], posts = [], W = .46 * CU, H0 = 2.3 * CU, H1 = H0 + .3 * CU;
+        for (const e of T.ows) { for (const sd of [1, -1]) { const Nx = -e.fy * sd, Ny = e.fx * sd, Rx = Ny, Ry = -Nx, fl = e.fx * Rx + e.fy * Ry < 0, b = pos.length / 3;   // R — «право» для того, кто смотрит на эту сторону
+            for (const [s2, h, u, v] of [[-1, H0, 0, 0], [1, H0, 1, 0], [1, H1, 1, 1], [-1, H1, 0, 1]]) { pos.push(e.x + Rx * s2 * W + Nx * .02 * CU, h, e.y + Ry * s2 * W + Ny * .02 * CU); uv.push(u, fl ? v * .5 : .5 + v * .5); }
+            idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+          posts.push([new THREE.BoxGeometry(.06 * CU, H1 + .1 * CU, .06 * CU), new THREE.Matrix4().makeTranslation(e.x, (H1 + .1 * CU) / 2, e.y)]); }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, STF.owM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
       if (T.grv && T.grv.length) {                            // надгробия: плита, обелиск (редко), низкий камень — тремя инстансами, гранит разных оттенков
