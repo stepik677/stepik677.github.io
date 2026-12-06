@@ -1452,7 +1452,7 @@
       for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
       if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
     T.crn = [];
-    T.ex = []; T.exs = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
+    T.ex = []; T.exs = []; T.spd = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
       const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
       const nearRd = (x, y, R) => { let b = null; for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) {
@@ -1493,6 +1493,12 @@
           (T.exs ||= []).push({ x: ok[0], y: ok[1], ux, uy, t: q[5] });
           for (const e of [-1, 1]) { const px = ok[0] + ly * e * 3 * CU + ox, py = ok[1] - lx * e * 3 * CU + oy, o = { t: 'c', x: px, y: py, r: .3 * CU, top: 7 * CU, bot: 0 }; put(o, px - o.r, py - o.r, px + o.r, py + o.r); }
           continue;
+        }
+        if (k === 12) {                                          // знак ограничения скорости (OSM maxspeed): справа по ходу движения у края проезжей части, лицом к едущим
+          const a = q[3] / 1000, ux = Math.cos(a), uy = Math.sin(a), r = nearRd(x, y, 20 * CU); if (!r) continue;
+          const rx = -uy, ry = ux, fx = x - (-r.uy * r.sd) * r.d, fy = y - (r.ux * r.sd) * r.d, off = r.w / 2 + (q[5] ? 3 : 1.2) * CU, px = fx + rx * off, py = fy + ry * off;
+          if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; const r2 = nearRd(px, py, 8 * CU); if (r2 && r2.d < r2.w / 2 + .5 * CU) continue;
+          (T.spd ||= []).push({ x: px, y: py, ux, uy, v: q[4] }); continue;
         }
         if (k === 7 || k === 8) {                               // остановка автобуса (OSM): у бордюра ближайшей улицы, лицом к дороге; 7 — с павильоном, 8 — столбик со знаком
           const r = nearRd(x, y, 30 * CU); if (!r) continue;
@@ -20142,6 +20148,22 @@ vec3 cwarp( vec3 p ) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
         const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .4, side: THREE.DoubleSide })); m.castShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.castShadow = true; pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
+      }
+      if (T.spd && T.spd.length) {                            // знаки SPEED LIMIT (белые, как в США): на трассах крупнее; сзади — серая жесть
+        if (!STF.spdM) { const CW = 160, CH = 200, cv = document.createElement('canvas'); cv.width = CW * 15; cv.height = CH; const g = cv.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle';
+          for (let c = 0; c < 15; c++) { const x0 = c * CW; if (c === 14) { g.fillStyle = '#8d9196'; g.fillRect(x0, 0, CW, CH); continue; }
+            g.fillStyle = '#f6f6f2'; g.fillRect(x0, 0, CW, CH); g.strokeStyle = '#111'; g.lineWidth = 6; g.beginPath(); g.roundRect(x0 + 8, 8, CW - 16, CH - 16, 12); g.stroke();
+            g.fillStyle = '#111'; g.font = 'bold 30px Arial, sans-serif'; g.fillText('SPEED', x0 + CW / 2, 42); g.fillText('LIMIT', x0 + CW / 2, 74); g.font = 'bold 84px Arial, sans-serif'; g.fillText(String((c + 1) * 5), x0 + CW / 2, 138); }
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso; STF.spdM = new THREE.MeshStandardMaterial({ map: tex, roughness: .45 }); }
+        const pos = [], uv = [], idx = [], posts = [];
+        for (const e of T.spd) { const big = e.v >= 45, W = (big ? .9 : .61) * CU / 2, H0 = 2.1 * CU, H1 = H0 + (big ? 1.15 : .76) * CU, sx = -e.uy, sy = e.ux, c = Math.min(13, Math.max(0, e.v / 5 - 1));
+          for (const f of [1, -1]) { const b = pos.length / 3, cc = f > 0 ? c : 14, u0 = cc / 15, u1 = (cc + 1) / 15, ox2 = -e.ux * f * .02 * CU, oy2 = -e.uy * f * .02 * CU;   // лицо смотрит навстречу движению (−u)
+            for (const [s2, h, u, vv] of [[-1, H0, u0, 0], [1, H0, u1, 0], [1, H1, u1, 1], [-1, H1, u0, 1]]) { const ss = s2 * f; pos.push(e.x + sx * ss * W + ox2, h, e.y + sy * ss * W + oy2); uv.push(u, vv); }
+            idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+          posts.push([new THREE.BoxGeometry(.06 * CU, H1 - .05 * CU, .06 * CU), new THREE.Matrix4().makeTranslation(e.x + e.ux * .05 * CU, (H1 - .05 * CU) / 2, e.y + e.uy * .05 * CU)]); }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, STF.spdM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
+        const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
       if (T.grv && T.grv.length) {                            // надгробия: плита, обелиск (редко), низкий камень — тремя инстансами, гранит разных оттенков
         if (!STF.grv) { const M = m => m * CU; STF.grv = [new THREE.BoxGeometry(M(.75), M(.95), M(.22)).translate(0, M(.47), 0), mergeGeos([[new THREE.BoxGeometry(M(.7), M(.5), M(.7)), new THREE.Matrix4().makeTranslation(0, M(.25), 0)], [new THREE.CylinderGeometry(M(.12), M(.25), M(2.4), 4).rotateY(Math.PI / 4), new THREE.Matrix4().makeTranslation(0, M(1.7), 0)]]), new THREE.BoxGeometry(M(.8), M(.35), M(.35)).translate(0, M(.17), 0)];
