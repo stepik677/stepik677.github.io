@@ -1231,6 +1231,15 @@
       if (Math.abs(h / CU - 59.74) < .05 && CHSKIP.some(([sx, sy]) => Math.hypot(i * CTS + p[0] - sx, j * CTS + p[1] - sy) < 400)) continue;   // колесо обозрения строится отдельно
       B.push({ h, mh, k, c, p }); }
     for (let q = 0; q < nP; q++) { P.push({ k: dv.getUint8(o), s: dv.getUint8(o + 1), x: dv.getInt16(o + 2, true) * .8, y: dv.getInt16(o + 4, true) * .8 }); o += 6; }
+    if (A.some(a => a.k === 10)) for (const b of B) {           // стадион: большое здание, внутри контура которого есть поле, — открытая чаша (трибуны строятся отдельно)
+      const p = b.p; let S = 0; for (let k = 0; k < p.length; k += 2) { const k2 = (k + 2) % p.length; S += p[k] * p[k2 + 1] - p[k2] * p[k + 1]; }
+      if (Math.abs(S) / 2 < 12000 * CU * CU) continue;
+      if (A.some(a => a.k === 10 && (() => { const r = a.R[0]; let cx = 0, cy = 0; for (let k = 0; k < r.length; k += 2) { cx += r[k]; cy += r[k + 1]; } cx /= r.length / 2; cy /= r.length / 2; return chwPip(p, cx, cy); })())) b.bowl = 1;
+    }
+    for (const bw of B) if (bw.bowl === 1) for (const b of B) if (!b.bowl) {   // части стадиона внутри чаши (высокие трибуны) — входят в чашу
+      const p = b.p, n = p.length / 2; let cx = 0, cy = 0; for (let k = 0; k < n; k++) { cx += p[k * 2]; cy += p[k * 2 + 1]; }
+      if (chwPip(bw.p, cx / n, cy / n)) { b.bowl = 2; bw.h = Math.max(bw.h, b.h); }
+    }
     return { A, L, B, P, names };
   }
   function chwRingPath(g, R, s) { for (const r of R) { g.moveTo(r[0] * s, r[1] * s); for (let k = 2; k < r.length; k += 2) g.lineTo(r[k] * s, r[k + 1] * s); g.closePath(); } }
@@ -18641,7 +18650,7 @@ vec3 cwarp( vec3 p ) {
     }
     function buildBuildings(T, lod) {
       if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B, lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
-      const D = T.d, geo = bldGeo(D.B, lod); T.bl = lod;
+      const D = T.d, geo = bldGeo(D.B.filter(b => !b.bowl), lod); T.bl = lod;
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m;
       // деревья, фонари, светофоры — инстансами
@@ -18699,6 +18708,20 @@ vec3 cwarp( vec3 p ) {
         inst(sh, STF.frame, STF.mFrame, 1, 1); inst(sh, STF.glass, STF.mGlass, 1); inst(sh, STF.ad, STF.mAd, 1); inst(sh, STF.sign, STF.mSign, 1);
         inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
       }
+      for (const b of D.B) if (b.bowl === 1) {                 // чаша стадиона: наружная стена, ступени трибун к полю, стенка у поля
+        const p = b.p, n = p.length / 2, pos = [], col = []; let cx = 0, cy = 0; for (let k = 0; k < n; k++) { cx += p[k * 2]; cy += p[k * 2 + 1]; } cx /= n; cy /= n;
+        const H = Math.max(18 * CU, b.h), ring = (s0, z) => { const r = []; for (let k = 0; k < n; k++) r.push(cx + (p[k * 2] - cx) * s0, z, cy + (p[k * 2 + 1] - cy) * s0); return r; };
+        const band = (A, B, c) => { for (let k = 0; k < n; k++) { const k2 = (k + 1) % n, a = k * 3, b2 = k2 * 3; pos.push(A[a], A[a + 1], A[a + 2], A[b2], A[b2 + 1], A[b2 + 2], B[b2], B[b2 + 1], B[b2 + 2], A[a], A[a + 1], A[a + 2], B[b2], B[b2 + 1], B[b2 + 2], B[a], B[a + 1], B[a + 2]); for (let q = 0; q < 6; q++) col.push(c[0], c[1], c[2]); } };
+        const wc = [b.c[0] / 255, b.c[1] / 255, b.c[2] / 255], NT = 12;
+        band(ring(1, 0), ring(1, H), wc.map(v => v * .85)); band(ring(1, H), ring(.96, H), [.62, .62, .6]);
+        for (let t = 0; t < NT; t++) {                         // ряды кресел: чередуем цвета, каждый 4-й — проход
+          const s0 = .96 - t * .3 / NT, s1 = .96 - (t + 1) * .3 / NT, z0 = H * (1 - t / NT) * .92, z1 = H * (1 - (t + 1) / NT) * .92 + 2 * CU * (t + 1 === NT ? 1 : 0);
+          band(ring(s0, z0), ring(s1, z1), t % 4 === 3 ? [.55, .55, .53] : t & 1 ? [.12, .26, .5] : [.15, .3, .58]);
+        }
+        band(ring(.66, 2 * CU), ring(.66, 0), [.2, .35, .28]);
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+        const m = new THREE.Mesh(g, BOWLM); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m);
+      }
       const fo = D.P.filter(q => q.k === 2);
       if (fo.length) {   // фонтаны: у точечных — чаша со струёй, у бассейнов из OSM — только струя в центре
         const inW = q => chwMaskAt(T.i * CTS + q.x, T.j * CTS + q.y) === 1, sm = fo.filter(q => !q.s && !inW(q)), bg = fo.filter(q => q.s || inW(q)), m4 = new THREE.Matrix4(), add = (geo, mat, list) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((t, k) => { m4.makeTranslation(t.x, 0, t.y); im.setMatrixAt(k, m4); }); im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); };
@@ -18716,6 +18739,7 @@ vec3 cwarp( vec3 p ) {
       }
     }
     const Y_AX = new THREE.Vector3(0, 1, 0);
+    const BOWLM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide });
     const STF = (() => {                                        // уличные мелочи: павильон остановки, гидрант, урна
       const M = v => v * CU, B = (w, h, d, x, y, z) => [new THREE.BoxGeometry(M(w), M(h), M(d)), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
       const C = (r0, r1, h, x, y, z, n = 10) => [new THREE.CylinderGeometry(M(r0), M(r1), M(h), n), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
