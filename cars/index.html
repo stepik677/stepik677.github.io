@@ -1330,12 +1330,22 @@
   function chwLinePath(g, p, s) { g.moveTo(p[0] * s, p[1] * s); for (let k = 2; k < p.length; k += 2) g.lineTo(p[k] * s, p[k + 1] * s); }
   const isRoadK = k => k <= 9 || k === 14;                     // проезжая часть (и пешеходные улицы)
   const TRC = 256;                                             // клетка сетки дорог для трафика (32 м)
+  const CTA_RT = [['NOT IN SERVICE', ''], ['9 Ashland', 'Ashland Avenue'], ['49 Western', 'Western Avenue'], ['53 Pulaski', 'Pulaski Road'], ['54 Cicero', 'Cicero Avenue'], ['8 Halsted', 'Halsted Street'],
+    ['22 Clark', 'Clark Street'], ['36 Broadway', 'Broadway'], ['66 Chicago', 'Chicago Avenue'], ['72 North', 'North Avenue'], ['74 Fullerton', 'Fullerton Avenue'], ['77 Belmont', 'Belmont Avenue'],
+    ['80 Irving Park', 'Irving Park Road'], ['81 Lawrence', 'Lawrence Avenue'], ['152 Addison', 'Addison Street'], ['76 Diversey', 'Diversey Avenue|Diversey Parkway'], ['73 Armitage', 'Armitage Avenue'],
+    ['70 Division', 'Division Street'], ['65 Grand', 'Grand Avenue'], ['12 Roosevelt', 'Roosevelt Road'], ['21 Cermak', 'Cermak Road'], ['47 47th', '47th Street'], ['63 63rd', '63rd Street'],
+    ['79 79th', '79th Street'], ['87 87th', '87th Street'], ['95 95th', '95th Street'], ['28 Stony Island', 'Stony Island Avenue'], ['4 Cottage Grove', 'Cottage Grove Avenue'],
+    ['3 King Drive', 'Martin Luther King Drive|Dr Martin Luther King Jr Drive'], ['50 Damen', 'Damen Avenue'], ['52 Kedzie', 'Kedzie Avenue'], ['85 Central', 'Central Avenue'], ['90 Harlem', 'Harlem Avenue'],
+    ['78 Montrose', 'Montrose Avenue'], ['92 Foster', 'Foster Avenue'], ['155 Devon', 'Devon Avenue'], ['20 Madison', 'Madison Street'], ['126 Jackson', 'Jackson Boulevard'], ['62 Archer', 'Archer Avenue'],
+    ['56 Milwaukee', 'Milwaukee Avenue'], ['29 State', 'State Street'], ['55 Garfield', '55th Street|Garfield Boulevard'], ['35 35th', '35th Street']];   // маршруты автобусов CTA по улицам (основные, без вариантов)
+  const CTA_BY = new Map(); CTA_RT.forEach(([, st], i) => { if (st) for (const n of st.split('|')) CTA_BY.set(n, i); });
+  const ctaRoute = nm => nm ? CTA_BY.get(nm.replace(/^(North|South|East|West) /, '')) || 0 : 0;
   function chwRoads(T) {                                       // дороги квадрата в координатах мира + сетка отрезков
     const R = [], G = new Map(), ox = T.i * CTS, oy = T.j * CTS;
     for (const l of T.d.L) {
       if (l.k < 1 || l.k > 7 || (l.fl & 2) || l.p.length < 4) continue;
       const p = new Float32Array(l.p.length); for (let k = 0; k < p.length; k++) p[k] = l.p[k] + (k & 1 ? oy : ox);
-      const ri = R.length; R.push({ p, ow: !!(l.fl & 4), k: l.k, w: l.w, n: p.length / 2 - 1 });
+      const ri = R.length; R.push({ p, ow: !!(l.fl & 4), k: l.k, w: l.w, n: p.length / 2 - 1, nm: l.nm, rt: l.k <= 4 ? ctaRoute(l.nm) : 0 });
       for (let q = 0; q + 3 < p.length; q += 2) {
         const ax = p[q], ay = p[q + 1], bx = p[q + 2], by = p[q + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 128)); let last = -1;
         for (let e = 0; e <= n; e++) { const key = Math.floor((ax + (bx - ax) * e / n) / TRC) * 4096 + Math.floor((ay + (by - ay) * e / n) / TRC); if (key === last) continue; last = key; let a = G.get(key); if (!a) G.set(key, a = []); if (a[a.length - 1] !== q >> 1 || a[a.length - 2] !== ri) a.push(ri, q >> 1); }
@@ -7003,13 +7013,22 @@ vec3 cwarp( vec3 p ) {
     }
     const MAT = { paint: tBodyMat, glass: tMat.glass, dark: tDark, chrome: tChrome, tire: tMat.tire, head: tMat.head, tail: tMat.tail,
       blue: new THREE.MeshStandardMaterial({ color: '#1d4e9e', roughness: .5 }), red: new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: .5 }),
-      led: new THREE.MeshStandardMaterial({ color: '#2a1a08', emissive: '#ffb21e', emissiveIntensity: 1.3 }) };
+      led: (() => {                                           // табло: номер и название маршрута (атлас, строка — у каждого автобуса своя)
+        const N = CTA_RT.length, c = document.createElement('canvas'); c.width = 512; c.height = 64 * N; const g = c.getContext('2d');
+        g.fillStyle = '#0b0906'; g.fillRect(0, 0, 512, c.height); g.fillStyle = '#ffb21e'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 42px "Arial Narrow", Arial, sans-serif';
+        CTA_RT.forEach(([t], i) => g.fillText(t, 256, i * 64 + 33, 490));
+        const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = maxAniso;
+        const m = new THREE.MeshStandardMaterial({ map: tx, emissiveMap: tx, emissive: '#ffffff', emissiveIntensity: 1.2, roughness: .6 });
+        m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float iled;').replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv.y = ( vMapUv.y + iled ) / ${N}.0;\nvEmissiveMapUv.y = ( vEmissiveMapUv.y + iled ) / ${N}.0;`); };
+        m.customProgramCacheKey = () => 'ctaLed'; return m;
+      })() };
     for (const lod of [1, 2]) {
       const parts = lod === 1 ? (V.parts = []) : (V.far = []);
       for (const k in G) {
         const im = new THREE.InstancedMesh(mergeGeos(G[k].map(([g, m]) => [g.clone(), m])), MAT[k], TCAP); im.count = 0; im.frustumCulled = false; im.castShadow = !['head', 'tail', 'led'].includes(k); im.receiveShadow = true;
         if (k === 'paint') for (let i = 0; i < TCAP; i++) im.setColorAt(i, tColor0.set('#ffffff'));
-        scene.add(im); parts.push({ m: im, paint: k === 'paint', light: k === 'head' || k === 'tail' || k === 'led' });
+        if (k === 'led') im.geometry.setAttribute('iled', new THREE.InstancedBufferAttribute(new Float32Array(TCAP).fill(CTA_RT.length - 1), 1));
+        scene.add(im); parts.push({ m: im, paint: k === 'paint', light: k === 'head' || k === 'tail' || k === 'led', led: k === 'led' });
       }
     }
   }
@@ -7051,11 +7070,11 @@ vec3 cwarp( vec3 p ) {
       tBase.compose(tP.set(tc.x, tc.z + (tc.roll ? 8 * Math.abs(Math.sin(tc.roll)) : 0), tc.y), tQ, T_ONE);
       if (tc.vt === undefined) tc.vt = pickTrafficVar(tc.van);
       const V = T_VARS[tc.vt], near = (tc.x - cx) * (tc.x - cx) + (tc.y - cz) * (tc.y - cz) < 900 * 900, k = near ? V.n++ : V.nf++;   // вблизи — подробная модель, вдали — лёгкая
-      for (const P of near ? V.parts : V.far) { P.m.setMatrixAt(k, P.light && tc.dead > 0 ? T_ZERO : tBase); if (P.paint) P.m.setColorAt(k, tColor.set(tc.color)); }   // у сгоревшей машины фары не горят
+      for (const P of near ? V.parts : V.far) { P.m.setMatrixAt(k, P.light && tc.dead > 0 ? T_ZERO : tBase); if (P.paint) P.m.setColorAt(k, tColor.set(tc.color)); if (P.led) P.m.geometry.attributes.iled.array[k] = CTA_RT.length - 1 - (tc.R && tc.R.rt || 0); }   // у сгоревшей машины фары не горят
       tInst.blob.m.setMatrixAt(nb, tTmp.multiplyMatrices(tBase, T_LOCAL.blob[0]));
       tInst.beam.m.setMatrixAt(nb, tc.dead > 0 ? T_ZERO : tBase); nb++;
     }
-    for (const V of T_VARS) for (const P of [...V.parts, ...V.far]) { P.m.count = V.parts.includes(P) ? V.n : V.nf; P.m.instanceMatrix.needsUpdate = true; if (P.paint && P.m.instanceColor) P.m.instanceColor.needsUpdate = true; }
+    for (const V of T_VARS) for (const P of [...V.parts, ...V.far]) { P.m.count = V.parts.includes(P) ? V.n : V.nf; P.m.instanceMatrix.needsUpdate = true; if (P.led) P.m.geometry.attributes.iled.needsUpdate = true; if (P.paint && P.m.instanceColor) P.m.instanceColor.needsUpdate = true; }
     for (const k of ['blob', 'beam']) { tInst[k].m.count = nb; tInst[k].m.instanceMatrix.needsUpdate = true; }
   }
 
@@ -7137,7 +7156,7 @@ vec3 cwarp( vec3 p ) {
     if (!trPool.length) return false;
     const T = trPool[Math.floor(Math.random() * trPool.length)], R = T.rd.R[Math.floor(Math.random() * T.rd.R.length)], si = Math.floor(Math.random() * R.n);
     const f = Math.random(), i = si * 2, x0 = R.p[i] + (R.p[i + 2] - R.p[i]) * f, y0 = R.p[i + 1] + (R.p[i + 3] - R.p[i + 1]) * f, d = Math.hypot(x0 - car.x, y0 - car.y);
-    if (tc.bus && R.k > 4) return false;                       // автобусы — по большим улицам
+    if (tc.bus && (R.k > 4 || !R.rt)) return false;            // автобусы — по большим улицам, где есть маршрут CTA
     if (d < 650 || d > 4200 || traffic.some(o => o !== tc && Math.abs(o.x - x0) < 140 && Math.abs(o.y - y0) < 140)) return false;
     tc.R = R; tc.si = si; tc.dir = R.ow || Math.random() < .5 ? 1 : -1;
     const [ax, ay, bx, by] = trSeg(tc), L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L, off = trLane(R);
@@ -7161,7 +7180,11 @@ vec3 cwarp( vec3 p ) {
         if (Math.hypot(ax + ex * f - bx, ay + ey * f - by) < 30) { const dot = (ex * hx + ey * hy) / Math.sqrt(L2); if (dot > .9) conts.push({ R, si: q, dir: 1, dot }); else if (dot < -.9 && !R.ow) conts.push({ R, si: q, dir: -1, dot: -dot }); }
       }
     });
-    if (tc.bus) { const bt = turns.filter(o => o.R.k <= 4); turns.length = 0; turns.push(...bt); }   // автобус сворачивает только на большие улицы
+    if (tc.bus) {                                             // автобус держится своего маршрута: прямо по своей улице, сворачивает только в её конце (на большие улицы)
+      if (own) return own;
+      const sc = conts.filter(o => o.R.nm === tc.R.nm); if (sc.length) return sc.reduce((a, b) => b.dot > a.dot ? b : a);
+      const bt = turns.filter(o => o.R.k <= 4), br = bt.filter(o => o.R.rt); turns.length = 0; turns.push(...(br.length ? br : bt));
+    }
     if (own && (!turns.length || Math.random() < .7)) return own;
     if (!own && conts.length && (!turns.length || Math.random() < .8)) return conts.reduce((a, b) => b.dot > a.dot ? b : a);
     if (turns.length) return turns[Math.floor(Math.random() * turns.length)];
