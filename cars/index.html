@@ -1200,13 +1200,21 @@
   const CHW = await fetch('chi/index.json').then(r => r.ok ? r.json() : null).catch(() => null);
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
   if (CHW) { CHW.aero = []; fetch('chi/aero.json').then(r => r.ok ? r.json() : []).then(d => { for (const a of d) { const p = a[3]; a.x0 = a.y0 = 1e9; a.x1 = a.y1 = -1e9; for (let k = 0; k < p.length; k += 2) { a.x0 = Math.min(a.x0, p[k]); a.x1 = Math.max(a.x1, p[k]); a.y0 = Math.min(a.y0, p[k + 1]); a.y1 = Math.max(a.y1, p[k + 1]); } } CHW.aero = d; }).catch(() => {}); }   // аэропорты: полосы и рулёжки (линии OSM)
-  if (CHW) CHW.power = await fetch('chi/power.json').then(r => r.ok ? r.json() : []).catch(() => []);   // ЛЭП из OSM: [высота м, точки, тип опоры 1 — решётчатая, 2 — столб, 0 — не указан]
-  if (CHW) {                                                   // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
-    const X = await fetch('chi/extras.json').then(r => r.ok ? r.json() : null).catch(() => null), M = CHW.ex = new Map(), ts = CHW.ts * 8;
-    const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [] }); return b; };
+  if (CHW) {                                                   // дополнительные слои OSM грузятся параллельно
+    const J = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+    const [PWJ, X, F, TB] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)]);
+    CHW.power = PWJ || [];                                     // ЛЭП из OSM: [высота м, точки, тип опоры 1 — решётчатая, 2 — столб, 0 — не указан]
+    CHW.tall = TB;                                             // все небоскрёбы города (видны издалека)
+    const M = CHW.ex = new Map(), ts = CHW.ts * 8;             // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
+    const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [], f: [] }); return b; };
     if (X) { for (const q of X.p) B(q[1], q[2]).p.push(q); for (const q of X.a) B(q[1][0], q[1][1]).a.push(q); }
+    if (F) for (const [kk, h, d] of F) {                       // заборы, стены, живые изгороди: [вид*10+материал, высота дм, точки дельтами] → в каждый квадрат, который задевают
+      const p = d.slice(); for (let i = 2; i < p.length; i++) p[i] += p[i - 2];
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
+      const L = { k: Math.floor(kk / 10), m: kk % 10, h: h / 10, p };
+      for (let j = Math.floor(y0 / ts); j <= Math.floor(y1 / ts); j++) for (let i = Math.floor(x0 / ts); i <= Math.floor(x1 / ts); i++) B(i * ts, j * ts).f.push(L);
+    }
   }
-  if (CHW) CHW.tall = await fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);   // все небоскрёбы города (видны издалека)
   const CU = 8;                                                // единиц игры в метре
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
   const CWX = CHW ? CHW.nx * CTS : 0, CWY = CHW ? CHW.ny * CTS : 0;   // размер всего мира Чикаго
@@ -1376,6 +1384,31 @@
         T.ex.push(it);
         const cr = k === 20 ? it.r : k === 22 ? it.r : k === 21 && !roof ? 5 * CU : 0;
         if (cr) { const o2 = { t: 'c', x: wx, y: wy, r: cr, top: k === 21 ? 30 * CU : it.h, bot: 0 }; put(o2, wx - cr, wy - cr, wx + cr, wy + cr); }
+      }
+    }
+    T.fen = [];                                                // заборы, стены, живые изгороди (OSM): куски ≤ 4 м; на проезжей части не ставим
+    {
+      const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
+      if (E && E.f.length) {
+        const RC = 32 * CU, RG = new Map();
+        for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) { const e = l.w / 2 + CU;
+          for (let cy = Math.floor((Math.min(l.p[k + 1], l.p[k + 3]) - e) / RC); cy <= Math.floor((Math.max(l.p[k + 1], l.p[k + 3]) + e) / RC); cy++) for (let cx = Math.floor((Math.min(l.p[k], l.p[k + 2]) - e) / RC); cx <= Math.floor((Math.max(l.p[k], l.p[k + 2]) + e) / RC); cx++) { const key = cy * 4096 + cx; let a = RG.get(key); if (!a) RG.set(key, a = []); a.push(l, k); } } }
+        const onRoad = (x, y) => { const a = RG.get(Math.floor(y / RC) * 4096 + Math.floor(x / RC)); if (a) for (let e = 0; e < a.length; e += 2) { const l = a[e], k = a[e + 1], ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy || 1, f = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); if (Math.hypot(ax + dx * f - x, ay + dy * f - y) < l.w / 2 + .6 * CU) return true; } return false; };
+        for (const F of E.f) {
+          const h = (F.h > 0 ? Math.min(F.h, 6) : F.k === 1 ? 1.8 : F.k === 2 ? 2 : 1.4) * CU, p = F.p;
+          for (let k = 0; k + 3 < p.length; k += 2) {
+            const ax = p[k] - ox, ay = p[k + 1] - oy, bx = p[k + 2] - ox, by = p[k + 3] - oy, L = Math.hypot(bx - ax, by - ay); if (L < 1) continue;
+            const n = Math.ceil(L / (4 * CU));
+            for (let q = 0; q < n; q++) {
+              const x0 = ax + (bx - ax) * q / n, y0 = ay + (by - ay) * q / n, x1 = ax + (bx - ax) * (q + 1) / n, y1 = ay + (by - ay) * (q + 1) / n, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+              if (mx < 0 || my < 0 || mx >= CTS || my >= CTS || onRoad(mx, my)) continue;
+              T.fen.push(x0, y0, x1, y1, F.k, F.m, h);
+              const ux = (x1 - x0) / (L / n), uy = (y1 - y0) / (L / n), hw = .5 * CU, P = new Float64Array([x0 - uy * hw, y0 + ux * hw, x1 - uy * hw, y1 + ux * hw, x1 + uy * hw, y1 - ux * hw, x0 + uy * hw, y0 - ux * hw]);
+              let X0 = 1e9, Y0 = 1e9, X1 = -1e9, Y1 = -1e9; for (let e = 0; e < 8; e += 2) { P[e] += ox; P[e + 1] += oy; X0 = Math.min(X0, P[e]); X1 = Math.max(X1, P[e]); Y0 = Math.min(Y0, P[e + 1]); Y1 = Math.max(Y1, P[e + 1]); }
+              put({ t: 'p', P, x0: X0, y0: Y0, x1: X1, y1: Y1, top: h, bot: 0, H: h }, X0, Y0, X1, Y1);
+            }
+          }
+        }
       }
     }
     T.jb = [];                                                 // бетонные отбойники «джерси» по левой кромке каждой проезжей части скоростных шоссе (разделитель направлений; места — по правилу)
@@ -19016,6 +19049,22 @@ vec3 cwarp( vec3 p ) {
         instX(by(20), X.tank, X.mTank, t => [t.r, t.h, t.r, 0]); instX(by(22), X.chim, X.mChim, t => [t.r, t.h, t.r, 0]);
         const wt = by(21); instX(wt.filter(t => !t.roof), X.wTower, X.mWT); instX(wt.filter(t => t.roof), X.roofTank, X.mRT);
       }
+      if (T.fen && T.fen.length) {                            // заборы (сетка-рабица / доски / прутья), стены, живые изгороди — одной сеткой на материал
+        const G = {}, F = T.fen, g = n => G[n] ||= { pos: [], nor: [], uv: [] };
+        const quad = (o, ax, ay, bx, by, z0, z1, nx, ny, u0, u1, v0 = 0, v1 = 1) => { o.pos.push(ax, z0, ay, bx, z0, by, bx, z1, by, ax, z0, ay, bx, z1, by, ax, z1, ay);
+          for (let e = 0; e < 6; e++) o.nor.push(nx, 0, ny); o.uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1); };
+        const box = (o, ax, ay, bx, by, th, h) => { const L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy * th / 2, ny = ux * th / 2, U = L / (2 * CU);
+          quad(o, ax + nx, ay + ny, bx + nx, by + ny, 0, h, -uy, ux, 0, U); quad(o, bx - nx, by - ny, ax - nx, ay - ny, 0, h, uy, -ux, 0, U);
+          o.pos.push(ax + nx, h, ay + ny, bx - nx, h, by - ny, ax - nx, h, ay - ny, ax + nx, h, ay + ny, bx + nx, h, by + ny, bx - nx, h, by - ny); for (let e = 0; e < 6; e++) o.nor.push(0, 1, 0); o.uv.push(0, 0, 0, .2, U, .2, 0, 0, U, .2, U, 0); };
+        for (let k = 0; k < F.length; k += 7) {
+          const ax = F[k], ay = F[k + 1], bx = F[k + 2], by = F[k + 3], kind = F[k + 4], m = F[k + 5], h = F[k + 6], L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, U = L / (2.4 * CU);
+          if (kind === 2) box(g(m === 4 ? 'conc' : 'wall'), ax, ay, bx, by, .3 * CU, h);
+          else if (kind === 3) box(g('hedge'), ax, ay, bx, by, 1 * CU, h);
+          else { const n = m === 2 ? 'wood' : m === 3 ? 'bars' : 'chain'; quad(g(n), ax, ay, bx, by, 0, h, -uy, ux, 0, U); box(g('post'), ax - ux * .05 * CU, ay - uy * .05 * CU, ax + ux * .05 * CU, ay + uy * .05 * CU, .1 * CU, h + .1 * CU); }
+        }
+        for (const n in G) { const o = G[n], geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(o.nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
+          const me = new THREE.Mesh(geo, STF.fenM[n]); me.castShadow = n !== 'chain'; me.receiveShadow = true; me.userData.ownGeo = 1; me.position.set(T.i * CTS, 0, T.j * CTS); scene.add(me); T.fm.push(me); }
+      }
       const sto = D.P.filter(t => t.k === 14);
       inst(sto, STF.stopPost, STF.mStopB, 1, 1); inst(sto, STF.stopFace, STF.mStop, 1); inst(sto, STF.stopBack, STF.mStopB, 1);
       const sh = D.P.filter(t => t.k === 13);
@@ -19043,6 +19092,16 @@ vec3 cwarp( vec3 p ) {
       const jersey = (() => { const sh = new THREE.Shape(); [[-.3, 0], [-.21, .25], [-.08, .81], [.08, .81], [.21, .25], [.3, 0]].forEach(([x, y], i) => i ? sh.lineTo(M(x), M(y)) : sh.moveTo(M(x), M(y)));
         return new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-.5, 0, 0); })();   // профиль «нью-джерси»
       const mJersey = new THREE.MeshStandardMaterial({ color: '#bdb9b0', roughness: .92 });
+      const fenM = (() => {                                     // материалы заборов: рабица и прутья — прозрачные текстуры, доски, стены, изгородь
+        const tex = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); f(g); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+        const chain = tex(64, 64, g => { g.strokeStyle = 'rgba(196,200,203,1)'; g.lineWidth = 1.3; g.beginPath(); for (let k = -64; k < 128; k += 8) { g.moveTo(k, 0); g.lineTo(k + 64, 64); g.moveTo(k + 64, 0); g.lineTo(k, 64); } g.stroke(); g.fillStyle = '#b4b9bd'; g.fillRect(0, 0, 64, 3); });
+        chain.repeat.set(1, 1);
+        const bars = tex(64, 64, g => { g.fillStyle = '#26282a'; for (let x = 2; x < 64; x += 10) g.fillRect(x, 0, 3, 64); g.fillRect(0, 2, 64, 4); g.fillRect(0, 54, 64, 4); });
+        const wood = tex(64, 64, g => { g.fillStyle = '#8b6b4a'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#6d5238'; for (let x = 0; x < 64; x += 8) g.fillRect(x, 0, 1.5, 64); });
+        return { chain: new THREE.MeshStandardMaterial({ map: chain, alphaTest: .3, side: THREE.DoubleSide, roughness: .6, metalness: .1 }), bars: new THREE.MeshStandardMaterial({ map: bars, alphaTest: .35, side: THREE.DoubleSide, roughness: .5, metalness: .4 }),
+          wood: new THREE.MeshStandardMaterial({ map: wood, side: THREE.DoubleSide, roughness: .9 }), post: new THREE.MeshStandardMaterial({ color: '#a7adb1', roughness: .5, metalness: .2 }),
+          wall: new THREE.MeshStandardMaterial({ color: '#a39d92', roughness: .9 }), conc: new THREE.MeshStandardMaterial({ color: '#aaa69d', roughness: .9 }), hedge: new THREE.MeshStandardMaterial({ color: '#3d6a33', roughness: 1 }) };
+      })();
       const ex = (() => {                                       // мелочи из OSM: формы (метры) и материалы
         const T = (w, h, d, x, y, z, rx = 0) => [new THREE.BoxGeometry(M(w), M(h), M(d)).rotateX(rx), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
         const fc = document.createElement('canvas'); fc.width = 190; fc.height = 100; const fg = fc.getContext('2d');   // флаг США: 13 полос, синий крыж со звёздами
@@ -19080,7 +19139,7 @@ vec3 cwarp( vec3 p ) {
       const stopFace = new THREE.CircleGeometry(M(.38), 8, Math.PI / 8).rotateY(Math.PI / 2).translate(M(.04), M(2.15), 0);
       const stopBack = new THREE.CircleGeometry(M(.38), 8, Math.PI / 8).rotateY(-Math.PI / 2).translate(M(.02), M(2.15), 0);
       return {
-        frame, glass, ad, sign, hyd, can, stopPost, stopFace, stopBack, jersey, mJersey, ex,
+        frame, glass, ad, sign, hyd, can, stopPost, stopFace, stopBack, jersey, mJersey, ex, fenM,
         mStop: new THREE.MeshStandardMaterial({ map: ot, roughness: .45 }), mStopB: new THREE.MeshStandardMaterial({ color: '#8d9196', roughness: .5, metalness: .5 }),
         mFrame: new THREE.MeshStandardMaterial({ color: '#37424a', roughness: .5, metalness: .6 }),
         mGlass: new THREE.MeshStandardMaterial({ color: '#cfe3ee', roughness: .05, metalness: .2, transparent: true, opacity: .32, depthWrite: false, envMap: scene.userData.env }),
@@ -19180,7 +19239,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
       im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
     }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
