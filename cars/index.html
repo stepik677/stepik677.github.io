@@ -1199,6 +1199,7 @@
   // каждое здание с его высотой, деревья, фонтаны, фонари и светофоры. 1 метр = 8 единиц игры. Север — вверх карты (−y).
   const CHW = await fetch('chi/index.json').then(r => r.ok ? r.json() : null).catch(() => null);
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
+  if (CHW) CHW.tall = await fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);   // все небоскрёбы города (видны издалека)
   const CU = 8;                                                // единиц игры в метре
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
   const CWX = CHW ? CHW.nx * CTS : 0, CWY = CHW ? CHW.ny * CTS : 0;   // размер всего мира Чикаго
@@ -1249,6 +1250,29 @@
       for (let k = 0; k < n; k++) { const x = P[k * 2] = p[k * 2] + ox, y = P[k * 2 + 1] = p[k * 2 + 1] + oy; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       const o = { t: 'p', P, x0, y0, x1, y1, top: b.h, bot: b.mh, H: b.h };
       b.o = o; put(o, x0, y0, x1, y1);
+    }
+    {   // деревья на газонной полосе вдоль жилых улиц (в Чикаго так обсажена почти каждая улица; места — по правилу, не по данным)
+      const SC = 16 * CU, segs = new Map(), sk = (x, y) => Math.floor(x / SC) * 4096 + Math.floor(y / SC);
+      D.L.forEach((l, li) => { if (!isRoadK(l.k) || l.k === 14 || (l.fl & 3)) return; for (let k = 0; k + 3 < l.p.length; k += 2) { const x0 = Math.min(l.p[k], l.p[k + 2]) - l.w, x1 = Math.max(l.p[k], l.p[k + 2]) + l.w, y0 = Math.min(l.p[k + 1], l.p[k + 3]) - l.w, y1 = Math.max(l.p[k + 1], l.p[k + 3]) + l.w; for (let gx = Math.floor(x0 / SC); gx <= Math.floor(x1 / SC); gx++) for (let gy = Math.floor(y0 / SC); gy <= Math.floor(y1 / SC); gy++) { const key = gx * 4096 + gy; if (!segs.has(key)) segs.set(key, []); segs.get(key).push([li, k]); } } });
+      const nearRoad = (x, y, skip, pad) => { const L = segs.get(sk(x, y)); if (L) for (const [li, k] of L) { if (li === skip) continue; const l = D.L[li], ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < l.w / 2 + pad) return true; } return false; };
+      const inBld = (x, y) => { const cx = Math.floor(x / CHCS), cy = Math.floor(y / CHCS); if (cx < 0 || cy < 0 || cx >= CHC || cy >= CHC) return false; for (const o of cells[cy * CHC + cx]) if (o.t === 'p' && x + ox > o.x0 - 12 && x + ox < o.x1 + 12 && y + oy > o.y0 - 12 && y + oy < o.y1 + 12 && (chwPip(o.P, x + ox, y + oy) || chwPip(o.P, x + ox + 10, y + oy) || chwPip(o.P, x + ox - 10, y + oy) || chwPip(o.P, x + ox, y + oy + 10) || chwPip(o.P, x + ox, y + oy - 10))) return true; return false; };
+      let seed = (T.i * 73856093) ^ (T.j * 19349663); const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+      D.L.forEach((l, li) => {
+        if (!(l.k === 7 || l.k === 5 || l.k === 4) || (l.fl & 3)) return;
+        const off = l.w / 2 + (l.k === 7 ? 1.0 : .9) * CU, step = (l.k === 7 ? 9.5 : 12) * CU; let d = rnd() * step;
+        for (let k = 0; k + 3 < l.p.length; k += 2) {
+          const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue;
+          const ux = (bx - ax) / L, uy = (by - ay) / L;
+          for (; d < L; d += step * (.8 + rnd() * .45)) for (const sd of [-1, 1]) {
+            if (rnd() < .14) continue;                              // кое-где дерева нет
+            const x = ax + ux * d - uy * sd * off, y = ay + uy * d + ux * sd * off;
+            if (x < 0 || y < 0 || x >= CTS || y >= CTS) continue;
+            if (nearRoad(x, y, li, 3.5 * CU) || inBld(x, y)) continue;
+            D.P.push({ k: 1, s: 0, x, y, st: 1 });
+          }
+          d -= L;
+        }
+      });
     }
     for (const q of D.P) {
       const r = q.k === 1 ? 3.5 : q.k === 2 ? Math.max(14, q.s / 4 * CU) : q.k === 3 || q.k === 4 ? 1.6 : 0; if (!r) continue;
@@ -17722,7 +17746,7 @@ vec3 cwarp( vec3 p ) {
     }
     function drawGround(T, R) {                               // текстура земли: участки, парки, вода, тротуары, дороги, разметка, рельсы
       const c = document.createElement('canvas'); c.width = c.height = R; const g = c.getContext('2d'), s = R / CTS, D = T.d;
-      g.fillStyle = '#a9ae93'; g.fillRect(0, 0, R, R);
+      g.fillStyle = '#a3ad89'; g.fillRect(0, 0, R, R);
       const byK = {}; for (const a of D.A) (byK[a.k] ||= []).push(a);
       for (const k of AORD) for (const a of byK[k] || []) { g.fillStyle = AC[k]; g.beginPath(); chwRingPath(g, a.R, s); g.fill('evenodd'); }
       if (R >= 512) {                                           // в парках — дорожки и травяная фактура
@@ -17736,7 +17760,9 @@ vec3 cwarp( vec3 p ) {
       const roads = L.filter(l => l.k <= 9 || l.k === 14).sort(order);
       // тротуары вдоль улиц
       g.strokeStyle = '#c9c4b8';
-      for (const l of roads) if (l.k <= 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + 5.5 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
+      for (const l of roads) if (l.k <= 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + (l.k === 7 ? 7 : 5.5) * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
+      g.strokeStyle = '#86a463';                                  // газонная полоса между бордюром и тротуаром
+      for (const l of roads) if (l.k === 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + 3.6 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       for (const l of L) if (l.k >= 10 && l.k <= 13) { g.strokeStyle = l.k === 13 ? '#a89a7c' : '#d9d3c6'; g.lineWidth = lw(l.w); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       for (const l of roads) {
         if (l.fl & 1) { g.strokeStyle = '#8d8a84'; g.lineWidth = lw(l.w + 1.4 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }   // парапет моста
@@ -17797,12 +17823,47 @@ vec3 cwarp( vec3 p ) {
     const famOf = b => (b.k === 11 || b.h > 40 * CU) ? 1 : (b.k === 3 || b.k === 5 || b.k === 9) ? 2 : 0;
     const BW = [3.2 * CU * 4, 3 * CU * 4, 5 * CU * 4], BH = [3.3 * CU * 4, 3.6 * CU * 4, 5 * CU * 4];   // размер одного повтора текстуры (4 окна × 4 этажа)
     const col = new THREE.Color();
-    function buildBuildings(T) {
-      const D = T.d, bufs = [0, 1, 2, 3].map(() => ({ p: [], n: [], c: [], u: [] }));
-      for (const b of D.B) {
+    function obb(p, n, area) {                                 // самый тесный повёрнутый прямоугольник вокруг дома
+      let best = null;
+      for (let k = 0; k < n; k++) {
+        const q = (k + 1) % n, dx = p[q * 2] - p[k * 2], dy = p[q * 2 + 1] - p[k * 2 + 1], L = Math.hypot(dx, dy); if (L < 4) continue;
+        const ux = dx / L, uy = dy / L; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+        for (let e = 0; e < n; e++) { const x = p[e * 2], y = p[e * 2 + 1], a = x * ux + y * uy, bb = -x * uy + y * ux; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, bb); b1 = Math.max(b1, bb); }
+        const ar = (a1 - a0) * (b1 - b0); if (!best || ar < best.ar) best = { ar, ux, uy, a0, a1, b0, b1 };
+      }
+      if (!best || area / best.ar < .82) return null;          // сложная форма — оставим плоскую крышу
+      let { ux, uy, a0, a1, b0, b1 } = best;
+      if (a1 - a0 < b1 - b0) { [ux, uy] = [-uy, ux]; [a0, a1, b0, b1] = [b0, b1, -a1, -a0]; }   // u — вдоль длинной стороны
+      const ca = (a0 + a1) / 2, cb = (b0 + b1) / 2;
+      return { cx: ca * ux - cb * uy, cy: ca * uy + cb * ux, ux, uy, a: (a1 - a0) / 2, b: (b1 - b0) / 2 };
+    }
+    const RCOL = ['#4a4643', '#5b524c', '#3d3f44', '#6b5a4a', '#55504d', '#7a4e3a', '#46494f'].map(c => new THREE.Color(c));
+    const _ta = new THREE.Vector3(), _tb = new THREE.Vector3(), _tn = new THREE.Vector3();
+    function tri3(B, A, Bv, C, want, c, uvs) {                  // треугольник, повёрнутый лицом в сторону want
+      _ta.subVectors(Bv, A); _tb.subVectors(C, A); _tn.crossVectors(_ta, _tb).normalize();
+      let v = [A, Bv, C]; if (_tn.dot(want) < 0) { v = [A, C, Bv]; _tn.negate(); }
+      for (const P of v) { B.p.push(P.x, P.y, P.z); B.n.push(_tn.x, _tn.y, _tn.z); B.c.push(c.r, c.g, c.b); if (uvs) B.u.push(uvs(P)[0], uvs(P)[1]); else B.u.push(0, 0); }
+    }
+    function pitched(RB, W, o, e, rh, hs, wallC) {             // вальмовая или двускатная крыша над прямоугольником o, карниз на высоте e
+      const V = (s, t, y) => new THREE.Vector3(o.cx + o.ux * s - o.uy * t, y, o.cy + o.uy * s + o.ux * t);
+      const ov = .35 * CU, a = o.a + ov, b = o.b + ov, hip = hs % 3 !== 0, r = hip ? Math.max(0, a - b) : a, top = e + rh;
+      const P1 = V(-a, -b, e), P2 = V(a, -b, e), P3 = V(a, b, e), P4 = V(-a, b, e), R1 = V(-r, 0, top), R2 = V(r, 0, top);
+      const rc = RCOL[hs % RCOL.length], up = (t) => new THREE.Vector3(-o.uy * t * .3, 1, o.ux * t * .3);
+      tri3(RB, P1, P2, R2, up(-1), rc); tri3(RB, P1, R2, R1, up(-1), rc);
+      tri3(RB, P4, P3, R2, up(1), rc); tri3(RB, P4, R2, R1, up(1), rc);
+      const endW = s => new THREE.Vector3(o.ux * s, hip ? 1 : 0, o.uy * s);
+      if (hip) { tri3(RB, P1, P4, R1, endW(-1), rc); tri3(RB, P2, P3, R2, endW(1), rc); }
+      else { const uv = P => [0, P.y / BH[0]]; tri3(W, P1, P4, R1, endW(-1), wallC, uv); tri3(W, P2, P3, R2, endW(1), wallC, uv); }
+    }
+    function bldGeo(list) {                                    // стены (с окнами) и крыши всех домов списка — одна геометрия
+      const bufs = [0, 1, 2, 3].map(() => ({ p: [], n: [], c: [], u: [] }));
+      for (const b of list) {
         const p = b.p, n = p.length / 2; if (n < 3) continue;
         let A = 0; for (let k = 0; k < n; k++) { const q = (k + 1) % n; A += p[k * 2] * p[q * 2 + 1] - p[q * 2] * p[k * 2 + 1]; }
-        const sg = A > 0 ? 1 : -1, f = famOf(b), W = bufs[f], RB = bufs[3], h = b.h, mh = b.mh;
+        const sg = A > 0 ? 1 : -1, f = famOf(b), W = bufs[f], RB = bufs[3], mh = b.mh;
+        const hs = (Math.round(p[0] * 7 + p[1] * 13) % 997 + 997) % 997;           // «случайность» дома, всегда одинаковая
+        const ob = (b.k === 1 && b.h <= 8.6 * CU && n <= 12 && hs % 10 < 8) ? obb(p, n, Math.abs(A) / 2) : null;   // частный дом — скатная крыша
+        const roofH = ob ? Math.min(4.2 * CU, ob.b * .75) : 0, h = ob ? Math.max(mh + 2.6 * CU, b.h - roofH * .45) : b.h;
         const sh = .92 + ((n * 7 + Math.round(h)) % 9) / 60;
         col.setRGB(b.c[0] / 255 * sh, b.c[1] / 255 * sh, b.c[2] / 255 * sh, THREE.SRGBColorSpace);
         let along = 0;
@@ -17817,6 +17878,7 @@ vec3 cwarp( vec3 p ) {
           }
           along += L;
         }
+        if (ob) { pitched(RB, W, ob, h, roofH, hs, col); continue; }
         // крыша
         const pts = []; for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(p[k * 2], p[k * 2 + 1]));
         let tri; try { tri = THREE.ShapeUtils.triangulateShape(pts, []); } catch (e) { tri = []; }
@@ -17833,7 +17895,10 @@ vec3 cwarp( vec3 p ) {
       bufs.forEach((B, gi) => { P.set(B.p, start * 3); N.set(B.n, start * 3); C.set(B.c, start * 3); U.set(B.u, start * 2); const cnt = B.p.length / 3; if (cnt) geo.addGroup(start, cnt, gi); start += cnt; });
       geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(C, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
-      geo.computeBoundingSphere();
+      geo.computeBoundingSphere(); return geo;
+    }
+    function buildBuildings(T) {
+      const D = T.d, geo = bldGeo(D.B);
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m;
       // деревья, фонари, светофоры — инстансами
@@ -17864,8 +17929,8 @@ vec3 cwarp( vec3 p ) {
     const Y_AX = new THREE.Vector3(0, 1, 0);
     const LGEO = { deck: L => new THREE.BoxGeometry(L, 4, 38), girder: L => new THREE.BoxGeometry(L, 9, 2.5), col: new THREE.BoxGeometry(3.2, 50, 3.2), mat: new THREE.MeshStandardMaterial({ color: '#4d5a52', roughness: .7, metalness: .35 }) };
     const TREE = {
-      trunk: new THREE.CylinderGeometry(1.6, 2.4, 34, 6).translate(0, 17, 0), trunkM: new THREE.MeshStandardMaterial({ color: '#5d4636', roughness: 1 }),
-      crown: new THREE.IcosahedronGeometry(30, 1).scale(1, .85, 1).translate(0, 52, 0), crownM: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9, flatShading: true }),
+      trunk: new THREE.CylinderGeometry(1.6, 2.4, 34, 5, 1, true).translate(0, 17, 0), trunkM: new THREE.MeshStandardMaterial({ color: '#5d4636', roughness: 1 }),
+      crown: new THREE.DodecahedronGeometry(30, 0).scale(1, .85, 1).translate(0, 52, 0), crownM: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9, flatShading: true }),
       cols: ['#4f7d3a', '#5b8a3f', '#466f35', '#628f45', '#3f6a33', '#6d9a4c'],
       pole: new THREE.CylinderGeometry(1.1, 1.4, 64, 6).translate(0, 32, 0), poleM: new THREE.MeshStandardMaterial({ color: '#3b3f44', roughness: .6, metalness: .5 }),
     };
@@ -17881,6 +17946,17 @@ vec3 cwarp( vec3 p ) {
     far.position.set(CWX / 2, -8, CWY / 2); far.renderOrder = -3; far.material.depthWrite = false; scene.add(far);       // вокруг — озеро/пригороды одним цветом
     const farMap = new THREE.Mesh(new THREE.PlaneGeometry(CWX, CWY).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: farTex, roughness: .95 }));
     farMap.position.set(CWX / 2, -6, CWY / 2); farMap.renderOrder = -2; farMap.material.depthWrite = false; scene.add(farMap);   // рисуются первыми, всё остальное — поверх
+    // ---------- небоскрёбы всего города: видны издалека, пока их квадрат не подгружен ----------
+    const TALL = new Map();
+    if (CHW.tall) {
+      const dv = new DataView(CHW.tall); let o = 4; const by = new Map();
+      for (let q = dv.getUint32(0, true); q > 0; q--) {
+        const i = dv.getUint16(o, true), j = dv.getUint16(o + 2, true), n = dv.getUint16(o + 4, true), h = dv.getUint16(o + 6, true) / 10 * CU, mh = dv.getUint16(o + 8, true) / 10 * CU, k = dv.getUint8(o + 10), c = [dv.getUint8(o + 11), dv.getUint8(o + 12), dv.getUint8(o + 13)]; o += 14;
+        const p = new Float32Array(n * 2); for (let e = 0; e < n * 2; e++) { p[e] = dv.getInt16(o, true) * .8; o += 2; }
+        const key = j * CHW.nx + i; if (!by.has(key)) by.set(key, { i, j, B: [] }); by.get(key).B.push({ h, mh, k, c, p });
+      }
+      for (const [key, g] of by) { const m = new THREE.Mesh(bldGeo(g.B), MATS); m.position.set(g.i * CTS, 0, g.j * CTS); m.castShadow = true; scene.add(m); TALL.set(key, m); }
+    }
     let loading = 0, budgetT = 0;
     function frame() {
       const ci = Math.floor(car.x / CTS), cj = Math.floor(car.y / CTS), RG = IS_TOUCH ? 2 : 3, RB = 2;
@@ -17905,6 +17981,7 @@ vec3 cwarp( vec3 p ) {
         if (w.gr && w.T.gr !== w.gr) { setGround(w.T, w.gr); continue; }
         if (w.b && !w.T.bm) { buildBuildings(w.T); continue; }
       }
+      for (const [key, m] of TALL) { const T = CHT.get(key); m.visible = !(T && T.bm); }
       for (const [key, T] of CHT) {                            // далёкие квадраты выгружаем
         const d = Math.max(Math.abs(T.i - ci), Math.abs(T.j - cj));
         if (d > RG + 1 && (T.gm || T.bm)) unload(T);
@@ -18106,7 +18183,7 @@ vec3 cwarp( vec3 p ) {
   if (CHIW) {                                                 // весь Чикаго: убираем старый мир со сцены и из столкновений
     for (const o of [...scene.children]) if (o.userData.oldW && !o.userData.keep) scene.remove(o);
     RAMPS.length = 0; PLATS.length = 0; LOOPS.length = 0; TUNNELS.length = 0; outerObs.length = 0;
-    spawnCoins(); resetCar();
+    spawnCoins(); resetCar(); scene.fog.far = IS_TOUCH ? 22000 : 34000; scene.fog.near = scene.fog.far * .06; camera.far = scene.fog.far + 3000; camera.updateProjectionMatrix();
     document.getElementById('coins').parentElement.style.display = 'none'; taxiPill.style.display = 'none';   // монет и такси старого города нет
   }
   window.__gameReady = true; goBtn.classList.remove('wait'); applyLang();
@@ -18121,9 +18198,9 @@ vec3 cwarp( vec3 p ) {
     if (CHIW) {                                           // весь Чикаго: только город, машина, пешком и карта
       CHR.frame();
       if (!garageOpen && !menuOpen && !mapOpen) updateWeapons(dt);
-      const far = Math.min(16000, (IS_TOUCH ? 6500 : 9000) + Math.max(0, car.z || 0) * 6), mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6);
-      scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, Math.max(0, dt * 1.5)); scene.fog.far = Math.max(1500, scene.fog.far || far); scene.fog.near = scene.fog.far * (.35 - .25 * Math.max(WEATHER.k, mist * .9));
-      const cf = scene.fog.far + 1500; if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
+      const far = Math.min(60000, (IS_TOUCH ? 22000 : 34000) + Math.max(0, car.z || 0) * 10), mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6);
+      scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, Math.max(0, dt * 1.5)); scene.fog.far = Math.max(1500, scene.fog.far || far); scene.fog.near = scene.fog.far * (.06 - .05 * Math.max(WEATHER.k, mist * .9));
+      const cf = scene.fog.far + 3000; if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
       netUpdate(dt, t); drawMinimap(t); if (mapOpen) drawBigMap(t);
       if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
       updateVisuals(dt, t); updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock();
