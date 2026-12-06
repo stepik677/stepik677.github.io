@@ -1202,17 +1202,21 @@
   if (CHW) { CHW.aero = []; fetch('chi/aero.json').then(r => r.ok ? r.json() : []).then(d => { for (const a of d) { const p = a[3]; a.x0 = a.y0 = 1e9; a.x1 = a.y1 = -1e9; for (let k = 0; k < p.length; k += 2) { a.x0 = Math.min(a.x0, p[k]); a.x1 = Math.max(a.x1, p[k]); a.y0 = Math.min(a.y0, p[k + 1]); a.y1 = Math.max(a.y1, p[k + 1]); } } CHW.aero = d; }).catch(() => {}); }   // аэропорты: полосы и рулёжки (линии OSM)
   if (CHW) {                                                   // дополнительные слои OSM грузятся параллельно
     const J = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
-    const [PWJ, X, F, TB] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)]);
+    const [PWJ, X, F, PT, TB] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), J('chi/pitches.json'), fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)]);
     CHW.power = PWJ || [];                                     // ЛЭП из OSM: [высота м, точки, тип опоры 1 — решётчатая, 2 — столб, 0 — не указан]
     CHW.tall = TB;                                             // все небоскрёбы города (видны издалека)
     const M = CHW.ex = new Map(), ts = CHW.ts * 8;             // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
-    const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [], f: [] }); return b; };
+    const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [], f: [], s: [] }); return b; };
     if (X) { for (const q of X.p) B(q[1], q[2]).p.push(q); for (const q of X.a) B(q[1][0], q[1][1]).a.push(q); }
     if (F) for (const [kk, h, d] of F) {                       // заборы, стены, живые изгороди: [вид*10+материал, высота дм, точки дельтами] → в каждый квадрат, который задевают
       const p = d.slice(); for (let i = 2; i < p.length; i++) p[i] += p[i - 2];
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
       const L = { k: Math.floor(kk / 10), m: kk % 10, h: h / 10, p };
       for (let j = Math.floor(y0 / ts); j <= Math.floor(y1 / ts); j++) for (let i = Math.floor(x0 / ts); i <= Math.floor(x1 / ts); i++) B(i * ts, j * ts).f.push(L);
+    }
+    if (PT) for (const q of PT) {                              // спортплощадки (OSM leisure=pitch): [вид, центр x, y, ось ×1000, длина, ширина, «дом» бейсбола x, y] → во все задетые квадраты
+      const S = { k: q[0], x: q[1], y: q[2], ux: q[3] / 1000, uy: q[4] / 1000, L: q[5], W: q[6], hx: q[7], hy: q[8] }, e = Math.max(S.L, S.W) * .75;
+      for (let j = Math.floor((S.y - e) / ts); j <= Math.floor((S.y + e) / ts); j++) for (let i = Math.floor((S.x - e) / ts); i <= Math.floor((S.x + e) / ts); i++) B(i * ts, j * ts).s.push(S);
     }
   }
   const CU = 8;                                                // единиц игры в метре
@@ -1411,6 +1415,20 @@
       }
     }
     T.fen = [];                                                // заборы, стены, живые изгороди (OSM): куски ≤ 4 м; на проезжей части не ставим
+    {   // спортплощадки: сетка-бэкстоп за «домом» бейсбола, футбольные ворота
+      const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
+      if (E && E.s) for (const S of E.s) {
+        if (S.k === 1 && (S.hx || S.hy)) { const hx = S.hx - ox, hy = S.hy - oy; if (hx < 0 || hy < 0 || hx >= CTS || hy >= CTS) continue;
+          const a0 = Math.atan2(S.y - S.hy, S.x - S.hx) + Math.PI, D = Math.hypot(S.x - S.hx, S.y - S.hy) / CU, r = Math.max(6, Math.min(12, D * .13)) * CU, h = 5 * CU;
+          for (let q = 0; q < 8; q++) { const b0 = a0 - 1.15 + 2.3 * q / 8, b1 = a0 - 1.15 + 2.3 * (q + 1) / 8, x0 = hx + Math.cos(b0) * r, y0 = hy + Math.sin(b0) * r, x1 = hx + Math.cos(b1) * r, y1 = hy + Math.sin(b1) * r;
+            T.fen.push(x0, y0, x1, y1, 1, 1, h); const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, hw = .5 * CU;
+            const P = new Float64Array([x0 - uy * hw + ox, y0 + ux * hw + oy, x1 - uy * hw + ox, y1 + ux * hw + oy, x1 + uy * hw + ox, y1 - ux * hw + oy, x0 + uy * hw + ox, y0 - ux * hw + oy]);
+            put({ t: 'p', P, x0: Math.min(P[0], P[2], P[4], P[6]), y0: Math.min(P[1], P[3], P[5], P[7]), x1: Math.max(P[0], P[2], P[4], P[6]), y1: Math.max(P[1], P[3], P[5], P[7]), top: h, bot: 0, H: h }, Math.min(P[0], P[2], P[4], P[6]), Math.min(P[1], P[3], P[5], P[7]), Math.max(P[0], P[2], P[4], P[6]), Math.max(P[1], P[3], P[5], P[7])); } }
+        if (S.k === 2 && S.L > 30 * CU && S.W > 18 * CU) for (const e of [-1, 1]) { const d = S.L / 2 - 1.5 * CU, x = S.x + S.ux * e * d - ox, y = S.y + S.uy * e * d - oy; if (x < 0 || y < 0 || x >= CTS || y >= CTS) continue;
+          const k = Math.min(1, (S.W / CU - 3) / 64); T.ex.push({ k: 25, x, y, a: Math.atan2(S.uy, S.ux) + (e > 0 ? 0 : Math.PI), r: k });
+          for (const sd of [-1, 1]) { const px = x - S.uy * sd * 3.66 * k * CU + ox, py = y + S.ux * sd * 3.66 * k * CU + oy, o = { t: 'c', x: px, y: py, r: .3 * CU, top: 2.5 * CU, bot: 0 }; put(o, px - o.r, py - o.r, px + o.r, py + o.r); } }
+      }
+    }
     {
       const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
       if (E && E.f.length) {
@@ -18271,6 +18289,46 @@ vec3 cwarp( vec3 p ) {
         g.moveTo((ax + nx) * s, (ay + ny) * s); g.lineTo((bx + nx) * s, (by + ny) * s);
       }
     }
+    function drawPitch(g, S, ox, oy, s) {                     // разметка одной спортплощадки; единица внутри — метр
+      const m = CU * s, L = S.L / CU, W = S.W / CU; if (L < 6 || W < 4) return;
+      g.save(); g.translate((S.x - ox) * s, (S.y - oy) * s); g.rotate(Math.atan2(S.uy, S.ux)); g.scale(m, m); g.lineCap = 'butt'; g.lineJoin = 'miter';
+      const line = (w = .1, c = '#f4f4ef') => { g.strokeStyle = c; g.lineWidth = Math.max(w, .7 / m); };
+      const courts = (cl, cw, fill, draw) => {                 // несколько кортов в одном многоугольнике: рядами вдоль длинной стороны
+        let na = Math.max(1, Math.floor(L / cl + .25)), nb = Math.max(1, Math.floor(W / cw + .25)), rot = 0;
+        const na2 = Math.max(1, Math.floor(W / cl + .25)), nb2 = Math.max(1, Math.floor(L / cw + .25)); if (na2 * nb2 > na * nb && W >= cl * .8) { na = nb2; nb = na2; rot = 1; }
+        g.fillStyle = fill; g.fillRect(-L / 2, -W / 2, L, W);
+        const sx = rot ? L / nb : L / na, sy = rot ? W / na : W / nb;
+        for (let a = 0; a < (rot ? nb : na); a++) for (let b = 0; b < (rot ? na : nb); b++) { g.save(); g.translate(-L / 2 + sx * (a + .5), -W / 2 + sy * (b + .5)); if (rot) g.rotate(Math.PI / 2); const k = Math.min(1, (rot ? sy : sx) / cl, (rot ? sx : sy) / cw); g.scale(k, k); draw(); g.restore(); }
+      };
+      if (S.k === 4) courts(36.6, 18.3, '#5f8f6a', () => {    // теннис: 23,77 × 10,97 м, внутри синий корт
+        g.fillStyle = '#3d6f9e'; g.fillRect(-11.885, -5.485, 23.77, 10.97); line(.08); g.strokeRect(-11.885, -5.485, 23.77, 10.97); g.strokeRect(-11.885, -4.115, 23.77, 8.23);
+        g.beginPath(); g.moveTo(-6.4, -4.115); g.lineTo(-6.4, 4.115); g.moveTo(6.4, -4.115); g.lineTo(6.4, 4.115); g.moveTo(-6.4, 0); g.lineTo(6.4, 0); g.stroke();
+        line(.12, '#2a2a2a'); g.beginPath(); g.moveTo(0, -6.2); g.lineTo(0, 6.2); g.stroke(); });
+      else if (S.k === 3) courts(31, 17.5, '#6d7074', () => {  // баскетбол: 28 × 15 м, асфальт, белая разметка
+        line(.08); g.strokeRect(-14, -7.5, 28, 15); g.beginPath(); g.moveTo(0, -7.5); g.lineTo(0, 7.5); g.stroke(); g.beginPath(); g.arc(0, 0, 1.8, 0, 7); g.stroke();
+        for (const e of [-1, 1]) { g.save(); g.scale(e, 1); g.fillStyle = '#9a5a3c'; g.fillRect(-14, -2.45, 5.8, 4.9); g.strokeRect(-14, -2.45, 5.8, 4.9); g.beginPath(); g.arc(-8.2, 0, 1.8, -Math.PI / 2, Math.PI / 2); g.stroke();
+          g.beginPath(); g.moveTo(-14, -6.6); g.lineTo(-11.2, -6.6); g.arc(-12.425, 0, 6.75, -Math.asin(6.6 / 6.75), Math.asin(6.6 / 6.75)); g.lineTo(-14, 6.6); g.stroke(); g.restore(); } });
+      else if (S.k === 6) courts(22, 13, '#d9c49a', () => { line(.08); g.strokeRect(-9, -4.5, 18, 9); g.beginPath(); g.moveTo(0, -4.5); g.lineTo(0, 4.5); g.stroke(); });
+      else if (S.k === 2 || S.k === 5) {                       // футбол и американский футбол: полосы стрижки, разметка
+        const fl = L - 3, fw = W - 3; g.fillStyle = '#5f9a4c'; g.fillRect(-L / 2, -W / 2, L, W);
+        g.fillStyle = 'rgba(255,255,255,.07)'; for (let x = -fl / 2, q = 0; x < fl / 2; x += fl / 12, q++) if (q & 1) g.fillRect(x, -fw / 2, fl / 12, fw);
+        line(.12); g.strokeRect(-fl / 2, -fw / 2, fl, fw); g.beginPath(); g.moveTo(0, -fw / 2); g.lineTo(0, fw / 2); g.stroke();
+        if (S.k === 2) { const k = Math.min(1, fl / 100, fw / 64); g.beginPath(); g.arc(0, 0, 9.15 * k, 0, 7); g.stroke();
+          for (const e of [-1, 1]) { const x = e * fl / 2, pb = Math.min(fw - 2, 40.3 * k), gb = Math.min(fw - 2, 18.3 * k); g.strokeRect(e > 0 ? x - 16.5 * k : x, -pb / 2, 16.5 * k, pb); g.strokeRect(e > 0 ? x - 5.5 * k : x, -gb / 2, 5.5 * k, gb);
+            g.beginPath(); g.arc(x - e * 11 * k, 0, 9.15 * k, e > 0 ? Math.PI - .93 : -.93, e > 0 ? Math.PI + .93 : .93); g.stroke(); } }
+        else { const st = Math.max(3, fl / 22); g.beginPath(); for (let x = -fl / 2 + st; x < fl / 2 - .5; x += st) { g.moveTo(x, -fw / 2); g.lineTo(x, fw / 2); } g.stroke(); }
+      } else if (S.k === 1 && (S.hx || S.hy)) {               // бейсбол: «дом» — угол поля из OSM; ромб 27,4 м (меньше на детских полях), горка, дуга земли инфилда, линии фола
+        g.restore(); g.save(); const hx = (S.hx - ox) * s, hy = (S.hy - oy) * s, dx = S.x - S.hx, dy = S.y - S.hy, D = Math.hypot(dx, dy) / CU || 1;
+        g.translate(hx, hy); g.rotate(Math.atan2(dy, dx)); g.scale(m, m); const k = Math.max(.6, Math.min(1, D / 62)), b = 27.43 * k, R = 29 * k, mo = 18.44 * k;
+        g.fillStyle = '#b88a5c'; g.beginPath(); g.moveTo(0, 0); g.arc(mo, 0, R, -1.15, 1.15); g.closePath(); g.fill();
+        g.fillStyle = '#66a052'; g.save(); g.rotate(-Math.PI / 4); g.fillRect(1.6 * k, 1.6 * k, b - 3.2 * k, b - 3.2 * k); g.restore();
+        g.fillStyle = '#b88a5c'; g.beginPath(); g.arc(mo, 0, 2.7 * k, 0, 7); g.fill(); g.beginPath(); g.arc(0, 0, 4 * k, 0, 7); g.fill();
+        line(.1); g.beginPath(); for (const e of [-1, 1]) { g.moveTo(0, 0); g.lineTo(D * 1.1 * .7071, e * D * 1.1 * .7071); } g.stroke();
+        g.fillStyle = '#f4f4ef'; for (const [x, y] of [[b * .7071, -b * .7071], [b * 1.4142, 0], [b * .7071, b * .7071], [0, 0]]) g.fillRect(x - .25, y - .25, .5, .5);
+        g.fillRect(mo - .3, -.08, .6, .16);
+      }
+      g.restore();
+    }
     function drawGround(T, R) {                               // текстура земли: участки, парки, вода, тротуары, дороги, разметка, рельсы
       const c = document.createElement('canvas'); c.width = c.height = R; const g = c.getContext('2d'), s = R / CTS, D = T.d;
       g.fillStyle = '#a3ad89'; g.fillRect(0, 0, R, R);
@@ -18296,6 +18354,9 @@ vec3 cwarp( vec3 p ) {
           }
           g.restore();
         }
+      }
+      { const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);       // спортплощадки: корты, футбольные поля, бейсбольные «ромбы» — разметка по размерам из OSM
+        if (E && E.s && E.s.length) for (const S of E.s) drawPitch(g, S, T.i * CTS, T.j * CTS, s);
       }
       for (const t of T.ex || []) if (t.k === 24) {             // бетонная площадка заправки под навесом и до улицы
         g.save(); g.translate(t.x * s, t.y * s); g.rotate(t.a); g.fillStyle = '#b8b4ab'; const ex = 7 * CU;
@@ -19120,6 +19181,7 @@ vec3 cwarp( vec3 p ) {
             case 20: add(VC, X.tank, mat(t, 0, t.r, t.h, t.r), col('#dcdcd6')); break;
             case 22: add(VC, X.chim, mat(t, 0, t.r, t.h, t.r), col('#8a4f3d')); break;
             case 21: if (t.roof) add(VC, X.roofTank, mat(t, t.roof), col('#7b5b3e')); else add(VC, X.wTower, mat(t, 0), col('#c9ccc8')); break;
+            case 25: add(VC, X.goal, mat(t, 0, 1, t.r, t.r), col('#f2f2f0')); break;   // футбольные ворота (ширина по полю)
             case 24: {                                         // заправка: навес (свой), столбы, островки с колонками, стела с маркой
               const BC = ['#c43c3c', '#0a8f3c', '#fbce07', '#123f82', '#d71920', '#e4002b', '#d0202f', '#c8102e', '#1d4fa0', '#2b6cb0'][t.br || 0], ca = Math.cos(t.a), sa = Math.sin(t.a);
               const ub = (u, v, a, y, sx, sy, sz, c) => add(VC, X.ub, m4.compose(v3.set(t.x + ca * u - sa * v, y, t.y + sa * u + ca * v), q.setFromAxisAngle(Y_AX, -a), sc.set(sx, sy, sz)), col(c));
@@ -19220,6 +19282,7 @@ vec3 cwarp( vec3 p ) {
           wTower: mergeGeos([...[[-3, -3], [3, -3], [3, 3], [-3, 3]].map(([x, z]) => C(.28, .28, 30, x, 15, z, 6)), C(6, 6, 7, 0, 33.5, 0, 20), C(.5, 6.1, 2.2, 0, 38.1, 0, 20), C(.9, .9, 30, 0, 15, 0, 8)]), mWT: new THREE.MeshStandardMaterial({ color: '#c9ccc8', roughness: .5, metalness: .4 }),
           roofTank: mergeGeos([...[[-1.4, -1.4], [1.4, -1.4], [1.4, 1.4], [-1.4, 1.4]].map(([x, z]) => C(.1, .1, 2.6, x, 1.3, z, 5)), C(2.3, 2.3, 4, 0, 4.6, 0, 14), C(.15, 2.45, 1.3, 0, 7.25, 0, 14)]), mRT: new THREE.MeshStandardMaterial({ color: '#7b5b3e', roughness: .9 }),
           ub: new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0),
+          goal: mergeGeos([T(.12, 2.44, .12, 0, 1.22, -3.66), T(.12, 2.44, .12, 0, 1.22, 3.66), T(.12, .12, 7.44, 0, 2.44, 0), T(1.8, .06, .06, .9, .03, -3.66), T(1.8, .06, .06, .9, .03, 3.66), T(.06, .06, 7.32, 1.8, .03, 0)]),
           ped: mergeGeos([T(2.6, .5, 2.6, 0, .25, 0), T(2, 2, 2, 0, 1.5, 0), T(2.3, .25, 2.3, 0, 2.62, 0)]),
           fig: mergeGeos([[new THREE.CapsuleGeometry(M(.32), M(1.1), 4, 10), new THREE.Matrix4().makeTranslation(0, M(3.75), 0)], [new THREE.SphereGeometry(M(.2), 10, 8), new THREE.Matrix4().makeTranslation(0, M(4.62), 0)], C(.28, .36, .9, 0, 3.2, 0, 10), [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(.5), new THREE.Matrix4().makeTranslation(M(.38), M(4.1), 0)], [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(-.25), new THREE.Matrix4().makeTranslation(M(-.36), M(3.85), 0)]]),
           chim: new THREE.CylinderGeometry(.75, 1, 1, 14).translate(0, .5, 0), mChim: new THREE.MeshStandardMaterial({ color: '#8a4f3d', roughness: .85 }),
