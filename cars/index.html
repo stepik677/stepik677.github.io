@@ -1280,6 +1280,13 @@
     const d1 = g1.getImageData(0, 0, CHMN, CHMN).data, d2 = g2.getImageData(0, 0, CHMN, CHMN).data, M = new Uint8Array(CHMN * CHMN);
     for (let q = 0; q < M.length; q++) M[q] = d1[q * 4 + 3] > 100 ? (d1[q * 4 + 1] > 100 ? 2 : 1) : d2[q * 4 + 3] > 100 ? 3 : 0;
     T.mask = M;
+    {   // сетка проездов 64 × 64 (клетка ≈ 7,8 м) для поиска пути полиции: занято зданиями, водой и землёй за городом
+      const c3 = document.createElement('canvas'); c3.width = c3.height = NAVN; const g3 = c3.getContext('2d'), s3 = NAVN / CTS;
+      g3.fillStyle = '#000'; for (const b of D.B) { if (b.mh > 3 * CU) continue; g3.beginPath(); const p = b.p; g3.moveTo(p[0] * s3, p[1] * s3); for (let k = 2; k < p.length; k += 2) g3.lineTo(p[k] * s3, p[k + 1] * s3); g3.closePath(); g3.fill(); }
+      const d3 = g3.getImageData(0, 0, NAVN, NAVN).data, N = new Uint8Array(NAVN * NAVN), r = CHMN / NAVN;
+      for (let cy = 0; cy < NAVN; cy++) for (let cx = 0; cx < NAVN; cx++) { const m = M[Math.floor((cy + .5) * r) * CHMN + Math.floor((cx + .5) * r)]; N[cy * NAVN + cx] = d3[(cy * NAVN + cx) * 4 + 3] > 140 || m === 1 || m === 2 ? 1 : 0; }
+      T.nav = N;
+    }
     // здания и столбы — в клетки 500 × 500 единиц
     const ox = T.i * CTS, oy = T.j * CTS, cells = Array.from({ length: CHC * CHC }, () => []);
     const put = (o, x0, y0, x1, y1) => { for (let cy = Math.max(0, Math.floor((y0 - oy) / CHCS)); cy <= Math.min(CHC - 1, Math.floor((y1 - oy) / CHCS)); cy++) for (let cx = Math.max(0, Math.floor((x0 - ox) / CHCS)); cx <= Math.min(CHC - 1, Math.floor((x1 - ox) / CHCS)); cx++) cells[cy * CHC + cx].push(o); };
@@ -1388,6 +1395,29 @@
     return T.mask[Math.min(CHMN - 1, Math.floor((y - j * CTS) / CHM)) * CHMN + Math.min(CHMN - 1, Math.floor((x - i * CTS) / CHM))];
   }
   function chwPip(P, x, y) { let c = false; const n = P.length / 2; for (let a = 0, b = n - 1; a < n; b = a++) { const ya = P[a * 2 + 1], yb = P[b * 2 + 1]; if ((ya > y) !== (yb > y) && x < (P[b * 2] - P[a * 2]) * (y - ya) / (yb - ya) + P[a * 2]) c = !c; } return c; }
+  const NAVN = 64, NAVC = CTS / NAVN;
+  function navBlocked(cx, cy) { const i = Math.floor(cx / NAVN), j = Math.floor(cy / NAVN), T = CHT.get(j * CHW.nx + i); if (!T || !T.nav || i < 0 || j < 0) return true; return T.nav[(cy - j * NAVN) * NAVN + (cx - i * NAVN)] === 1; }
+  function navPath(sx, sy, tx, ty, maxIt = 25000) {           // A* по сетке проездов (8 соседей); возвращает точки мира или null
+    let ax = Math.floor(sx / NAVC), ay = Math.floor(sy / NAVC); const bx = Math.floor(tx / NAVC), by = Math.floor(ty / NAVC);
+    if (navBlocked(ax, ay)) { let f = null; for (let r = 1; r <= 3 && !f; r++) for (let dy = -r; dy <= r && !f; dy++) for (let dx = -r; dx <= r; dx++) if (!navBlocked(ax + dx, ay + dy)) { f = [ax + dx, ay + dy]; break; } if (!f) return null; [ax, ay] = f; }
+    const key = (x, y) => (x + 4096) * 16384 + (y + 4096), g = new Map(), from = new Map(), open = [[0, ax, ay]], H = (x, y) => Math.hypot(x - bx, y - by);
+    g.set(key(ax, ay), 0); let it = 0, end = null, bestK = null, bestH = 1e9;
+    const push = e => { open.push(e); let i = open.length - 1; while (i) { const pi = (i - 1) >> 1; if (open[pi][0] <= e[0]) break; open[i] = open[pi]; i = pi; } open[i] = e; };
+    const pop = () => { const top = open[0], last = open.pop(); if (open.length) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= open.length) break; if (c + 1 < open.length && open[c + 1][0] < open[c][0]) c++; if (open[c][0] >= last[0]) break; open[i] = open[c]; i = c; } open[i] = last; } return top; };
+    while (open.length && it++ < maxIt) {
+      const [, x, y] = pop(), k = key(x, y), gc = g.get(k), h = H(x, y);
+      if (h < bestH) { bestH = h; bestK = [x, y]; }
+      if (x === bx && y === by) { end = [x, y]; break; }
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; const nx = x + dx, ny = y + dy; if (navBlocked(nx, ny) || (dx && dy && (navBlocked(x + dx, y) || navBlocked(x, y + dy)))) continue;
+        const nk = key(nx, ny), ng = gc + (dx && dy ? 1.414 : 1); if (ng >= (g.get(nk) ?? 1e9)) continue;
+        g.set(nk, ng); from.set(nk, [x, y]); push([ng + H(nx, ny) * 1.2, nx, ny]);
+      }
+    }
+    let c = end || bestK; if (!c) return null; const pts = [];
+    while (c) { pts.push([(c[0] + .5) * NAVC, (c[1] + .5) * NAVC]); c = from.get(key(c[0], c[1])); }
+    return pts.reverse();
+  }
   function sigState(ax) {                                      // 0 — красный, 1 — жёлтый, 2 — зелёный; цикл 24 с, оси меняются
     const t = (performance.now() / 1000) % 24, u = ax ? (t + 12) % 24 : t;
     return u < 10 ? 2 : u < 12 ? 1 : 0;
@@ -7048,6 +7078,15 @@ vec3 cwarp( vec3 p ) {
     starsEl.classList.toggle('flash', !!flash);
   }
   function spawnCopFar() {
+    if (CHIW) {                                               // в Чикаго полиция выезжает с ближайших улиц
+      const pool = []; for (const T of CHT.values()) if (T.rd && T.bm && T.rd.R.length) pool.push(T);
+      for (let k = 0; k < 200 && pool.length; k++) {
+        const T = pool[Math.floor(Math.random() * pool.length)], R = T.rd.R[Math.floor(Math.random() * T.rd.R.length)], v = Math.floor(Math.random() * (R.n + 1)), x = R.p[v * 2], y = R.p[v * 2 + 1], d = Math.hypot(x - car.x, y - car.y);
+        if (R.k > 5 || d < 600 || d > 1500 || solidAtZ(x, y, 2)) continue;
+        spawnCop(x, y); return;
+      }
+      return;
+    }
     const mil = milZone(), nodes = [];
     if (!mil) for (let i = 0; i <= NB; i++) for (let j = 0; j <= NB; j++) {
       const x = nodeC(i), y = nodeC(j), d = Math.hypot(x - car.x, y - car.y);
@@ -7075,7 +7114,7 @@ vec3 cwarp( vec3 p ) {
     if (!chase.active) {
       chase.active = true;
       showMsg(t('chaseStart'), 2500);
-      if (!window.__sprayTip) { window.__sprayTip = 1; setTimeout(() => { if (chase.active) showMsg(t('sprayTip'), 4500); }, 3200); }   // один раз за игру: подсказка про покрасочную
+      if (!window.__sprayTip && !CHIW) { window.__sprayTip = 1; setTimeout(() => { if (chase.active) showMsg(t('sprayTip'), 4500); }, 3200); }   // один раз за игру: подсказка про покрасочную
       wantedEl.classList.add('on'); sirenEl.classList.add('on');
       document.documentElement.classList.add('wantedOn');
     } else if (wanted > before) showMsg(t('moreCops'), 1800);
@@ -7114,6 +7153,10 @@ vec3 cwarp( vec3 p ) {
   }
   // проиграл — просыпаешься дома, а машина стоит в гараже
   function goHome() {
+    if (CHIW) {                                               // в Чикаго «дом» — старт у Миллениум-парка, сразу в машине
+      if (car.onFoot) { car.onFoot = false; foot.root.visible = false; footBlob.visible = false; if (player.driver) player.driver.visible = true; setOnFootClass(); }
+      foot.hp = 100; foot.ko = 0; foot.sinceHit = 9; resetCar(); return;
+    }
     if (!HOME) return;
     const inNew = inWM(car.x, car.y), nx = Math.round((NCC[0] - 3600) / 1440) * 1440, ny = Math.round(NCC[1] / 1440) * 1440 + 60;   // в Новом городе — просыпаешься у старта, а не на старом острове
     Object.assign(vstate, inNew ? { x: nx + 40, y: ny + 90, z: terrainH(nx, ny + 90), angle: -Math.PI / 2 } : { x: HOME.carX, y: HOME.carY, z: 0, angle: Math.PI });
@@ -7245,8 +7288,15 @@ vec3 cwarp( vec3 p ) {
         let tx = car.x + car.vx * .3, ty = car.y + car.vy * .3;
         if (!clearLine(p.x, p.y, car.x, car.y, p.z)) {
           let best = null, bs = Infinity;
-          const ci = Math.floor(p.x / (STEP * T)), cj = Math.floor(p.y / (STEP * T));
-          for (let i = ci - 1; i <= ci + 2; i++) for (let j = cj - 1; j <= cj + 2; j++) {
+          if (CHIW) {                                         // в Чикаго — к видимой точке улицы, которая ближе всего к тебе
+            if (!p.path || (p.pathT -= dt) <= 0) { p.pathT = 1.2 + Math.random() * .6; p.path = navPath(p.x, p.y, car.x, car.y) || []; p.pi = 0; }
+            const P = p.path;                                 // едем к самой дальней точке пути, которую видно напрямую
+            while (p.pi < P.length - 1 && Math.hypot(P[p.pi][0] - p.x, P[p.pi][1] - p.y) < 70) p.pi++;
+            for (let k = Math.min(P.length - 1, p.pi + 10); k > p.pi; k--) if (clearLine(p.x, p.y, P[k][0], P[k][1], p.z)) { p.pi = k; break; }
+            if (P[p.pi]) [tx, ty] = P[p.pi];
+          }
+          const ci = CHIW ? 0 : Math.floor(p.x / (STEP * T)), cj = CHIW ? 0 : Math.floor(p.y / (STEP * T));
+          if (!CHIW) for (let i = ci - 1; i <= ci + 2; i++) for (let j = cj - 1; j <= cj + 2; j++) {
             if (i < 0 || j < 0 || i > NB || j > NB) continue;
             const nx = nodeC(i), ny = nodeC(j), dn = Math.hypot(nx - p.x, ny - p.y);
             if (dn < 90 || !clearLine(p.x, p.y, nx, ny, p.z)) continue;
@@ -7271,7 +7321,12 @@ vec3 cwarp( vec3 p ) {
       else if (!hit(nx, p.y)) { p.x = nx; p.stuck += dt * .5; }
       else if (!hit(p.x, ny)) { p.y = ny; p.stuck += dt * .5; }
       else { p.v *= .3; if (p.mode === 'drive') p.stuck += dt; }
-      if (p.stuck > 1) { p.rev = .7; p.stuck = 0; }
+      if (p.stuck > 1) { p.rev = .7; p.stuck = 0; p.nStuck = (p.nStuck || 0) + 1; }
+      if (CHIW && p.nStuck >= 2 && p.path && Math.hypot(car.x - p.x, car.y - p.y) > 450) {   // застрял вдали от тебя — переставляем дальше по пути (ты этого не видишь)
+        const q = p.path[Math.min(p.path.length - 1, (p.pi || 0) + 2)];
+        if (q && !solidAtZ(q[0], q[1], 2)) { p.x = q[0]; p.y = q[1]; p.h = Math.atan2(car.y - q[1], car.x - q[0]); p.rev = 0; p.v = 0; p.pathT = 0; }
+        p.nStuck = 0;
+      }
       p.z = groundHeight(p.x, p.y, p.z);
       p.m.root.position.set(p.x, p.z, p.y); p.m.root.rotation.y = -p.h;
       for (const w of p.m.wheels) w.rotation.z -= p.v * dt / p.m.r; if (p.m.anim) p.m.anim(p.v * dt);
@@ -18684,7 +18739,7 @@ vec3 cwarp( vec3 p ) {
     if (CHIW) {                                           // весь Чикаго: только город, машина, пешком и карта
       CHR.frame();
       if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
-      if (!garageOpen && !menuOpen && !mapOpen) { collideVehicles(); updateWeapons(dt); }
+      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateWeapons(dt); }
       const far = Math.min(60000, (IS_TOUCH ? 22000 : 34000) + Math.max(0, car.z || 0) * 10), mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6);
       scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, Math.max(0, dt * 1.5)); scene.fog.far = Math.max(1500, scene.fog.far || far); scene.fog.near = scene.fog.far * (.06 - .05 * Math.max(WEATHER.k, mist * .9));
       const cf = scene.fog.far + 3000; if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
