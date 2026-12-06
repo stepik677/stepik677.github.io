@@ -1249,6 +1249,17 @@
       }
     }
     T.rd = { R, G };
+    const RR = [], G2 = new Map();                             // пути надземки «L» и метро на поверхности
+    for (const l of T.d.L) {
+      if (l.k !== 21 || (l.fl & 2) || l.p.length < 4) continue;
+      const p = new Float32Array(l.p.length); for (let k = 0; k < p.length; k++) p[k] = l.p[k] + (k & 1 ? oy : ox);
+      const ri = RR.length; RR.push({ p, el: !!(l.fl & 1), n: p.length / 2 - 1 });
+      for (let q = 0; q + 3 < p.length; q += 2) {
+        const ax = p[q], ay = p[q + 1], bx = p[q + 2], by = p[q + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 128)); let last = -1;
+        for (let e = 0; e <= n; e++) { const key = Math.floor((ax + (bx - ax) * e / n) / TRC) * 4096 + Math.floor((ay + (by - ay) * e / n) / TRC); if (key === last) continue; last = key; let a = G2.get(key); if (!a) G2.set(key, a = []); a.push(ri, q >> 1); }
+      }
+    }
+    T.rr = { R: RR, G: G2 };
   }
   function chwPrepare(T) {                                     // маски (вода, граница города, газон) и сетка столкновений
     chwRoads(T);
@@ -18311,6 +18322,84 @@ vec3 cwarp( vec3 p ) {
       const [cx, cy] = lmPos(41.881487, -87.623752), pool = new THREE.Mesh(new THREE.PlaneGeometry(M_(13), M_(46)), new THREE.MeshStandardMaterial({ color: '#15191c', roughness: .04, metalness: .6, envMap: ENV }));
       pool.rotation.x = -Math.PI / 2; pool.position.set(cx, 1.2, cy); pool.receiveShadow = true; LMG.add(pool);
     }
+    // ---------- поезда «L»: ездят по настоящим путям надземки ----------
+    const LT = (() => {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 64; const g = c.getContext('2d');
+      g.fillStyle = '#c9ced3'; g.fillRect(0, 0, 512, 64); g.fillStyle = 'rgba(0,0,0,.08)'; for (let x = 0; x < 512; x += 6) g.fillRect(x, 0, 2, 64);   // гофрированная нержавейка
+      for (let k = 0; k < 8; k++) { g.fillStyle = '#2a3038'; g.fillRect(14 + k * 62, 14, 44, 20); }
+      for (const x of [120, 370]) { g.fillStyle = '#9aa1a8'; g.fillRect(x, 10, 26, 50); g.fillStyle = '#2a3038'; g.fillRect(x + 3, 14, 9, 22); g.fillRect(x + 14, 14, 9, 22); }
+      g.fillStyle = '#b7202e'; g.fillRect(0, 40, 512, 4); g.fillStyle = '#1d4f91'; g.fillRect(0, 45, 512, 3);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
+      const side = new THREE.MeshStandardMaterial({ map: t, metalness: .55, roughness: .35, envMap: scene.userData.env }), plain = new THREE.MeshStandardMaterial({ color: '#b9bec4', metalness: .5, roughness: .4, envMap: scene.userData.env }), end = new THREE.MeshStandardMaterial({ color: '#2a3038', roughness: .4 });
+      const geo = new THREE.BoxGeometry(117, 26, 22).translate(0, 17, 0);
+      return { geo, mats: [end, end, plain, plain, side, side], bogie: new THREE.BoxGeometry(100, 4, 16).translate(0, 3, 0), bm: new THREE.MeshStandardMaterial({ color: '#222', roughness: .8 }) };
+    })();
+    const TRAINS = [], NCAR = 6, CSP = 121;
+    function railQuery(x, y, rad, fn) {
+      const T = chwTileAt(x, y); if (!T || !T.rr) return; const { R, G } = T.rr;
+      for (let cx = Math.floor((x - rad) / TRC); cx <= Math.floor((x + rad) / TRC); cx++) for (let cy = Math.floor((y - rad) / TRC); cy <= Math.floor((y + rad) / TRC); cy++) {
+        const a = G.get(cx * 4096 + cy); if (a) for (let k = 0; k < a.length; k += 2) fn(R[a[k]], a[k + 1]);
+      }
+    }
+    const rSeg = o => { const p = o.R.p, i = o.si * 2; return o.dir > 0 ? [p[i], p[i + 1], p[i + 2], p[i + 3]] : [p[i + 2], p[i + 3], p[i], p[i + 1]]; };
+    function railNext(o, bx, by, hx, hy) {
+      if (o.dir > 0 && o.si + 1 < o.R.n) return { R: o.R, si: o.si + 1, dir: 1 };
+      if (o.dir < 0 && o.si > 0) return { R: o.R, si: o.si - 1, dir: -1 };
+      let best = null;
+      railQuery(bx, by, 40, (R, q) => {
+        if (R === o.R) return; const p = R.p, i = q * 2, ax = p[i], ay = p[i + 1], ex = p[i + 2] - ax, ey = p[i + 3] - ay, L2 = ex * ex + ey * ey || 1, f = Math.max(0, Math.min(1, ((bx - ax) * ex + (by - ay) * ey) / L2));
+        if (Math.hypot(ax + ex * f - bx, ay + ey * f - by) > 24) return;
+        const dot = (ex * hx + ey * hy) / Math.sqrt(L2);
+        if (Math.abs(dot) > .8 && (!best || Math.abs(dot) > best.d)) best = { R, si: q, dir: dot > 0 ? 1 : -1, d: Math.abs(dot) };
+      });
+      return best;
+    }
+    function trainSpawn(o) {
+      const pool = []; for (const T of CHT.values()) if (T.rr && T.bm && T.rr.R.length) pool.push(T);
+      if (!pool.length) return false;
+      const T = pool[Math.floor(Math.random() * pool.length)], R = T.rr.R[Math.floor(Math.random() * T.rr.R.length)], si = Math.floor(Math.random() * R.n), i = si * 2;
+      const x = (R.p[i] + R.p[i + 2]) / 2, y = (R.p[i + 1] + R.p[i + 3]) / 2, d = Math.hypot(x - car.x, y - car.y);
+      if (d < 500 || d > 3600 || TRAINS.some(t => t !== o && t.R && Math.hypot(t.x - x, t.y - y) < 1500)) return false;
+      Object.assign(o, { R, si, dir: Math.random() < .5 ? 1 : -1, x, y, z: R.el ? 54 : 1, v: 150, buf: [], stop: 0 });
+      const [ax, ay, bx, by] = rSeg(o), L = Math.hypot(bx - ax, by - ay) || 1;
+      for (let k = NCAR * CSP; k > 0; k -= 8) o.buf.push(x - (bx - ax) / L * k, y - (by - ay) / L * k, o.z);   // вагоны позади — по прямой
+      o.G.visible = true; return true;
+    }
+    for (let k = 0; k < 4; k++) {
+      const G = new THREE.Group(); G.visible = false; G.userData.keep = 1; scene.add(G); const cars = [];
+      for (let c = 0; c < NCAR; c++) { const m = new THREE.Mesh(LT.geo, LT.mats); m.castShadow = true; const b = new THREE.Mesh(LT.bogie, LT.bm); m.add(b); G.add(m); cars.push(m); }
+      TRAINS.push({ G, cars, R: null });
+    }
+    let trT = 0;
+    function trainTick(t) {
+      const dt = Math.min(.05, trT ? (t - trT) / 1000 : 0); trT = t;
+      for (const o of TRAINS) {
+        if (!o.R) { for (let k = 0; k < 3 && !trainSpawn(o); k++); continue; }
+        if (Math.hypot(o.x - car.x, o.y - car.y) > 5200 || !chwTileAt(o.x, o.y)) { o.R = null; o.G.visible = false; continue; }
+        let mv = o.v * dt;
+        while (mv > 0) {
+          const [ax, ay, bx, by] = rSeg(o), L = Math.hypot(bx - ax, by - ay) || 1, rem = Math.hypot(bx - o.x, by - o.y);
+          if (mv < rem) { o.x += (bx - ax) / L * mv; o.y += (by - ay) / L * mv; mv = 0; break; }
+          mv -= rem; o.x = bx; o.y = by;
+          const nx = railNext(o, bx, by, (bx - ax) / L, (by - ay) / L);
+          if (!nx) { o.dir = -o.dir; o.buf.length = 0; for (let k = NCAR * CSP; k > 0; k -= 8) o.buf.push(o.x, o.y, o.z); break; }   // конечная — разворот
+          o.R = nx.R; o.si = nx.si; o.dir = nx.dir;
+        }
+        o.z += ((o.R.el ? 54 : 1) - o.z) * Math.min(1, dt * .8);
+        const b = o.buf, n = b.length; if (!n || Math.hypot(b[n - 3] - o.x, b[n - 2] - o.y) > 8) b.push(o.x, o.y, o.z);
+        if (b.length > (NCAR * CSP / 8 + 20) * 3) b.splice(0, b.length - (NCAR * CSP / 8 + 20) * 3);
+        const at = dist => {                                  // точка на пройденном пути в dist позади головы
+          let acc = 0, px = o.x, py = o.y, pz = o.z;
+          for (let k = b.length - 3; k >= 0; k -= 3) { const L = Math.hypot(b[k] - px, b[k + 1] - py); if (acc + L >= dist) { const f = (dist - acc) / (L || 1); return [px + (b[k] - px) * f, py + (b[k + 1] - py) * f, pz + (b[k + 2] - pz) * f]; } acc += L; px = b[k]; py = b[k + 1]; pz = b[k + 2]; }
+          return [px, py, pz];
+        };
+        for (let c = 0; c < NCAR; c++) {
+          const f = at(c * CSP), r = at(c * CSP + 117), m = o.cars[c];
+          m.position.set((f[0] + r[0]) / 2, (f[2] + r[2]) / 2, (f[1] + r[1]) / 2); m.rotation.set(0, -Math.atan2(f[1] - r[1], f[0] - r[0]), 0);
+        }
+      }
+    }
+    lmTicks.push(trainTick); window.__chwTrains = TRAINS;
     const FONT = {   // мелкие фонтаны из OSM: чаша, вода, струя
       basin: new THREE.CylinderGeometry(M_(2.8), M_(3), M_(.7), 20).translate(0, M_(.35), 0),
       water: new THREE.CircleGeometry(M_(2.5), 20).rotateX(-Math.PI / 2).translate(0, M_(.62), 0),
