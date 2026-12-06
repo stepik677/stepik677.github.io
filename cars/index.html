@@ -19112,6 +19112,47 @@ vec3 cwarp( vec3 p ) {
       }
     });
     window.__chwBoats = BOATS;
+    // ---------- самолёты: заходят на посадку в О'Хара и Мидуэй по глиссаде 3°, взлетают на запад (направления полос — примерные) ----------
+    const APT = [
+      { c: chwLL(41.9786, -87.9048), hdg: 270, every: 55 },   // О'Хара: параллельные полосы 9/27 и 10/28, заход с востока над северной частью города
+      { c: chwLL(41.7868, -87.7522), hdg: 313, every: 110 },  // Мидуэй: полоса 13C/31C, заход с юго-востока
+    ];
+    const PLANES = [], PPOOL = [];
+    const lainer = CARS.find(c => c.id === 'lainer');
+    for (let k = 0; k < 5; k++) {
+      const v = buildVehicle(lainer), R = v.root; R.scale.setScalar(3); R.visible = false; R.userData.keep = 1;
+      R.traverse(o => { if (o.isMesh) { o.castShadow = false; for (const m of [].concat(o.material)) m.fog = false; } });
+      scene.add(R); PPOOL.push(R);
+    }
+    for (const A of APT) { const t = A.hdg * Math.PI / 180; A.ux = Math.sin(t); A.uy = -Math.cos(t); A.next = Math.random() * 20; A.nextD = 10 + Math.random() * 30; }
+    let pT = 0;
+    lmTicks.push(t => {
+      const dt = Math.min(.1, pT ? (t - pT) / 1000 : 0); pT = t; if (!dt) return;
+      for (const A of APT) {
+        if ((A.next -= dt) <= 0) { A.next = A.every * (.8 + Math.random() * .4); PLANES.push({ A, arr: 1, s: -15000 * CU, v: 75 * CU }); }   // s — путь вдоль полосы от точки касания
+        if ((A.nextD -= dt) <= 0) { A.nextD = A.every * (.9 + Math.random() * .5); PLANES.push({ A, arr: 0, s: 600 * CU, v: 5 * CU }); }
+      }
+      for (let k = PLANES.length - 1; k >= 0; k--) {
+        const P = PLANES[k], A = P.A; let z, pitch = 0;
+        if (P.arr) {
+          if (P.s < 0) { z = -P.s * .0524; pitch = .02; } else { z = 0; P.v = Math.max(8 * CU, P.v - 2.2 * CU * dt); }   // глиссада, потом пробег с торможением
+          P.s += P.v * dt; if (P.s > 1800 * CU) P.done = 1;
+        } else {
+          P.v = Math.min(85 * CU, P.v + 2.6 * CU * dt); P.s += P.v * dt;
+          const lift = Math.max(0, P.s - 2300 * CU); z = lift * .12; pitch = lift > 0 ? .14 : 0; if (z > 2500 * CU) P.done = 1;
+        }
+        P.x = A.c[0] + A.ux * P.s; P.y = A.c[1] + A.uy * P.s; P.z = z;
+        const cp = camera.position, dx = P.x - cp.x, dy = P.y - cp.z, dz = P.z - cp.y, d = Math.hypot(dx, dy, dz);
+        if (P.done) { if (P.m) { P.m.visible = false; PPOOL.push(P.m); } PLANES.splice(k, 1); continue; }
+        if (d < 30000 * CU && !P.m && PPOOL.length) P.m = PPOOL.pop();
+        if (d > 32000 * CU && P.m) { P.m.visible = false; PPOOL.push(P.m); P.m = null; }
+        if (P.m) {                                             // дальше дальности камеры — ставим ближе по тому же лучу и уменьшаем: на экране тот же размер
+          const f = d > 28000 ? 28000 / d : 1;
+          P.m.visible = true; P.m.position.set(cp.x + dx * f, cp.y + dz * f, cp.z + dy * f); P.m.scale.setScalar(3 * f); P.m.rotation.set(0, -Math.atan2(A.uy, A.ux), pitch);
+        }
+      }
+    });
+    window.__chwPlanes = PLANES; window.__chwApt = APT;
     const LAMP = (() => {
       const pole = new THREE.CylinderGeometry(.9, 1.3, 62, 6).translate(0, 31, 0), arm = new THREE.BoxGeometry(22, 1.2, 1.2).translate(11, 61, 0);
       const pg = mergeGeos([[pole, new THREE.Matrix4()], [arm, new THREE.Matrix4()]]);
