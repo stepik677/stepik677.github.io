@@ -1452,7 +1452,7 @@
       for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
       if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
     T.crn = [];
-    T.ex = []; T.exs = []; T.spd = []; T.shl = []; T.hmp = []; T.cam = []; T.pod = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
+    T.ex = []; T.exs = []; T.spd = []; T.shl = []; T.hmp = []; T.cam = []; T.pod = []; T.dw = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
       const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
       const nearRd = (x, y, R) => { let b = null; for (const l of D.L) { if (!(isRoadK(l.k) && l.k !== 14) || (l.fl & 2)) continue; for (let k = 0; k + 3 < l.p.length; k += 2) {
@@ -1500,6 +1500,7 @@
           if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; const r2 = nearRd(px, py, 8 * CU); if (r2 && r2.d < r2.w / 2 + .5 * CU) continue;
           (T.spd ||= []).push({ x: px, y: py, ux, uy, v: q[4] }); continue;
         }
+        if (k === 18) { if (x >= 0 && y >= 0 && x < CTS && y < CTS) { const r = nearRd(x, y, 3 * CU); if (!r || r.d > r.w / 2 + .5 * CU) T.dw.push(x, y); } continue; }   // питьевой фонтанчик (OSM amenity=drinking_water), не на проезжей части
         if (k === 17) {                                          // полицейская камера POD (OSM: Chicago Police Department, surveillance=public): у бордюра ближайшей улицы
           const r = nearRd(x, y, 30 * CU); if (!r || (r.fl & 1)) continue; const nx = -r.uy * r.sd, ny = r.ux * r.sd, px = x - nx * r.d + nx * (r.w / 2 + .9 * CU), py = y - ny * r.d + ny * (r.w / 2 + .9 * CU);
           if (px < 0 || py < 0 || px >= CTS || py >= CTS) continue; T.pod.push(px, py); continue;
@@ -20242,6 +20243,12 @@ vec3 cwarp( vec3 p ) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
         const m = new THREE.Mesh(geo, STF.spdM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
+      }
+      if (T.dw && T.dw.length) {                              // питьевые фонтанчики: тёмно-зелёная чугунная тумба с чашей
+        if (!STF.dwM) { const M = m => m * CU; STF.dwM = new THREE.MeshStandardMaterial({ color: '#2f4a38', roughness: .55, metalness: .4 });
+          STF.dwG = mergeGeos([[new THREE.CylinderGeometry(M(.17), M(.24), M(.85), 10), new THREE.Matrix4().makeTranslation(0, M(.425), 0)], [new THREE.CylinderGeometry(M(.3), M(.2), M(.12), 12), new THREE.Matrix4().makeTranslation(0, M(.9), 0)], [new THREE.CylinderGeometry(M(.3), M(.3), M(.06), 16), new THREE.Matrix4().makeTranslation(0, M(.03), 0)]]); }
+        const im = new THREE.InstancedMesh(STF.dwG, STF.dwM, T.dw.length / 2); for (let k = 0; k < T.dw.length; k += 2) { m4.makeTranslation(T.dw[k], 0, T.dw[k + 1]); im.setMatrixAt(k / 2, m4); }
+        im.castShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im);
       }
       if (T.pod && T.pod.length) {                            // POD: столб 6 м, серый корпус с камерами, сверху синий маячок (мигает)
         if (!STF.podB) { STF.podB = new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: .5, metalness: .2 }); STF.podL = new THREE.MeshBasicMaterial({ color: '#2f6bff', toneMapped: false }); }
