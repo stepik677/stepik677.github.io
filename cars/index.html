@@ -19714,7 +19714,7 @@ vec3 cwarp( vec3 p ) {
     {   // знаменитая уличная скульптура Лупа (координаты и пятна — OSM; формы — упрощённые силуэты)
       const ST = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .6, ...o });
       const put = (G, geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(M_(x), M_(y), M_(z)); o.rotation.set(rx, ry, rz); o.castShadow = o.receiveShadow = true; G.add(o); return o; };
-      const at = (la, lo, a = 0) => { const [x, y] = lmPos(la, lo), G = new THREE.Group(); G.position.set(x, 0, y); G.rotation.y = a; LMG.add(G); return G; };
+      const ATG = [], at = (la, lo, a = 0) => { const [x, y] = lmPos(la, lo), G = new THREE.Group(); G.position.set(x, 0, y); G.rotation.y = a; LMG.add(G); ATG.push(G); return G; };
       {   // «Чикагский Пикассо», Дейли-плаза: 15 м, сталь кортен; «лицо» с тросами, два «крыла», наклонное основание; смотрит на юг, на площадь
         const G = at(41.883628, -87.629992, Math.PI), m = ST('#8f5634', { roughness: .85, emissive: new THREE.Color('#3b2416') }); DAYEM.push(m);
         put(G, new THREE.BoxGeometry(M_(10), M_(1), M_(6)), m, 0, .5, 0);
@@ -19896,6 +19896,10 @@ vec3 cwarp( vec3 p ) {
         for (let k = 1; k <= 6; k++) { const z = lawnN + 14 + (lawnS - lawnN) * k / 7, p = []; for (let i = 0; i <= 8; i++) { const t = i / 8; p.push([lawnW + (lawnE - lawnW) * t, 15 + 5 * Math.sin(Math.PI * t), z]); } tube(p); }
         for (const [x, z] of [[-48, 18], [48, 18], [-48, 165], [48, 165], [-36, 92], [36, 92]]) { put(G, new THREE.CylinderGeometry(M_(.9), M_(1.2), M_(15), 12), ST('#b7b2a8'), x, 7.5, z); CHLM.push({ t: 'c', x: G.position.x + M_(x), y: G.position.z + M_(z), r: M_(1.2), top: M_(15), bot: 0 }); }
       }
+      for (const G of ATG) {   // склеиваем детали каждой модели: по одной сетке на материал — намного меньше вызовов отрисовки
+        const keep = []; G.traverse(o => { if (o.isMesh && Array.isArray(o.material)) keep.push(o); });   // сетки с несколькими материалами (вывески) не склеиваются — переносим как есть
+        const M = mergeByMat(G); M.position.copy(G.position); M.rotation.copy(G.rotation); M.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); LMG.add(M); M.updateMatrixWorld(true);
+        for (const o of keep) M.attach(o); LMG.remove(G); G.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
     }
     {   // фонтан Букингема: розовый мрамор, три чаши, четыре морских конька, центральная струя
       const [x, y] = lmPos(41.875802, -87.618972), G = new THREE.Group(); G.position.set(x, 0, y); LMG.add(G);
