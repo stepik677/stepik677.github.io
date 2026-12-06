@@ -19906,16 +19906,24 @@ vec3 cwarp( vec3 p ) {
         const name = S.nm || SHOP_GEN[S.sub] || (S.sub || 'SHOP').replace(/_/g, ' ').toUpperCase(), br = S.nm && SHOP_BRAND.find(b => b[0].test(S.nm)), [bg, fg] = br ? [br[1], br[2]] : SHOP_CAT_C[S.cat] || SHOP_CAT_C[10];
         const sx = (k % cols) * 512, sy = Math.floor(k / cols) * 64;
         g.fillStyle = bg; g.fillRect(sx, sy, 512, 64); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(sx, sy + 58, 512, 6); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(sx, sy, 512, 4);
-        g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${S.nm ? 700 : 800} 40px ${S.nm ? '"Helvetica Neue", Arial, sans-serif' : 'Georgia, serif'}`; g.fillText(name, sx + 256, sy + 33, 480);
+        g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${S.nm ? 700 : 800} 40px ${S.nm ? '"Helvetica Neue", Arial, sans-serif' : 'Georgia, serif'}`; g.fillText(name, sx + 256, sy + 33, 480); const tw = Math.min(500, g.measureText(name).width + 40) / 512;
         const { cx, cy, ux, uy, nx, ny, W } = S, hw = W / 2, o1 = .07 * M, o2 = .22 * M;
         const cell = S.cat, cu = (cell % 4) / 4, cvv = Math.floor(cell / 4) / 4, nseg = Math.max(1, Math.round(W / (4 * M))), y0 = .35 * M, y1 = 3.05 * M;   // зал за стеклом: по 4 м
         for (let s2 = 0; s2 < nseg; s2++) { const a = -hw + W * s2 / nseg, b = -hw + W * (s2 + 1) / nseg;
           quad(P, N, U, I, [cx + ux * a + nx * o1, y0, cy + uy * a + ny * o1], [cx + ux * b + nx * o1, y0, cy + uy * b + ny * o1], [cx + ux * b + nx * o1, y1, cy + uy * b + ny * o1], [cx + ux * a + nx * o1, y1, cy + uy * a + ny * o1], nx, 0, ny,
             [cu + .002, 1 - cvv - .248, cu + .248, 1 - cvv - .248, cu + .248, 1 - cvv - .002, cu + .002, 1 - cvv - .002]); }
-        const sw = Math.min(W - .4 * M, Math.max(3.2 * M, name.length * .42 * M)), sh2 = .85 * M, sb = 3.2 * M, su0 = (k % cols) / cols, su1 = su0 + 1 / cols, sv1 = 1 - Math.floor(k / cols) * 64 / AH, sv0 = sv1 - 64 / AH;   // вывеска-короб над витриной
+        const sw = Math.min(W - .4 * M, Math.max(4 * M, name.length * .5 * M)), sh2 = 1 * M, sb = 3.2 * M, su0 = (k % cols) / cols, su1 = su0 + 1 / cols, sv1 = 1 - Math.floor(k / cols) * 64 / AH, sv0 = sv1 - 64 / AH;   // вывеска-короб над витриной
         const L2 = [cx - ux * sw / 2 + nx * o2, cy - uy * sw / 2 + ny * o2], R2 = [cx + ux * sw / 2 + nx * o2, cy + uy * sw / 2 + ny * o2];
         quad(P2, N2, U2, I2, [L2[0], sb, L2[1]], [R2[0], sb, R2[1]], [R2[0], sb + sh2, R2[1]], [L2[0], sb + sh2, L2[1]], nx, 0, ny, [su0, sv0, su1, sv0, su1, sv1, su0, sv1]);
         for (const [E, sgn] of [[L2, -1], [R2, 1]]) { const ix = E[0] - nx * (o2 - o1), iy = E[1] - ny * (o2 - o1); quad(P2, N2, U2, I2, [ix, sb, iy], [E[0], sb, E[1]], [E[0], sb + sh2, E[1]], [ix, sb + sh2, iy], ux * sgn, 0, uy * sgn, [su0, sv0 + .01, su0 + .002, sv0 + .01, su0 + .002, sv0 + .012, su0, sv0 + .012]); }
+        if (S.nm && W >= 5 * M) {                              // консольная вывеска поперёк тротуара: видна, когда едешь вдоль улицы (текст читается с обеих сторон)
+          const bu = hw - .25 * M, bw = Math.max(1.3 * M, Math.min(2.6 * M, .62 * M * tw * 8)), bl = su0 + (1 - tw) / 2 / cols, br2 = su1 - (1 - tw) / 2 / cols, by0 = 3.35 * M, by1 = by0 + .62 * M, wx = cx + ux * bu + nx * o2, wy = cy + uy * bu + ny * o2, ex = wx + nx * bw, ey = wy + ny * bw;
+          quad(P2, N2, U2, I2, [ex, by0, ey], [wx, by0, wy], [wx, by1, wy], [ex, by1, ey], ux, 0, uy, [bl, sv0, br2, sv0, br2, sv1, bl, sv1]);
+          quad(P2, N2, U2, I2, [wx, by0, wy], [ex, by0, ey], [ex, by1, ey], [wx, by1, wy], -ux, 0, -uy, [bl, sv0, br2, sv0, br2, sv1, bl, sv1]);
+          const tx0 = wx - nx * o2 * .5, ty0 = wy - ny * o2 * .5;   // кронштейн
+          quad(P2, N2, U2, I2, [tx0, by1 + .05 * M, ty0], [ex, by1 + .05 * M, ey], [ex, by1 + .12 * M, ey], [tx0, by1 + .12 * M, ty0], ux, 0, uy, [su0, sv0 + .01, su0 + .002, sv0 + .01, su0 + .002, sv0 + .012, su0, sv0 + .012]);
+          quad(P2, N2, U2, I2, [ex, by1 + .05 * M, ey], [tx0, by1 + .05 * M, ty0], [tx0, by1 + .12 * M, ty0], [ex, by1 + .12 * M, ey], -ux, 0, -uy, [su0, sv0 + .01, su0 + .002, sv0 + .01, su0 + .002, sv0 + .012, su0, sv0 + .012]);
+        }
         if ((S.cat <= 1 || S.cat === 3) && !S.tall) {          // маркиза у ресторанов, кафе и баров
           const aw = W - .3 * M, d = 1.3 * M, yt = 3.1 * M, yb = 2.55 * M, col2 = new THREE.Color(bg).multiplyScalar(.9), a = [cx - ux * aw / 2 + nx * o1, cy - uy * aw / 2 + ny * o1], b = [cx + ux * aw / 2 + nx * o1, cy + uy * aw / 2 + ny * o1];
           const o = P3.length / 3; P3.push(a[0], yt, a[1], b[0], yt, b[1], b[0] + nx * d, yb, b[1] + ny * d, a[0] + nx * d, yb, a[1] + ny * d); for (let q2 = 0; q2 < 4; q2++) { C3.push(col2.r, col2.g, col2.b); N3.push(nx * .4, .9, ny * .4); } I3.push(o, o + 1, o + 2, o, o + 2, o + 3);
