@@ -19509,26 +19509,42 @@ vec3 cwarp( vec3 p ) {
     lmTicks.push(t => {
       const dt = Math.min(.1, pT ? (t - pT) / 1000 : 0); pT = t; if (!dt) return;
       for (const A of APT) {
-        if ((A.next -= dt) <= 0) { A.next = A.every * (.8 + Math.random() * .4); PLANES.push({ A, arr: 1, s: -15000 * CU, v: 75 * CU }); }   // s — путь вдоль полосы от точки касания
-        if ((A.nextD -= dt) <= 0) { A.nextD = A.every * (.9 + Math.random() * .5); PLANES.push({ A, arr: 0, s: 600 * CU, v: 5 * CU }); }
+        if (!A.rw && CHW.aero.length) {                        // настоящие полосы из OSM с номером рабочего курса (±25°): порог — начало пробега
+          A.rw = [];
+          for (const a of CHW.aero) {
+            if (a[0] !== 1 || !a[2] || Math.hypot((a.x0 + a.x1) / 2 - A.c[0], (a.y0 + a.y1) / 2 - A.c[1]) > 5000 * CU) continue;
+            const p = a[3], n = p.length / 2;
+            for (const [d, e] of a[2].split('/').map((d, i) => [parseInt(d), i])) {
+              if (isNaN(d) || Math.abs(((d * 10 - A.hdg) % 360 + 540) % 360 - 180) > 25) continue;
+              const fx = p[0], fy = p[1], lx = p[n * 2 - 2], ly = p[n * 2 - 1], brg = ((Math.atan2(lx - fx, fy - ly) * 180 / Math.PI) + 360) % 360;
+              const fwd = Math.abs(((brg - d * 10) % 360 + 540) % 360 - 180) < 90, x = fwd ? fx : lx, y = fwd ? fy : ly, L = Math.hypot(lx - fx, ly - fy);
+              if (L > 900 * CU) A.rw.push({ x, y, ux: (fwd ? lx - fx : fx - lx) / L, uy: (fwd ? ly - fy : fy - ly) / L, L });
+            }
+          }
+          if (!A.rw.length) A.rw = null;
+        }
+        const pick = () => A.rw ? A.rw[Math.floor(Math.random() * A.rw.length)] : null;
+        if ((A.next -= dt) <= 0) { A.next = A.every * (.8 + Math.random() * .4); PLANES.push({ A, R: pick(), arr: 1, s: -15000 * CU, v: 75 * CU }); }   // s — путь вдоль полосы от точки касания
+        if ((A.nextD -= dt) <= 0) { A.nextD = A.every * (.9 + Math.random() * .5); PLANES.push({ A, R: pick(), arr: 0, s: 600 * CU, v: 5 * CU }); }
       }
       for (let k = PLANES.length - 1; k >= 0; k--) {
         const P = PLANES[k], A = P.A; let z, pitch = 0;
         if (P.arr) {
           if (P.s < 0) { z = -P.s * .0524; pitch = .02; } else { z = 0; P.v = Math.max(8 * CU, P.v - 2.2 * CU * dt); }   // глиссада, потом пробег с торможением
-          P.s += P.v * dt; if (P.s > 1800 * CU) P.done = 1;
+          P.s += P.v * dt; if (P.s > (P.R ? Math.min(1800 * CU, P.R.L - 450 * CU) : 1800 * CU)) P.done = 1;
         } else {
           P.v = Math.min(85 * CU, P.v + 2.6 * CU * dt); P.s += P.v * dt;
-          const lift = Math.max(0, P.s - 2300 * CU); z = lift * .12; pitch = lift > 0 ? .14 : 0; if (z > 2500 * CU) P.done = 1;
+          const lift = Math.max(0, P.s - (P.R ? Math.min(2300 * CU, P.R.L * .75) : 2300 * CU)); z = lift * .12; pitch = lift > 0 ? .14 : 0; if (z > 2500 * CU) P.done = 1;
         }
-        P.x = A.c[0] + A.ux * P.s; P.y = A.c[1] + A.uy * P.s; P.z = z;
+        const R = P.R, ux = R ? R.ux : A.ux, uy = R ? R.uy : A.uy, s0 = R ? (P.arr ? 300 * CU : -600 * CU) : 0;   // с полосой: касание в 300 м за порогом, разбег — от порога
+        P.x = (R ? R.x : A.c[0]) + ux * (P.s + s0); P.y = (R ? R.y : A.c[1]) + uy * (P.s + s0); P.z = z;
         const cp = camera.position, dx = P.x - cp.x, dy = P.y - cp.z, dz = P.z - cp.y, d = Math.hypot(dx, dy, dz);
         if (P.done) { if (P.m) { P.m.visible = false; PPOOL.push(P.m); } PLANES.splice(k, 1); continue; }
         if (d < 30000 * CU && !P.m && PPOOL.length) P.m = PPOOL.pop();
         if (d > 32000 * CU && P.m) { P.m.visible = false; PPOOL.push(P.m); P.m = null; }
         if (P.m) {                                             // дальше дальности камеры — ставим ближе по тому же лучу и уменьшаем: на экране тот же размер
           const f = d > 28000 ? 28000 / d : 1;
-          P.m.visible = true; P.m.position.set(cp.x + dx * f, cp.y + dz * f, cp.z + dy * f); P.m.scale.setScalar(3 * f); P.m.rotation.set(0, -Math.atan2(A.uy, A.ux), pitch);
+          P.m.visible = true; P.m.position.set(cp.x + dx * f, cp.y + dz * f, cp.z + dy * f); P.m.scale.setScalar(3 * f); P.m.rotation.set(0, -Math.atan2(uy, ux), pitch);
         }
       }
     });
