@@ -1238,6 +1238,8 @@
     return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   }
   const CHBALL = [[41.9484, -87.6553, 24]];                     // Wrigley Field: центр поля, высота трибун (м)
+  // дороги шире, чем в OSM: машины в игре крупнее настоящих (~в 1,3 раза), а жилая улица Чикаго от бордюра до бордюра ~9 м, а не 7 (+ припаркованные машины)
+  const chwWiden = (k, w) => k >= 1 && k <= 6 ? w * 1.35 : k === 7 ? Math.max(w, 9 * CU) * 1.25 : k === 8 ? w * 1.2 : w;
   function chwParse(buf, i, j) {                               // разбор двоичного тайла (формат CHT1, координаты в дециметрах от угла тайла)
     const dv = new DataView(buf); let o = 4;
     const nN = dv.getUint32(o, true), nA = dv.getUint32(o + 4, true), nL = dv.getUint32(o + 8, true), nB = dv.getUint32(o + 12, true), nP = dv.getUint32(o + 16, true); o += 20;
@@ -1250,7 +1252,7 @@
       return a; };
     const A = [], L = [], B = [], P = [];
     for (let q = 0; q < nA; q++) { const k = dv.getUint8(o), nr = dv.getUint8(o + 1); o += 4; const R = []; for (let r = 0; r < nr; r++) { const n = dv.getUint16(o, true); o += 2; R.push(rd(n)); } A.push({ k, R }); }
-    for (let q = 0; q < nL; q++) { const k = dv.getUint8(o), w = dv.getUint8(o + 1) / 4 * CU, fl = dv.getUint8(o + 2), lay = dv.getInt8(o + 3), ni = dv.getUint16(o + 4, true), n = dv.getUint16(o + 6, true); o += 8; L.push({ k, w, fl, lay, nm: ni ? names[ni - 1] : '', p: rd(n) }); }
+    for (let q = 0; q < nL; q++) { const k = dv.getUint8(o), w = dv.getUint8(o + 1) / 4 * CU, fl = dv.getUint8(o + 2), lay = dv.getInt8(o + 3), ni = dv.getUint16(o + 4, true), n = dv.getUint16(o + 6, true); o += 8; L.push({ k, w: chwWiden(k, w), fl, lay, nm: ni ? names[ni - 1] : '', p: rd(n) }); }
     for (let q = 0; q < nB; q++) { const n = dv.getUint16(o, true), h = dv.getUint16(o + 2, true) / 10 * CU, mh = dv.getUint16(o + 4, true) / 10 * CU, k = dv.getUint8(o + 6), c = [dv.getUint8(o + 7), dv.getUint8(o + 8), dv.getUint8(o + 9)]; o += 10; const p = rd(n);
       if (Math.abs(h / CU - 59.74) < .05 && CHSKIP.some(([sx, sy]) => Math.hypot(i * CTS + p[0] - sx, j * CTS + p[1] - sy) < 400)) continue;   // колесо обозрения строится отдельно
       B.push({ h, mh, k, c, p }); }
@@ -14800,8 +14802,114 @@ vec3 cwarp( vec3 p ) {
     // лишние точки на прямой убираем — линия получается ровной
     return pts.filter((pt, i) => i === 0 || i === pts.length - 1 || dirOf(pts[i - 1], pt) !== dirOf(pt, pts[i + 1]));
   }
+  // ---------- Навигатор по настоящим улицам Чикаго: граф дорог из OSM (chi/roads.bin), поиск A*, односторонние улицы учитываются ----------
+  let RGR = null, chrBusy = false;
+  function chrLoad() {
+    if (!CHIW || RGR || chrBusy) return; chrBusy = true;
+    fetch('chi/roads.bin').then(r => r.arrayBuffer()).then(chwGunzip).then(buf => {
+      const dv = new DataView(buf), nN = dv.getInt32(0, true), nE = dv.getInt32(4, true), nG = dv.getInt32(8, true); let o = 12;
+      const NXY = new Float32Array(buf, o, 2 * nN); o += 8 * nN;
+      const EAB = new Int32Array(buf, o, 2 * nE); o += 8 * nE;
+      const EL = new Float32Array(buf, o, nE); o += 4 * nE;
+      const EF = new Uint8Array(buf, o, nE); o += nE; o += (4 - o % 4) % 4;
+      const EG = new Int32Array(buf, o, nE); o += 4 * nE;
+      const GP = new Float32Array(buf, o, 2 * nG);
+      const deg = new Int32Array(nN + 1);
+      for (let e = 0; e < nE; e++) { deg[EAB[2 * e] + 1]++; if (!(EF[e] & 1)) deg[EAB[2 * e + 1] + 1]++; }
+      for (let n = 0; n < nN; n++) deg[n + 1] += deg[n];
+      const AT = new Int32Array(deg[nN]), AE = new Int32Array(deg[nN]), fill = deg.slice(0, nN);   // AE: ребро * 2 + (1, если едем от b к a)
+      for (let e = 0; e < nE; e++) { const a = EAB[2 * e], b = EAB[2 * e + 1]; AT[fill[a]] = b; AE[fill[a]++] = e * 2; if (!(EF[e] & 1)) { AT[fill[b]] = a; AE[fill[b]++] = e * 2 + 1; } }
+      const GC = 800, grid = new Map();                          // сетка рёбер 100 × 100 м для поиска ближайшей дороги
+      for (let e = 0; e < nE; e++) { const P = chrPts(e, NXY, EAB, EG, GP, nE, nG); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < P.length; k += 2) { x0 = Math.min(x0, P[k]); x1 = Math.max(x1, P[k]); y0 = Math.min(y0, P[k + 1]); y1 = Math.max(y1, P[k + 1]); }
+        for (let i = Math.floor(x0 / GC); i <= Math.floor(x1 / GC); i++) for (let j = Math.floor(y0 / GC); j <= Math.floor(y1 / GC); j++) { const key = i * 65536 + j; let L = grid.get(key); if (!L) grid.set(key, L = []); L.push(e); } }
+      RGR = { nN, nE, nG, NXY, EAB, EL, EF, EG, GP, deg, AT, AE, GC, grid }; nav.t = 0;
+    }).catch(() => { chrBusy = false; });
+  }
+  function chrPts(e, NXY = RGR.NXY, EAB = RGR.EAB, EG = RGR.EG, GP = RGR.GP, nE = RGR.nE, nG = RGR.nG) {   // точки ребра от a к b
+    const a = EAB[2 * e], b = EAB[2 * e + 1], g0 = EG[e], g1 = e + 1 < nE ? EG[e + 1] : nG, P = [NXY[2 * a], NXY[2 * a + 1]];
+    for (let g = g0; g < g1; g++) P.push(GP[2 * g], GP[2 * g + 1]);
+    P.push(NXY[2 * b], NXY[2 * b + 1]); return P;
+  }
+  function chrNear(x, y, maxR = 4000) {                         // ближайшая точка на дороге: ребро, расстояние от его начала, точка
+    if (!RGR) return null; const { GC, grid } = RGR; let best = null, bd = Infinity;
+    for (let r = 0; r * GC <= maxR + GC; r++) {
+      const ci = Math.floor(x / GC), cj = Math.floor(y / GC);
+      for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r) continue;
+        const L = grid.get(i * 65536 + j); if (!L) continue;
+        for (const e of L) { const P = chrPts(e); let acc = 0;
+          for (let k = 0; k + 3 < P.length; k += 2) { const ax = P[k], ay = P[k + 1], dx = P[k + 2] - ax, dy = P[k + 3] - ay, L2 = dx * dx + dy * dy, sl = Math.sqrt(L2);
+            const f = L2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)) : 0, px = ax + dx * f, py = ay + dy * f, d = Math.hypot(x - px, y - py);
+            if (d < bd) { bd = d; best = { e, s: acc + sl * f, x: px, y: py, d, ux: sl ? dx / sl : 1, uy: sl ? dy / sl : 0 }; }
+            acc += sl; } }
+      }
+      if (best && bd < r * GC) break;
+    }
+    if (best) best.len = (() => { const P = chrPts(best.e); let L = 0; for (let k = 0; k + 3 < P.length; k += 2) L += Math.hypot(P[k + 2] - P[k], P[k + 3] - P[k + 1]); return L; })();
+    return best && bd <= maxR ? best : null;
+  }
+  function chrPart(e, s0, s1) {                                  // кусок ребра от s0 до s1 (s1 < s0 — в обратную сторону)
+    const P = chrPts(e), out = [], rev = s1 < s0, lo = Math.min(s0, s1), hi = Math.max(s0, s1); let acc = 0;
+    const at = (k, f) => [P[k] + (P[k + 2] - P[k]) * f, P[k + 1] + (P[k + 3] - P[k + 1]) * f];
+    for (let k = 0; k + 3 < P.length; k += 2) { const sl = Math.hypot(P[k + 2] - P[k], P[k + 3] - P[k + 1]); const a = acc, b = acc + sl; acc = b;
+      if (b < lo || a > hi || sl === 0) continue;
+      if (!out.length) out.push(at(k, Math.max(0, (lo - a) / sl)));
+      out.push(b <= hi ? [P[k + 2], P[k + 3]] : at(k, (hi - a) / sl)); if (b >= hi) break; }
+    return rev ? out.reverse() : out;
+  }
+  function chrRoute(sx, sy, hx, hy, D) {                        // путь от машины к точке D (ближайшей дороге к метке)
+    const S = chrNear(sx, sy, 2400); if (!S || !D) return null;
+    const { NXY, EAB, EF, EL, deg, AT, AE } = RGR, nN = RGR.nN, UT = 2400;    // разворот против хода машины — как лишние 300 м
+    const fw = S.ux * hx + S.uy * hy, dist = new Float64Array(nN).fill(Infinity), prev = new Int32Array(nN).fill(-1), done = new Uint8Array(nN);
+    const H = []; const push = (n, f) => { H.push([f, n]); let i = H.length - 1; while (i) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } };
+    const pop = () => { const t = H[0], l = H.pop(); if (H.length) { H[0] = l; let i = 0; for (;;) { const a = 2 * i + 1, b = a + 1; let m = i; if (a < H.length && H[a][0] < H[m][0]) m = a; if (b < H.length && H[b][0] < H[m][0]) m = b; if (m === i) break; [H[m], H[i]] = [H[i], H[m]]; i = m; } } return t; };
+    const hD = n => Math.hypot(NXY[2 * n] - D.x, NXY[2 * n + 1] - D.y);
+    const sa = EAB[2 * S.e], sb = EAB[2 * S.e + 1], one = EF[S.e] & 1;
+    const seed = (n, c) => { if (c < dist[n]) { dist[n] = c; prev[n] = -2; push(n, c + hD(n)); } };
+    seed(sb, S.len - S.s + (fw < -.3 ? UT : 0)); if (!one) seed(sa, S.s + (fw > .3 ? UT : 0));
+    let direct = null;                                               // метка на той же улице
+    if (S.e === D.e && ((D.s >= S.s && fw > -.3) || (D.s < S.s && !one && fw < .3))) direct = Math.abs(D.s - S.s);
+    const da = EAB[2 * D.e], db = EAB[2 * D.e + 1], dOne = EF[D.e] & 1;
+    let best = direct ?? Infinity, bestN = -1, bestFrom = 0, it = 0;
+    while (H.length && it++ < 400000) {
+      const [f, u] = pop(); if (done[u]) continue; done[u] = 1; if (f >= best) break;
+      if (u === da) { const c = dist[u] + D.s; if (c < best) { best = c; bestN = u; bestFrom = 0; } }
+      if (u === db && !dOne) { const c = dist[u] + (D.len - D.s); if (c < best) { best = c; bestN = u; bestFrom = 1; } }
+      for (let q = deg[u]; q < deg[u + 1]; q++) { const v = AT[q], c = dist[u] + EL[AE[q] >> 1]; if (c < dist[v]) { dist[v] = c; prev[v] = q; push(v, c + hD(v)); } }
+    }
+    if (best === Infinity) return null;
+    if (bestN < 0) return [[S.x, S.y], ...chrPart(S.e, S.s, D.s).slice(1)];
+    const steps = []; for (let n = bestN; prev[n] >= 0; ) { const q = prev[n]; steps.unshift(AE[q]); const e = AE[q] >> 1; n = (AE[q] & 1) ? EAB[2 * e + 1] : EAB[2 * e]; }
+    const first = steps.length ? ((steps[0] & 1) ? EAB[2 * (steps[0] >> 1) + 1] : EAB[2 * (steps[0] >> 1)]) : bestN;
+    const pts = [[S.x, S.y], ...chrPart(S.e, S.s, first === sb ? S.len : 0).slice(1)];
+    for (const st of steps) { const e = st >> 1, P = chrPart(e, 0, RGR.EL[e] + 1e6); if (st & 1) P.reverse(); pts.push(...P.slice(1)); }
+    pts.push(...chrPart(D.e, bestFrom ? D.len : 0, D.s).slice(1));
+    return pts.filter((p, i) => !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 2);
+  }
+  const chrNav = { dest: null, D: null, pts: null, i: 0, t: 0, off: 0 };
+  function chrUpdate(now) {
+    if (!dest) { chrNav.dest = null; chrNav.pts = null; return; }
+    chrLoad(); if (!RGR) { chrNav.pts = null; return; }
+    if (chrNav.dest !== dest) { chrNav.dest = dest; chrNav.D = chrNear(dest[0], dest[1], 4000); chrNav.pts = null; chrNav.t = 0; }
+    if (!chrNav.D) return;
+    const P = chrNav.pts;
+    if (P) {                                                         // где мы на линии: ищем ближайший отрезок чуть впереди
+      let bi = chrNav.i, bd = Infinity;
+      for (let k = Math.max(0, chrNav.i - 2); k < Math.min(P.length - 1, chrNav.i + 40); k++) { const [ax, ay] = P[k], dx = P[k + 1][0] - ax, dy = P[k + 1][1] - ay, L2 = dx * dx + dy * dy || 1, f = Math.max(0, Math.min(1, ((car.x - ax) * dx + (car.y - ay) * dy) / L2)), d = Math.hypot(car.x - ax - dx * f, car.y - ay - dy * f); if (d < bd) { bd = d; bi = k; } }
+      chrNav.i = bi; chrNav.off = bd > 260 ? chrNav.off || now : 0;    // съехал с маршрута дальше ~30 м
+      if (!(chrNav.off && now - chrNav.off > 900) || now - chrNav.t < 1500) return;
+    } else if (now - chrNav.t < 600) return;
+    const sp = Math.hypot(car.vx, car.vy), hx = sp > 20 ? car.vx / sp : Math.cos(car.angle), hy = sp > 20 ? car.vy / sp : Math.sin(car.angle);
+    chrNav.t = now; chrNav.pts = chrRoute(car.x, car.y, hx, hy, chrNav.D); chrNav.i = 0; chrNav.off = 0;
+  }
+  function chrRoutePts() {
+    const P = chrNav.pts; if (!dest) return [];
+    if (!P) return [[car.x, car.y], dest];
+    return [[car.x, car.y], ...P.slice(chrNav.i + 1), ...(Math.hypot(dest[0] - P[P.length - 1][0], dest[1] - P[P.length - 1][1]) > 2 ? [dest] : [])];
+  }
   const nav = { dest: null, pts: null, t: 0, start: null };
   function updateRoute(now) {
+    if (CHIW) { chrUpdate(now); return; }
     if (!dest) { nav.dest = null; nav.pts = null; return; }
     if (!inCity(dest[0], dest[1]) || !inCity(car.x, car.y)) { nav.pts = [dest]; nav.dest = dest; return; }   // за городом — прямая линия
     const sp = Math.hypot(car.vx, car.vy), hx = sp > 20 ? car.vx / sp : Math.cos(car.angle), hy = sp > 20 ? car.vy / sp : Math.sin(car.angle);
@@ -14824,6 +14932,7 @@ vec3 cwarp( vec3 p ) {
     nav.pts = fresh; nav.dest = dest;
   }
   function routePoints() {
+    if (CHIW) return chrRoutePts();
     if (!dest || !nav.pts) return [];
     const pts = [[car.x, car.y], ...nav.pts];
     return pts.filter((pt, i) => i === 0 || Math.hypot(pt[0] - pts[i - 1][0], pt[1] - pts[i - 1][1]) > 1);
@@ -15009,6 +15118,7 @@ vec3 cwarp( vec3 p ) {
   function toggleMap(force) {
     const was = mapOpen;
     mapOpen = force ?? !mapOpen;
+    if (mapOpen) chrLoad();                                    // граф улиц Чикаго для навигатора — заранее
     if (mapOpen && !was) { bmView.zoom = 1.2; centerOnMe(); if (typeof bmGoEl !== 'undefined') bmGoEl.style.display = 'none'; }            // открываем карту там, где ты
     bmEl.classList.toggle('on', mapOpen);
     held.clear(); touchHeld.clear(); refreshKeys();
@@ -15111,7 +15221,7 @@ vec3 cwarp( vec3 p ) {
     if (!bmPtr.size) bmc.classList.remove('drag');
     if (e.type === 'pointerup' && was === 1 && bmMoved < 8) {            // это было нажатие, а не перетаскивание — ставим метку
       const [wx, wy] = bmWorld(e.clientX, e.clientY);
-      dest = inCity(wx, wy) ? snapToRoad(wx, wy) : [Math.max(GX0 + 60, Math.min(GX1 - 60, wx)), Math.max(GY0 + 60, Math.min(GY1 - 60, wy))];   // за городом — прямо в точку
+      dest = CHIW ? (() => { const n = chrNear(wx, wy, 4000); return n ? [n.x, n.y] : [wx, wy]; })() : inCity(wx, wy) ? snapToRoad(wx, wy) : [Math.max(GX0 + 60, Math.min(GX1 - 60, wx)), Math.max(GY0 + 60, Math.min(GY1 - 60, wy))];   // за городом — прямо в точку
       showMsg(t('destSet'), 2200);
       bmGoEl.style.display = ''; bmGoEl.textContent = t('mapGo');   // карта остаётся открытой: можно сразу поехать туда
     }
@@ -21030,7 +21140,7 @@ vec3 cwarp( vec3 p ) {
       const far = Math.min(60000, (IS_TOUCH ? 22000 : 34000) + Math.max(0, car.z || 0) * 10), mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6);
       scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, Math.max(0, dt * 1.5)); scene.fog.far = Math.max(1500, scene.fog.far || far); scene.fog.near = scene.fog.far * (.06 - .05 * Math.max(WEATHER.k, mist * .9));
       const cf = scene.fog.far + 3000; if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
-      netUpdate(dt, t); drawMinimap(t); if (mapOpen) drawBigMap(t);
+      netUpdate(dt, t); updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
       if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
       updateVisuals(dt, t); updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock();
     } else {
