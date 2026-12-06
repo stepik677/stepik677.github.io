@@ -1222,7 +1222,7 @@
   const CU = 8;                                                // единиц игры в метре
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
   const CWX = CHW ? CHW.nx * CTS : 0, CWY = CHW ? CHW.ny * CTS : 0;   // размер всего мира Чикаго
-  const CHLMH = [[41.897172, -87.624446]];   // точки, где вместо коробки из OSM стоит своя модель (Водонапорная башня)
+  const CHLMH = [[41.897172, -87.624446, 0], [41.888205, -87.628474, 24], [41.887956, -87.629138, 24]];   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
   const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU, (CHW.lat0 - lat) * CHW.ky * CU];   // широта/долгота → x, y игры
   const CHT = new Map();                                       // загруженные тайлы: ключ j * nx + i
   const chwKind = (i, j) => (i < 0 || j < 0 || i >= CHW.nx || j >= CHW.ny) ? 0 : +CHW.k[j * CHW.nx + i];   // 0 — за городом, 1 — есть данные, 2 — озеро
@@ -1361,7 +1361,7 @@
       for (let k = 0; k < n; k++) { const x = P[k * 2] = p[k * 2] + ox, y = P[k * 2 + 1] = p[k * 2 + 1] + oy; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       const o = { t: 'p', P, x0, y0, x1, y1, top: b.h, bot: b.mh, H: b.h };
       b.o = o; put(o, x0, y0, x1, y1);
-      for (const [la, lo] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }   // здание OSM на месте своей модели не рисуем
+      for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if ((hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) || (r && Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && x1 - x0 < 2 * r * CU)) b.lmh = 1; }   // здание OSM на месте своей модели не рисуем
     }
     for (const pl of CHW.power || []) {                        // опоры ЛЭП — препятствия
       const p = pl[1];
@@ -19799,6 +19799,29 @@ vec3 cwarp( vec3 p ) {
         put(G, new THREE.CylinderGeometry(M_(2.6), M_(3.4), M_(5), 8), lime, 0, 36.5, 0); put(G, new THREE.SphereGeometry(M_(2.7), 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), cop, 0, 39, 0);
         put(G, new THREE.ConeGeometry(M_(.9), M_(6), 8), cop, 0, 44.5, 0); put(G, new THREE.CylinderGeometry(M_(.06), M_(.06), M_(2.5), 4), win, 0, 48.6, 0);
         CHLM.push({ t: 'c', x: G.position.x, y: G.position.z, r: M_(11), top: M_(48), bot: 0 });
+      }
+      {   // Marina City (1964): две башни-«початка» 179 м — внизу 19 этажей открытого спирального паркинга с машинами по краю, выше 40 этажей с полукруглыми балконами-«лепестками»
+        const conc = ST('#eeebe4', { roughness: .85, emissive: '#5f5c55' }), dark = ST('#1d1f22', { roughness: 1 });
+        const wc = document.createElement('canvas'); wc.width = 256; wc.height = 32; const wg = wc.getContext('2d'), ec = document.createElement('canvas'); ec.width = 256; ec.height = 32; const eg = ec.getContext('2d');
+        wg.fillStyle = '#3e4a55'; wg.fillRect(0, 0, 256, 32); eg.fillStyle = '#000'; eg.fillRect(0, 0, 256, 32);
+        for (let x = 0; x < 256; x += 16) { wg.fillStyle = '#c9c6be'; wg.fillRect(x, 0, 3, 32); wg.fillStyle = '#6d7f8e'; wg.fillRect(x + 4, 4, 11, 12); if (Math.random() < .45) { eg.fillStyle = Math.random() < .5 ? '#ffd9a0' : '#ffeccc'; eg.fillRect(x + 3, 2, 13, 28); } }
+        const wt = new THREE.CanvasTexture(wc), et = new THREE.CanvasTexture(ec); for (const t of [wt, et]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 40); } wt.colorSpace = et.colorSpace = THREE.SRGBColorSpace;
+        const glass = new THREE.MeshStandardMaterial({ map: wt, roughness: .35, metalness: .2, emissive: '#ffffff', emissiveMap: et, emissiveIntensity: 0 }); glass.userData.glow = .9; nightFacades.push(glass);
+        const ps = new THREE.Shape(); for (let k = 0; k <= 192; k++) { const a = k / 192 * Math.PI * 2, r = M_(15.6 + 4.2 * Math.sqrt(Math.abs(Math.sin(8 * a)))); k ? ps.lineTo(Math.cos(a) * r, Math.sin(a) * r) : ps.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+        const petal = new THREE.ExtrudeGeometry(ps, { depth: M_(.35), bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2), slab = new THREE.CylinderGeometry(M_(16.5), M_(16.5), M_(.4), 32), col = new THREE.CylinderGeometry(M_(.35), M_(.35), M_(2.9), 6), carG = new THREE.BoxGeometry(M_(1.8), M_(1.4), M_(4.2));
+        const CC = ['#c8ccd0', '#2b2f36', '#8a1c1c', '#f1f1ee', '#1f3b6b', '#5c6066'], mx = (x, y, z, ry = 0) => new THREE.Matrix4().makeRotationY(ry).setPosition(M_(x), M_(y), M_(z));
+        for (const [la, lo] of [[41.888205, -87.628474], [41.887956, -87.629138]]) {
+          const G = at(la, lo, 0), C = [], S = [], K = CC.map(() => []);
+          for (let f = 0; f < 19; f++) { const y = f * 2.9; S.push([slab, mx(0, y + 2.9, 0)]); for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; C.push([col, mx(Math.cos(a) * 16, y + 1.45, Math.sin(a) * 16)]); }
+            for (let k = 0; k < 30; k++) if (Math.random() < .72) { const a = (k + .5) / 30 * Math.PI * 2; K[(Math.random() * CC.length) | 0].push([carG, mx(Math.cos(a) * 14, y + .7 + (f ? .2 : 0), Math.sin(a) * 14, -a)]); } }
+          for (let f = 0; f < 40; f++) S.push([petal, mx(0, 55.5 + f * 2.8, 0)]);
+          S.push([new THREE.CylinderGeometry(M_(17), M_(17), M_(1.2), 48), mx(0, 168, 0)], [new THREE.CylinderGeometry(M_(5.2), M_(5.2), M_(11), 24), mx(0, 173.5, 0)], [new THREE.CylinderGeometry(M_(5.6), M_(5.6), M_(.6), 24), mx(0, 179.2, 0)]);
+          const add = (list, m) => { const o = new THREE.Mesh(mergeGeos(list), m); o.castShadow = o.receiveShadow = true; G.add(o); };
+          add(S.concat(C), conc); add([[new THREE.CylinderGeometry(M_(10.5), M_(10.5), M_(55), 32), mx(0, 27.5, 0)]], dark);
+          add([[new THREE.CylinderGeometry(M_(13.6), M_(13.6), M_(112), 48, 1, true), mx(0, 111.5, 0)]], glass);
+          K.forEach((l, i) => l.length && add(l, ST(CC[i], { roughness: .4, metalness: .3 })));
+          CHLM.push({ t: 'c', x: G.position.x, y: G.position.z, r: M_(19), top: M_(180), bot: 0 });
+        }
       }
       {   // павильон Прицкера (Гери): изогнутые ленты нержавейки над сценой до 37 м и решётка из стальных труб над Большой лужайкой
         const steel = ST('#e2e6e9', { metalness: .25, roughness: .3, emissive: '#2a2e33' }), G = at(41.88345, -87.62189, 0);
