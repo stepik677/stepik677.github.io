@@ -1311,6 +1311,21 @@
           d -= L;
         }
       });
+      D.L.forEach((l, li) => {                                   // уличные фонари у бордюра, через ~36 м, попеременно с двух сторон (по правилу)
+        if (!(l.k === 7 || l.k === 5 || l.k === 4 || l.k === 3) || (l.fl & 3)) return;
+        const off = l.w / 2 + .5 * CU, step = (l.k === 7 ? 38 : 32) * CU; let d = rnd() * step, sd = rnd() < .5 ? 1 : -1;
+        for (let k = 0; k + 3 < l.p.length; k += 2) {
+          const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue;
+          const ux = (bx - ax) / L, uy = (by - ay) / L;
+          for (; d < L; d += step) {
+            if (l.k !== 7) sd = -sd;
+            const x = ax + ux * d - uy * sd * off, y = ay + uy * d + ux * sd * off;
+            if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, 1.5 * CU) || inBld(x, y)) continue;
+            D.P.push({ k: 3, s: 0, x, y, st: 1, a: Math.atan2(-ux * sd, uy * sd) });
+          }
+          d -= L;
+        }
+      });
       T.pk = [];                                                 // машины, припаркованные у тротуара (места — по правилу, не по данным)
       D.L.forEach((l, li) => {
         if (!(l.k === 7 || l.k === 5) || (l.fl & 3) || l.w < 7 * CU) return;
@@ -17972,7 +17987,7 @@ vec3 cwarp( vec3 p ) {
       if (kind === 'store') storeFacade(g, ge, S);
       const bays = 4, fl = kind === 'store' ? 0 : 4, bw = S / bays, fh = S / 4;
       for (let f = 0; f < fl; f++) for (let b = 0; b < bays; b++) {
-        const x = b * bw, y = f * fh, lit = Math.random() < .38;
+        const x = b * bw, y = f * fh, lit = Math.random() < (kind === 'res' ? .3 : .2);
         let wx, wy, ww, wh;
         if (kind === 'tower') { wx = x + 3; wy = y + fh * .14; ww = bw - 6; wh = fh * .74; const gr = g.createLinearGradient(x, y, x + bw, y + fh); gr.addColorStop(0, '#9fb3c6'); gr.addColorStop(.5, '#7f95aa'); gr.addColorStop(1, '#8ea3b8'); g.fillStyle = gr; g.fillRect(x, y + fh * .1, bw, fh * .8); g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(x, y + fh * .1, bw * .4, fh * .8); g.fillStyle = '#dfe3e6'; g.fillRect(x, y, 3, fh); g.fillStyle = '#c9ced3'; g.fillRect(x, y, bw, fh * .1); }
         else if (kind === 'office') { wx = x + bw * .2; wy = y + fh * .2; ww = bw * .6; wh = fh * .58; g.fillStyle = '#d9d4ca'; g.fillRect(wx - 2, wy + wh, ww + 4, 4); g.fillStyle = '#4a5662'; g.fillRect(wx, wy, ww, wh); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(wx, wy, ww * .35, wh); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(wx + ww / 2 - 1, wy, 2, wh); }
@@ -17982,7 +17997,7 @@ vec3 cwarp( vec3 p ) {
       }
       const mk = cv => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t; };
       const gl = kind === 'tower', m = new THREE.MeshStandardMaterial({ map: mk(c), vertexColors: true, roughness: gl ? .2 : kind === 'store' ? .5 : .85, metalness: gl ? .35 : 0, envMap: gl ? scene.userData.env : null, envMapIntensity: .9, emissive: '#ffffff', emissiveMap: mk(e), emissiveIntensity: 0 });
-      m.userData.glow = gl ? 1.1 : kind === 'store' ? 1.3 : .9; nightFacades.push(m); return m;
+      m.userData.glow = gl ? .85 : kind === 'store' ? 1.3 : kind === 'office' ? .8 : .9; nightFacades.push(m); return m;
     }
     function storeFacade(g, ge, S) {                           // первый этаж: витрины, вывески, маркизы (два магазина на повтор)
       const AW = ['#a3312b', '#2d5d3b', '#24456e', '#7a5a2a', '#383838', '#8a2c55'], r = Math.random;
@@ -18092,7 +18107,13 @@ vec3 cwarp( vec3 p ) {
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m;
       // деревья, фонари, светофоры — инстансами
-      const trees = D.P.filter(q => q.k === 1), poles = D.P.filter(q => q.k === 3 || q.k === 4);
+      const trees = D.P.filter(q => q.k === 1), poles = D.P.filter(q => q.k === 4), lamps = D.P.filter(q => q.k === 3);
+      if (lamps.length) {   // фонари: столб с выносом и светильником; ночью — светлое пятно на асфальте
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), ims = [LAMP.pole, LAMP.head, LAMP.pool].map(([g, m]) => new THREE.InstancedMesh(g, m, lamps.length));
+        lamps.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, -(t.a ?? (t.x * 3 + t.y) % 6.28)), one); for (const im of ims) im.setMatrixAt(k, m4); });
+        ims[0].castShadow = true;
+        for (const im of ims) { im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); }
+      }
       if (trees.length) {
         const tr = new THREE.InstancedMesh(TREE.trunk, TREE.trunkM, trees.length), cr = new THREE.InstancedMesh(TREE.crown, TREE.crownM, trees.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
         trees.forEach((t, k) => { const r = .8 + ((t.x * 13 + t.y * 7) % 10) / 20; sc.set(r, r, r); m4.compose(ps.set(t.x, 0, t.y), q, sc); tr.setMatrixAt(k, m4); m4.compose(ps.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, t.x % 6), sc.set(r, r * (.9 + (t.y % 3) / 10), r)); cr.setMatrixAt(k, m4); q.identity(); cr.setColorAt(k, col.set(TREE.cols[Math.floor(Math.abs(t.x * 3 + t.y)) % TREE.cols.length])); });
@@ -18147,7 +18168,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < n; k++) { const b = k * 4; m4.compose(v.set(T.pk[b], 0, T.pk[b + 1]), q.setFromAxisAngle(Y_AX, -T.pk[b + 2]), one); im.setMatrixAt(k, m4); im.setColorAt(k, PARK.cols[T.pk[b + 3]]); }
       im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.pm = im;
     }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && m.geometry !== TREE.trunk && m.geometry !== TREE.crown && m.geometry !== TREE.pole && m.geometry !== PARK.g && !Object.values(FONT).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && m.geometry !== TREE.trunk && m.geometry !== TREE.crown && m.geometry !== TREE.pole && m.geometry !== PARK.g && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry)) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
     function unload(T, keepData) {
       if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
@@ -18400,6 +18421,17 @@ vec3 cwarp( vec3 p ) {
       }
     }
     lmTicks.push(trainTick); window.__chwTrains = TRAINS;
+    const LAMP = (() => {
+      const pole = new THREE.CylinderGeometry(.9, 1.3, 62, 6).translate(0, 31, 0), arm = new THREE.BoxGeometry(22, 1.2, 1.2).translate(11, 61, 0);
+      const pg = mergeGeos([[pole, new THREE.Matrix4()], [arm, new THREE.Matrix4()]]);
+      const head = new THREE.BoxGeometry(9, 2.2, 4.6).translate(21, 60, 0);
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,214,150,1)'); gr.addColorStop(.5, 'rgba(255,190,110,.45)'); gr.addColorStop(1, 'rgba(255,170,90,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      const pm = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -6 });
+      const hm = new THREE.MeshStandardMaterial({ color: '#d8d2c0', emissive: '#ffcf8a', emissiveIntensity: 0, roughness: .5 }); hm.userData.glow = 3; nightFacades.push(hm);
+      lmTicks.push(() => { pm.opacity = NIGHT.k * .6; });
+      return { pole: [pg, TREE.poleM], head: [head, hm], pool: [new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2).translate(21, 1.2, 0), pm] };
+    })();
     const FONT = {   // мелкие фонтаны из OSM: чаша, вода, струя
       basin: new THREE.CylinderGeometry(M_(2.8), M_(3), M_(.7), 20).translate(0, M_(.35), 0),
       water: new THREE.CircleGeometry(M_(2.5), 20).rotateX(-Math.PI / 2).translate(0, M_(.62), 0),
