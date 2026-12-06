@@ -19128,7 +19128,18 @@ vec3 cwarp( vec3 p ) {
         const H = Math.max(18 * CU, b.h), ring = (s0, z) => { const r = []; for (let k = 0; k < n; k++) r.push(cx + (p[k * 2] - cx) * s0, z, cy + (p[k * 2 + 1] - cy) * s0); return r; };
         const band = (A, B, c) => { for (let k = 0; k < n; k++) { const k2 = (k + 1) % n, a = k * 3, b2 = k2 * 3; pos.push(A[a], A[a + 1], A[a + 2], A[b2], A[b2 + 1], A[b2 + 2], B[b2], B[b2 + 1], B[b2 + 2], A[a], A[a + 1], A[a + 2], B[b2], B[b2 + 1], B[b2 + 2], B[a], B[a + 1], B[a + 2]); for (let q = 0; q < 6; q++) col.push(c[0], c[1], c[2]); } };
         const wc = [b.c[0] / 255, b.c[1] / 255, b.c[2] / 255], NT = 12;
-        band(ring(1, 0), ring(1, H), wc.map(v => v * .85)); band(ring(1, H), ring(.96, H), [.62, .62, .6]);
+        band(ring(1, H), ring(.96, H), [.62, .62, .6]);
+        {   // наружная стена — фасадом: внизу арки входов, выше — проёмы галерей между опорами (текстура повторяется пролётами по 8 м); на кромке — мачты прожекторов
+          const fp = [], fu = [], O0 = ring(1, 0), O1 = ring(1, H); let acc = 0;
+          for (let k = 0; k < n; k++) { const k2 = (k + 1) % n, a = k * 3, b2 = k2 * 3, L = Math.hypot(O0[b2] - O0[a], O0[b2 + 2] - O0[a + 2]), u0 = acc / (8 * CU), u1 = (acc + L) / (8 * CU); acc += L;
+            fp.push(O0[a], 0, O0[a + 2], O0[b2], 0, O0[b2 + 2], O1[b2], H, O1[b2 + 2], O0[a], 0, O0[a + 2], O1[b2], H, O1[b2 + 2], O1[a], H, O1[a + 2]); fu.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1); }
+          const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(fu, 2)); fg.computeVertexNormals();
+          const fm = new THREE.Mesh(fg, bowlFacade(wc, H / CU)); fm.position.set(T.i * CTS, 0, T.j * CTS); fm.castShadow = fm.receiveShadow = true; scene.add(fm); (T.tm ||= []).push(fm);
+          const lp = []; for (let q = 0; q < 6; q++) { const k = Math.floor(q * n / 6), x = O1[k * 3], z = O1[k * 3 + 2], dx = cx - x, dz = cy - z, d = Math.hypot(dx, dz) || 1;
+            lp.push([new THREE.CylinderGeometry(M_ST(.35), M_ST(.45), M_ST(16), 8), new THREE.Matrix4().makeTranslation(x, H + M_ST(8), z)]);
+            lp.push([new THREE.BoxGeometry(M_ST(7), M_ST(4), M_ST(.6)).rotateY(-Math.atan2(dz, dx) + Math.PI / 2).rotateX(0), new THREE.Matrix4().makeTranslation(x + dx / d * M_ST(.6), H + M_ST(17), z + dz / d * M_ST(.6))]); }
+          const lm = new THREE.Mesh(mergeGeos(lp), STADL); lm.position.set(T.i * CTS, 0, T.j * CTS); lm.castShadow = true; scene.add(lm); (T.tm ||= []).push(lm);
+        }
         for (let t = 0; t < NT; t++) {                         // ряды кресел: чередуем цвета, каждый 4-й — проход
           const s0 = .96 - t * .3 / NT, s1 = .96 - (t + 1) * .3 / NT, z0 = H * (1 - t / NT) * .92, z1 = H * (1 - (t + 1) / NT) * .92 + 2 * CU * (t + 1 === NT ? 1 : 0);
           band(ring(s0, z0), ring(s1, z1), t % 4 === 3 ? [.55, .55, .53] : t & 1 ? [.12, .26, .5] : [.15, .3, .58]);
@@ -19276,6 +19287,19 @@ vec3 cwarp( vec3 p ) {
       inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
     }
     const BOWLM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide });
+    const M_ST = m => m * CU;
+    const STADL = new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: .5, metalness: .3, emissive: '#fff6dc', emissiveIntensity: 0 }); STADL.userData.glow = .9; nightFacades.push(STADL);   // мачты прожекторов: ночью светятся
+    const BOWLF = new Map();
+    function bowlFacade(wc, Hm) {                              // фасад стадиона: цвет стены из OSM, пролёт 8 м — опора, арка входа внизу, тёмные проёмы галерей выше
+      const key = wc.map(v => Math.round(v * 8)).join() + ':' + Math.round(Hm / 4); if (BOWLF.has(key)) return BOWLF.get(key);
+      const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'), rgb = (f, a = 1) => `rgba(${wc.map(v => Math.round(Math.min(255, v * 255 * f))).join()},${a})`;
+      g.fillStyle = rgb(.9); g.fillRect(0, 0, 64, 256); const px = 256 / Hm;                     // px на метр по высоте
+      g.fillStyle = 'rgba(20,24,28,.85)'; const ah = Math.min(5, Hm * .3) * px; g.beginPath(); g.moveTo(14, 256); g.lineTo(14, 256 - ah * .7); g.arc(32, 256 - ah * .7, 18, Math.PI, 0); g.lineTo(50, 256); g.fill();
+      for (let y = 256 - ah - 2.2 * px; y > 4.5 * px; y -= 4.2 * px) { g.fillStyle = 'rgba(30,34,40,.8)'; g.fillRect(8, y - 2.6 * px, 48, 2.6 * px); g.fillStyle = rgb(.7); g.fillRect(8, y, 48, .35 * px); }
+      g.fillStyle = rgb(.75); g.fillRect(0, 0, 7, 256); g.fillRect(57, 0, 7, 256); g.fillStyle = rgb(1.08); g.fillRect(0, 0, 64, 1.2 * px);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
+      const m = new THREE.MeshStandardMaterial({ map: t, roughness: .85, side: THREE.DoubleSide }); BOWLF.set(key, m); return m;
+    }
     const STF = (() => {                                        // уличные мелочи: павильон остановки, гидрант, урна
       const M = v => v * CU, B = (w, h, d, x, y, z) => [new THREE.BoxGeometry(M(w), M(h), M(d)), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
       const C = (r0, r1, h, x, y, z, n = 10) => [new THREE.CylinderGeometry(M(r0), M(r1), M(h), n), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))];
