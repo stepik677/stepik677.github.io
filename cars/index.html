@@ -1222,7 +1222,7 @@
   const CU = 8;                                                // единиц игры в метре
   const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
   const CWX = CHW ? CHW.nx * CTS : 0, CWY = CHW ? CHW.ny * CTS : 0;   // размер всего мира Чикаго
-  const CHLMH = [[41.897172, -87.624446, 0], [41.888205, -87.628474, 24], [41.887956, -87.629138, 24]];   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
+  const CHLMH = [[41.897172, -87.624446, 0], [41.888205, -87.628474, 24], [41.887956, -87.629138, 24], [41.878885, -87.635876, 4], [41.878881, -87.636198, 4], [41.898818, -87.623287, 4], [41.898821, -87.622911, 4]];   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
   const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU, (CHW.lat0 - lat) * CHW.ky * CU];   // широта/долгота → x, y игры
   const CHT = new Map();                                       // загруженные тайлы: ключ j * nx + i
   const chwKind = (i, j) => (i < 0 || j < 0 || i >= CHW.nx || j >= CHW.ny) ? 0 : +CHW.k[j * CHW.nx + i];   // 0 — за городом, 1 — есть данные, 2 — озеро
@@ -1361,7 +1361,7 @@
       for (let k = 0; k < n; k++) { const x = P[k * 2] = p[k * 2] + ox, y = P[k * 2 + 1] = p[k * 2 + 1] + oy; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       const o = { t: 'p', P, x0, y0, x1, y1, top: b.h, bot: b.mh, H: b.h };
       b.o = o; put(o, x0, y0, x1, y1);
-      for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if ((hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) || (r && Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && x1 - x0 < 2 * r * CU)) b.lmh = 1; }   // здание OSM на месте своей модели не рисуем
+      for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (r ? Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && x1 - x0 < 2 * r * CU : hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }   // здание OSM на месте своей модели не рисуем
     }
     for (const pl of CHW.power || []) {                        // опоры ЛЭП — препятствия
       const p = pl[1];
@@ -19821,6 +19821,15 @@ vec3 cwarp( vec3 p ) {
           add([[new THREE.CylinderGeometry(M_(13.6), M_(13.6), M_(112), 48, 1, true), mx(0, 111.5, 0)]], glass);
           K.forEach((l, i) => l.length && add(l, ST(CC[i], { roughness: .4, metalness: .3 })));
           CHLM.push({ t: 'c', x: G.position.x, y: G.position.z, r: M_(19), top: M_(180), bot: 0 });
+        }
+      }
+      {   // антенны Willis Tower (белые, до 527 м) и John Hancock Center (чёрные, до 457 м): мачты на крыше вместо «башен с окнами»; ночью горят красные огни
+        const red = ST('#ff2a1a', { emissive: '#ff2a1a', emissiveIntensity: 0 }); red.userData.glow = 3; nightFacades.push(red);
+        for (const [la, lo, h0, h1, c, r0] of [[41.878885, -87.635876, 442, 527, '#eef0f1', 2.2], [41.878881, -87.636198, 442, 527, '#eef0f1', 2.2], [41.898818, -87.623287, 344, 457, '#1f2124', 1.6], [41.898821, -87.622911, 344, 449, '#1f2124', 1.6]]) {
+          const G = at(la, lo, 0), m = ST(c, { roughness: .5, metalness: .4 }), H = h1 - h0;
+          put(G, new THREE.CylinderGeometry(M_(r0 * .35), M_(r0), M_(H), 8), m, 0, h0 + H / 2, 0);
+          for (let k = 1; k < 6; k++) { const y = h0 + H * k / 6, rr = r0 * (1 - .65 * k / 6); put(G, new THREE.CylinderGeometry(M_(rr * 1.7), M_(rr * 1.7), M_(.8), 8), m, 0, y, 0); }   // площадки
+          put(G, new THREE.SphereGeometry(M_(.9), 8, 6), red, 0, h1 + .5, 0); put(G, new THREE.SphereGeometry(M_(.7), 8, 6), red, 0, h0 + H * .5 + 1, 0);
         }
       }
       {   // павильон Прицкера (Гери): изогнутые ленты нержавейки над сценой до 37 м и решётка из стальных труб над Большой лужайкой
