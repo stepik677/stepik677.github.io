@@ -19037,33 +19037,46 @@ vec3 cwarp( vec3 p ) {
         for (let k = 0; k < n; k++) { const j = k * 5; m4.compose(v.set(T.jb[j], 0, T.jb[j + 1]), q.setFromAxisAngle(Y_AX, -Math.atan2(T.jb[j + 3], T.jb[j + 2])), sc.set(T.jb[j + 4] + 1.5, 1, 1)); im.setMatrixAt(k, m4); }
         im.castShadow = true; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im);
       }
-      if (T.ex && T.ex.length) {                              // мелочи из OSM
-        const X = STF.ex, sc = new THREE.Vector3(), by = k => T.ex.filter(t => t.k === k);
-        const instX = (list, geo, mat, fn, shadow = 1) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
-          list.forEach((t, k) => { const [sx, sy, sz, y] = fn ? fn(t) : [1, 1, 1, t.roof || 0]; m4.compose(v.set(t.x, y, t.y), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(sx, sy, sz)); im.setMatrixAt(k, m4); });
-          im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); };
-        const fl = by(1); instX(fl, X.flagPole, STF.mStopB); instX(fl, X.flag, X.mFlag, null, 0);
-        const bb = by(2); instX(bb, X.bbFrame, STF.mStopB); X.ads.forEach((m, i) => instX(bb.filter((t, j) => j % X.ads.length === i), X.bbFace, m, null, 0));
-        instX(by(3), X.mailbox, X.mMail); const dv = by(4); instX(dv, X.dock, X.mDock); instX(dv, X.bikes, X.mBike);
-        instX(by(5), X.bench, X.mBench); const xc = by(6); instX(xc, X.xPost, X.mXP); instX(xc, X.xBoards, X.mXB);
-        instX(by(20), X.tank, X.mTank, t => [t.r, t.h, t.r, 0]); instX(by(22), X.chim, X.mChim, t => [t.r, t.h, t.r, 0]);
-        const wt = by(21); instX(wt.filter(t => !t.roof), X.wTower, X.mWT); instX(wt.filter(t => t.roof), X.roofTank, X.mRT);
-      }
-      if (T.fen && T.fen.length) {                            // заборы (сетка-рабица / доски / прутья), стены, живые изгороди — одной сеткой на материал
-        const G = {}, F = T.fen, g = n => G[n] ||= { pos: [], nor: [], uv: [] };
-        const quad = (o, ax, ay, bx, by, z0, z1, nx, ny, u0, u1, v0 = 0, v1 = 1) => { o.pos.push(ax, z0, ay, bx, z0, by, bx, z1, by, ax, z0, ay, bx, z1, by, ax, z1, ay);
-          for (let e = 0; e < 6; e++) o.nor.push(nx, 0, ny); o.uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1); };
-        const box = (o, ax, ay, bx, by, th, h) => { const L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy * th / 2, ny = ux * th / 2, U = L / (2 * CU);
-          quad(o, ax + nx, ay + ny, bx + nx, by + ny, 0, h, -uy, ux, 0, U); quad(o, bx - nx, by - ny, ax - nx, ay - ny, 0, h, uy, -ux, 0, U);
-          o.pos.push(ax + nx, h, ay + ny, bx - nx, h, by - ny, ax - nx, h, ay - ny, ax + nx, h, ay + ny, bx + nx, h, by + ny, bx - nx, h, by - ny); for (let e = 0; e < 6; e++) o.nor.push(0, 1, 0); o.uv.push(0, 0, 0, .2, U, .2, 0, 0, U, .2, U, 0); };
-        for (let k = 0; k < F.length; k += 7) {
-          const ax = F[k], ay = F[k + 1], bx = F[k + 2], by = F[k + 3], kind = F[k + 4], m = F[k + 5], h = F[k + 6], L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, U = L / (2.4 * CU);
-          if (kind === 2) box(g(m === 4 ? 'conc' : 'wall'), ax, ay, bx, by, .3 * CU, h);
-          else if (kind === 3) box(g('hedge'), ax, ay, bx, by, 1 * CU, h);
-          else { const n = m === 2 ? 'wood' : m === 3 ? 'bars' : 'chain'; quad(g(n), ax, ay, bx, by, 0, h, -uy, ux, 0, U); box(g('post'), ax - ux * .05 * CU, ay - uy * .05 * CU, ax + ux * .05 * CU, ay + uy * .05 * CU, .1 * CU, h + .1 * CU); }
+      if ((T.ex && T.ex.length) || (T.fen && T.fen.length)) {   // мелочи и заборы из OSM: одноцветное — одной сеткой с цветами вершин, текстурное — по сетке на текстуру
+        const X = STF.ex, FM = STF.fenM, B = n => ({ pos: [], nor: [], uv: [], col: [] }), VC = B(), TX = { ad: B(), flag: B(), chain: B(), bars: B(), wood: B() };
+        const nm3 = new THREE.Matrix3(), nv = new THREE.Vector3(), sc = new THREE.Vector3(), CC = {}, col = h => CC[h] ||= new THREE.Color(h);
+        const add = (dst, geo, M4, c, uvf) => { const g = STF.ni(geo), P = g.attributes.position.array, N = g.attributes.normal.array, U = g.attributes.uv && g.attributes.uv.array; nm3.getNormalMatrix(M4);
+          for (let i = 0; i < P.length / 3; i++) { v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).applyMatrix4(M4); dst.pos.push(v.x, v.y, v.z); nv.set(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]).applyMatrix3(nm3).normalize(); dst.nor.push(nv.x, nv.y, nv.z);
+            if (c) dst.col.push(c.r, c.g, c.b); if (uvf) uvf(dst, U[i * 2], U[i * 2 + 1]); } };
+        const mat = (t, y, sx = 1, sy = 1, sz = 1) => m4.compose(v.set(t.x, y, t.y), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(sx, sy, sz));
+        const uv1 = (d, u, w) => d.uv.push(u, w);
+        let adI = 0;
+        for (const t of T.ex || []) {
+          const y = t.roof || 0;
+          switch (t.k) {
+            case 1: add(VC, X.flagPole, mat(t, y), col('#8d9196')); add(TX.flag, X.flag, mat(t, y), null, uv1); break;
+            case 2: { add(VC, X.bbFrame, mat(t, y), col('#8d9196')); const i = adI++ % X.nAd; add(TX.ad, X.bbFace, mat(t, y), null, (d, u, w) => d.uv.push(u, 1 - (i + 1) / X.nAd + w / X.nAd)); break; }
+            case 3: add(VC, X.mailbox, mat(t, 0), col('#1d4f9e')); break;
+            case 4: add(VC, X.dock, mat(t, 0), col('#4c5560')); add(VC, X.bikes, mat(t, 0), col('#41b6e6')); break;
+            case 5: add(VC, X.bench, mat(t, 0), col('#4f5d43')); break;
+            case 6: add(VC, X.xPost, mat(t, 0), col('#9ea3a7')); add(VC, X.xBoards, mat(t, 0), col('#f2f2ee')); break;
+            case 20: add(VC, X.tank, mat(t, 0, t.r, t.h, t.r), col('#dcdcd6')); break;
+            case 22: add(VC, X.chim, mat(t, 0, t.r, t.h, t.r), col('#8a4f3d')); break;
+            case 21: if (t.roof) add(VC, X.roofTank, mat(t, t.roof), col('#7b5b3e')); else add(VC, X.wTower, mat(t, 0), col('#c9ccc8')); break;
+          }
         }
-        for (const n in G) { const o = G[n], geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(o.nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
-          const me = new THREE.Mesh(geo, STF.fenM[n]); me.castShadow = n !== 'chain'; me.receiveShadow = true; me.userData.ownGeo = 1; me.position.set(T.i * CTS, 0, T.j * CTS); scene.add(me); T.fm.push(me); }
+        const quad = (o, c, ax, ay, bx, by, z0, z1, nx, ny, u0, u1) => { o.pos.push(ax, z0, ay, bx, z0, by, bx, z1, by, ax, z0, ay, bx, z1, by, ax, z1, ay);
+          for (let e = 0; e < 6; e++) { o.nor.push(nx, 0, ny); if (c) o.col.push(c.r, c.g, c.b); } if (!c) o.uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1); };
+        const box = (c, ax, ay, bx, by, th, h) => { const L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy * th / 2, ny = ux * th / 2;
+          quad(VC, c, ax + nx, ay + ny, bx + nx, by + ny, 0, h, -uy, ux); quad(VC, c, bx - nx, by - ny, ax - nx, ay - ny, 0, h, uy, -ux);
+          quad(VC, c, ax - nx, ay - ny, ax + nx, ay + ny, 0, h, -ux, -uy); quad(VC, c, bx + nx, by + ny, bx - nx, by - ny, 0, h, ux, uy);
+          VC.pos.push(ax + nx, h, ay + ny, bx - nx, h, by - ny, ax - nx, h, ay - ny, ax + nx, h, ay + ny, bx + nx, h, by + ny, bx - nx, h, by - ny); for (let e = 0; e < 6; e++) { VC.nor.push(0, 1, 0); VC.col.push(c.r, c.g, c.b); } };
+        const F = T.fen || [];
+        for (let k = 0; k < F.length; k += 7) {
+          const ax = F[k], ay = F[k + 1], bx = F[k + 2], by = F[k + 3], kind = F[k + 4], m = F[k + 5], h = F[k + 6], L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L;
+          if (kind === 2) box(col(m === 4 ? '#aaa69d' : '#a39d92'), ax, ay, bx, by, .3 * CU, h);
+          else if (kind === 3) box(col('#3d6a33'), ax, ay, bx, by, 1 * CU, h);
+          else { quad(TX[m === 2 ? 'wood' : m === 3 ? 'bars' : 'chain'], null, ax, ay, bx, by, 0, h, -uy, ux, 0, L / (2.4 * CU)); box(col('#a7adb1'), ax - ux * .05 * CU, ay - uy * .05 * CU, ax + ux * .05 * CU, ay + uy * .05 * CU, .1 * CU, h + .1 * CU); }
+        }
+        const mk = (o, material, shadow) => { if (!o.pos.length) return; const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(o.nor, 3));
+          if (o.uv.length) geo.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2)); if (o.col.length) geo.setAttribute('color', new THREE.Float32BufferAttribute(o.col, 3));
+          const me = new THREE.Mesh(geo, material); me.castShadow = shadow; me.receiveShadow = true; me.position.set(T.i * CTS, 0, T.j * CTS); scene.add(me); T.fm.push(me); };
+        mk(VC, STF.vcM, true); mk(TX.ad, X.mAd, false); mk(TX.flag, X.mFlag, false); mk(TX.chain, FM.chain, false); mk(TX.bars, FM.bars, false); mk(TX.wood, FM.wood, true);
       }
       const sto = D.P.filter(t => t.k === 14);
       inst(sto, STF.stopPost, STF.mStopB, 1, 1); inst(sto, STF.stopFace, STF.mStop, 1); inst(sto, STF.stopBack, STF.mStopB, 1);
@@ -19108,17 +19121,18 @@ vec3 cwarp( vec3 p ) {
         for (let k = 0; k < 13; k++) { fg.fillStyle = k & 1 ? '#ffffff' : '#b22234'; fg.fillRect(0, k * 100 / 13, 190, 100 / 13 + .5); }
         fg.fillStyle = '#3c3b6e'; fg.fillRect(0, 0, 76, 54); fg.fillStyle = '#fff'; for (let r = 0; r < 9; r++) for (let c = 0; c < (r & 1 ? 5 : 6); c++) fg.fillRect(4 + c * 12.4 + (r & 1) * 6.2, 3 + r * 5.6, 2.2, 2.2);
         const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace;
-        const ads = [['#ffcf33', '#c62828', 'DEEP DISH', 'PIZZA · 24/7'], ['#0d47a1', '#ffffff', 'INJURED?', 'CALL 555-0100'], ['#1b5e20', '#fff59d', 'LAKE VIEW', 'CONDOS FROM $299K'], ['#212121', '#ff7043', 'WINDY CITY', 'RADIO 101.9 FM'], ['#ad1457', '#ffffff', 'HOT DOGS', 'DRAGGED THROUGH THE GARDEN'], ['#4527a0', '#ffd54f', 'NIGHT BUS', 'RIDE ALL NIGHT']].map(([bg, fgc, t1, t2]) => {
-          const c = document.createElement('canvas'); c.width = 512; c.height = 160; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 512, 160);
-          g.fillStyle = fgc; g.textAlign = 'center'; g.font = 'bold 72px Arial, sans-serif'; g.fillText(t1, 256, 82); g.font = 'bold 30px Arial, sans-serif'; g.fillText(t2, 256, 132);
-          const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.MeshStandardMaterial({ map: t, roughness: .6, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0 }); m.userData.glow = .9; nightFacades.push(m); return m; });   // ночью щиты подсвечены
+        const AD = [['#ffcf33', '#c62828', 'DEEP DISH', 'PIZZA · 24/7'], ['#0d47a1', '#ffffff', 'INJURED?', 'CALL 555-0100'], ['#1b5e20', '#fff59d', 'LAKE VIEW', 'CONDOS FROM $299K'], ['#212121', '#ff7043', 'WINDY CITY', 'RADIO 101.9 FM'], ['#ad1457', '#ffffff', 'HOT DOGS', 'DRAGGED THROUGH THE GARDEN'], ['#4527a0', '#ffd54f', 'NIGHT BUS', 'RIDE ALL NIGHT']];
+        const adC = document.createElement('canvas'); adC.width = 512; adC.height = 160 * AD.length; const adG = adC.getContext('2d');   // все щиты — один атлас (одна сетка на квадрат)
+        AD.forEach(([bg, fgc, t1, t2], i) => { const y = i * 160; adG.fillStyle = bg; adG.fillRect(0, y, 512, 160); adG.fillStyle = fgc; adG.textAlign = 'center'; adG.font = 'bold 72px Arial, sans-serif'; adG.fillText(t1, 256, y + 82); adG.font = 'bold 30px Arial, sans-serif'; adG.fillText(t2, 256, y + 132); });
+        const adT = new THREE.CanvasTexture(adC); adT.colorSpace = THREE.SRGBColorSpace; adT.anisotropy = 4;
+        const mAd = new THREE.MeshStandardMaterial({ map: adT, roughness: .6, emissive: '#ffffff', emissiveMap: adT, emissiveIntensity: 0 }); mAd.userData.glow = .9; nightFacades.push(mAd);   // ночью щиты подсвечены
         const bike = x0 => [C(.33, .33, .04, x0 - .52, .33, 0, 10), C(.33, .33, .04, x0 + .52, .33, 0, 10)].map(([g, m]) => [g.rotateX(Math.PI / 2), m]).concat([T(1.0, .07, .06, x0, .62, 0), T(.07, .5, .06, x0 - .2, .55, 0), T(.07, .45, .06, x0 + .45, .62, 0), T(.25, .06, .12, x0 - .2, .82, 0), T(.5, .05, .06, x0 + .45, .88, 0, 0), T(.3, .2, .3, x0 + .7, .8, 0)]);
         const bikes = mergeGeos([0, 1, 2, 3, 4, 5].flatMap(i => bike(0).map(([g, m]) => [g.clone(), new THREE.Matrix4().makeTranslation(M(1.1), 0, M(-3 + i * 1.2)).multiply(m)])));
         return {
           flagPole: mergeGeos([C(.05, .08, 10, 0, 5, 0, 6), [new THREE.SphereGeometry(M(.12), 8, 6), new THREE.Matrix4().makeTranslation(0, M(10.05), 0)]]),
           flag: new THREE.PlaneGeometry(M(2.6), M(1.37)).translate(M(1.36), M(9.25), 0), mFlag: new THREE.MeshStandardMaterial({ map: ft, side: THREE.DoubleSide, roughness: .8 }),
           bbFrame: mergeGeos([C(.32, .32, 9.4, -4, 4.7, 0, 8), C(.32, .32, 9.4, 4, 4.7, 0, 8), T(14.8, 4.6, .45, 0, 11.6, 0), T(14, .15, 1.2, 0, 9.25, .5)]),
-          bbFace: mergeGeos([[new THREE.PlaneGeometry(M(14.2), M(4.2)), new THREE.Matrix4().makeTranslation(0, M(11.6), M(.24))], [new THREE.PlaneGeometry(M(14.2), M(4.2)).rotateY(Math.PI), new THREE.Matrix4().makeTranslation(0, M(11.6), M(-.24))]]), ads,
+          bbFace: mergeGeos([[new THREE.PlaneGeometry(M(14.2), M(4.2)), new THREE.Matrix4().makeTranslation(0, M(11.6), M(.24))], [new THREE.PlaneGeometry(M(14.2), M(4.2)).rotateY(Math.PI), new THREE.Matrix4().makeTranslation(0, M(11.6), M(-.24))]]), mAd, nAd: AD.length,
           mailbox: mergeGeos([T(.5, .95, .46, 0, .55, 0)].concat([[new THREE.CylinderGeometry(M(.25), M(.25), M(.46), 12, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), new THREE.Matrix4().makeTranslation(0, M(1.02), 0)], T(.06, .1, .46, -.27, .05, 0), T(.06, .1, .46, .27, .05, 0)])),
           mMail: new THREE.MeshStandardMaterial({ color: '#1d4f9e', roughness: .45, metalness: .3 }),
           dock: mergeGeos([T(.55, 2.1, .4, 0, 1.05, -4.2), T(.3, .85, 7.6, .55, .43, 0)]), bikes, mDock: new THREE.MeshStandardMaterial({ color: '#4c5560', roughness: .5, metalness: .4 }), mBike: new THREE.MeshStandardMaterial({ color: '#41b6e6', roughness: .45, metalness: .2 }),
@@ -19139,7 +19153,7 @@ vec3 cwarp( vec3 p ) {
       const stopFace = new THREE.CircleGeometry(M(.38), 8, Math.PI / 8).rotateY(Math.PI / 2).translate(M(.04), M(2.15), 0);
       const stopBack = new THREE.CircleGeometry(M(.38), 8, Math.PI / 8).rotateY(-Math.PI / 2).translate(M(.02), M(2.15), 0);
       return {
-        frame, glass, ad, sign, hyd, can, stopPost, stopFace, stopBack, jersey, mJersey, ex, fenM,
+        frame, glass, ad, sign, hyd, can, stopPost, stopFace, stopBack, jersey, mJersey, ex, fenM, ni: (() => { const W = new WeakMap(); return g => { let n = W.get(g); if (!n) W.set(g, n = g.index ? g.toNonIndexed() : g); return n; }; })(), vcM: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: .1 }),
         mStop: new THREE.MeshStandardMaterial({ map: ot, roughness: .45 }), mStopB: new THREE.MeshStandardMaterial({ color: '#8d9196', roughness: .5, metalness: .5 }),
         mFrame: new THREE.MeshStandardMaterial({ color: '#37424a', roughness: .5, metalness: .6 }),
         mGlass: new THREE.MeshStandardMaterial({ color: '#cfe3ee', roughness: .05, metalness: .2, transparent: true, opacity: .32, depthWrite: false, envMap: scene.userData.env }),
