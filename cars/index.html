@@ -1361,13 +1361,17 @@
       for (let k = 0; k < n; k++) { const x = P[k * 2] = p[k * 2] + ox, y = P[k * 2 + 1] = p[k * 2 + 1] + oy; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       const o = { t: 'p', P, x0, y0, x1, y1, top: b.h, bot: b.mh, H: b.h };
       b.o = o; put(o, x0, y0, x1, y1);
-      for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (r ? Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && x1 - x0 < 2 * r * CU : hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }   // здание OSM на месте своей модели не рисуем
+      for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (r ? Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && x1 - x0 < 2 * r * CU : hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }
     }
     for (const pl of CHW.power || []) {                        // опоры ЛЭП — препятствия
       const p = pl[1];
       for (let k = 0; k < p.length; k += 2) { const x = p[k], y = p[k + 1]; if (x < ox || y < oy || x >= ox + CTS || y >= oy + CTS) continue;
         const r = pl[2][k / 2] === 1 ? 3.2 * CU : .6 * CU, o = { t: 'c', x, y, r, top: pl[0] * CU, bot: 0 }; put(o, x - r, y - r, x + r, y + r); }
     }
+    for (const b of D.B) { const o = b.o; if (!o || b.lmh || b.h < 80 * CU || Math.max(o.x1 - o.x0, o.y1 - o.y0) > 7 * CU) continue;   // тонкая высокая часть над крышей небоскрёба — шпиль/антенна: рисуем мачтой, а не коробкой с окнами
+      const cx = (o.x0 + o.x1) / 2, cy = (o.y0 + o.y1) / 2; let base = b.mh;
+      for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
+      if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
     T.crn = [];
     T.ex = [];                                                 // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
@@ -19073,8 +19077,8 @@ vec3 cwarp( vec3 p ) {
       geo.computeBoundingSphere(); return geo;
     }
     function buildBuildings(T, lod) {
-      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
-      const D = T.d, geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh), lod); T.bl = lod;
+      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
+      const D = T.d, geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst), lod); T.bl = lod;
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m;
       // деревья, фонари, светофоры — инстансами
@@ -19177,6 +19181,12 @@ vec3 cwarp( vec3 p ) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
         const m = new THREE.Mesh(g, BOWLM); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m);
       }
+      { const ms = T.d.B.filter(b => b.mst); if (ms.length) {   // шпили и антенны на небоскрёбах: сужающаяся мачта с площадками
+        const L = [], ox = T.i * CTS, oy = T.j * CTS;
+        for (const b of ms) { const o = b.o, x = (o.x0 + o.x1) / 2 - ox, y = (o.y0 + o.y1) / 2 - oy, r = Math.max(.6 * CU, Math.min(2.2 * CU, (o.x1 - o.x0 + o.y1 - o.y0) / 4)), H = b.h - b.mb;
+          L.push([new THREE.CylinderGeometry(r * .25, r, H, 8), new THREE.Matrix4().setPosition(x, b.mb + H / 2, y)]);
+          for (let k = 1; k < 4; k++) L.push([new THREE.CylinderGeometry(r * (1 - .55 * k / 4) * 1.6, r * (1 - .55 * k / 4) * 1.6, .7 * CU, 8), new THREE.Matrix4().setPosition(x, b.mb + H * k / 4, y)]); }
+        const m = new THREE.Mesh(mergeGeos(L), MASTM); m.position.set(ox, 0, oy); m.castShadow = true; scene.add(m); (T.tm ||= []).push(m); } }
       if (T.crn && T.crn.length) {                             // башенные краны: мачта, кабина, стрела с тележкой и крюком, противовес, оголовок с растяжками — одна сетка с цветами вершин
         const pos = [], nor = [], col = [], m4 = new THREE.Matrix4(), mc = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), cc = new THREE.Color();
         const bx = (w, h, d, x, y, z, c, quat) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); m4.compose(v.set(x, y, z), quat || q.identity(), sc.set(1, 1, 1)).premultiply(mc); g.applyMatrix4(m4); cc.set(c);
@@ -19347,6 +19357,7 @@ vec3 cwarp( vec3 p ) {
       inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
     }
     const BOWLM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide });
+    const MASTM = new THREE.MeshStandardMaterial({ color: "#c3c7cb", roughness: .45, metalness: .5 });
     const M_ST = m => m * CU;
     const STADL = new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: .5, metalness: .3, emissive: '#fff6dc', emissiveIntensity: 0 }); STADL.userData.glow = .9; nightFacades.push(STADL);   // мачты прожекторов: ночью светятся
     const BOWLF = new Map();
