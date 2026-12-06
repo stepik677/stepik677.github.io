@@ -7115,7 +7115,7 @@ vec3 cwarp( vec3 p ) {
   function spawnTraffic(n) {
     if (CHIW) {                                               // в Чикаго машины появляются на улицах по мере подгрузки города
       while (traffic.length < n) { if (traffic.length % 12 === 5) { traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van: false, bus: true, hl: 48, color: '#e9edf0', vt: T_BUS }); continue; }   // каждый 12-й — автобус CTA
-        const van = Math.random() < .2, cab = !van && Math.random() < .12; traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van, color: van ? pickR(['#eceff1', '#eceff1', '#eceff1', '#eceff1', '#141416', '#6b6e73', '#b9bdc2', '#1f3f78']) : cab ? '#f3c218' : pickR(realCols), vt: pickTrafficVar(van) }); }   // ~12% легковых — жёлтые такси
+        const van = Math.random() < .2, cab = !van && Math.random() < .12; traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van, cab, color: van ? pickR(['#eceff1', '#eceff1', '#eceff1', '#eceff1', '#141416', '#6b6e73', '#b9bdc2', '#1f3f78']) : cab ? '#f3c218' : pickR(realCols), vt: pickTrafficVar(van) }); }   // ~12% легковых — жёлтые такси
       return;
     }
     let tries = 0;
@@ -7193,7 +7193,8 @@ vec3 cwarp( vec3 p ) {
     const T = trPool[Math.floor(Math.random() * trPool.length)], R = T.rd.R[Math.floor(Math.random() * T.rd.R.length)], si = Math.floor(Math.random() * R.n);
     const f = Math.random(), i = si * 2, x0 = R.p[i] + (R.p[i + 2] - R.p[i]) * f, y0 = R.p[i + 1] + (R.p[i + 3] - R.p[i + 1]) * f, d = Math.hypot(x0 - car.x, y0 - car.y);
     if (tc.bus && (R.k > 4 || !R.rt)) return false;            // автобусы — по большим улицам, где есть маршрут CTA
-    if (Math.random() > ({ 1: 1, 2: 1, 3: 1, 4: .9, 5: .55, 6: .5, 7: .15 }[R.k] ?? .08)) return false;   // как в жизни: основной поток — на магистралях и больших улицах, по жилым едут редко
+    if (Math.random() > ({ 1: 1, 2: 1, 3: 1, 4: .9, 5: .55, 6: .5, 7: .15 }[R.k] ?? .08)) return false;
+    if (tc.cab && Math.random() > tileBusy(T) ** 2) return false;   // такси — в основном в даунтауне и на оживлённых улицах   // как в жизни: основной поток — на магистралях и больших улицах, по жилым едут редко
     if (d < 650 || d > 4200 || traffic.some(o => o !== tc && Math.abs(o.x - x0) < 140 && Math.abs(o.y - y0) < 140)) return false;
     tc.R = R; tc.si = si; tc.dir = R.ow || Math.random() < .5 ? 1 : -1;
     const [ax, ay, bx, by] = trSeg(tc), L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L, off = trLane(R);
@@ -7420,6 +7421,9 @@ vec3 cwarp( vec3 p ) {
     return (T.pw = out);
   }
   let chwPedTries = 0;
+  function tileBusy(T) {                                      // насколько людно в квадрате: магазины и высотки (даунтаун, торговые улицы) — людно, жилые улицы — тихо
+    if (T.pden === undefined) T.pden = Math.min(1, .2 + ((CHW.poi && CHW.poi[T.i + '_' + T.j]) || []).length / 60 + T.d.B.filter(b => b.h > 30 * CU).length / 25);
+    return T.pden; }
   function chwPeople() {                                      // в Чикаго прохожие появляются на тротуарах рядом с игроком и исчезают вдали
     chwPedTries = 4;
     for (const pp of people) {
@@ -7429,7 +7433,7 @@ vec3 cwarp( vec3 p ) {
       if (performance.now() - trPoolT > 1000) trPlace({ R: null });   // обновит список готовых квадратов
       if (!trPool.length) return;
       const T = trPool[Math.floor(Math.random() * trPool.length)];
-      if (T.pden === undefined) T.pden = Math.min(1, .2 + ((CHW.poi && CHW.poi[T.i + '_' + T.j]) || []).length / 60 + T.d.B.filter(b => b.h > 30 * CU).length / 25);   // людно там, где магазины и высотки (даунтаун, торговые улицы), на жилых улицах — редко
+      tileBusy(T);
       if (Math.random() > T.pden * Math.min(1, dayLoad(NIGHT.hour) * 1.1) ** 2) continue;   // и ночью людей меньше
       const W = chwWalkLines(T); if (!W.length) continue;
       const pts = W[Math.floor(Math.random() * W.length)], q = pts[Math.floor(Math.random() * pts.length)], d = Math.hypot(q[0] - car.x, q[1] - car.y);
