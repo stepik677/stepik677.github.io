@@ -1244,7 +1244,8 @@
     CHW.tall = TB;                                             // все небоскрёбы города (видны издалека)
     const M = CHW.ex = new Map(), ts = CHW.ts * 8;             // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
     const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [], f: [], s: [] }); return b; };
-    if (X) { for (const q of X.p) B(q[1], q[2]).p.push(q); for (const q of X.a) B(q[1][0], q[1][1]).a.push(q); }
+    CHW.lsn = X ? X.p.filter(q => q[0] === 9) : [];             // названия станций «L» и их линии (OSM)
+    if (X) { for (const q of X.p) if (q[0] !== 9) B(q[1], q[2]).p.push(q); for (const q of X.a) B(q[1][0], q[1][1]).a.push(q); }
     if (F) for (const [kk, h, d] of F) {                       // заборы, стены, живые изгороди: [вид*10+материал, высота дм, точки дельтами] → в каждый квадрат, который задевают
       const p = d.slice(); for (let i = 2; i < p.length; i++) p[i] += p[i - 2];
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
@@ -1801,7 +1802,9 @@
         o0 = Math.min(o0, off); o1 = Math.max(o1, off);
       }
       if (T.lst.some(s => Math.hypot(s.x - best.x, s.y - best.y) < 60 * CU)) continue;
-      T.lst.push({ x: best.x, y: best.y, ux: best.ux, uy: best.uy, o0, o1, wx: best.x + ox, wy: best.y + oy });
+      const st = { x: best.x, y: best.y, ux: best.ux, uy: best.uy, o0, o1, wx: best.x + ox, wy: best.y + oy }; let bd = 160 * CU;
+      for (const n of CHW.lsn || []) { const d = Math.hypot(n[1] - st.wx, n[2] - st.wy); if (d < bd) { bd = d; [st.nm, st.ln] = n[5].split('|'); } }
+      T.lst.push(st);
     }
     T.cells = cells;
   }
@@ -19787,6 +19790,26 @@ vec3 cwarp( vec3 p ) {
               pr.push([STN.stair, new THREE.Matrix4().compose(at(st, a0, c, 27).clone(), sq, one)]); break;
             }
           }
+        }
+        const named = T.lst.filter(st => st.nm);                // таблички с названием станции под навесом: чёрные, белые буквы, квадратики цветов линий (как у CTA)
+        if (named.length) {
+          const LC = { Red: '#c60c30', Blue: '#00a1de', Brown: '#62361b', Green: '#009b3a', Orange: '#f9461c', Purple: '#522398', Pink: '#e27ea6', Yellow: '#f9e300' };
+          const rows = [...new Set(named.map(st => st.nm + '|' + st.ln))], RH = 64, cv = document.createElement('canvas'); cv.width = 512; cv.height = RH * rows.length; const g = cv.getContext('2d');
+          rows.forEach((key, r) => { const [nm, ln] = key.split('|'), L = ln ? ln.split(' ') : [], y0 = r * RH;
+            g.fillStyle = '#161718'; g.fillRect(0, y0, 512, RH); let x = 12; for (const l of L) { g.fillStyle = LC[l] || '#888'; g.fillRect(x, y0 + 14, 30, 36); x += 36; }
+            g.fillStyle = '#ffffff'; g.font = 'bold 34px Arial, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left'; const w = g.measureText(nm).width, room = 500 - x - 8;
+            g.save(); g.translate(x + 8, y0 + RH / 2 + 1); g.scale(Math.min(1, room / w), 1); g.fillText(nm, 0, 0); g.restore(); });
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+          const pos = [], uv = [], idx = [], HL = 1.7 * CU, HH = .27 * CU, n = rows.length;
+          for (const st of named) { const r = rows.indexOf(st.nm + '|' + st.ln), v0 = 1 - (r + 1) / n, v1 = 1 - r / n, nx = -st.uy, ny = st.ux;
+            for (const sd of [-1, 1]) { const c = (sd > 0 ? st.o1 + 19 : st.o0 - 19) + sd * 15;
+              for (const al of [-PL * .22, PL * .22]) { const P = at(st, al, c, 72.5), X = P.x, Z = P.z;
+                for (const e of [-.8, .8]) pr.push([new THREE.BoxGeometry(.06 * CU, 81.5 - 74.6, .06 * CU), new THREE.Matrix4().makeTranslation(X + st.ux * e * HL, (81.5 + 74.6) / 2, Z + st.uy * e * HL)]);   // подвесы к навесу
+                for (const f of [1, -1]) { const b = pos.length / 3, ox2 = nx * f * .04 * CU, oz2 = ny * f * .04 * CU;
+                  for (const [e, h, u, v] of [[-1, -1, 0, v0], [1, -1, 1, v0], [1, 1, 1, v1], [-1, 1, 0, v1]]) { const ee = e * f; pos.push(X + st.ux * ee * HL + ox2, 72.5 + h * HH, Z + st.uy * ee * HL + oz2); uv.push(u, v); }
+                  idx.push(b, b + 2, b + 1, b, b + 3, b + 2); } } } }
+          const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+          const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .5, side: THREE.DoubleSide })); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); (T.tm ||= []).push(m);
         }
         for (const [L, mat] of [[pc, STN.conc], [pr, STN.steel], [pl, STN.light]]) if (L.length) { const m = new THREE.Mesh(mergeGeos(L), mat); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = mat !== STN.light; m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m); }
       }
