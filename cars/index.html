@@ -20732,6 +20732,14 @@ vec3 cwarp( vec3 p ) {
         let A = 0; for (let k = 0; k < n; k++) { const q = (k + 1) % n; A += p[k * 2] * p[q * 2 + 1] - p[q * 2] * p[k * 2 + 1]; }
         const hs = (Math.round(p[0] * 7 + p[1] * 13) % 997 + 997) % 997, ob = (b.h <= 8.6 * CU && n <= 12 && hs % 10 < 8) ? obb(p, n, Math.abs(A) / 2) : null, fr = ob && frontOf(b, p, n, ob, hs);
         if (fr) { const run = (bq[0] - fr.D0[0]) * fr.fx + (bq[1] - fr.D0[1]) * fr.fy - bq[2] / 2 - 1.5 * CU; if (run > CU && run < 25 * CU) b.walk = [fr.D0[0], fr.D0[1], fr.fx, fr.fy, run]; }
+        if (fr) {                                              // часть домов — подробные (бунгало, штукатурка, современный, на опорах), если подходят по размеру
+          const W = fr.W, D = (Math.abs(fr.fx * ob.ux + fr.fy * ob.uy) > .5 ? ob.a : ob.b) * 2, r = (hs * 37 + 11) % 100;
+          if (r < 34 && W >= 6.5 * CU && W <= 24 * CU && D >= 6 * CU && D <= 24 * CU) {
+            const big = W >= 10 * CU && D >= 9 * CU, s = big ? [2, 2, 3, 3, 0, 1, 2, 3][hs % 8] : [0, 1, 0, 1, 1][hs % 5];
+            const run = b.walk ? b.walk[4] : 3 * CU, dx = (fr.D0[0] - ob.cx) * fr.fy - (fr.D0[1] - ob.cy) * fr.fx;
+            b.tpl = { s, cx: ob.cx, cy: ob.cy, fx: fr.fx, fy: fr.fy, W, D, yd: Math.max(0, Math.min(8 * CU, run)), dx, hs };
+          }
+        }
       }
     }
     function drawGround(T, R) {                               // текстура земли: участки, парки, вода, тротуары, дороги, разметка, рельсы
@@ -21807,15 +21815,185 @@ vec3 cwarp( vec3 p ) {
       }
       for (const m of out) { m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); (T.tm ||= []).push(m); }
     }
+    // ---------- подробные частные дома (в духе Лос-Анджелеса): бунгало с заборчиком, штукатурка с вальмовой крышей, современный с балконами, дом на опорах ----------
+    // Ставятся вместо части обычных домов (подходящих по размеру), только вблизи; вдали — прежние простые коробки.
+    function ghKit() {
+      if (ghKit.k) return ghKit.k;
+      let sd = 5; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+      const grey = (g, w, h, base, n, amp, sz) => { g.fillStyle = `rgb(${base},${base},${base})`; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { const v = base + (R() - .5) * amp | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(R() * w, R() * h, 1 + R() * sz, 1 + R() * sz); } };
+      const stucco = tex(256, 256, (g, w, h) => { grey(g, w, h, 238, 9000, 34, 2.2); g.globalAlpha = .06; for (let i = 0; i < 40; i++) { g.fillStyle = R() < .5 ? '#000' : '#fff'; g.beginPath(); g.arc(R() * w, R() * h, 8 + R() * 30, 0, 7); g.fill(); } g.globalAlpha = 1; });
+      const shingle = tex(256, 256, (g, w, h) => { g.fillStyle = '#5a5a5a'; g.fillRect(0, 0, w, h);
+        for (let r = 0; r < 8; r++) { const y = r * 32, off = r % 2 ? 16 : 0; for (let x = -32; x < w + 32; x += 32) { const v = 170 + R() * 70 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + off + 1, y + 1, 30, 30);
+          for (let q = 0; q < 14; q++) { const u = v + (R() - .5) * 40 | 0; g.fillStyle = `rgb(${u},${u},${u})`; g.fillRect(x + off + 1 + R() * 28, y + 1 + R() * 28, 2, 2); } } g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, y + 27, w, 5); } });
+      const wood = tex(256, 256, (g, w, h) => { for (let x = 0; x < w; x += 32) { const v = 190 + R() * 45 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, 0, 32, h); g.strokeStyle = 'rgba(0,0,0,.12)'; for (let q = 0; q < 6; q++) { g.beginPath(); const xx = x + 3 + R() * 26; g.moveTo(xx, 0); g.bezierCurveTo(xx + 3, h * .3, xx - 3, h * .6, xx + 1, h); g.stroke(); } g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x, 0, 2, h); } });
+      const siding = tex(256, 256, (g, w, h) => { for (let y = 0; y < h; y += 32) { const gr = g.createLinearGradient(0, y, 0, y + 32); gr.addColorStop(0, '#f2f2f2'); gr.addColorStop(.85, '#d8d8d8'); gr.addColorStop(1, '#8a8a8a'); g.fillStyle = gr; g.fillRect(0, y, w, 32); } });
+      const paving = tex(256, 256, (g, w, h) => { grey(g, w, h, 214, 5000, 30, 2); g.fillStyle = 'rgba(60,60,60,.55)'; for (let k = 0; k <= 4; k++) { g.fillRect(k * 64 - 1, 0, 3, h); g.fillRect(0, k * 64 - 1, w, 3); } g.globalAlpha = .08; for (let i = 0; i < 16; i++) { g.fillStyle = '#000'; g.beginPath(); g.arc(R() * w, R() * h, 6 + R() * 22, 0, 7); g.fill(); } g.globalAlpha = 1; });
+      const leaf = tex(128, 128, (g, w, h) => { g.fillStyle = '#7a7a7a'; g.fillRect(0, 0, w, h); for (let i = 0; i < 1400; i++) { const v = 90 + R() * 165 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.ellipse(R() * w, R() * h, 1.5 + R() * 3, 1 + R() * 2, R() * 3, 0, 7); g.fill(); } });
+      const picket = tex(128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#f4f4f4';
+        for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x + 6, h); g.lineTo(x + 6, 22); g.lineTo(x + 16, 8); g.lineTo(x + 26, 22); g.lineTo(x + 26, h); g.fill(); g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x + 23, 22, 3, h - 22); g.fillStyle = '#f4f4f4'; }
+        g.fillRect(0, 44, w, 9); g.fillRect(0, 100, w, 9); });
+      const M = (map, o = {}) => new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .85, ...o });
+      const env = scene.userData.env;
+      return ghKit.k = {
+        mats: { stucco: M(stucco, { roughness: .95 }), shingle: M(shingle, { roughness: .9 }), wood: M(wood, { roughness: .7 }), siding: M(siding, { roughness: .8 }), paving: M(paving, { roughness: .95 }),
+          hedge: M(leaf, { roughness: 1 }), picket: M(picket, { alphaTest: .5, side: THREE.DoubleSide }), plain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .65 }),
+          metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, metalness: .75, envMap: env }),
+          glass: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .06, metalness: .9, envMap: env, envMapIntensity: 1.2 }),
+          lamp: new THREE.MeshStandardMaterial({ color: '#2a2622', emissive: '#ffcf8a', emissiveIntensity: .6, roughness: .5 }) },
+        sc: { stucco: 2.5, shingle: 2, wood: 2, siding: 2.4, paving: 2.4, hedge: 1.5, picket: 1.4, plain: 1, metal: 1, glass: 1, lamp: 1 },
+      };
+    }
+    // крыша над прямоугольником: полуразмеры a (по x) и b (по z), высота h, конёк вдоль x длиной 2r (r = a — двускатная, без торцов)
+    function ghRoof(a, b, h, r, ends) {
+      const P = [], t = (A, B, C) => P.push(...A, ...B, ...C);
+      const A = [-a, 0, b], B = [a, 0, b], C = [r, h, 0], D = [-r, h, 0], A2 = [-a, 0, -b], B2 = [a, 0, -b];
+      t(A, B, C); t(A, C, D); t(B2, A2, D); t(B2, D, C);
+      if (ends) { t(B, B2, C); t(A2, A, D); }
+      t(A2, B2, B); t(A2, B, A);                                // снизу — подшивка свеса
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
+    }
+    function ghBuild(T) {
+      const K = ghKit(), BUF = {}, M = CU, cc = new THREE.Color(), v = new THREE.Vector3(), nv = new THREE.Vector3(), H = new THREE.Matrix4(), NH = new THREE.Matrix3(), PM = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
+      const put = (key, geo, mx, color) => {
+        const g = geo.index ? geo.toNonIndexed() : geo; if (mx) g.applyMatrix4(mx); if (!g.attributes.normal) g.computeVertexNormals();
+        const P = g.attributes.position.array, N = g.attributes.normal.array, s = 1 / (K.sc[key] * M), b = BUF[key] ||= { p: [], n: [], u: [], c: [] }; cc.set(color);
+        for (let i = 0; i < P.length; i += 3) {
+          const x = P[i], y = P[i + 1], z = P[i + 2], nx = N[i], ny = N[i + 1], nz = N[i + 2];
+          if (Math.abs(ny) > .6) b.u.push(x * s, z * s); else if (Math.abs(nx) > Math.abs(nz)) b.u.push(z * s, y * s); else b.u.push(x * s, y * s);
+          v.set(x, y, z).applyMatrix4(H); nv.set(nx, ny, nz).applyMatrix3(NH).normalize();
+          b.p.push(v.x, v.y, v.z); b.n.push(nv.x, nv.y, nv.z); b.c.push(cc.r, cc.g, cc.b);
+        }
+        g.dispose(); if (g !== geo) geo.dispose();
+      };
+      // коробка по границам (в метрах), повёрнутая коробка, цилиндр, «куст»
+      const box = (key, c, x0, x1, y0, y1, z0, z1) => put(key, new THREE.BoxGeometry((x1 - x0) * M, (y1 - y0) * M, (z1 - z0) * M), PM.makeTranslation((x0 + x1) / 2 * M, (y0 + y1) / 2 * M, (z0 + z1) / 2 * M), c);
+      const boxR = (key, c, x, y, z, w, h, d, rx, ry, rz) => put(key, new THREE.BoxGeometry(w * M, h * M, d * M), PM.compose(v.set(x * M, y * M, z * M), q.setFromEuler(e.set(rx, ry, rz)), one), c);
+      const cyl = (key, c, x, y, z, r0, r1, h, seg, rx = 0, rz = 0) => put(key, new THREE.CylinderGeometry(r0 * M, r1 * M, h * M, seg), PM.compose(v.set(x * M, y * M, z * M), q.setFromEuler(e.set(rx, 0, rz)), one), c);
+      const bush = (c, x, z, r, hy = .8) => put('hedge', new THREE.IcosahedronGeometry(r * M, 1), PM.compose(v.set(x * M, r * hy * M, z * M), q.identity(), new THREE.Vector3(1, hy, 1)), c);
+      const roof = (key, c, x, y, z, a, b, h, r, ends, rot) => put(key, ghRoof(a * M, b * M, h * M, r * M, ends), PM.compose(v.set(x * M, y * M, z * M), q.setFromEuler(e.set(0, rot || 0, 0)), one), c);
+      const tri = (key, c, x, y, z, b, h, rot) => {               // вертикальный треугольник (фронтон): основание 2b вдоль z (или x при rot), вершина h
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, b * M, 0, 0, -b * M, 0, h * M, 0, 0, 0, -b * M, 0, 0, b * M, 0, h * M, 0], 3)); g.computeVertexNormals();
+        put(key, g, PM.compose(v.set(x * M, y * M, z * M), q.setFromEuler(e.set(0, rot || 0, 0)), one), c); };
+      // окно в стене z = zf (лицом к +z): рама, стекло, переплёт; sh — ставни
+      const win = (x, y0, w, h, zf, frame, sh, glassC = '#2e3d47') => {
+        box('plain', frame, x - w / 2 - .08, x + w / 2 + .08, y0 - .08, y0 + h + .08, zf - .02, zf + .07);
+        box('glass', glassC, x - w / 2, x + w / 2, y0, y0 + h, zf, zf + .09);
+        box('plain', frame, x - .03, x + .03, y0, y0 + h, zf + .07, zf + .11); box('plain', frame, x - w / 2, x + w / 2, y0 + h * .55 - .03, y0 + h * .55 + .03, zf + .07, zf + .11);
+        box('plain', frame, x - w / 2 - .14, x + w / 2 + .14, y0 - .14, y0 - .06, zf, zf + .16);      // подоконник
+        if (sh) for (const s of [-1, 1]) box('wood', sh, x + s * (w / 2 + .2) - .19, x + s * (w / 2 + .2) + .19, y0 - .02, y0 + h + .02, zf, zf + .06);
+      };
+      const door = (x, w, h, zf, c, frame) => { box('plain', frame, x - w / 2 - .1, x + w / 2 + .1, 0, h + .1, zf - .02, zf + .06); box('wood', c, x - w / 2, x + w / 2, .02, h, zf, zf + .08);
+        box('metal', '#c9a24a', x + w / 2 - .18, x + w / 2 - .1, h * .45, h * .5, zf + .08, zf + .13); box('paving', '#bdb8ae', x - w / 2 - .4, x + w / 2 + .4, 0, .16, zf, zf + .9); };
+      const lantern = (x, y, zf) => { box('metal', '#1e1e1e', x - .1, x + .1, y - .02, y + .02, zf, zf + .18); box('lamp', '#000', x - .09, x + .09, y - .3, y, zf + .09, zf + .27); box('metal', '#1e1e1e', x - .12, x + .12, y, y + .05, zf + .07, zf + .29); };
+      const hedgeRow = (x0, x1, z, h, c = '#5f8a46') => box('hedge', c, x0, x1, 0, h, z - .35, z + .35);
+      for (const b of T.d.B) if (b.tpl) {
+        const tp = b.tpl, fx = tp.fx, fy = tp.fy, W = tp.W / M, D = tp.D / M, hW = W / 2, hD = D / 2, yd = tp.yd / M, hs = tp.hs;
+        H.set(fy, 0, fx, tp.cx, 0, 1, 0, 0, -fx, 0, fy, tp.cy, 0, 0, 0, 1); NH.setFromMatrix4(H);
+        const dX = Math.max(-hW + 1, Math.min(hW - 1, tp.dx / M)), zf = hD;
+        if (tp.s === 0) {                                        // бунгало: светлые стены, двускатная крыша + фронтон над гаражом, ставни, фонари, белый заборчик
+          const wc = ['#e8e2d2', '#dcd6c8', '#e4dccb', '#d9d3c9'][hs % 4], rc = ['#7d7469', '#6a6560', '#80705f'][hs % 3], tr = '#3b4046', wh = 3, ov = .5, rh = Math.min(2.2, D * .2);
+          box('stucco', wc, -hW, hW, .3, wh, -hD, hD); box('plain', '#8d877c', -hW - .04, hW + .04, 0, .32, -hD - .04, hD + .04);
+          roof('shingle', rc, 0, wh, 0, hW + ov, hD + ov, rh, hW + ov, false);
+          for (const s of [-1, 1]) tri('siding', '#cfc5b2', s * hW, wh, 0, hD, rh * hD / (hD + ov) * 1.0 + .01, s > 0 ? 0 : Math.PI);
+          box('plain', tr, -hW - ov, hW + ov, wh - .18, wh, hD + ov - .12, hD + ov); box('plain', tr, -hW - ov, hW + ov, wh - .18, wh, -hD - ov, -hD - ov + .12);
+          const gw = Math.min(W * .42, 5.4), gx = hW - gw / 2 - .3, gside = dX < 0 ? 1 : -1, gX = gside * Math.abs(gx);   // гараж — с другой стороны от двери
+          const fh = Math.min(2.4, rh * 1.15), fg = gw / 2 + .6;
+          roof('shingle', rc, gX, wh, hD * .5 + .3, hD * .5 + .3 + ov, fg, fh, hD * .5 + .3 + ov, false, Math.PI / 2);
+          tri('wood', '#a69a86', gX, wh, hD + .3, fg - .2, fh * .9, -Math.PI / 2);
+          box('stucco', wc, gX - gw / 2 - .3, gX + gw / 2 + .3, .3, wh, hD - .1, hD + .3);
+          box('siding', '#ecebe6', gX - gw / 2, gX + gw / 2, .05, 2.35, hD + .3, hD + .36); box('plain', tr, gX - gw / 2 - .1, gX + gw / 2 + .1, 2.35, 2.48, hD + .28, hD + .4);
+          box('paving', '#c8c3b8', gX - gw / 2 - .2, gX + gw / 2 + .2, 0, .05, hD + .3, hD + yd);
+          door(dX, 1.5, 2.2, zf, '#6b2c22', '#e9e6df'); lantern(dX - 1.15, 1.95, zf); lantern(dX + 1.15, 1.95, zf);
+          const wx = dX - gside * (W * .25); if (Math.abs(wx) < hW - 1.2) win(wx, 1, 1.6, 1.4, zf, '#f0eee8', '#6e4a30');
+          for (const s of [-1, 1]) win(s * hW * .5, 1.1, 1.1, 1.2, -zf, '#f0eee8');
+          const cx = -gside * (hW - .9); box('stucco', '#cfc8ba', cx - .45, cx + .45, wh - .5, wh + rh + .7, -.6, .3);
+          if (yd > 2) { const fz = hD + yd - .3;
+            const fx0 = gside > 0 ? -hW : gX + gw / 2 + .5, fx1 = gside > 0 ? gX - gw / 2 - .5 : hW;
+            for (const [a0, a1] of [[fx0, dX - .8], [dX + .8, fx1]]) if (a1 - a0 > .6) put('picket', new THREE.PlaneGeometry((a1 - a0) * M, 1.1 * M), PM.makeTranslation((a0 + a1) / 2 * M, .55 * M, fz * M), '#ffffff');
+            box('paving', '#c9c4b9', dX - .6, dX + .6, 0, .05, hD + .9, hD + yd);
+            for (let k = 0; k < 3; k++) { const x = dX - gside * (1.4 + k * 1.1); if (Math.abs(x) < hW - .4) bush(['#5d8a3f', '#6f9a4a', '#507a38'][k], x, hD + .7, .5 + (hs + k) % 3 * .12); } }
+        } else if (tp.s === 1) {                                 // штукатурка, вальмовая крыша, тёмно-зелёная отделка, восьмиугольное окно, крыльцо, высокая труба
+          const wc = ['#d8c98f', '#e0cfa0', '#cdbf8e', '#d9c3a0'][hs % 4], rc = ['#6a4640', '#5e4540', '#704c43'][hs % 3], tr = '#2f4d3c', wh = 3, ov = .6, along = W >= D;
+          const a = (along ? hW : hD) + ov, bb = (along ? hD : hW) + ov, rh = Math.min(2.4, bb * .55);
+          box('stucco', wc, -hW, hW, .35, wh, -hD, hD); box('plain', '#a39a83', -hW - .04, hW + .04, 0, .37, -hD - .04, hD + .04);
+          roof('shingle', rc, 0, wh, 0, a, bb, rh, Math.max(0, a - bb), true, along ? 0 : Math.PI / 2);
+          for (const [x0, x1, z0, z1] of [[-hW - ov, hW + ov, hD + ov - .14, hD + ov], [-hW - ov, hW + ov, -hD - ov, -hD - ov + .14], [-hW - ov, -hW - ov + .14, -hD - ov, hD + ov], [hW + ov - .14, hW + ov, -hD - ov, hD + ov]]) box('plain', tr, x0, x1, wh - .2, wh, z0, z1);
+          const ps = dX < 0 ? 1 : -1;                            // крыльцо у двери, окна по другую сторону
+          box('paving', '#b5a58a', dX - 1.4, dX + 1.4, 0, .3, zf, zf + 1.6); for (const s of [-1, 1]) { box('plain', tr, dX + s * 1.3 - .08, dX + s * 1.3 + .08, .3, wh - .1, zf + 1.4, zf + 1.56); }
+          box('plain', tr, dX - 1.4, dX + 1.4, wh - .3, wh - .1, zf + 1.3, zf + 1.6); box('plain', tr, dX + .8 * ps, dX + 1.3 * ps + .01 * ps, .9, .98, zf + 1.42, zf + 1.52);
+          door(dX, 1, 2.2, zf, '#5a3424', tr);
+          win(dX - ps * (W * .28), .9, 1.8, 1.5, zf, tr); if (W > 8) win(dX - ps * (W * .28) - ps * 2.1, 1.1, .9, 1.2, zf, tr);
+          const ox = dX + ps * Math.min(hW - .8, 1.9); cyl('plain', tr, ox, 1.9, zf + .04, .42, .42, .12, 8, Math.PI / 2); cyl('glass', '#33424a', ox, 1.9, zf + .08, .33, .33, .1, 8, Math.PI / 2);
+          for (const s of [-1, 1]) win(s * hW * .45, 1.1, 1.2, 1.2, -zf, tr);
+          const cX = (dX < 0 ? 1 : -1) * (hW + .4); box('stucco', wc, cX - .4, cX + .4, 0, wh + rh + .9, -.9, -.1); box('plain', '#7d7466', cX - .48, cX + .48, wh + rh + .8, wh + rh + 1.0, -.98, -.02);
+          if (yd > 1.8) { box('plain', '#bdb6a6', -hW + .3, hW - .3, 0, .22, zf + 1.9, zf + 2.15); for (let k = 0; k < 5; k++) { const x = -hW + .9 + k * (W - 1.8) / 4; if (Math.abs(x - dX) > 1.6) bush(['#4f7a3a', '#6b8f45', '#7aa04f', '#5c8540'][k % 4], x, zf + 1.2, .45 + (hs + k) % 3 * .1, 1.1); }
+            box('paving', '#c8c2b6', dX - .7, dX + .7, 0, .05, zf + 1.6, zf + yd); }
+        } else if (tp.s === 2) {                                 // современный: два этажа, тёмное стекло, светлые балконы-ленты, деревянные ворота гаража, спутниковая тарелка
+          const fH = 3.2, wc = ['#d6cfc0', '#cfc6b2', '#ddd6c9'][hs % 3], bc = ['#b5ab92', '#a9a08a', '#bfb59d'][hs % 3], gl = '#26332f';
+          box('stucco', wc, -hW, hW, 0, fH * 2 + .3, -hD, hD); box('plain', '#bdb6a8', -hW - .2, hW + .2, fH * 2 + .3, fH * 2 + .55, -hD - .2, hD + .2);
+          for (const s of [-1, 1]) box('stucco', wc, s * hW - .15, s * hW + .15, fH * 2 + .55, fH * 2 + 1.5, -hD, hD); box('stucco', wc, -hW, hW, fH * 2 + .55, fH * 2 + 1.5, -hD, -hD + .3);
+          const gs = dX < 0 ? 1 : -1, gw = Math.min(5.4, W * .45), gX = gs * (hW - gw / 2 - .3);
+          box('wood', '#8a5a3a', gX - gw / 2, gX + gw / 2, .02, 2.6, zf, zf + .06); box('plain', '#3a3a3a', gX - gw / 2 - .1, gX + gw / 2 + .1, 2.6, 2.75, zf, zf + .1);
+          { const a0 = -gs * (hW - .4), a1 = dX - gs * .9; if ((a1 - a0) * -gs > .5) box('glass', gl, Math.min(a0, a1), Math.max(a0, a1), .2, 2.9, zf, zf + .06); }
+          door(dX, 1.1, 2.5, zf, '#3c2a20', '#2b2f33');
+          for (let f = 1; f <= 2; f++) {
+            const y = f * fH; box('glass', gl, -hW + .3, hW - .3, y + .1, y + fH - .1, zf, zf + .05);
+            for (let x = -hW + .3; x <= hW - .29; x += Math.max(1.2, (W - .6) / Math.max(2, Math.round((W - .6) / 1.8)))) box('plain', '#24282b', x - .04, x + .04, y + .1, y + fH - .1, zf + .04, zf + .09);
+            box('plain', '#c8c0ad', -hW, hW, y - .25, y, zf, zf + 1.4);                                       // плита балкона
+            box('siding', bc, -hW, hW, y, y + 1.05, zf + 1.25, zf + 1.4); for (const s of [-1, 1]) box('siding', bc, s * hW - (s > 0 ? .15 : 0), s * hW + (s < 0 ? .15 : 0), y, y + 1.05, zf, zf + 1.4);
+            for (const s of [-1, 1]) boxR('plain', '#e9e4d6', s * W * .22, y + .55, zf + 1.42, .22, .22, .04, 0, 0, Math.PI / 4);   // ромбики на ограждении
+          }
+          const dx2 = -gs * (hW - 1.6); cyl('metal', '#d8d8d4', dx2, fH * 2 + .9, -hD + 1.2, .05, .05, .8, 6); cyl('plain', '#e8e8e4', dx2, fH * 2 + 1.5, -hD + 1.1, .55, .08, .25, 14, -.9);
+          box('plain', '#9a9a96', gs * (hW - 2.5) - .6, gs * (hW - 2.5) + .6, fH * 2 + .55, fH * 2 + 1.3, -1, .2);
+          for (const s of [-1, 1]) bush('#4f7d3a', s * (hW - .7), -hD + .9, .55, 1.6);
+          box('paving', '#d2cdc2', gX - gw / 2 - .2, gX + gw / 2 + .2, 0, .05, zf + .06, zf + yd);
+          if (yd > 1.5) { const wz = zf + yd - .2, a1 = gX - gs * (gw / 2 + .4); const [x0, x1] = gs > 0 ? [-hW, a1] : [a1, hW];
+            box('stucco', '#d8d2c4', x0, x1, 0, .8, wz - .15, wz + .15); hedgeRow(x0 + .2, x1 - .2, wz - .55, 1.3, '#4d7a3a'); box('paving', '#c9c3b6', dX - .6, dX + .6, 0, .05, zf + .9, wz - .2); }
+        } else {                                                 // дом на опорах: левая часть — два этажа штукатурки, правая — верхние этажи над землёй на стальных стойках, деревянные перила, терраса
+          const wc = ['#b99a76', '#c4a785', '#ad9070'][hs % 3], wd = '#7a5232', gl = '#2c3a40', fH = 3.1, sL = dX < 0 ? -1 : 1;   // сторона, где стоит «на земле»
+          const xs = sL * hW, xm = sL * (hW - W * .5);           // от края xs до xm — нижняя часть
+          const lx0 = Math.min(xs, xm), lx1 = Math.max(xs, xm);
+          box('stucco', wc, lx0, lx1, 0, fH * 2, -hD, hD - 1.5); box('plain', '#d9d0c2', lx0 - .4, lx1 + .4, fH * 2, fH * 2 + .2, -hD - .4, hD - 1.1);
+          win((lx0 + lx1) / 2 + sL * .6, 3.9, 1.9, 1.3, hD - 1.5, '#3b3530'); door((lx0 + lx1) / 2 - sL * .9, 1, 2.2, hD - 1.5, '#5e3b22', '#3b3530'); win((lx0 + lx1) / 2 + sL * .9, 1, 1.4, 1.2, hD - 1.5, '#3b3530');
+          const ux0 = sL > 0 ? -hW : xm - sL * 1.2, ux1 = sL > 0 ? xm + 1.2 : hW, ya = fH + .4, yb = ya + fH * 2;   // верхний объём
+          box('stucco', wc, Math.min(ux0, ux1), Math.max(ux0, ux1), ya, yb, -hD, hD);
+          box('plain', '#d4cbbd', Math.min(ux0, ux1) - .8, Math.max(ux0, ux1) + .8, yb, yb + .25, -hD - .8, hD + .8); box('plain', '#4a4440', Math.min(ux0, ux1) - .8, Math.max(ux0, ux1) + .8, yb - .05, yb, -hD - .8, hD + .8);
+          for (let f = 0; f < 2; f++) { const y = ya + f * fH, X0 = Math.min(ux0, ux1), X1 = Math.max(ux0, ux1);
+            box('glass', gl, X0 + .3, X1 - .3, y + .2, y + fH - .3, hD, hD + .05); for (let x = X0 + .3; x <= X1 - .29; x += 1.5) box('wood', wd, x - .05, x + .05, y + .2, y + fH - .3, hD + .04, hD + .1);
+            box('plain', '#cfc6b8', X0 - .3, X1 + .3, y - .2, y, hD, hD + 1.5);
+            put('picket', new THREE.PlaneGeometry((X1 - X0 + .6) * M, 1 * M), PM.makeTranslation((X0 + X1) / 2 * M, (y + .5) * M, (hD + 1.45) * M), '#7a5232'); box('wood', wd, X0 - .3, X1 + .3, y + 1, y + 1.1, hD + 1.38, hD + 1.52); }
+          const X0 = Math.min(ux0, ux1), X1 = Math.max(ux0, ux1), xf = sL > 0 ? X0 : X1;   // стальные V-стойки под нависающей частью
+          for (const zz of [-hD + .8, hD - .8]) for (const xx of [xf + sL * 1.2, xf + sL * (W * .3)]) if (xx > X0 && xx < X1) {
+            box('plain', '#a8a39a', xx - .45, xx + .45, 0, .5, zz - .45, zz + .45);
+            for (const s of [-1, 1]) { const L = Math.hypot(1.4, ya - .5), an = Math.atan2(1.4, ya - .5); boxR('metal', '#3d3a36', xx + s * .7, (ya + .5) / 2, zz, .22, L, .22, 0, 0, -s * an); } }
+          box('stucco', '#c9b192', lx0, lx1, 0, .9, hD + yd * .7 - .15, hD + yd * .7 + .1); box('wood', '#9a7a58', lx0, lx1, 0, .12, hD - 1.5, hD + yd * .7 - .15);
+          for (let k = 0; k < 3; k++) { const x = lx0 + 1 + k * 1.3; if (x < lx1 - .6) { box('plain', '#f2f0ea', x - .35, x + .35, .12, .45, hD + .2, hD + 1.9); boxR('plain', '#f2f0ea', x, .7, hD + .3, .7, .6, .1, -.6, 0, 0); } }
+          const ux = (lx0 + lx1) / 2 - sL * 1.4; cyl('metal', '#cfcfcf', ux, 1.3, hD + 1.2, .04, .04, 2.6, 6); cyl('plain', '#f4f2ec', ux, 2.6, hD + 1.2, .05, 1.3, .7, 10);
+          const st0 = sL > 0 ? lx1 - .2 : lx0 + .2, st1 = st0 - sL * 3.6, L = Math.hypot(3.6, ya);   // наружная лестница на балкон
+          boxR('stucco', wc, (st0 + st1) / 2, ya / 2, hD - .9, L, .25, 1, 0, 0, sL * Math.atan2(ya, 3.6));
+          for (const s of [-1, 1]) bush('#58803f', s * (hW - .6), -hD + .8, .6, 1.4);
+        }
+      }
+      const out = [];
+      for (const k in BUF) { const b = BUF[k]; if (!b.p.length) continue; const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); g.computeBoundingSphere();
+        const m = new THREE.Mesh(g, K.mats[k]); m.castShadow = k !== 'glass' && k !== 'lamp'; m.receiveShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); (T.tm ||= []).push(m); out.push(m); }
+      return out;
+    }
+    function ghLod(T, lod) {                                     // подробные дома — только вблизи (вдали на их месте простые коробки)
+      const ok = T.gh && T.tm && T.tm.includes(T.gh[0]);
+      if (lod === 0 && !ok) T.gh = ghBuild(T); else if (ok) for (const m of T.gh) m.visible = lod === 0;
+    }
     function buildBuildings(T, lod) {
-      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
-      const D = T.d; houseFronts(D); buildRoadMesh(T); buildStreetArt(T); buildRails(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod); T.bl = lod;
+      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; ghLod(T, lod); return; }   // сменили детализацию
+      const D = T.d; houseFronts(D); buildRoadMesh(T); buildStreetArt(T); buildRails(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod); T.bl = lod;
       { const bl = geo.userData.bush, nb = bl.length / 4; if (nb) {   // кусты у домов: те же карточки листвы, что у деревьев, только низко и плотно
         const im = new THREE.InstancedMesh(TREE.bush, TREE.crownM, nb), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
         for (let k = 0; k < nb; k++) { const s = bl[k * 4 + 2], hh = bl[k * 4 + 3]; q.setFromAxisAngle(Y_AX, hh * 1.7); m4.compose(ps.set(bl[k * 4], 0, bl[k * 4 + 1]), q, sc.set(s, s * (.8 + (hh % 3) * .15), s)); im.setMatrixAt(k, m4); im.setColorAt(k, col.set(TREE.bushC[hh % TREE.bushC.length])); }
         im.customDepthMaterial = TREE.crownD; im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); } }
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
-      scene.add(m); T.bm = m;
+      scene.add(m); T.bm = m; ghLod(T, lod);
       // деревья, фонари, светофоры — инстансами
       const trees = D.P.filter(q => q.k === 1), poles = D.P.filter(q => q.k === 4), lamps = D.P.filter(q => q.k === 3);
       if (lamps.length) {   // фонари: столб с выносом и светильником; ночью — светлое пятно на асфальте
