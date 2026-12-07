@@ -5967,7 +5967,7 @@ vec3 cwarp( vec3 p ) {
   }
   // высота «земли» под машиной: самая высокая поверхность, на которую она может встать
   function groundHeight(x, y, z = car.z) {
-    if (CHIW) return 0;
+    if (CHIW) { const rb = window.__roomBox; return rb && Math.abs(x - rb[0]) < 600 && Math.abs(y - rb[1]) < 500 ? rb[2] : 0; }   // в Чикаго пол есть только в комнате, куда зашёл
     if (TUNNELS.length) { const tf = tunnelAt(x, y, z); if (tf !== null) return tf; }   // в секретном проходе — его пол
     let best = (x < 0 || y < 0 || x > WORLD || y > WORLD) ? terrainH(x, y) : cityHillH(x, y);   // за городом — холмы, горы, пляж; в городе — свои холмы
     for (const r of RAMPS) { const e = r.ext ??= Math.hypot(r.L, r.Wd) / 2 + 4; if (Math.abs(x - r.cx) > e || Math.abs(y - r.cy) > e) continue; const [u, v] = rampLocal(r, x, y); if (inside(r, u, v)) { const h = rampH(r, u); if (h <= z + 14 && h > best) best = h; } }
@@ -5993,7 +5993,9 @@ vec3 cwarp( vec3 p ) {
     return best;
   }
   function solidAtZ(px, py, zz) {
-    if (CHIW) return chwSolid(px, py, zz ?? (car.z || 0));
+    if (CHIW) { const rb = window.__roomBox, z = zz ?? (car.z || 0);
+      if (rb && Math.abs(px - rb[0]) < 700 && Math.abs(py - rb[1]) < 600) { for (const o of outerObs) if (px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < o.top && z + 18 > (o.bot || 0)) return true; return false; }   // в комнате — её стены и мебель
+      return chwSolid(px, py, z); }
     const tol = zz === undefined ? climbTol : 12;
     const outC = px < 2 || py < 2 || px > WORLD - 2 || py > WORLD - 2;      // за городом — свои дома и заборы
     const z = zz ?? (car.z || 0);
@@ -11107,7 +11109,10 @@ vec3 cwarp( vec3 p ) {
   // ---------- ИНТЕРЬЕРЫ: в любое здание можно зайти (подойти к стене или двери и нажать E) — квартира, офис, магазин 24/7, бар ----------
   Object.entries({
     ru: { rEnter: 'Нажми {k} — войти: {n}', rExit: '🚪 Выход', rWanted: '🚨 За тобой полиция — сначала оторвись, потом заходи', rLeave: '🚶 Вышел на улицу', rCops: '🚨 Тебя видели! Полиция уже у входа', rAct: 'Нажми {k} — {n}',
-      rFlat: '🏠 Квартира', rOffice: '🏢 Офис', rStore: '🏪 Магазин 24/7', rBar: '🍸 Бар',
+      rFlat: '🏠 Квартира', rOffice: '🏢 Офис', rStore: '🏪 Магазин 24/7', rBar: '🍸 Бар', rHouse: '🏡 Чужой дом',
+      rWardrobe: 'обыскать шкаф', rDresser: 'обыскать комод', rUnderBed: 'заглянуть под кровать', rNight: 'обыскать тумбочку', rDrawer: 'обыскать кухонные ящики',
+      rLootCash: '💵 Нашёл деньги: +{p}', rLootNone: '🤷 Пусто, ничего нет', rLootGun: '🔫 Нашёл оружие: {w}!', rLootAmmo: '📦 Нашёл патроны: {w} +{n}',
+      rOwnerHome: '👀 Хозяин дома! Если будешь шарить по ящикам — вызовет полицию', rOwnerCall: '📞 Хозяин звонит в полицию! Уходи быстрее',
       rBed: 'поспать', rFridge: 'перекусить из холодильника', rTV: 'посмотреть новости', rSafe: 'вскрыть сейф', rPC: 'поработать за компьютером', rCooler: 'попить воды', rBoss: 'обчистить сейф босса',
       rSnack: 'купить еду (20 €)', rDrink: 'купить напиток (10 €)', rRob: 'ограбить кассу', rBeer: 'выпить коктейль (15 €)', rDance: 'потанцевать', rSlot: 'сыграть в автомат (50 €)',
       rSlept: '😴 Выспался — здоровье полное', rAte: '🍗 Поел — здоровье +40', rWater: '💧 Попил воды — здоровье +15', rBought: '😋 Вкусно! Здоровье восстановлено', rNoMoney: 'Не хватает денег',
@@ -11115,7 +11120,10 @@ vec3 cwarp( vec3 p ) {
       rDanced: '🕺 Отличный танец! Толпа в восторге', rSlotWin: '🎰 Выигрыш: +{p}!', rSlotLose: '🎰 Не повезло…', rDrunk: '🍹 Ммм, вкусно!',
       rNews: ['📺 В городе снова пробки на кольцевой', '📺 Полиция ищет угонщика спорткара', '📺 На стадионе сегодня большой матч', '📺 Синоптики обещают дождь к вечеру', '📺 Курс биткоина опять вырос'] },
     en: { rEnter: 'Press {k} — enter: {n}', rExit: '🚪 Exit', rWanted: '🚨 The police are after you — lose them first', rLeave: '🚶 Back on the street', rCops: '🚨 You were seen! The police are at the door', rAct: 'Press {k} — {n}',
-      rFlat: '🏠 Apartment', rOffice: '🏢 Office', rStore: '🏪 24/7 store', rBar: '🍸 Bar',
+      rFlat: '🏠 Apartment', rOffice: '🏢 Office', rStore: '🏪 24/7 store', rBar: '🍸 Bar', rHouse: '🏡 Someone’s house',
+      rWardrobe: 'search the wardrobe', rDresser: 'search the dresser', rUnderBed: 'look under the bed', rNight: 'search the nightstand', rDrawer: 'search the kitchen drawers',
+      rLootCash: '💵 Found cash: +{p}', rLootNone: '🤷 Nothing here', rLootGun: '🔫 Found a weapon: {w}!', rLootAmmo: '📦 Found ammo: {w} +{n}',
+      rOwnerHome: '👀 The owner is home! Search the drawers and they’ll call the police', rOwnerCall: '📞 The owner is calling the police! Get out fast',
       rBed: 'sleep', rFridge: 'grab a snack from the fridge', rTV: 'watch the news', rSafe: 'crack the safe', rPC: 'work at the computer', rCooler: 'drink some water', rBoss: 'empty the boss’s safe',
       rSnack: 'buy food (20 €)', rDrink: 'buy a drink (10 €)', rRob: 'rob the register', rBeer: 'have a cocktail (15 €)', rDance: 'dance', rSlot: 'play the slot machine (50 €)',
       rSlept: '😴 Well rested — full health', rAte: '🍗 Had a snack — health +40', rWater: '💧 Had some water — health +15', rBought: '😋 Tasty! Health restored', rNoMoney: 'Not enough money',
@@ -11123,7 +11131,10 @@ vec3 cwarp( vec3 p ) {
       rDanced: '🕺 Great moves! The crowd loves it', rSlotWin: '🎰 You win: +{p}!', rSlotLose: '🎰 No luck…', rDrunk: '🍹 Mmm, tasty!',
       rNews: ['📺 Traffic jams on the ring road again', '📺 Police hunt a sports car thief', '📺 Big match at the stadium tonight', '📺 Rain expected this evening', '📺 Bitcoin is up again'] },
     uk: { rEnter: 'Натисни {k} — увійти: {n}', rExit: '🚪 Вихід', rWanted: '🚨 За тобою поліція — спершу відірвися', rLeave: '🚶 Вийшов на вулицю', rCops: '🚨 Тебе бачили! Поліція вже біля входу', rAct: 'Натисни {k} — {n}',
-      rFlat: '🏠 Квартира', rOffice: '🏢 Офіс', rStore: '🏪 Магазин 24/7', rBar: '🍸 Бар',
+      rFlat: '🏠 Квартира', rOffice: '🏢 Офіс', rStore: '🏪 Магазин 24/7', rBar: '🍸 Бар', rHouse: '🏡 Чужий дім',
+      rWardrobe: 'обшукати шафу', rDresser: 'обшукати комод', rUnderBed: 'зазирнути під ліжко', rNight: 'обшукати тумбочку', rDrawer: 'обшукати кухонні шухляди',
+      rLootCash: '💵 Знайшов гроші: +{p}', rLootNone: '🤷 Порожньо', rLootGun: '🔫 Знайшов зброю: {w}!', rLootAmmo: '📦 Знайшов набої: {w} +{n}',
+      rOwnerHome: '👀 Господар удома! Якщо нишпоритимеш — викличе поліцію', rOwnerCall: '📞 Господар дзвонить у поліцію! Тікай',
       rBed: 'поспати', rFridge: 'перекусити з холодильника', rTV: 'подивитися новини', rSafe: 'зламати сейф', rPC: 'попрацювати за комп’ютером', rCooler: 'попити води', rBoss: 'обчистити сейф боса',
       rSnack: 'купити їжу (20 €)', rDrink: 'купити напій (10 €)', rRob: 'пограбувати касу', rBeer: 'випити коктейль (15 €)', rDance: 'потанцювати', rSlot: 'зіграти в автомат (50 €)',
       rSlept: '😴 Виспався — здоров’я повне', rAte: '🍗 Поїв — здоров’я +40', rWater: '💧 Попив води — здоров’я +15', rBought: '😋 Смачно! Здоров’я відновлено', rNoMoney: 'Не вистачає грошей',
@@ -11131,7 +11142,7 @@ vec3 cwarp( vec3 p ) {
       rDanced: '🕺 Чудовий танець! Натовп у захваті', rSlotWin: '🎰 Виграш: +{p}!', rSlotLose: '🎰 Не пощастило…', rDrunk: '🍹 Ммм, смачно!',
       rNews: ['📺 На кільцевій знову затори', '📺 Поліція шукає викрадача спорткара', '📺 На стадіоні сьогодні великий матч', '📺 Синоптики обіцяють дощ увечері', '📺 Біткоїн знову подорожчав'] },
     de: { rEnter: '{k} drücken — betreten: {n}', rExit: '🚪 Ausgang', rWanted: '🚨 Die Polizei ist hinter dir her — erst abhängen', rLeave: '🚶 Wieder auf der Straße', rCops: '🚨 Man hat dich gesehen! Die Polizei wartet am Eingang', rAct: '{k} drücken — {n}',
-      rFlat: '🏠 Wohnung', rOffice: '🏢 Büro', rStore: '🏪 24/7-Laden', rBar: '🍸 Bar',
+      rFlat: '🏠 Wohnung', rOffice: '🏢 Büro', rStore: '🏪 24/7-Laden', rBar: '🍸 Bar', rHouse: '🏡 Fremdes Haus', rWardrobe: 'Schrank durchsuchen', rDresser: 'Kommode durchsuchen', rUnderBed: 'unters Bett schauen', rNight: 'Nachttisch durchsuchen', rDrawer: 'Küchenschubladen durchsuchen', rLootCash: '💵 Geld gefunden: +{p}', rLootNone: '🤷 Nichts da', rLootGun: '🔫 Waffe gefunden: {w}!', rLootAmmo: '📦 Munition gefunden: {w} +{n}', rOwnerHome: '👀 Der Besitzer ist zu Hause! Wenn du suchst, ruft er die Polizei', rOwnerCall: '📞 Der Besitzer ruft die Polizei! Schnell weg',
       rBed: 'schlafen', rFridge: 'etwas aus dem Kühlschrank essen', rTV: 'Nachrichten schauen', rSafe: 'Tresor knacken', rPC: 'am Computer arbeiten', rCooler: 'Wasser trinken', rBoss: 'Tresor des Chefs leeren',
       rSnack: 'Essen kaufen (20 €)', rDrink: 'Getränk kaufen (10 €)', rRob: 'Kasse ausrauben', rBeer: 'Cocktail trinken (15 €)', rDance: 'tanzen', rSlot: 'Spielautomat (50 €)',
       rSlept: '😴 Ausgeschlafen — volle Gesundheit', rAte: '🍗 Gegessen — Gesundheit +40', rWater: '💧 Wasser getrunken — Gesundheit +15', rBought: '😋 Lecker! Gesundheit wiederhergestellt', rNoMoney: 'Nicht genug Geld',
@@ -11139,7 +11150,7 @@ vec3 cwarp( vec3 p ) {
       rDanced: '🕺 Super getanzt! Die Menge jubelt', rSlotWin: '🎰 Gewinn: +{p}!', rSlotLose: '🎰 Kein Glück…', rDrunk: '🍹 Mmm, lecker!',
       rNews: ['📺 Wieder Stau auf dem Ring', '📺 Polizei sucht Sportwagendieb', '📺 Heute großes Spiel im Stadion', '📺 Am Abend soll es regnen', '📺 Bitcoin steigt wieder'] },
     fr: { rEnter: 'Appuie sur {k} — entrer : {n}', rExit: '🚪 Sortie', rWanted: '🚨 La police te poursuit — sème-la d’abord', rLeave: '🚶 De retour dans la rue', rCops: '🚨 On t’a vu ! La police est à l’entrée', rAct: 'Appuie sur {k} — {n}',
-      rFlat: '🏠 Appartement', rOffice: '🏢 Bureau', rStore: '🏪 Supérette 24/7', rBar: '🍸 Bar',
+      rFlat: '🏠 Appartement', rOffice: '🏢 Bureau', rStore: '🏪 Supérette 24/7', rBar: '🍸 Bar', rHouse: '🏡 Maison d’un inconnu', rWardrobe: 'fouiller l’armoire', rDresser: 'fouiller la commode', rUnderBed: 'regarder sous le lit', rNight: 'fouiller la table de nuit', rDrawer: 'fouiller les tiroirs de cuisine', rLootCash: '💵 Argent trouvé : +{p}', rLootNone: '🤷 Rien ici', rLootGun: '🔫 Arme trouvée : {w} !', rLootAmmo: '📦 Munitions trouvées : {w} +{n}', rOwnerHome: '👀 Le propriétaire est là ! Si tu fouilles, il appellera la police', rOwnerCall: '📞 Le propriétaire appelle la police ! File vite',
       rBed: 'dormir', rFridge: 'grignoter dans le frigo', rTV: 'regarder les infos', rSafe: 'forcer le coffre', rPC: 'travailler à l’ordinateur', rCooler: 'boire de l’eau', rBoss: 'vider le coffre du patron',
       rSnack: 'acheter à manger (20 €)', rDrink: 'acheter une boisson (10 €)', rRob: 'braquer la caisse', rBeer: 'boire un cocktail (15 €)', rDance: 'danser', rSlot: 'jouer à la machine (50 €)',
       rSlept: '😴 Bien reposé — santé au max', rAte: '🍗 Un petit encas — santé +40', rWater: '💧 Un verre d’eau — santé +15', rBought: '😋 Délicieux ! Santé restaurée', rNoMoney: 'Pas assez d’argent',
@@ -11147,7 +11158,7 @@ vec3 cwarp( vec3 p ) {
       rDanced: '🕺 Super danse ! La foule adore', rSlotWin: '🎰 Gagné : +{p} !', rSlotLose: '🎰 Pas de chance…', rDrunk: '🍹 Mmm, délicieux !',
       rNews: ['📺 Encore des bouchons sur le périphérique', '📺 La police cherche un voleur de voiture de sport', '📺 Grand match au stade ce soir', '📺 De la pluie attendue ce soir', '📺 Le bitcoin remonte'] },
     es: { rEnter: 'Pulsa {k} — entrar: {n}', rExit: '🚪 Salida', rWanted: '🚨 La policía te persigue — despístala primero', rLeave: '🚶 De vuelta en la calle', rCops: '🚨 ¡Te han visto! La policía está en la puerta', rAct: 'Pulsa {k} — {n}',
-      rFlat: '🏠 Piso', rOffice: '🏢 Oficina', rStore: '🏪 Tienda 24/7', rBar: '🍸 Bar',
+      rFlat: '🏠 Piso', rOffice: '🏢 Oficina', rStore: '🏪 Tienda 24/7', rBar: '🍸 Bar', rHouse: '🏡 Casa ajena', rWardrobe: 'registrar el armario', rDresser: 'registrar la cómoda', rUnderBed: 'mirar debajo de la cama', rNight: 'registrar la mesilla', rDrawer: 'registrar los cajones de la cocina', rLootCash: '💵 Dinero encontrado: +{p}', rLootNone: '🤷 Aquí no hay nada', rLootGun: '🔫 Arma encontrada: {w}!', rLootAmmo: '📦 Munición encontrada: {w} +{n}', rOwnerHome: '👀 ¡El dueño está en casa! Si registras, llamará a la policía', rOwnerCall: '📞 ¡El dueño llama a la policía! Vete rápido',
       rBed: 'dormir', rFridge: 'picar algo de la nevera', rTV: 'ver las noticias', rSafe: 'abrir la caja fuerte', rPC: 'trabajar en el ordenador', rCooler: 'beber agua', rBoss: 'vaciar la caja fuerte del jefe',
       rSnack: 'comprar comida (20 €)', rDrink: 'comprar bebida (10 €)', rRob: 'robar la caja', rBeer: 'tomar un cóctel (15 €)', rDance: 'bailar', rSlot: 'jugar a la tragaperras (50 €)',
       rSlept: '😴 Descansado — salud al máximo', rAte: '🍗 Has comido — salud +40', rWater: '💧 Has bebido agua — salud +15', rBought: '😋 ¡Rico! Salud recuperada', rNoMoney: 'No tienes dinero suficiente',
@@ -11156,7 +11167,7 @@ vec3 cwarp( vec3 p ) {
       rNews: ['📺 Otra vez atascos en la circunvalación', '📺 La policía busca a un ladrón de deportivos', '📺 Gran partido esta noche en el estadio', '📺 Se espera lluvia por la tarde', '📺 El bitcoin vuelve a subir'] },
   }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   const ROOM = { cur: null, cd: 0, back: null, rooms: {}, st: new Map(), pend: 0, t: 0 };
-  const ROOM_POS = { flat: [-17500, 19100], office: [-17500, 20500], store: [-17500, 21900], bar: [-17500, 23300] };
+  const ROOM_POS = { flat: [-17500, 19100], office: [-17500, 20500], store: [-17500, 21900], bar: [-17500, 23300], house: [-17500, 24700] };
   const RM_W = 480, RM_D = 360, RM_H = 140, RM_Z = 700;
   function roomSprite(txt, s = 22) {                                     // эмодзи над точкой действия
     const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.font = '96px "Segoe UI Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, 64, 70);
@@ -11181,7 +11192,7 @@ vec3 cwarp( vec3 p ) {
     };
     const person = (shirt, pants, px, pz, face, mode = 'idle') => { const p = buildPerson(shirt, pickR(['#212121', '#5d4037', '#ffca28', '#1565c0']), pants, pickR(['#f1c27d', '#e0ac69', '#c68642', '#8d5524'])); p.root.visible = true; p.root.position.set(px, 0, pz); p.root.rotation.y = face; g.add(p.root); R.npc.push({ p, x: px, z: pz, mode, ph: Math.random() * 6 }); return p; };
     const STY = { flat: ['#e8dcc8', floorTex('#a1714a', '#8d5f3b', 8, true), '#6d4c41'], office: ['#eceff1', floorTex('#78909c', '#6f8591', 16, false), '#90a4ae'],
-      store: ['#fafafa', floorTex('#eeeeee', '#cfd8dc', 8, false), '#e53935'], bar: ['#3e2723', floorTex('#262626', '#1c1c1c', 8, false), '#6a1b9a'] }[kind];
+      store: ['#fafafa', floorTex('#eeeeee', '#cfd8dc', 8, false), '#e53935'], bar: ['#3e2723', floorTex('#262626', '#1c1c1c', 8, false), '#6a1b9a'], house: ['#efe3cf', floorTex('#9c6b43', '#865a36', 8, true), '#5d4037'] }[kind];
     add(W, 4, D, new THREE.MeshStandardMaterial({ map: STY[1], roughness: .6, emissive: '#ffffff', emissiveMap: STY[1], emissiveIntensity: .1 }), 0, -4, 0);
     PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: W, Wd: D, h0: z, h1: z, bot: z - 20 });
     const wallM = M(STY[0], kind === 'bar' ? .25 : .12, { side: THREE.BackSide });   // стены и потолок — коробка, видимая только изнутри: камера снаружи смотрит сквозь стену
@@ -11193,7 +11204,21 @@ vec3 cwarp( vec3 p ) {
     pl(62, 70, '#2e7d32', W / 2 - 1, 0, 0, -Math.PI / 2, .35);          // дверь-выход
     { const sp = roomSprite('🚪', 30); sp.position.set(W / 2 - 24, 86, 0); g.add(sp); }
     const C = (px, pz) => [px, pz];
-    if (kind === 'flat') {
+    if (kind === 'house') {                                           // частный дом: спальня и гостиная; 5 мест, где может что-то лежать
+      add(160, 2, 110, '#8d2f2f', -20, 0, 60, .12);                       // ковёр
+      add(110, 14, 72, '#5d4037', -175, 0, -120); add(104, 8, 66, '#eceff1', -175, 14, -120, .15); add(70, 3, 68, '#2e7d32', -150, 22, -120, .1); add(20, 6, 50, '#ffffff', -218, 22, -120, .2);   // кровать
+      solid(-175, -120, 110, 72, 22);
+      add(28, 26, 28, '#6d4c41', -100, 0, -150); cyl(6, 9, 14, '#ffe082', -100, 26, -150, .5); solid(-100, -150, 28, 28, 26);   // тумбочка с лампой
+      add(70, 110, 34, '#5d4037', -205, 0, 40); add(2, 100, 1, '#3e2723', -205, 5, 58); solid(-205, 40, 70, 34, 110);   // шкаф
+      add(80, 44, 34, '#8d6e63', 60, 0, -158); for (let k = 0; k < 3; k++) add(74, 2, 1, '#4e342e', 60, 10 + k * 13, -140); add(30, 36, 2, '#b3e5fc', 60, 44, -172, .4); solid(60, -158, 80, 34, 44);   // комод с зеркалом
+      add(120, 34, 40, '#a1887f', 190, 0, -155); add(122, 3, 42, '#d7ccc8', 190, 34, -155, .1); solid(190, -155, 120, 40, 37);   // кухонные ящики
+      add(120, 16, 42, '#6d5c4f', 0, 0, 150); add(120, 32, 10, '#5d4c40', 0, 0, 170); for (const s of [-1, 1]) add(10, 24, 42, '#5d4c40', s * 62, 0, 150);   // диван
+      solid(0, 150, 134, 50, 30);
+      add(90, 24, 26, '#3e2723', 0, 0, 30); const tv = add(84, 46, 3, '#1565c0', 0, 26, 32, .9); R.anim.push(t2 => tv.material.emissive.setHSL((t2 * .07) % 1, .6, .45)); solid(0, 30, 90, 26, 70);
+      cyl(10, 7, 16, '#795548', 215, 0, 60); { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(16, 0), M('#43a047', .12)); b.position.set(215, 30, 60); g.add(b); }
+      [[-150, 40, 'rWardrobe'], [60, -112, 'rDresser'], [-175, -70, 'rUnderBed'], [-100, -112, 'rNight'], [190, -110, 'rDrawer']].forEach(([px, pz, key], i) => { hot(px, pz, key, '🔍', 'loot'); R.hot[R.hot.length - 1].i = i; });
+      person('#8d6e63', '#37474f', 60, 120, Math.PI); R.owner = R.npc[R.npc.length - 1];   // хозяин (дома не всегда)
+    } else if (kind === 'flat') {
       add(150, 2, 110, '#7b1fa2', -40, 0, 70, .12);                       // ковёр
       add(110, 14, 72, '#5d4037', -175, 0, -120); add(104, 8, 66, '#eceff1', -175, 14, -120, .15); add(70, 3, 68, '#3949ab', -150, 22, -120, .1); add(20, 6, 50, '#ffffff', -218, 22, -120, .2);   // кровать
       solid(-175, -120, 110, 72, 22); hot(-175, -70, 'rBed', '💤', 'bed');
@@ -11253,6 +11278,8 @@ vec3 cwarp( vec3 p ) {
     const z = car.z || 0;
     for (const d of [14, 22]) {
       const px = car.x + Math.cos(car.angle) * d, py = car.y + Math.sin(car.angle) * d;
+      if (CHIW) { const T = chwTileAt(px, py); if (T && z < 20) for (const b of T.d.B) { const o = b.o; if (!o || b.mh > 0 || b.k === 8 || b.k === 9 || b.k === 10 || b.h < 3 * CU || px < o.x0 || px > o.x1 || py < o.y0 || py > o.y1 || !chwPip(o.P, px, py)) continue;   // здание Чикаго (OSM)
+        return { o: { x: o.x0, y: o.y0 }, H: b.h, k: b.k, chw: 1 }; } continue; }
       if (inCity(px, py)) {
         for (const o of grid[((py / CELL) | 0) * GN + ((px / CELL) | 0)] || []) if (o.t === 'r' && o.tall && o.H > 20 && o.w >= 30 && o.h >= 30 && px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < 20) return { o, H: o.H };
         continue;
@@ -11265,32 +11292,54 @@ vec3 cwarp( vec3 p ) {
   }
   function roomKind(b) {
     const hsh = Math.abs(Math.sin(Math.round(b.o.x) * 12.9898 + Math.round(b.o.y) * 78.233) * 43758.545) % 1;
+    if (b.chw) {                                                          // Чикаго: вид здания из OSM — частные дома и невысокие жилые можно обчистить
+      if (b.k === 1 || b.k === 3 || ((b.k === 2 || b.k === 0) && b.H <= 13 * CU)) return 'house';
+      if (b.k === 2) return 'flat';
+      if (b.k === 4) return hsh < .4 ? 'store' : hsh < .6 ? 'bar' : 'office';
+      return b.H > 40 * CU ? (hsh < .7 ? 'office' : 'flat') : hsh < .5 ? 'house' : hsh < .7 ? 'flat' : 'office';
+    }
+    if (b.H <= 90 && hsh < .3) return 'house';
     if (b.H > 150) return hsh < .7 ? 'office' : 'flat';
     return hsh < .45 ? 'flat' : hsh < .67 ? 'store' : hsh < .82 ? 'bar' : 'office';
   }
-  const roomName = k => t({ flat: 'rFlat', office: 'rOffice', store: 'rStore', bar: 'rBar' }[k]);
+  const roomName = k => t({ flat: 'rFlat', office: 'rOffice', store: 'rStore', bar: 'rBar', house: 'rHouse' }[k]);
   function roomTeleport(x, y, a, z) { shopTeleport(x, y, a, z); foot.vz = 0; foot.onGround = true; }
   function enterRoom(b, force) {
     if (wanted > 0 || chase.active) { showMsg(t('rWanted'), 2500); return; }
     const kind = force || roomKind(b), R = ROOM.rooms[kind] || buildRoom(kind), key = Math.round(b.o.x) + ',' + Math.round(b.o.y);
     if (!ROOM.st.has(key)) ROOM.st.set(key, { safe: 0, reg: 0, work: 0, slot: 0 });
     ROOM.back = [car.x - Math.cos(car.angle) * 10, car.y - Math.sin(car.angle) * 10, car.angle + Math.PI, car.z || 0];
-    ROOM.cur = R; ROOM.key = key; ROOM.pend = 0; ROOM.t = 0; R.g.visible = true; window.__shopIn = true;
+    ROOM.cur = R; ROOM.key = key; ROOM.pend = 0; ROOM.t = 0; R.g.visible = true; window.__shopIn = true; window.__roomBox = [R.x, R.y, RM_Z];
+    if (kind === 'house') { const S = ROOM.st.get(key), L = S.loot ||= houseLoot(key);   // в каждом доме своё: деньги, оружие или пусто; что взял — больше нет
+      for (const h of R.hot) if (h.act === 'loot') { h.off = L.spots[h.i].done; h.ring.visible = h.sp.visible = !h.off; }
+      if (R.owner) R.owner.p.root.visible = L.home; if (L.home) setTimeout(() => showMsg(t('rOwnerHome'), 2600), 2600); }
     R.g.add(SHOP.light); SHOP.light.position.set(0, 120, 0); SHOP.light.intensity = 1.1;
     roomTeleport(R.x + RM_W / 2 - 70, R.y, Math.PI, RM_Z);
     showMsg(roomName(kind), 2500);
   }
   function leaveRoom() {
     const R = ROOM.cur; if (!R) return;
-    R.g.visible = false; SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0;
+    R.g.visible = false; window.__roomBox = null; SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0;
     ROOM.cur = null; ROOM.cd = 2.5; window.__shopIn = SHOP.in;
     const [bx, by, ba, bz] = ROOM.back; roomTeleport(bx, by, ba, bz);
     if (ROOM.pend > 0) { addWanted(ROOM.pend); ROOM.pend = 0; showMsg(t('rCops'), 3000); } else showMsg(t('rLeave'), 1500);
   }
   function roomHot() {
     const R = ROOM.cur; if (!R) return null;
-    let best = null, bd = 26; for (const h of R.hot) { const d = Math.hypot(car.x - R.x - h.x, car.y - R.y - h.z); if (d < bd) { bd = d; best = h; } }
+    let best = null, bd = 26; for (const h of R.hot) { if (h.off) continue; const d = Math.hypot(car.x - R.x - h.x, car.y - R.y - h.z); if (d < bd) { bd = d; best = h; } }
     return best;
+  }
+  function houseLoot(key) {                                             // содержимое дома — одно и то же при каждом входе (от координат дома)
+    let sd = 0; for (const ch of key) sd = (sd * 31 + ch.charCodeAt(0)) >>> 0; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    const spots = []; for (let i = 0; i < 5; i++) { const r = rnd();
+      spots.push(r < .5 ? { type: 'none' } : r < .86 ? { type: 'cash', v: Math.round((20 + rnd() * rnd() * 900) / 5) * 5 } : { type: 'gun', id: (q => q < .62 ? 'pistol' : q < .8 ? 'revolver' : q < .93 ? 'shotgun' : 'smg')(rnd()) }); }
+    return { home: rnd() < .35, spots, alarm: 0 };
+  }
+  function lootGun(id) {
+    const W = WEAPONS[id]; if (!W) return;
+    if (save.weapons.owned.includes(id)) { save.weapons.ammo[id] = (save.weapons.ammo[id] || 0) + W.pack; showMsg(t('rLootAmmo', { w: W.ico + ' ' + t(W.key), n: W.pack }), 2600); }
+    else { save.weapons.owned.push(id); save.weapons.ammo[id] = (save.weapons.ammo[id] || 0) + W.pack; save.weapons.cur = id; showMsg(t('rLootGun', { w: W.ico + ' ' + t(W.key) }), 3000); }
+    persist(); updateWpnPill();
   }
   const roomPay = (sum, key, col = '#ffd54f') => { save.money += sum; persist(); popMoney(t(key, { p: fmt(sum) }), col); };
   function roomAct(h) {
@@ -11300,6 +11349,12 @@ vec3 cwarp( vec3 p ) {
       case 'bed': sleepT = 1; fadeEl.querySelector('b').textContent = '💤'; fadeEl.classList.add('on');
         setTimeout(() => { NIGHT.hour = (NIGHT.hour + 8) % 24; NIGHT.k = -1; foot.hp = 100; }, 1200);
         setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg(t('rSlept'), 2500); }, 2400); break;
+      case 'loot': { const L = S.loot, sp = L && L.spots[h.i]; if (!sp || sp.done) break;
+        sp.done = true; h.off = true; h.ring.visible = h.sp.visible = false;
+        if (L.home && !L.alarm) { L.alarm = 1; ROOM.pend += 6; window.__ledNews?.('СРОЧНО: в Чикаго ограбили дом — хозяин видел грабителя'); }   // хозяин дома — вызовет полицию
+        if (sp.type === 'cash') roomPay(sp.v, 'rLootCash'); else if (sp.type === 'gun') lootGun(sp.id); else showMsg(t('rLootNone'), 1800);
+        if (L.home && L.alarm === 1) { L.alarm = 2; setTimeout(() => showMsg(t('rOwnerCall'), 2800), 1900); }
+        break; }
       case 'fridge': heal(40); showMsg(t('rAte'), 2000); break;
       case 'cooler': heal(15); showMsg(t('rWater'), 2000); break;
       case 'tv': { const N = t('rNews'); showMsg(Array.isArray(N) ? pickR(N) : N, 3000); break; }
