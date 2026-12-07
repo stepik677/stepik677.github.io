@@ -8083,7 +8083,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < 200 && pool.length; k++) {
         const T = pool[Math.floor(Math.random() * pool.length)], R = T.rd.R[Math.floor(Math.random() * T.rd.R.length)], v = Math.floor(Math.random() * (R.n + 1)), x = R.p[v * 2], y = R.p[v * 2 + 1], d = Math.hypot(x - car.x, y - car.y);
         if (R.k > 5 || d < 600 || d > 1500 || solidAtZ(x, y, 2)) continue;
-        spawnCop(x, y); return;
+        spawnCop(x, y, !!chase.hard && Math.random() < .5); return;
       }
       return;
     }
@@ -8132,7 +8132,7 @@ vec3 cwarp( vec3 p ) {
   }
   function endChase() {
     for (const c of chase.cops) { scene.remove(c.m.root); scene.remove(c.officer.root); }
-    chase.cops = []; chase.active = false; chase.cool = 0; wanted = 0; heat = 0;
+    chase.cops = []; chase.active = false; chase.cool = 0; chase.hard = false; wanted = 0; heat = 0;
     wantedEl.classList.remove('on'); sirenEl.classList.remove('on');
     document.documentElement.classList.remove('wantedOn');
     drawStars(false);
@@ -8230,7 +8230,7 @@ vec3 cwarp( vec3 p ) {
     if (!car.onFoot) { foot.sinceHit += dt; if (foot.sinceHit > 6 && foot.hp < 100) foot.hp = Math.min(100, foot.hp + 5 * dt); }
     if (!chase.active) return;
     const flash = Math.floor(time / 160) % 2;
-    const vmax = Math.max(270, spec.max * .93);   // чуть медленнее тебя на полной скорости — можно оторваться
+    const vmax = Math.max(chase.hard ? 320 : 270, spec.max * (chase.hard ? 1 : .93));   // чуть медленнее тебя на полной скорости — можно оторваться; после военной базы — не медленнее
     const pSpeed = Math.hypot(car.vx, car.vy);
     let minD = Infinity, seen = false;
     for (const p of [...chase.cops]) if (p.dead && (p.deadT = (p.deadT || 0) + dt) > 20) {   // убитый полицейский: полежал и исчез, машина осталась брошенной
@@ -8335,9 +8335,11 @@ vec3 cwarp( vec3 p ) {
     }
     // оторвался: далеко и не видно — звёзды мигают и гаснут
     const hidden = inTunnel(car.x, car.y, car.z || 0);   // от вертолёта прячет тоннель
-    if (minD > 1100 && !seen) chase.farT += dt * (COPHELI.on && !hidden ? .5 : 1); else chase.farT = Math.max(0, chase.farT - dt * 2);
+    const HARD = chase.hard;                               // после военной базы: надо уйти очень далеко и очень надолго, вертолёт почти не отстаёт
+    if (minD > (HARD ? 1900 : 1100) && !seen) chase.farT += dt * (COPHELI.on && !hidden ? (HARD ? .2 : .5) : 1); else chase.farT = Math.max(0, chase.farT - dt * (HARD ? 6 : 2));
     drawStars(chase.farT > .3 && Math.floor(time / 250) % 2);
-    if (chase.farT > 3 + wanted * 1.5) {
+    if (HARD && chase.cops.length < COPS_BY_STAR[wanted] + 2 && (chase.reT = (chase.reT || 0) - dt) <= 0) { chase.reT = 3; spawnCopFar(); }   // подкрепление не кончается
+    if (chase.farT > (3 + wanted * 1.5) * (HARD ? 4 : 1)) {
       const reward = 150 * wanted;
       save.money += reward; persist();
       popMoney(t('escapedStars', { p: fmt(reward) }), '#7CFFB2');
@@ -16781,13 +16783,13 @@ vec3 cwarp( vec3 p ) {
     Object.entries({ ru: { mapGo: '🚀 Поехать сюда', mapGoBoat: '🚤 На лодке так нельзя — возьми машину или самолёт', mapArrived: '🚀 Ты на месте!' },
       en: { mapGo: '🚀 Go here', mapGoBoat: '🚤 Not on a boat — take a car or a plane', mapArrived: '🚀 You have arrived!' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     Object.entries({   // надписи большой базы в Чикаго
-      ru: { aptGate: 'ПОСТ ОХРАНЫ АЭРОПОРТА', aptHangar: 'АНГАР {n} · ТЕХОБСЛУЖИВАНИЕ', aptCargo: 'ГРУЗОВОЙ ТЕРМИНАЛ', aptName: 'Ангары и грузовой терминал', wbChiGate: 'КПП · ПРЕДЪЯВИТЕ ПРОПУСК', wbChiStop: 'СТОП', wbChiSign: 'ВОЕННАЯ БАЗА\nВЪЕЗД ВОСПРЕЩЁН', wbChiMess: 'СТОЛОВАЯ', wbChiHQ: 'ШТАБ', wbChiMotor: 'АВТОПАРК', wbChiFire: 'ПОЖАРНАЯ ЧАСТЬ', wbChiAmmo: 'ОПАСНО! БОЕПРИПАСЫ' },
-      en: { aptGate: 'AIRPORT SECURITY', aptHangar: 'HANGAR {n} · MAINTENANCE', aptCargo: 'CARGO TERMINAL', aptName: 'Hangars & cargo terminal', wbChiGate: 'CHECKPOINT · SHOW YOUR PASS', wbChiStop: 'STOP', wbChiSign: 'MILITARY BASE\nNO ENTRY', wbChiMess: 'MESS HALL', wbChiHQ: 'HEADQUARTERS', wbChiMotor: 'MOTOR POOL', wbChiFire: 'FIRE STATION', wbChiAmmo: 'DANGER! AMMUNITION' },
-      uk: { aptGate: 'ПОСТ ОХОРОНИ АЕРОПОРТУ', aptHangar: 'АНГАР {n} · ТЕХОБСЛУГОВУВАННЯ', aptCargo: 'ВАНТАЖНИЙ ТЕРМІНАЛ', aptName: 'Ангари й вантажний термінал', wbChiGate: 'КПП · ПОКАЖІТЬ ПЕРЕПУСТКУ', wbChiStop: 'СТОП', wbChiSign: 'ВІЙСЬКОВА БАЗА\nВʼЇЗД ЗАБОРОНЕНО', wbChiMess: 'ЇДАЛЬНЯ', wbChiHQ: 'ШТАБ', wbChiMotor: 'АВТОПАРК', wbChiFire: 'ПОЖЕЖНА ЧАСТИНА', wbChiAmmo: 'НЕБЕЗПЕЧНО! БОЄПРИПАСИ' },
-      de: { aptGate: 'FLUGHAFENSICHERHEIT', aptHangar: 'HANGAR {n} · WARTUNG', aptCargo: 'FRACHTTERMINAL', aptName: 'Hangars & Frachtterminal', wbChiGate: 'KONTROLLPUNKT · AUSWEIS ZEIGEN', wbChiStop: 'STOP', wbChiSign: 'MILITÄRBASIS\nZUTRITT VERBOTEN', wbChiMess: 'KANTINE', wbChiHQ: 'HAUPTQUARTIER', wbChiMotor: 'FUHRPARK', wbChiFire: 'FEUERWACHE', wbChiAmmo: 'GEFAHR! MUNITION' },
-      fr: { aptGate: 'SÛRETÉ AÉROPORT', aptHangar: 'HANGAR {n} · MAINTENANCE', aptCargo: 'TERMINAL FRET', aptName: 'Hangars et terminal fret', wbChiGate: 'POSTE DE CONTRÔLE · LAISSEZ-PASSER', wbChiStop: 'STOP', wbChiSign: 'BASE MILITAIRE\nENTRÉE INTERDITE', wbChiMess: 'MESS', wbChiHQ: 'QUARTIER GÉNÉRAL', wbChiMotor: 'PARC AUTO', wbChiFire: 'CASERNE DE POMPIERS', wbChiAmmo: 'DANGER ! MUNITIONS' },
-      es: { aptGate: 'SEGURIDAD DEL AEROPUERTO', aptHangar: 'HANGAR {n} · MANTENIMIENTO', aptCargo: 'TERMINAL DE CARGA', aptName: 'Hangares y terminal de carga', wbChiGate: 'PUESTO DE CONTROL · MUESTRE SU PASE', wbChiStop: 'ALTO', wbChiSign: 'BASE MILITAR\nPROHIBIDO EL PASO', wbChiMess: 'COMEDOR', wbChiHQ: 'CUARTEL GENERAL', wbChiMotor: 'PARQUE MÓVIL', wbChiFire: 'BOMBEROS', wbChiAmmo: '¡PELIGRO! MUNICIÓN' },
-      zh: { aptGate: '机场安检', aptHangar: '{n}号机库 · 维修', aptCargo: '货运站', aptName: '机库与货运站', wbChiGate: '检查站 · 出示通行证', wbChiStop: '停', wbChiSign: '军事基地\n禁止入内', wbChiMess: '食堂', wbChiHQ: '司令部', wbChiMotor: '车场', wbChiFire: '消防站', wbChiAmmo: '危险！弹药库' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+      ru: { wbChiSecret: 'ЗАКРЫТАЯ ЗОНА · ВХОД ТОЛЬКО ПО ПРОПУСКАМ', aptGate: 'ПОСТ ОХРАНЫ АЭРОПОРТА', aptHangar: 'АНГАР {n} · ТЕХОБСЛУЖИВАНИЕ', aptCargo: 'ГРУЗОВОЙ ТЕРМИНАЛ', aptName: 'Ангары и грузовой терминал', wbChiGate: 'КПП · ПРЕДЪЯВИТЕ ПРОПУСК', wbChiStop: 'СТОП', wbChiSign: 'ВОЕННАЯ БАЗА\nВЪЕЗД ВОСПРЕЩЁН', wbChiMess: 'СТОЛОВАЯ', wbChiHQ: 'ШТАБ', wbChiMotor: 'АВТОПАРК', wbChiFire: 'ПОЖАРНАЯ ЧАСТЬ', wbChiAmmo: 'ОПАСНО! БОЕПРИПАСЫ' },
+      en: { wbChiSecret: 'RESTRICTED AREA · AUTHORIZED PERSONNEL ONLY', aptGate: 'AIRPORT SECURITY', aptHangar: 'HANGAR {n} · MAINTENANCE', aptCargo: 'CARGO TERMINAL', aptName: 'Hangars & cargo terminal', wbChiGate: 'CHECKPOINT · SHOW YOUR PASS', wbChiStop: 'STOP', wbChiSign: 'MILITARY BASE\nNO ENTRY', wbChiMess: 'MESS HALL', wbChiHQ: 'HEADQUARTERS', wbChiMotor: 'MOTOR POOL', wbChiFire: 'FIRE STATION', wbChiAmmo: 'DANGER! AMMUNITION' },
+      uk: { wbChiSecret: 'ЗАКРИТА ЗОНА · ВХІД ЛИШЕ ЗА ПЕРЕПУСТКАМИ', aptGate: 'ПОСТ ОХОРОНИ АЕРОПОРТУ', aptHangar: 'АНГАР {n} · ТЕХОБСЛУГОВУВАННЯ', aptCargo: 'ВАНТАЖНИЙ ТЕРМІНАЛ', aptName: 'Ангари й вантажний термінал', wbChiGate: 'КПП · ПОКАЖІТЬ ПЕРЕПУСТКУ', wbChiStop: 'СТОП', wbChiSign: 'ВІЙСЬКОВА БАЗА\nВʼЇЗД ЗАБОРОНЕНО', wbChiMess: 'ЇДАЛЬНЯ', wbChiHQ: 'ШТАБ', wbChiMotor: 'АВТОПАРК', wbChiFire: 'ПОЖЕЖНА ЧАСТИНА', wbChiAmmo: 'НЕБЕЗПЕЧНО! БОЄПРИПАСИ' },
+      de: { wbChiSecret: 'SPERRGEBIET · NUR FÜR BEFUGTE', aptGate: 'FLUGHAFENSICHERHEIT', aptHangar: 'HANGAR {n} · WARTUNG', aptCargo: 'FRACHTTERMINAL', aptName: 'Hangars & Frachtterminal', wbChiGate: 'KONTROLLPUNKT · AUSWEIS ZEIGEN', wbChiStop: 'STOP', wbChiSign: 'MILITÄRBASIS\nZUTRITT VERBOTEN', wbChiMess: 'KANTINE', wbChiHQ: 'HAUPTQUARTIER', wbChiMotor: 'FUHRPARK', wbChiFire: 'FEUERWACHE', wbChiAmmo: 'GEFAHR! MUNITION' },
+      fr: { wbChiSecret: 'ZONE INTERDITE · PERSONNEL AUTORISÉ', aptGate: 'SÛRETÉ AÉROPORT', aptHangar: 'HANGAR {n} · MAINTENANCE', aptCargo: 'TERMINAL FRET', aptName: 'Hangars et terminal fret', wbChiGate: 'POSTE DE CONTRÔLE · LAISSEZ-PASSER', wbChiStop: 'STOP', wbChiSign: 'BASE MILITAIRE\nENTRÉE INTERDITE', wbChiMess: 'MESS', wbChiHQ: 'QUARTIER GÉNÉRAL', wbChiMotor: 'PARC AUTO', wbChiFire: 'CASERNE DE POMPIERS', wbChiAmmo: 'DANGER ! MUNITIONS' },
+      es: { wbChiSecret: 'ZONA RESTRINGIDA · SOLO PERSONAL AUTORIZADO', aptGate: 'SEGURIDAD DEL AEROPUERTO', aptHangar: 'HANGAR {n} · MANTENIMIENTO', aptCargo: 'TERMINAL DE CARGA', aptName: 'Hangares y terminal de carga', wbChiGate: 'PUESTO DE CONTROL · MUESTRE SU PASE', wbChiStop: 'ALTO', wbChiSign: 'BASE MILITAR\nPROHIBIDO EL PASO', wbChiMess: 'COMEDOR', wbChiHQ: 'CUARTEL GENERAL', wbChiMotor: 'PARQUE MÓVIL', wbChiFire: 'BOMBEROS', wbChiAmmo: '¡PELIGRO! MUNICIÓN' },
+      zh: { wbChiSecret: '禁区 · 仅限授权人员', aptGate: '机场安检', aptHangar: '{n}号机库 · 维修', aptCargo: '货运站', aptName: '机库与货运站', wbChiGate: '检查站 · 出示通行证', wbChiStop: '停', wbChiSign: '军事基地\n禁止入内', wbChiMess: '食堂', wbChiHQ: '司令部', wbChiMotor: '车场', wbChiFire: '消防站', wbChiAmmo: '危险！弹药库' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     const MC = {}, Mt = c => MC[c] || (MC[c] = new THREE.MeshStandardMaterial({ color: c, roughness: .75 }));
     const GLD = new THREE.MeshStandardMaterial({ color: '#ffca28', metalness: .7, roughness: .3, emissive: '#7a5a00', emissiveIntensity: .25 });
     function lmBuild(model) {                                       // упрощённые, но узнаваемые модели
@@ -18124,7 +18126,7 @@ vec3 cwarp( vec3 p ) {
         if (CHIW) { const [cx, cy] = chwLL(41.735, -87.540); WM_BASES.push({ chi: 1, x: cx + 4000, y: cy + 875, RX: 3450, RY: 3075, R: 3450, h: 0, tier: 3, nm: 'Fort', id: 901 }); }
         function buildChiBase(B) {
           const g = new THREE.Group(); scene.add(g);
-          const o = { B, g, obs: [], parked: [], sol: [], tanks: [], shells: [], radar: null, alert: false, inT: 0, warned: false, mats: [], geos: [], bars: [], aa: [], flags: [] };
+          const o = { B, g, obs: [], parked: [], sol: [], tanks: [], shells: [], radar: null, alert: false, inT: 0, warned: false, mats: [], geos: [], bars: [], aa: [], flags: [], cells: [], guards: [], jeepT: 0 };
           const bx = B.x, by = B.y, RX = B.RX, RY = B.RY, few = IS_TOUCH;
           let sd = 4242; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647, pick = a => a[Math.floor(r() * a.length)];
           const PARTS = new Map(), UP = new THREE.Vector3(0, 1, 0);
@@ -18141,7 +18143,7 @@ vec3 cwarp( vec3 p ) {
           const concrete = (rep, light = true) => { const t0 = concreteTex(light); t0.repeat.set(rep[0], rep[1]); return t0; };
           // ===== земля: сухая трава, бетонный перрон, дороги =====
           ground(gm(outerTex(128, 128, (q, w, h) => noiseFill(q, w, h, '#76804f', ['#6a7446', '#828c59', '#5f693f', '#8a8a5c'], 1600), RX / 260, RY / 260), -2), 0, 0, RX * 2 + 40, RY * 2 + 40, .5);
-          const APR = [-1040, 960];                                                                     // перрон (по y)
+          const APR = [-1650, 960];                                                                     // перрон (по y)
           ground(gm(concrete([RX / 220, (APR[1] - APR[0]) / 220]), -3), 0, (APR[0] + APR[1]) / 2, RX * 2 - 240, APR[1] - APR[0], .7);
           const roadTex = outerTex(128, 256, (q, w, h) => { noiseFill(q, w, h, '#3b3d40', ['#333538', '#45474b'], 900); q.fillStyle = '#e8e8e8'; q.fillRect(6, 0, 5, h); q.fillRect(w - 11, 0, 5, h); q.fillStyle = '#ffcc00'; q.fillRect(w / 2 - 3, 0, 6, h * .55); });
           const road = (x0, y0, x1, y1, w, lift = .9) => { const L = Math.hypot(x1 - x0, y1 - y0), t0 = roadTex.clone(); t0.needsUpdate = true; t0.repeat.set(1, L / (w * 2)); ground(gm(t0, -4), (x0 + x1) / 2, (y0 + y1) / 2, w, L, lift, Math.abs(y1 - y0) > Math.abs(x1 - x0) ? 0 : Math.PI / 2); };
@@ -18192,6 +18194,13 @@ vec3 cwarp( vec3 p ) {
             sign(t('wbChiSign'), -RX - 760, GV - 300, 70, -Math.PI / 2, 340, 90, '#1b2a17', '#ffd54f');
             for (const dy of [-130, 130]) blk('#4a4f55', -RX - 760, GV - 300 + dy, 4, 4, 115);
           }
+          // ===== сразу за КПП — коридор-«змейка» из высоких стен: с въезда ничего не видно =====
+          const gateWalls = () => {
+            wall(-2070, GV - 210, -1700, GV - 210, 125);                                             // северная стенка (западнее — стоит столовая)
+            wall(-2500, GV - 205, -2500, GV + 15, 125); wall(-2150, GV - 15, -2150, MZ.y0, 125);        // две поперечные стены — проезд зигзагом
+            wall(-1300, GV - 190, -1300, MZ.y0, 125);                                                // экран: дорогу дальше не видно, объезд через плац
+            for (const [x, y] of [[-2500, GV + 60], [-2150, GV - 60]]) blk('#ffd54f', x, y, 16, 16, 4, 0);
+          };
           // флаги
           const flagTex = outerTex(152, 80, (q, w, h) => { for (let i = 0; i < 13; i++) { q.fillStyle = i % 2 ? '#ffffff' : '#b22234'; q.fillRect(0, i * h / 13, w, h / 13 + 1); } q.fillStyle = '#3c3b6e'; q.fillRect(0, 0, w * .4, h * 7 / 13); q.fillStyle = '#fff'; for (let a = 0; a < 5; a++) for (let b = 0; b < 4; b++) q.fillRect(5 + a * 12, 5 + b * 10, 3, 3); });
           const flagM = new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: .8 });
@@ -18241,11 +18250,73 @@ vec3 cwarp( vec3 p ) {
           }
           for (let k = 0; k < 4; k++) parkAt(o, 'bronevik', bx + 900 + k * 260, by - 2050, -Math.PI / 2, 0);
           sign(t('wbChiMotor'), 1900, -1990, 30, 0, 260, 30);
-          // ===== ангары: огромные арочные, открыты к перрону, внутри — самолёты =====
-          const HW = 640, HD = 520, HB = -1560, HWALL = 90, HAN = [-2800, -1950, -1100, -250, 600];
+          // ===== середина базы — лабиринт из высоких бетонных Т-стен: с въезда ничего не видно, самолёты спрятаны в закрытой зоне =====
+          const panelTex = outerTex(64, 128, (q, w, h) => { noiseFill(q, w, h, '#b9b3a5', ['#aca698', '#c6c0b2', '#a39d8f'], 420); q.fillStyle = 'rgba(0,0,0,.28)'; q.fillRect(0, 0, 2, h); q.fillRect(w - 2, 0, 2, h); q.fillStyle = 'rgba(70,55,35,.22)'; q.fillRect(0, h * .9, w, h * .1); q.fillStyle = 'rgba(0,0,0,.12)'; q.fillRect(0, 0, w, 3); });
+          const wallM = new THREE.MeshStandardMaterial({ map: panelTex, roughness: .9 }), footM = Mt('#a49e90');
+          const wall = (x0, y0, x1, y1, h = 120) => {                                                 // стена из бетонных панелей (только по осям)
+            const hor = Math.abs(x1 - x0) > Math.abs(y1 - y0), L = hor ? Math.abs(x1 - x0) : Math.abs(y1 - y0); if (L < 10) return;
+            const n = Math.max(1, Math.round(L / 52)), s = L / n;
+            for (let i = 0; i < n; i++) {
+              const u = (i + .5) / n, px = x0 + (x1 - x0) * u, py = y0 + (y1 - y0) * u;
+              blk(wallM, px, py, hor ? s - 1.5 : 14, hor ? 14 : s - 1.5, h);
+              blk(footM, px, py, hor ? s - 1.5 : 34, hor ? 34 : s - 1.5, 12);
+            }
+            ob((x0 + x1) / 2, (y0 + y1) / 2, hor ? L + 8 : 26, hor ? 26 : L + 8, h + 4);
+          };
+          const wallGap = (x0, y0, x1, y1, a, b, h) => {                                               // стена с проездом от a до b (доли длины)
+            wall(x0, y0, x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, h); wall(x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, x1, y1, h);
+          };
+          const MZ = { x0: -3300, y0: -1600, C: 8, R: 4, cw: 575, ch: 625 }, MX1 = MZ.x0 + MZ.C * MZ.cw, MY1 = MZ.y0 + MZ.R * MZ.ch;   // 1300 и 900
+          {
+            const vW = [], hW = [], seen = [];
+            for (let i = 0; i < MZ.C; i++) { vW[i] = []; hW[i] = []; seen[i] = []; for (let j = 0; j < MZ.R; j++) { vW[i][j] = hW[i][j] = true; seen[i][j] = false; } }
+            const st = [[0, 0]]; seen[0][0] = true;                                                   // лабиринт: обход в глубину
+            while (st.length) {
+              const [i, j] = st[st.length - 1], nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => [i + a, j + b, a, b]).filter(([a, b]) => a >= 0 && b >= 0 && a < MZ.C && b < MZ.R && !seen[a][b]);
+              if (!nb.length) { st.pop(); continue; }
+              const [a, b, da, db] = pick(nb); seen[a][b] = true; st.push([a, b]);
+              if (da) vW[Math.min(i, a)][j] = false; else hW[i][Math.min(j, b)] = false;
+            }
+            for (let i = 0; i < MZ.C; i++) for (let j = 0; j < MZ.R; j++) { if (vW[i][j] && r() < .2) vW[i][j] = false; if (hW[i][j] && r() < .2) hW[i][j] = false; }   // несколько петель — можно уйти от погони
+            const door = () => { const a = .12 + r() * .34; return [a, a + .5]; };                    // проём ~300: стены везде, проезды — как двери
+            for (let i = 0; i < MZ.C; i++) for (let j = 0; j < MZ.R; j++) {
+              const x = MZ.x0 + i * MZ.cw, y = MZ.y0 + j * MZ.ch, H = 115 + Math.floor(r() * 3) * 10;
+              if (i < MZ.C - 1) { const X = x + MZ.cw; if (vW[i][j]) wall(X, y, X, y + MZ.ch, H); else wallGap(X, y, X, y + MZ.ch, ...door(), H); }
+              if (j < MZ.R - 1) { const Y = y + MZ.ch; if (hW[i][j]) wall(x, Y, x + MZ.cw, Y, H); else wallGap(x, Y, x + MZ.cw, Y, ...door(), H); }
+              // начинка клетки
+              const cx = x + MZ.cw / 2, cy = y + MZ.ch / 2, closed = [i === MZ.C - 1 || vW[i][j], i === 0 || vW[i - 1][j], j === MZ.R - 1 ? !(i === 1 || i === 5) : hW[i][j], j === 0 ? !(i === 2 || i === 5) : hW[i][j - 1]];   // +x, -x, +y, -y
+              const nC = closed.filter(Boolean).length, k = r();
+              if (nC >= 3 && k < .55) {                                                                // тупик — склад
+                const side = closed.indexOf(true), dx = side === 0 ? 90 : side === 1 ? -90 : 0, dy = side === 2 ? 90 : side === 3 ? -90 : 0;
+                bld(cx + dx, cy + dy, 300, 260, 70 + Math.floor(r() * 3) * 15, pick(['#9c9a86', '#8d8f7a', '#a6a08a']), '#37474f', '#4e5b3a');
+              } else if (k < .8) {                                                                     // штабель контейнеров у глухой стены
+                const side = closed.findIndex(Boolean); if (side >= 0) {
+                  const hor = side >= 2, px = side === 0 ? x + MZ.cw - 50 : side === 1 ? x + 50 : cx, py = side === 2 ? y + MZ.ch - 50 : side === 3 ? y + 50 : cy;
+                  for (let s = 0; s < 2; s++) for (let lv = 0; lv < 1 + (r() < .6 ? 1 : 0); lv++) {
+                    const ox = hor ? (s - .5) * 126 : 0, oy = hor ? 0 : (s - .5) * 126;
+                    blk(pick(['#2e5d8a', '#8a3b2e', '#4b5a32', '#a0782c', '#5d6b45']), px + ox, py + oy, hor ? 122 : 48, hor ? 48 : 122, 50, lv * 51);
+                  }
+                  ob(px, py, hor ? 252 : 52, hor ? 52 : 252, 104);
+                }
+              } else if (k < .92) {                                                                    // гнездо из мешков с песком
+                for (let a = 0; a < 6.28; a += .45) blk('#b49c68', cx + Math.cos(a) * 42, cy + Math.sin(a) * 42, 22, 12, 16, 0, -a); ob(cx, cy, 90, 90, 18);
+              }
+              if (r() < .35) { const lx = x + 40, ly = y + 40; blk('#5d646b', lx, ly, 4, 4, 140); blk(lampM, lx + 8, ly + 8, 16, 16, 6, 138); }
+              o.cells.push([bx + cx, by + cy]);
+            }
+            // внешний контур лабиринта: сверху два проезда с дороги, снизу два выезда к рулёжке
+            const ow = 135;
+            wall(-RX, MZ.y0, MZ.x0, MZ.y0, ow);
+            for (let i = 0; i < MZ.C; i++) { const x = MZ.x0 + i * MZ.cw; if (i === 2 || i === 5) wallGap(x, MZ.y0, x + MZ.cw, MZ.y0, .22, .78, ow); else wall(x, MZ.y0, x + MZ.cw, MZ.y0, ow); }
+            for (let i = 0; i < MZ.C; i++) { const x = MZ.x0 + i * MZ.cw; if (i === 1 || i === 5) wallGap(x, MY1, x + MZ.cw, MY1, .22, .78, ow); else wall(x, MY1, x + MZ.cw, MY1, ow); }
+            wall(MZ.x0, MZ.y0, MZ.x0, MY1, ow); wall(MX1, MZ.y0, MX1, MY1, ow);
+            for (const xx of [MZ.x0 + 2.5 * MZ.cw, MZ.x0 + 5.5 * MZ.cw]) { for (const s of [-1, 1]) { blk('#ffd54f', xx + s * 160, MZ.y0, 22, 30, 6, ow); } }
+          }
+          const lineM = new THREE.MeshBasicMaterial({ color: '#ffcc00', polygonOffset: true, polygonOffsetFactor: -14, polygonOffsetUnits: -28 });
+          // ===== закрытая зона: глухие стены, внутри — два открытых ангара с боевыми самолётами; въезд только со стороны рулёжки =====
+          const HW = 640, HD = 520, HWALL = 90, SZ = { x0: 1500, x1: RX, y0: -1000, y1: 900 };
           const hangM = new THREE.MeshStandardMaterial({ map: (() => { const t0 = metalTex('#7d8a72'); t0.repeat.set(8, 3); return t0; })(), roughness: .55, metalness: .35, side: THREE.DoubleSide });
-          const inJets = ['stels', 'bombardir', 'istrebitel', 'shturmovik', 'istrebitel'];
-          HAN.forEach((hx, i) => {
+          const hangar = (hx, HB, n, jet) => {                                                         // арочный ангар, задняя стена на HB, ворота раскрыты на +y
             const yc = HB + HD / 2;
             one(BOXG, hangM, hx - HW / 2 + 7, yc, HWALL / 2).scale.set(14, HWALL, HD); one(BOXG, hangM, hx + HW / 2 - 7, yc, HWALL / 2).scale.set(14, HWALL, HD);
             const rg = new THREE.CylinderGeometry(HW / 2, HW / 2, HD, 30, 1, true, Math.PI / 2, Math.PI); rg.rotateX(Math.PI / 2);
@@ -18256,12 +18327,31 @@ vec3 cwarp( vec3 p ) {
             blk('#4b555c', hx, HB + HD, HW, 10, 14, HWALL - 6);
             ground(new THREE.MeshStandardMaterial({ color: '#a6abaf', roughness: .5, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -24 }), hx, yc, HW - 30, HD - 14, 1.2);
             for (let k = 0; k < 4; k++) blk(lampM, hx, HB + 70 + k * 120, HW * .7, 6, 1, HWALL + 40);
-            sign(String(i + 1), hx, HB + HD + 2, HWALL + 70, 0, 90, 60, '#2e3520', '#ffd54f', 256);
+            sign(String(n), hx, HB + HD + 2, HWALL + 70, 0, 90, 60, '#2e3520', '#ffd54f', 256);
             ob(hx - HW / 2 + 7, yc, 14, HD, 240); ob(hx + HW / 2 - 7, yc, 14, HD, 240); ob(hx, HB + 6, HW, 12, 240);
-            parkAt(o, inJets[i], bx + hx, by + yc + 40, Math.PI / 2, 0);
-            for (let k = 0; k < 3; k++) { blk('#6d5a3a', hx - HW / 2 + 60, HB + 80 + k * 60, 50, 40, 30); }
+            parkAt(o, jet, bx + hx, by + yc + 40, Math.PI / 2, 0);
+            for (let k = 0; k < 3; k++) blk('#6d5a3a', hx - HW / 2 + 60, HB + 80 + k * 60, 50, 40, 30);
             ob(hx - HW / 2 + 60, HB + 140, 50, 160, 30);
-          });
+          };
+          {
+            const SH = 150;
+            wall(MX1, SZ.y0, SZ.x1, SZ.y0, SH); wall(SZ.x0, SZ.y0, SZ.x0, SZ.y1, SH);
+            wall(SZ.x0, SZ.y1, 2000, SZ.y1, SH); wall(2900, SZ.y1, SZ.x1, SZ.y1, SH); wall(SZ.x1 - 20, SZ.y0, SZ.x1 - 20, SZ.y1, SH);
+            for (const xx of [2000, 2900]) { blk('#ffd54f', xx, SZ.y1, 30, 30, 8, SH); blk('#5d646b', xx, SZ.y1 + 30, 5, 5, 200); blk(lampM, xx, SZ.y1 + 40, 22, 22, 8, 196); }
+            sign(t('wbChiSecret'), 2450, SZ.y1 + 42, 175, 0, 620, 46, '#b71c1c', '#ffffff');
+            for (const s of [-1, 1]) blk('#5d646b', 2450 + s * 300, SZ.y1 + 40, 4, 4, 200);
+            blk('#5d646b', 2450, SZ.y1 + 40, 610, 4, 4, 198);
+            ground(gm(concrete([8, 8]), -6), (SZ.x0 + SZ.x1) / 2, (SZ.y0 + SZ.y1) / 2, SZ.x1 - SZ.x0 - 30, SZ.y1 - SZ.y0 - 30, 1.15);
+            hangar(1950, -950, 1, 'stels'); hangar(2900, -950, 2, 'istrebitel');
+            for (const [x, jet] of [[1800, 'istrebitel'], [2350, 'shturmovik'], [2900, 'bombardir']]) { parkAt(o, jet, bx + x, by + 150, Math.PI / 2, 0); ground(lineM, x, 330, 6, 360, 1.3); }
+            parkAt(o, 'transport', bx + 1880, by + 620, 0, 0);
+            for (let k = 0; k < 3; k++) truck(3150, -250 + k * 120, Math.PI, '#5d6b45', k ? 'box' : 'fuel');
+            o.guards.push([1960, 960, Math.PI / 2], [2940, 960, Math.PI / 2], [2200, 820, Math.PI / 2], [2700, 820, Math.PI / 2], [1950, -330, Math.PI / 2], [2900, -330, Math.PI / 2]);
+            o.cells.push([bx + 2450, by + 450], [bx + 2450, by - 200]);
+          }
+          gateWalls();
+          // точки, откуда выезжают военные джипы при тревоге
+          o.cells.push([bx - 950, by - 2240], [bx + 1900, by - 2150], [bx - 2575, by - 1800], [bx + 0, by + 1050], [bx - 2000, by + 1050], [bx + 2400, by + 1050], [bx + 2400, by - 1600]);
           // диспетчерская вышка с радаром, пожарная часть, топливозаправщики
           {
             const tx = 1550, ty = -1300;
@@ -18276,17 +18366,6 @@ vec3 cwarp( vec3 p ) {
             for (let k = 0; k < 2; k++) truck(2250 + k * 160, -1130, Math.PI / 2, '#c62828', 'box');
             for (let k = 0; k < 3; k++) truck(3000, -1500 + k * 90, Math.PI, '#5d6b45', 'fuel');
           }
-          // ===== перрон: истребители и штурмовики в ряд, два транспортника, разметка =====
-          const lineM = new THREE.MeshBasicMaterial({ color: '#ffcc00', polygonOffset: true, polygonOffsetFactor: -14, polygonOffsetUnits: -28 });
-          const jets = ['istrebitel', 'istrebitel', 'shturmovik', 'stels', 'istrebitel', 'bombardir', 'shturmovik', 'istrebitel', 'istrebitel', 'shturmovik'];
-          for (let k = 0; k < (few ? 6 : 10); k++) {
-            const x = -3000 + k * 520, y = 300;
-            ground(lineM, x, y + 140, 6, 560, 1.3); ground(lineM, x, y - 60, 120, 6, 1.3);
-            parkAt(o, jets[k], bx + x, by + y, Math.PI / 2, 0);
-          }
-          ground(lineM, 0, 700, RX * 2 - 500, 6, 1.3);
-          parkAt(o, 'transport', bx + 2300, by - 620, Math.PI / 2, 0); parkAt(o, 'transport', bx + 3000, by - 620, Math.PI / 2, 0);
-          for (let k = 0; k < 4; k++) truck(1300 + k * 120, 700 - 120, -Math.PI / 2, '#5d6b45', k % 2 ? 'fuel' : 'box');
           // ===== рулёжка и взлётная полоса с разметкой и огнями =====
           const TY = 1050, RWY = 1800, RL = 6500, RWW = 400;
           { const t0 = outerTex(128, 256, (q, w, h) => { noiseFill(q, w, h, '#3e4043', ['#36383b', '#46484c'], 900); q.fillStyle = '#ffcc00'; q.fillRect(w / 2 - 3, 0, 6, h); }, 1, RL / 400); ground(gm(t0, -4), 0, TY, 180, RL - 200, .95, Math.PI / 2); }
@@ -18313,7 +18392,7 @@ vec3 cwarp( vec3 p ) {
           for (const x of [-500, 0, 500]) { const p = one(new THREE.CircleGeometry(95, 32).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: padTex, roughness: .8, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -24 }), x, 2560, 1.2); p.castShadow = false; parkAt(o, 'boevoy', bx + x, by + 2560, 0, 0); }
           for (const [x, y] of [[2700, 2450], [2950, 2450], [3200, 2450], [2700, 2750], [2950, 2750], [3200, 2750]]) { one(new THREE.CylinderGeometry(95, 95, 80, 24), Mt('#e0e3e6'), x, y, 40); blk('#c62828', x, y, 20, 192, 8, 64); ob(x, y, 180, 180, 80); }
           const aaM = new THREE.MeshStandardMaterial({ map: camo, roughness: .8 });
-          for (const [x, y] of [[-3150, 2350], [-3150, 2900], [3250, -400], [-200, 2900], [2300, 2950], [-3200, -600]]) {
+          for (const [x, y] of [[-3150, 2350], [-3150, 2900], [-200, 2900], [2300, 2950], [-3200, -600]]) {
             for (let a = 0; a < 6.28; a += .4) blk('#b49c68', x + Math.cos(a) * 46, y + Math.sin(a) * 46, 24, 12, 16, 0, -a);
             const ag = new THREE.Group(); ag.position.set(bx + x, 14, by + y); g.add(ag);
             const tb = new THREE.Mesh(BOXG, aaM); tb.scale.set(24, 16, 22); tb.position.y = 8; ag.add(tb);
@@ -18342,8 +18421,9 @@ vec3 cwarp( vec3 p ) {
           for (const [x, y, f] of [[-RX - 30, GV - 120, Math.PI], [-RX - 30, GV + 120, Math.PI], [-RX + 200, GV - 50, Math.PI], [-RX + 200, GV + 50, Math.PI], [-RX - 160, GV - 250, Math.PI], [-RX - 160, GV + 330, Math.PI]]) soldier(x, y, true, f);
           for (let a = 0; a < (few ? 2 : 4); a++) for (let b = 0; b < (few ? 4 : 6); b++) soldier(-1180 + b * 90, -2330 + a * 70, true, Math.PI / 2);   // строй лицом к штабу
           soldier(-950, -2090, true, -Math.PI / 2);                                                                                                  // командир на трибуне
-          const PAT = [[-2600, -2250], [-1500, -1500], [-200, -1650], [1200, -2100], [2400, -2250], [3000, -2700], [-2800, -900], [-1100, -800], [600, -800], [2200, -300], [-2500, 600], [-500, 650], [1500, 650], [2800, 600], [-1600, 2300], [1000, 2400], [2800, 2200], [-3000, 1400]];
+          const PAT = [[-2600, -2250], [-1500, -1500], [-200, -1650], [1200, -2100], [2400, -2250], [3000, -2700], [-2800, -900], [-1100, -800], [600, -800], [2200, -300], [-2500, 600], [-500, 650], [1400, 650], [2800, 500], [-2000, -300], [700, 100], [-1600, 2300], [1000, 2400], [2800, 2200], [-3000, 1400]];
           for (let k = 0; k < (few ? 9 : PAT.length); k++) soldier(PAT[k][0], PAT[k][1], false);
+          for (const [x, y, f] of o.guards) soldier(x, y, true, f);                                                                             // охрана закрытой зоны
           // ===== склеить мелкие детали: по одной сетке на материал =====
           for (const [mat, L] of PARTS) { const m = new THREE.Mesh(mergeGeos(L), mat); m.castShadow = m.receiveShadow = true; g.add(m); o.geos.push(m); }
           o.tick = dt => {
@@ -18523,9 +18603,20 @@ vec3 cwarp( vec3 p ) {
             if (o.radar) o.radar.rotation.y += dt * 1.2; o.tick?.(dt); if (B.apt) continue;   // аэропорт — без тревоги
             if (inside) { o.inT += dt; if (!o.warned) { o.warned = true; showMsg(t('wbWarn'), 4500); } } else o.inT = Math.max(0, o.inT - dt);
             const stolen = o.parked.some(pv => !parkedVeh.includes(pv)), hurt = o.sol.some(so => so.down > 0);
-            if (!o.alert && (o.inT > 1.2 || stolen || hurt || (inside && wanted >= 2))) {   // заехал на базу — сразу тревога, как в GTA
+            if (!o.alert && (o.inT > (B.chi ? .5 : 1.2) || stolen || hurt || (inside && wanted >= 2))) {   // заехал на базу — сразу тревога, как в GTA
               o.alert = true; showMsg(t('wbAlarm'), 3500); for (const so of o.sol) so.active = true;
               if (wanted < 3) addWanted(Math.max(1, STAR_HEAT[3] - heat));
+              if (B.chi) { chase.hard = true; o.jeepT = .2; }                 // с чикагской базы так просто не уйти
+            }
+            if (B.chi && o.alert && chase.active) {                             // военные джипы выезжают из-за стен рядом с тобой и гонятся
+              if (stolen && wanted < 4) addWanted(Math.max(1, STAR_HEAT[4] - heat));
+              chase.hard = true; o.jeepT -= dt;
+              const nMil = chase.cops.filter(c => c.mil && !c.dead).length;
+              if (o.jeepT <= 0 && dB < B.R * 1.6 && nMil < (IS_TOUCH ? 3 : 5)) {
+                o.jeepT = 4 + Math.random() * 2;
+                const P = o.cells.map(p => [p, Math.hypot(p[0] - car.x, p[1] - car.y)]).filter(([p, d]) => d > 450 && d < 1500 && !solidAtZ(p[0], p[1], 2) && !clearLine(car.x, car.y, p[0], p[1], 2)).sort((a, b) => a[1] - b[1]);
+                if (P.length) { const q = P[Math.floor(Math.random() * Math.min(3, P.length))][0]; spawnCop(q[0], q[1], true); }
+              }
             }
             if (o.alert && !inside && dB > B.R * 2.5 && wanted === 0) { o.alert = false; o.warned = false; o.inT = 0; for (const so of o.sol) so.active = false; o.parked = o.parked.filter(pv => parkedVeh.includes(pv)); }
             for (const tk of o.tanks) {
