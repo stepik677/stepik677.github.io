@@ -23843,6 +23843,22 @@ vec3 cwarp( vec3 p ) {
     for (const k in I18N) if (I18N[k].helpExtra) I18N[k].helpExtra = I18N[k].helpExtra.replace(/ · 🚕 T — .*$/, '');
     applyLang();
   }
+  if (IS_TOUCH) {   // телефоны: огромные текстуры (подложка карты, атласы фасадов) уменьшаем вдвое — иначе система выгружает игру из-за памяти
+    const done = new WeakSet(), KEYS = ['map', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'alphaMap'];
+    const shrink = t => {
+      if (!t || done.has(t) || t.isDataTexture || t.isRenderTargetTexture || t.isVideoTexture || t.isCubeTexture || t.isCompressedTexture) return;
+      const im = t.image; if (!im || !im.width || !im.height) return;              // картинка ещё грузится — проверим позже
+      done.add(t);
+      if (im.width * im.height < 1100000) return;
+      if (!(im instanceof HTMLCanvasElement || im instanceof HTMLImageElement || (window.ImageBitmap && im instanceof ImageBitmap))) return;
+      try {
+        const c = document.createElement('canvas'); c.width = Math.max(1, im.width >> 1); c.height = Math.max(1, im.height >> 1);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        t.dispose(); t.image = c; t.needsUpdate = true;                              // старая (большая) копия в видеопамяти освобождается
+      } catch (e) {}
+    };
+    setInterval(() => scene.traverse(o => { const ms = o.material; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) for (const k of KEYS) if (m[k]) shrink(m[k]); }), 2000);
+  }
   window.__gameReady = true; goBtn.classList.remove('wait'); applyLang();
   setTimeout(() => document.getElementById('help').style.opacity = .35, 12000);
 
