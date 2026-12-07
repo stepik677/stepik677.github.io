@@ -1255,13 +1255,14 @@
     if (PT) for (const q of PT) for (const e of [1, 2, 5, 6, 7, 8]) q[e] *= CHS;
     if (X) { X.p = X.p.filter(q => !chBaseIn(q[1], q[2], 60)); X.a = X.a.filter(q => !chBaseIn(q[1][0], q[1][1], 60)); }   // на месте военной базы — ничего из OSM
     if (F) { for (let k = F.length - 1; k >= 0; k--) { const d = F[k][2]; let x = 0, y = 0; for (let i = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; if (chBaseIn(x, y, 60)) { F.splice(k, 1); break; } } } }
-    if (PWJ) { const out = []; for (const q of PWJ) { let cur = []; const p = q[1]; for (let i = 0; i < p.length; i += 2) { if (chBaseIn(p[i], p[i + 1], 250)) { if (cur.length >= 4) out.push([q[0], cur, q[2]]); cur = []; } else cur.push(p[i], p[i + 1]); } if (cur.length >= 4) out.push([q[0], cur, q[2]]); } PWJ.length = 0; PWJ.push(...out); }   // ЛЭП обходят базу: пролёты над ней убраны
+    const TS0 = CHW.ts * 8 * CHS, offIsl = (x, y) => { const i = Math.floor(x / TS0), j = Math.floor(y / TS0); return i < 0 || j < 0 || i >= CHW.nx || j >= CHW.ny || +CHW.k[j * CHW.nx + i] === 0; };   // Чикаго — остров: за городом вода
+    if (PWJ) { const out = []; for (const q of PWJ) { let cur = []; const p = q[1]; for (let i = 0; i < p.length; i += 2) { if (chBaseIn(p[i], p[i + 1], 250) || offIsl(p[i], p[i + 1])) { if (cur.length >= 4) out.push([q[0], cur, q[2]]); cur = []; } else cur.push(p[i], p[i + 1]); } if (cur.length >= 4) out.push([q[0], cur, q[2]]); } PWJ.length = 0; PWJ.push(...out); }   // ЛЭП обходят базу: пролёты над ней убраны
     CHW.power = PWJ || [];                                     // ЛЭП из OSM: [высота м, точки, тип опоры 1 — решётчатая, 2 — столб, 0 — не указан]
     CHW.tall = TB;                                             // все небоскрёбы города (видны издалека)
     const M = CHW.ex = new Map(), ts = CHW.ts * 8 * CHS;             // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
     const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [], f: [], s: [] }); return b; };
     CHW.lsn = X ? X.p.filter(q => q[0] === 9) : [];             // названия станций «L» и их линии (OSM)
-    CHW.hood = X ? X.p.filter(q => q[0] === 11) : [];           // районы и пригороды (OSM place) — подписи на карте
+    CHW.hood = X ? X.p.filter(q => q[0] === 11 && !offIsl(q[1], q[2])) : [];           // районы и пригороды (OSM place) — подписи на карте
     if (X) { for (const q of X.p) if (q[0] !== 9 && q[0] !== 11) B(q[1], q[2]).p.push(q); for (const q of X.a) B(q[1][0], q[1][1]).a.push(q); }
     if (F) for (const [kk, h, d] of F) {                       // заборы, стены, живые изгороди: [вид*10+материал, высота дм, точки дельтами] → в каждый квадрат, который задевают
       const p = d.slice(); for (let i = 2; i < p.length; i++) p[i] += p[i - 2];
@@ -1283,7 +1284,8 @@
   const CHGOLD = [[41.886609, -87.62501, 8]];     // Carbide & Carbon Building — тёмно-зелёная терракота, золотая верхушка   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
   const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU * CHS, (CHW.lat0 - lat) * CHW.ky * CU * CHS];   // широта/долгота → x, y игры
   const CHT = new Map();                                       // загруженные тайлы: ключ j * nx + i
-  const chwKind = (i, j) => (i < 0 || j < 0 || i >= CHW.nx || j >= CHW.ny) ? 0 : +CHW.k[j * CHW.nx + i];   // 0 — за городом, 1 — есть данные, 2 — озеро
+  const chwKind0 = (i, j) => (i < 0 || j < 0 || i >= CHW.nx || j >= CHW.ny) ? 0 : +CHW.k[j * CHW.nx + i];   // 0 — за городом, 1 — есть данные, 2 — озеро
+  const chwKind = (i, j) => chwKind0(i, j) || 2;              // Чикаго — остров, как в GTA: всё, что за городом, — вода
   const CHM = 16 * CHS;                                              // клетка маски воды/границы: 2 м
   const CHMN = CTS / CHM;                                      // 250 клеток на сторону тайла
   const CHC = 8, CHCS = CTS / CHC;                             // сетка столкновений внутри тайла: 8 × 8 клеток
@@ -1897,7 +1899,7 @@
   }
   function chwTileAt(x, y) { const i = Math.floor(x / CTS), j = Math.floor(y / CTS); const T = CHT.get(j * CHW.nx + i); return T && T.cells ? T : null; }
   function chwMaskAt(x, y) {                                   // 0 — суша, 1 — вода, 2 — за городом, 3 — газон/парк
-    if (x < 0 || y < 0 || x >= CWX || y >= CWY) return 2;
+    if (x < 0 || y < 0 || x >= CWX || y >= CWY) return 1;     // остров: за краем карты — вода
     const i = Math.floor(x / CTS), j = Math.floor(y / CTS), kd = chwKind(i, j);
     if (kd === 2) return 1; if (kd === 0) return 2;
     const T = CHT.get(j * CHW.nx + i); if (!T || !T.mask) return 0;
@@ -21023,9 +21025,9 @@ vec3 cwarp( vec3 p ) {
         const p = [ax - uy * hw - ux * e, ay + ux * hw - uy * e, bx - uy * hw + ux * e, by + ux * hw + uy * e, bx + uy * hw + ux * e, by - ux * hw + uy * e, ax + uy * hw - ux * e, ay - ux * hw - uy * e];
         pos.push(p[0], -D2, p[1], p[2], -D2, p[3], p[4], -D2, p[5], p[0], -D2, p[1], p[4], -D2, p[5], p[6], -D2, p[7]); for (let q = 0; q < 6; q++) col.push(SB[0] * .7, SB[1] * .7, SB[2] * .7);
       }
-      const nb = (di, dj) => chwKind(T.i + di, T.j + dj) === 0;   // за границей города земля «уходит» вниз к общей карте — закрываем откосом
-      if (nb(-1, 0)) quad(0, 0, 0, CTS, -WL - 4, 0, EA); if (nb(1, 0)) quad(CTS, 0, CTS, CTS, -WL - 4, 0, EA);
-      if (nb(0, -1)) quad(0, 0, CTS, 0, -WL - 4, 0, EA); if (nb(0, 1)) quad(0, CTS, CTS, CTS, -WL - 4, 0, EA);
+      const nb = (di, dj) => chwKind0(T.i + di, T.j + dj) === 0;   // за границей города земля «уходит» вниз к общей карте — закрываем откосом
+      if (nb(-1, 0)) quad(0, 0, 0, CTS, -WL - 4, 0, ST); if (nb(1, 0)) quad(CTS, 0, CTS, CTS, -WL - 4, 0, ST);   // берег острова — каменная набережная
+      if (nb(0, -1)) quad(0, 0, CTS, 0, -WL - 4, 0, ST); if (nb(0, 1)) quad(0, CTS, CTS, CTS, -WL - 4, 0, ST);
       if (!pos.length) return null;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
       const m = new THREE.Mesh(g, QUAYM); m.position.set(ox, 0, oy); m.receiveShadow = true; scene.add(m); return m;
@@ -22703,7 +22705,19 @@ vec3 cwarp( vec3 p ) {
     const far = new THREE.Mesh(new THREE.PlaneGeometry(CWX + 400000, CWY + 400000).rotateX(-Math.PI / 2), waterPatch(new THREE.MeshStandardMaterial({ color: '#3f6e93', roughness: .9 })));
     far.position.set(CWX / 2, -WL - 2, CWY / 2); far.renderOrder = -3; far.material.depthWrite = false; scene.add(far);       // вокруг — озеро/пригороды одним цветом
     const farMap = new THREE.Mesh(new THREE.PlaneGeometry(CWX, CWY, Math.round(CWX / 1600), Math.round(CWY / 1600)).rotateX(-Math.PI / 2), waterPatch(new THREE.MeshStandardMaterial({ map: farTex, roughness: .95 })));
-    farMap.position.set(CWX / 2, -WL, CWY / 2); farMap.renderOrder = -2; farMap.material.depthWrite = false; scene.add(farMap);   // рисуются первыми, всё остальное — поверх
+    farMap.position.set(CWX / 2, -WL, CWY / 2); farMap.renderOrder = -2; farMap.material.depthWrite = false; scene.add(farMap);
+    const ISL = new Path2D();                                   // квадраты за городом — теперь вода вокруг острова
+    {
+      const pos = [];
+      for (let j = 0; j < CHW.ny; j++) for (let i = 0; i < CHW.nx; i++) if (chwKind0(i, j) === 0) {
+        let n = 1; while (i + n < CHW.nx && chwKind0(i + n, j) === 0) n++;
+        const x0 = i * CTS, y0 = j * CTS, x1 = (i + n) * CTS, y1 = y0 + CTS; ISL.rect(x0, y0, x1 - x0, CTS);
+        pos.push(x0, 0, y0, x0, 0, y1, x1, 0, y1, x0, 0, y0, x1, 0, y1, x1, 0, y0); i += n - 1;
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+      const sea = new THREE.Mesh(g, waterPatch(new THREE.MeshStandardMaterial({ color: '#3f6e93', roughness: .9 })));
+      sea.position.y = -WL + .5; sea.renderOrder = -1; sea.material.depthWrite = false; scene.add(sea);
+    }   // рисуются первыми, всё остальное — поверх
     // ---------- небоскрёбы всего города: видны издалека, пока их квадрат не подгружен ----------
     const TALL = new Map();
     if (CHW.tall) {
@@ -22811,6 +22825,7 @@ vec3 cwarp( vec3 p ) {
     function drawMap(g, x0, y0, x1, y1, s, labels, nav = true) {      // карта: вся картинка города, вблизи — подробные квадраты
       if (nav) {
         if (MG.complete && MG.naturalWidth) g.drawImage(MG, 0, 0, CWX, CWY);
+        g.fillStyle = MGA[16]; g.fill(ISL);                          // вокруг острова — вода
         if (s * CTS < 120) { if (labels) drawHoods(g, x0, y0, x1, y1, s); return; }
         let made = 0;
         for (const T of CHT.values()) {
@@ -22823,6 +22838,7 @@ vec3 cwarp( vec3 p ) {
         return;
       }
       const im = farTex.image; if (im && im.complete && im.naturalWidth) g.drawImage(im, 0, 0, CWX, CWY);
+      g.fillStyle = AC[16]; g.fill(ISL);
       if (s * CTS < 120) return;
       for (const T of CHT.values()) {
         const tx = T.i * CTS, ty = T.j * CTS; if (tx > x1 || ty > y1 || tx + CTS < x0 || ty + CTS < y0) continue;
