@@ -1215,6 +1215,8 @@
   // каждое здание с его высотой, деревья, фонтаны, фонари и светофоры. 1 метр = 8 единиц игры. Север — вверх карты (−y).
   const CHW = await fetch('chi/index.json').then(r => r.ok ? r.json() : null).catch(() => null);
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
+  const CHS = CHW ? 1.4 : 1;                                   // город растянут по горизонтали в 1,4 раза (улицы, кварталы, расстояния); высоты — настоящие
+  const chS = a => { for (let k = 0; k < a.length; k++) a[k] *= CHS; return a; };   // координаты из файлов данных → растянутые
   if (CHIW) { window.__usd = true; for (const el of document.querySelectorAll('.pill.money')) if (el.firstChild && el.firstChild.nodeType === 3) el.firstChild.textContent = '💵 '; }   // в Чикаго платят долларами
   // настоящий рельеф Чикаго (USGS 3DEP через тайлы Terrarium): высота над уровнем озера Мичиган, сетка 25 м, шаг 0,2 м.
   // Русла рек, выемки шоссе и узкие насыпи сглажены — улицы остаются ровными поперёк, а город плавно поднимается к западу и к хребту Beverly
@@ -1224,7 +1226,7 @@
     const d = g.getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height, A = new Float32Array(W * H), U = new Uint16Array(W * H);
     for (let i = 0; i < W * H; i++) { A[i] = d[i * 4] * .2 * 8; U[i] = THREE.DataUtils.toHalfFloat(A[i]); }
     const tex = new THREE.DataTexture(U, W, H, THREE.RedFormat, THREE.HalfFloatType); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
-    return { W, H, A, tex, C: 200 };
+    return { W, H, A, tex, C: 200 * CHS };
   } catch (e) { return null; } })() : null;
   function terrAt(x, y) {                                      // высота земли (единицы игры) в точке
     if (!TERR) return 0; const { W, H, A, C } = TERR;
@@ -1233,18 +1235,21 @@
     return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + W] * (1 - u) + A[k + W + 1] * u) * v;
   }
   window.__terrAt = terrAt;
-  if (CHW) { CHW.aero = []; fetch('chi/aero.json').then(r => r.ok ? r.json() : []).then(d => { for (const a of d) { const p = a[3]; a.x0 = a.y0 = 1e9; a.x1 = a.y1 = -1e9; for (let k = 0; k < p.length; k += 2) { a.x0 = Math.min(a.x0, p[k]); a.x1 = Math.max(a.x1, p[k]); a.y0 = Math.min(a.y0, p[k + 1]); a.y1 = Math.max(a.y1, p[k + 1]); } } CHW.aero = d; }).catch(() => {}); }   // аэропорты: полосы и рулёжки (линии OSM)
+  if (CHW) { CHW.aero = []; fetch('chi/aero.json').then(r => r.ok ? r.json() : []).then(d => { for (const a of d) { const p = chS(a[3]); a.x0 = a.y0 = 1e9; a.x1 = a.y1 = -1e9; for (let k = 0; k < p.length; k += 2) { a.x0 = Math.min(a.x0, p[k]); a.x1 = Math.max(a.x1, p[k]); a.y0 = Math.min(a.y0, p[k + 1]); a.y1 = Math.max(a.y1, p[k + 1]); } } CHW.aero = d; }).catch(() => {}); }   // аэропорты: полосы и рулёжки (линии OSM)
   if (CHW) {                                                   // магазины, кафе, банки… из OSM (shop/amenity), по квадратам: [x, y, вид, название, тип]
     CHW.poi = null;
     fetch('chi/poi.bin').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => { const u = new Uint8Array(b, 0, 2); return u[0] === 0x1f && u[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b; })
-      .then(b => { CHW.poi = JSON.parse(new TextDecoder().decode(b)); }).catch(() => { CHW.poi = {}; });
+      .then(b => { CHW.poi = JSON.parse(new TextDecoder().decode(b)); for (const k in CHW.poi) for (const q of CHW.poi[k]) { q[0] *= CHS; q[1] *= CHS; } }).catch(() => { CHW.poi = {}; });
   }
   if (CHW) {                                                   // дополнительные слои OSM грузятся параллельно
     const J = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
     const [PWJ, X, F, PT, TB] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), J('chi/pitches.json'), fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)]);
+    if (X) { for (const q of X.p) { q[1] *= CHS; q[2] *= CHS; } for (const q of X.a) chS(q[1]); }   // растяжение города
+    if (F) for (const q of F) chS(q[2]); if (PWJ) for (const q of PWJ) chS(q[1]);
+    if (PT) for (const q of PT) for (const e of [1, 2, 5, 6, 7, 8]) q[e] *= CHS;
     CHW.power = PWJ || [];                                     // ЛЭП из OSM: [высота м, точки, тип опоры 1 — решётчатая, 2 — столб, 0 — не указан]
     CHW.tall = TB;                                             // все небоскрёбы города (видны издалека)
-    const M = CHW.ex = new Map(), ts = CHW.ts * 8;             // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
+    const M = CHW.ex = new Map(), ts = CHW.ts * 8 * CHS;             // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
     const B = (x, y) => { const k = Math.floor(y / ts) * CHW.nx + Math.floor(x / ts); let b = M.get(k); if (!b) M.set(k, b = { p: [], a: [], f: [], s: [] }); return b; };
     CHW.lsn = X ? X.p.filter(q => q[0] === 9) : [];             // названия станций «L» и их линии (OSM)
     CHW.hood = X ? X.p.filter(q => q[0] === 11) : [];           // районы и пригороды (OSM place) — подписи на карте
@@ -1261,16 +1266,16 @@
     }
   }
   const CU = 8;                                                // единиц игры в метре
-  const CTS = CHW ? CHW.ts * CU : 4000;                        // сторона квадрата-тайла в единицах игры
+  const CTS = CHW ? CHW.ts * CU * CHS : 4000;                        // сторона квадрата-тайла в единицах игры
   const CWX = CHW ? CHW.nx * CTS : 0, CWY = CHW ? CHW.ny * CTS : 0;   // размер всего мира Чикаго
   const CHLMH = [[41.897172, -87.624446, 0], [41.888205, -87.628474, 24], [41.887956, -87.629138, 24], [41.878885, -87.635876, 4], [41.878881, -87.636198, 4], [41.898818, -87.623287, 4], [41.898821, -87.622911, 4], [41.889502, -87.624822, 10], [41.890383, -87.623697, 0], [41.877638, -87.63227, 19], [41.862255, -87.6179, 12], [41.86238, -87.61556, 12], [41.86636, -87.606796, 15], [41.88845, -87.624261, 5], [41.888501, -87.624685, 5]];
   const CHWHITE = [[41.88965, -87.62483, 60]];   // Wrigley Building — белая глазурованная терракота
   const CHMARBLE = [[41.866226, -87.616668, 30], [41.867552, -87.61386, 25], [41.867618, -87.613086, 8], [41.867128, -87.613396, 8], [41.790816, -87.582721, 30], [41.879567, -87.623665, 15], [41.879749, -87.623679, 6], [41.879389, -87.623669, 6], [41.878667, -87.640406, 15]];   // Field Museum, Shedd Aquarium, Museum of Science and Industry, Art Institute, Union Station — белый мрамор/светлый известняк, без витрин
   const CHGOLD = [[41.886609, -87.62501, 8]];     // Carbide & Carbon Building — тёмно-зелёная терракота, золотая верхушка   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
-  const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU, (CHW.lat0 - lat) * CHW.ky * CU];   // широта/долгота → x, y игры
+  const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU * CHS, (CHW.lat0 - lat) * CHW.ky * CU * CHS];   // широта/долгота → x, y игры
   const CHT = new Map();                                       // загруженные тайлы: ключ j * nx + i
   const chwKind = (i, j) => (i < 0 || j < 0 || i >= CHW.nx || j >= CHW.ny) ? 0 : +CHW.k[j * CHW.nx + i];   // 0 — за городом, 1 — есть данные, 2 — озеро
-  const CHM = 16;                                              // клетка маски воды/границы: 2 м
+  const CHM = 16 * CHS;                                              // клетка маски воды/границы: 2 м
   const CHMN = CTS / CHM;                                      // 250 клеток на сторону тайла
   const CHC = 8, CHCS = CTS / CHC;                             // сетка столкновений внутри тайла: 8 × 8 клеток
   const CHSKIP = [chwLL(41.891702, -87.607475)];
@@ -1287,22 +1292,22 @@
     const names = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, o, nN))); o += nN; if (o & 1) o++;
     const dl = dv.getUint8(3) === 50; let px = 0, py = 0;     // CHT2: координаты записаны разностями (лучше сжимаются)
     const rd = n => { const a = new Float32Array(n * 2);
-      if (!dl) { for (let k = 0; k < n * 2; k++) { a[k] = dv.getInt16(o, true) * .8; o += 2; } return a; }
+      if (!dl) { for (let k = 0; k < n * 2; k++) { a[k] = dv.getInt16(o, true) * .8 * CHS; o += 2; } return a; }
       let x = px, y = py;
-      for (let k = 0; k < n; k++) { x = (x + dv.getInt16(o, true)) << 16 >> 16; y = (y + dv.getInt16(o + 2, true)) << 16 >> 16; o += 4; a[k * 2] = x * .8; a[k * 2 + 1] = y * .8; if (!k) { px = x; py = y; } }
+      for (let k = 0; k < n; k++) { x = (x + dv.getInt16(o, true)) << 16 >> 16; y = (y + dv.getInt16(o + 2, true)) << 16 >> 16; o += 4; a[k * 2] = x * .8 * CHS; a[k * 2 + 1] = y * .8 * CHS; if (!k) { px = x; py = y; } }
       return a; };
     const A = [], L = [], B = [], P = [];
     for (let q = 0; q < nA; q++) { const k = dv.getUint8(o), nr = dv.getUint8(o + 1); o += 4; const R = []; for (let r = 0; r < nr; r++) { const n = dv.getUint16(o, true); o += 2; R.push(rd(n)); } A.push({ k, R }); }
-    for (let q = 0; q < nL; q++) { const k = dv.getUint8(o), w = dv.getUint8(o + 1) / 4 * CU, fl = dv.getUint8(o + 2), lay = dv.getInt8(o + 3), ni = dv.getUint16(o + 4, true), n = dv.getUint16(o + 6, true); o += 8; L.push({ k, w: chwWiden(k, w), fl, lay, nm: ni ? names[ni - 1] : '', p: rd(n) }); }
+    for (let q = 0; q < nL; q++) { const k = dv.getUint8(o), w = dv.getUint8(o + 1) / 4 * CU * CHS, fl = dv.getUint8(o + 2), lay = dv.getInt8(o + 3), ni = dv.getUint16(o + 4, true), n = dv.getUint16(o + 6, true); o += 8; L.push({ k, w: chwWiden(k, w), fl, lay, nm: ni ? names[ni - 1] : '', p: rd(n) }); }
     for (let q = 0; q < nB; q++) { const n = dv.getUint16(o, true), h = dv.getUint16(o + 2, true) / 10 * CU, mh = dv.getUint16(o + 4, true) / 10 * CU, k = dv.getUint8(o + 6), c = [dv.getUint8(o + 7), dv.getUint8(o + 8), dv.getUint8(o + 9)]; o += 10; const p = rd(n);
-      if (Math.abs(h / CU - 59.74) < .05 && CHSKIP.some(([sx, sy]) => Math.hypot(i * CTS + p[0] - sx, j * CTS + p[1] - sy) < 400)) continue;   // колесо обозрения строится отдельно
+      if (Math.abs(h / CU - 59.74) < .05 && CHSKIP.some(([sx, sy]) => Math.hypot(i * CTS + p[0] - sx, j * CTS + p[1] - sy) < 400 * CHS)) continue;   // колесо обозрения строится отдельно
       B.push({ h, mh, k, c, p }); }
-    for (let q = 0; q < nP; q++) { P.push({ k: dv.getUint8(o), s: dv.getUint8(o + 1), x: dv.getInt16(o + 2, true) * .8, y: dv.getInt16(o + 4, true) * .8 }); o += 6; }
+    for (let q = 0; q < nP; q++) { P.push({ k: dv.getUint8(o), s: dv.getUint8(o + 1), x: dv.getInt16(o + 2, true) * .8 * CHS, y: dv.getInt16(o + 4, true) * .8 * CHS }); o += 6; }
     for (const [lat, lon, hm] of CHBALL) {                      // бейсбольный стадион, у которого в OSM есть только поле (Wrigley Field), — достраиваем чашу вокруг поля
       const [wx, wy] = chwLL(lat, lon), lx = wx - i * CTS, ly = wy - j * CTS; if (lx < -800 || ly < -800 || lx > CTS + 800 || ly > CTS + 800) continue;
       for (const a of A) if (a.k === 10) {
         const r = a.R[0], n = r.length / 2; let cx = 0, cy = 0, S = 0; for (let k = 0; k < n; k++) { cx += r[k * 2]; cy += r[k * 2 + 1]; const k2 = (k + 1) % n; S += r[k * 2] * r[k2 * 2 + 1] - r[k2 * 2] * r[k * 2 + 1]; }
-        cx /= n; cy /= n; if (Math.abs(S) / 2 < 8000 * CU * CU || Math.hypot(cx - lx, cy - ly) > 90 * CU || B.some(b => chwPip(b.p, cx, cy))) continue;
+        cx /= n; cy /= n; if (Math.abs(S) / 2 < 8000 * CU * CU || Math.hypot(cx - lx, cy - ly) > 90 * CU * CHS || B.some(b => chwPip(b.p, cx, cy))) continue;
         const p = new Float32Array(r.length); for (let k = 0; k < n; k++) { p[k * 2] = cx + (r[k * 2] - cx) * 1.34; p[k * 2 + 1] = cy + (r[k * 2 + 1] - cy) * 1.34; }
         B.push({ h: hm * CU, mh: 0, k: 11, c: [92, 104, 84], p });
       }
@@ -1437,10 +1442,10 @@
       for (let k = 0; k < n; k++) { const x = P[k * 2] = p[k * 2] + ox, y = P[k * 2 + 1] = p[k * 2 + 1] + oy; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       const o = { t: 'p', P, x0, y0, x1, y1, top: b.h, bot: b.mh, H: b.h };
       b.o = o; put(o, x0, y0, x1, y1);
-      for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (r ? Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && x1 - x0 < 2 * r * CU : hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }
-      for (const [la, lo, r] of CHWHITE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && b.h > 30 * CU && !b.lmh) b.wht = 1; }
-      for (const [la, lo, r] of CHMARBLE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU) { b.c = [228, 224, 212]; b.k = 7; } }
-      for (const [la, lo, r] of CHGOLD) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU && b.h > 60 * CU) b.wht = 2; }
+      for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (r ? Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU * CHS && x1 - x0 < 2 * r * CU * CHS : hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }
+      for (const [la, lo, r] of CHWHITE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU * CHS && b.h > 30 * CU && !b.lmh) b.wht = 1; }
+      for (const [la, lo, r] of CHMARBLE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU * CHS) { b.c = [228, 224, 212]; b.k = 7; } }
+      for (const [la, lo, r] of CHGOLD) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU * CHS && b.h > 60 * CU) b.wht = 2; }
     }
     for (const pl of CHW.power || []) {                        // опоры ЛЭП — препятствия
       const p = pl[1];
@@ -7485,7 +7490,7 @@ vec3 cwarp( vec3 p ) {
   }
   let chwPedTries = 0;
   if (CHIW) {                                                 // название района при въезде (границы районов Чикаго и пригородов — из OSM), как в играх: внизу справа, плавно гаснет
-    let AR = null, cur = null; fetch('chi/areas.json').then(r => r.ok ? r.json() : []).then(d => { AR = d.map(([nm, lv, rings]) => ({ nm, lv, rings: rings.map(r => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < r.length; k += 2) { x0 = Math.min(x0, r[k]); x1 = Math.max(x1, r[k]); y0 = Math.min(y0, r[k + 1]); y1 = Math.max(y1, r[k + 1]); } return { P: r, x0, y0, x1, y1 }; }) })); }).catch(() => {});
+    let AR = null, cur = null; fetch('chi/areas.json').then(r => r.ok ? r.json() : []).then(d => { AR = d.map(([nm, lv, rings]) => ({ nm, lv, rings: rings.map(r => { chS(r); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < r.length; k += 2) { x0 = Math.min(x0, r[k]); x1 = Math.max(x1, r[k]); y0 = Math.min(y0, r[k + 1]); y1 = Math.max(y1, r[k + 1]); } return { P: r, x0, y0, x1, y1 }; }) })); }).catch(() => {});
     const el = document.createElement('div'); el.style.cssText = 'position:fixed;right:24px;bottom:calc(200px + env(safe-area-inset-bottom));z-index:6;pointer-events:none;font:italic 800 26px system-ui,sans-serif;color:#fff;text-shadow:0 2px 0 #000,0 0 10px rgba(0,0,0,.8);letter-spacing:.5px;opacity:0;transition:opacity .8s'; document.body.appendChild(el);
     let hideT = 0;
     setInterval(() => { if (!AR) return; let best = null;
@@ -15091,6 +15096,7 @@ vec3 cwarp( vec3 p ) {
       const EF = new Uint8Array(buf, o, nE); o += nE; o += (4 - o % 4) % 4;
       const EG = new Int32Array(buf, o, nE); o += 4 * nE;
       const GP = new Float32Array(buf, o, 2 * nG);
+      chS(NXY); chS(GP); chS(EL);                                 // растяжение города
       const deg = new Int32Array(nN + 1);
       for (let e = 0; e < nE; e++) { deg[EAB[2 * e] + 1]++; if (!(EF[e] & 1)) deg[EAB[2 * e + 1] + 1]++; }
       for (let n = 0; n < nN; n++) deg[n + 1] += deg[n];
@@ -20221,7 +20227,7 @@ vec3 cwarp( vec3 p ) {
         const SUF = { Avenue: 'Ave', Street: 'St', Boulevard: 'Blvd', Road: 'Rd', Drive: 'Dr', Parkway: 'Pkwy', Place: 'Pl', Court: 'Ct', Terrace: 'Ter', Highway: 'Hwy', Lane: 'Ln' };
         const lab = (nm, x, y, ux, uy) => {                        // как на табличках Чикаго: «N Ashland Ave» и номер улицы в адресной сетке (от State St и Madison St, 800 на милю)
           const short = nm.replace(/^(North|South|East|West) /, m => m[0] + ' ').replace(/ (Avenue|Street|Boulevard|Road|Drive|Parkway|Place|Court|Terrace|Highway|Lane)$/, (m, w) => ' ' + SUF[w]);
-          const lon = (x + T.i * CTS) / (CHW.kx * CU) + CHW.lon0, lat = CHW.lat0 - (y + T.j * CTS) / (CHW.ky * CU); let num = '';
+          const lon = (x + T.i * CTS) / (CHW.kx * CU * CHS) + CHW.lon0, lat = CHW.lat0 - (y + T.j * CTS) / (CHW.ky * CU * CHS); let num = '';
           if (Math.abs(uy) > .94) { const n = Math.round((lon + 87.6278) / .01942 * 8) * 100; num = n ? Math.abs(n) + (n < 0 ? ' W' : ' E') : '0 E/W'; }        // улица с севера на юг
           else if (Math.abs(ux) > .94) { const n = Math.round((lat - 41.88205) / .014493 * 8) * 100; num = n ? Math.abs(n) + (n < 0 ? ' S' : ' N') : '0 N/S'; }   // с запада на восток
           return short + '|' + num; };
@@ -20766,7 +20772,7 @@ vec3 cwarp( vec3 p ) {
       const dv = new DataView(CHW.tall); let o = 4; const by = new Map();
       for (let q = dv.getUint32(0, true); q > 0; q--) {
         const i = dv.getUint16(o, true), j = dv.getUint16(o + 2, true), n = dv.getUint16(o + 4, true), h = dv.getUint16(o + 6, true) / 10 * CU, mh = dv.getUint16(o + 8, true) / 10 * CU, k = dv.getUint8(o + 10), c = [dv.getUint8(o + 11), dv.getUint8(o + 12), dv.getUint8(o + 13)]; o += 14;
-        const p = new Float32Array(n * 2); for (let e = 0; e < n * 2; e++) { p[e] = dv.getInt16(o, true) * .8; o += 2; }
+        const p = new Float32Array(n * 2); for (let e = 0; e < n * 2; e++) { p[e] = dv.getInt16(o, true) * .8 * CHS; o += 2; }
         const key = j * CHW.nx + i; if (!by.has(key)) by.set(key, { i, j, B: [] }); by.get(key).B.push({ h, mh, k, c, p });
       }
       for (const [key, g] of by) {                            // склеиваем куски 4 × 4 квадрата (2 км): одна группа на материал — в разы меньше вызовов отрисовки
@@ -21576,7 +21582,7 @@ vec3 cwarp( vec3 p ) {
         scene.add(R); return R;
       };
       fetch('chi/stands.json').then(r => r.ok ? r.json() : null).then(d => {
-        if (!d) return; ST.s = d.s;
+        if (!d) return; for (const q of d.s) { q[0] *= CHS; q[1] *= CHS; } for (const l of d.jb) chS(l); ST.s = d.s;
         const box = new THREE.BoxGeometry(1, 1, 1), parts = [], q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
         for (const l of d.jb) {
           for (let k = 0; k + 3 < l.length; k += 2) {
