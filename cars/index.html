@@ -6983,7 +6983,7 @@ vec3 cwarp( vec3 p ) {
   function update(dt) {
     if (garageOpen || menuOpen || mapOpen) return;
     FLY.on = false;
-    if (car.onFoot) { walkUpdate(dt); return; }
+    if (car.onFoot) { if (!window.__jackOn?.()) walkUpdate(dt); return; }   // во время угона персонажем управляет анимация
     if (spec.flycar && !car.flyMode && keys.brake && Math.hypot(car.vx, car.vy) > 150) {   // «Комета» взлетает
       car.flyMode = true; car.fly = { pitch: 0, bank: 0, vz: 140, spd: 0, rotor: 1 }; showMsg(t('flyCarUp'), 2600);
     }
@@ -9299,6 +9299,7 @@ vec3 cwarp( vec3 p ) {
       }
       exitCar();
     } else {
+      if (window.__jackOn?.()) return;
       { const st = nearStealable(); if (st && st.d < Math.hypot(car.x - vstate.x, car.y - vstate.y)) { doSteal(st); return; } }   // угон
       if (Math.hypot(car.x - vstate.x, car.y - vstate.y) > Math.max(60, (spec.colL || 0) / 2 + 20)) return;
       if (player.wreck) { showMsg(t('carWreck'), 2600); return; }               // в сгоревшую машину не сесть
@@ -12081,6 +12082,7 @@ vec3 cwarp( vec3 p ) {
   }
   const stealName = st => st.kind === 'tank' ? t('tankName') : st.kind === 'parked' ? carName(st.obj.spec) + (st.obj.zone === 'military' && wingOf(st.obj.spec) && !onWing(st.obj) ? ' — ' + t('brdWingS') : '') : st.kind === 'wtraffic' ? (st.obj.c.spec.nat ? carName(st.obj.c.spec) : st.obj.c.police ? t('stolenPolice') : t('stolenCar')) : st.kind === 'cop' ? t('stolenPolice') : st.kind === 'friend' ? t('friendCar', { n: frName(st.obj) }) : t('stolenCar');
   function doSteal(st) {
+    if (jack.on) return;
     if (st.kind === 'parked' && st.obj.zone === 'military') {    // военная техника: не телепорт, а посадка
       const pv = st.obj, k = IS_TOUCH ? '🔑' : 'E';
       if (wingOf(pv.spec)) { const [cx, cy] = cockpitOf(pv); if (!onWing(pv) || Math.hypot(car.x - cx, car.y - cy) > 30) { showMsg(t('brdWing', { k }), 3500); return; } }
@@ -12088,35 +12090,31 @@ vec3 cwarp( vec3 p ) {
       return;
     }
     if (st.kind === 'tank') { startBoard('tank', st.obj, () => stealTank(st.obj)); return; }
-    if (st.kind === 'parked') { stealVehicle(st.obj); return; }
+    if (st.kind === 'parked') { const pv = st.obj;                 // машина/мотоцикл на стоянке: открыть дверь и сесть; самолёты и лодки — как раньше
+      if (isAirSpec(pv.spec) || isBoatSpec(pv.spec) || pv.spec.tank) { stealVehicle(pv); return; }
+      startJack({ m: pv.model, sp: pv.spec, x: pv.x, y: pv.y, z: pv.z || 0, a: pv.angle, npc: false, done: () => { if (parkedVeh.includes(pv)) stealVehicle(pv); } }); return; }
     if (st.kind === 'wtraffic') {                              // машина на улице другой страны
       const o = st.obj, r = window.__wtTake(o); if (!r) return;
-      takeVehicle(r.sp, r.m, o.x, o.y, o.z, r.angle);
-      if (r.police) { addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, wanted + 1)] - heat)); showMsg(t('jackPolice'), 2600); }
-      else { showMsg(t('jackRun'), 2000); if (Math.random() < .35) addWanted(1); }
+      const ox = o.x, oy = o.y, oz = o.z || 0;
+      startJack({ m: r.m, sp: r.sp, x: ox, y: oy, z: oz, a: r.angle, npc: !r.police, done: () => { takeVehicle(r.sp, r.m, ox, oy, oz, r.angle);
+        if (r.police) { addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, wanted + 1)] - heat)); showMsg(t('jackPolice'), 2600); }
+        else if (Math.random() < .35) addWanted(1); } });
       return;
     }
     if (st.kind === 'traffic') {
       const tc = st.obj, x = tc.x, y = tc.y, a = tc.h;
       const sp = { ...(T_VARS[tc.vt ?? 0] || T_VARS[0]).spec, id: 'stolen-car', hidden: true, color: tc.color, stripes: null, name: t('stolenCar'), desc: '' };
       const m = buildVehicle(sp); scene.add(m.root);
-      const slot = Math.random() < .55 && people.find(pp => pp.inactive);
-      if (slot) {                                              // водитель выскочил и лезет драться
-        const lx = Math.sin(a), ly = -Math.cos(a), px = x + lx * 26, py = y + ly * 26;
-        Object.assign(slot, { inactive: false, dead: false, mode: 'fight', x: px, y: py, yaw: Math.atan2(car.y - py, car.x - px), angryT: 14, hitCd: 1, punchT: 0, kos: 0, fallA: 0, downT: 0, driverOf: { x: px + lx * 300, y: py + ly * 300, halt: true } });
-        fightT = 8; showMsg(t('jackAngry'), 2200);
-      } else showMsg(t('jackRun'), 2000);
       relocateTraffic(tc);
-      takeVehicle(sp, m, x, y, 0, a);
-      if (Math.random() < .35) addWanted(1);                   // кто-то видел и позвонил в полицию
+      startJack({ m, sp, x, y, z: tc.z || 0, a, npc: true, done: () => { takeVehicle(sp, m, x, y, tc.z || 0, a); if (Math.random() < .35) addWanted(1); } });   // кто-то видел и позвонил в полицию
       return;
     }
     if (st.kind === 'cop') {
       const c = st.obj, k = chase.cops.indexOf(c); if (k >= 0) chase.cops.splice(k, 1);
       scene.remove(c.officer.root);
       const sp = { ...(c.mil ? milSpec : policeSpec), id: c.mil ? 'stolen-army' : 'stolen-police', hidden: true, name: t('stolenPolice'), desc: '' };
-      takeVehicle(sp, c.m, c.x, c.y, c.z || 0, c.h);
-      addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, wanted + 1)] - heat)); showMsg(t('jackPolice'), 2600);
+      startJack({ m: c.m, sp, x: c.x, y: c.y, z: c.z || 0, a: c.h, npc: false, done: () => { takeVehicle(sp, c.m, c.x, c.y, c.z || 0, c.h);
+        addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, wanted + 1)] - heat)); showMsg(t('jackPolice'), 2600); } });
       return;
     }
     if (st.kind === 'friend') {
@@ -12128,6 +12126,92 @@ vec3 cwarp( vec3 p ) {
       takeVehicle(sp, m, x, y, z, a);
       showMsg(t('jackFriend', { n: frName(f) }), 2600);
     }
+  }
+  // ---- угон как в GTA: подходишь к водительской двери, открываешь, вытаскиваешь водителя, садишься и закрываешь дверь ----
+  const jack = { on: false };
+  window.__jackOn = () => jack.on; window.__jackDbg = { near: () => nearStealable(), steal: st => doSteal(st), traffic, car, jack, peds: () => people, parked: () => parkedVeh };
+  function startJack(o) {
+    const m = o.m, moto = o.sp.kind === 'moto', ca = Math.cos(o.a), sa = Math.sin(o.a), Dx = sa, Dy = -ca;   // D — в сторону водительской двери (левый борт)
+    m.root.position.set(o.x, o.z, o.y); m.root.rotation.y = -o.a; m.root.updateMatrixWorld(true);
+    const inv = m.root.matrixWorld.clone().invert(), bx = new THREE.Box3(), tmp = new THREE.Box3();
+    m.root.traverse(q => { if (!q.isMesh || !q.visible || q.material.transparent || q.geometry.type === 'PlaneGeometry') return; if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); tmp.copy(q.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld)); bx.union(tmp); });
+    if (bx.isEmpty()) bx.set(new THREE.Vector3(-20, 0, -9), new THREE.Vector3(20, 14, 9));
+    const H = bx.max.y - bx.min.y, len = bx.max.x - bx.min.x;
+    let sx = (bx.min.x + bx.max.x) / 2 + len * .05, sz = -3.6;                // где сидит водитель
+    if (m.driver && m.driver.children.length) { const db = new THREE.Box3(); m.driver.traverse(q => { if (q.isMesh) { if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); tmp.copy(q.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld)); db.union(tmp); } }); if (!db.isEmpty()) { sx = (db.min.x + db.max.x) / 2; sz = Math.min(-.5, (db.min.z + db.max.z) / 2); } }
+    let W = moto ? 3 : Math.max(-bx.min.z, bx.max.z) * .88;
+    if (!moto) {                                                             // где на самом деле борт на высоте двери — лучом снаружи
+      const rc = new THREE.Raycaster(new THREE.Vector3(sx, bx.min.y + H * .42, -200).applyMatrix4(m.root.matrixWorld), new THREE.Vector3(0, 0, 1).transformDirection(m.root.matrixWorld)), hits = rc.intersectObject(m.root, true).filter(h => h.object.isMesh && !h.object.material.transparent);
+      if (hits.length) W = Math.max(3, -hits[0].point.clone().applyMatrix4(inv).z);
+    }
+    let door = null;
+    if (!moto) {                                                             // дверь: панель цвета кузова на петлях спереди + тёмный проём за ней
+      const L = Math.min(15, len * .3), y0 = bx.min.y + H * .2, y1 = bx.min.y + H * .58, y2 = bx.min.y + H * .8, hx = sx + L * .5;
+      const pm = m.paint || new THREE.MeshStandardMaterial({ color: o.sp.color || '#888', roughness: .4 }), dm = new THREE.MeshStandardMaterial({ color: '#141518', roughness: .9 });
+      const piv = new THREE.Group(); piv.position.set(hx, 0, -W - .25); m.root.add(piv);
+      const pnl = new THREE.Mesh(new THREE.BoxGeometry(L, y1 - y0, .45), pm); pnl.position.set(-L / 2, (y0 + y1) / 2, 0); pnl.castShadow = true; piv.add(pnl);
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(L * .92, y2 - y1, .3), new THREE.MeshStandardMaterial({ color: '#33434f', metalness: .5, roughness: .1, transparent: true, opacity: .55 })); fr.position.set(-L * .52, (y1 + y2) / 2, 0); piv.add(fr);
+      const hole = new THREE.Mesh(new THREE.BoxGeometry(L * .96, y2 - y0 - .4, .2), dm); hole.position.set(hx - L / 2, (y0 + y2) / 2, -W + .02); hole.visible = false; m.root.add(hole);
+      door = { piv, hole };
+    }
+    const ws = (W + (moto ? 9 : 7)), dX = o.x + Dx * ws + ca * (sx - (moto ? 2 : 6)), dY = o.y + Dy * ws + sa * (sx - (moto ? 2 : 6));   // точка у двери
+    const seatX = o.x + Dx * -sz + ca * sx, seatY = o.y + Dy * -sz + sa * sx;
+    let npcFig = null;
+    let outfit = null;
+    if (o.npc) { npcFig = buildHero(outfit = { shirt: pickR(['#1565c0', '#2e7d32', '#6d4c41', '#37474f', '#ad1457', '#f9a825', '#eceff1']), pants: pickR(['#1a237e', '#263238', '#3e2723', '#4e5b31']), skin: pickR(['#f1c27d', '#e0ac69', '#c68642', '#ffdbac', '#8d5524']), hairC: pickR(['#2b1d14', '#4e342e', '#d7b56d', '#111111']), shoes: '#212121', hat: 'none', hair: 'short' }); npcFig.root.visible = false; }
+    const dist = Math.hypot(dX - car.x, dY - car.y);
+    Object.assign(jack, { on: true, o, m, moto, door, npcFig, outfit, handed: false, t: 0, ph: 'walk', x0: car.x, y0: car.y, dX, dY, seatX, seatY, Dx, Dy, ca, sa, W, sx,
+      tw: Math.max(.2, Math.min(1.3, dist / 150)), to: moto ? 0 : .4, tp: o.npc ? (moto ? .55 : .8) : 0, te: moto ? .35 : .5, tc: moto ? 0 : .3, punched: false });
+  }
+  function updateJack(dt) {
+    if (!jack.on) return;
+    const J = jack, o = J.o; J.t += dt;
+    const ease = k => k * k * (3 - 2 * k), faceCar = Math.atan2(-J.Dy, -J.Dx);
+    car.vx = car.vy = 0;
+    const T1 = J.tw, T2 = T1 + J.to, T3 = T2 + J.tp, T4 = T3 + J.te, T5 = T4 + J.tc;
+    const doorA = k => { if (J.door) { J.door.piv.rotation.y = -1.2 * ease(Math.max(0, Math.min(1, k))); J.door.hole.visible = k > .05; } };
+    if (J.t < T1) {                                                          // идём к двери
+      const k = J.t / T1; car.x = J.x0 + (J.dX - J.x0) * k; car.y = J.y0 + (J.dY - J.y0) * k;
+      const sp = Math.hypot(J.dX - J.x0, J.dY - J.y0) / T1; if (sp > 5) { car.angle = Math.atan2(J.dY - J.y0, J.dX - J.x0); car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp; }
+      return;
+    }
+    car.x = J.dX; car.y = J.dY; car.angle = faceCar;
+    if (J.t < T2) { doorA((J.t - T1) / J.to); return; }                      // открываем дверь
+    doorA(1);
+    if (J.t < T3) {                                                          // вытаскиваем водителя и швыряем на асфальт
+      const k = (J.t - T2) / J.tp, F = J.npcFig;
+      if (!J.punched) { J.punched = true; foot.punchT = .3; if (J.m.driver) J.m.driver.visible = false; if (F) F.root.visible = true; shake = Math.max(shake, .6); }
+      if (F) {                                                               // сначала выдёргивает из проёма, потом швыряет назад на асфальт
+        const P = (out, fw) => [o.x + J.Dx * out + J.ca * (J.sx + fw), o.y + J.Dy * out + J.sa * (J.sx + fw)], s0 = [J.seatX, J.seatY], s1 = P(J.W + 5, J.moto ? 0 : 3), s2 = P(J.W + (J.moto ? 18 : 24), J.moto ? -10 : -13);
+        let px, py, h, fall;
+        if (k < .4) { const e = ease(k / .4); px = s0[0] + (s1[0] - s0[0]) * e; py = s0[1] + (s1[1] - s0[1]) * e; h = (1 - e) * 3; fall = 0; }
+        else { const e = ease((k - .4) / .6); px = s1[0] + (s2[0] - s1[0]) * e; py = s1[1] + (s2[1] - s1[1]) * e; h = Math.sin(e * Math.PI) * 4; fall = e * Math.PI / 2; }
+        F.root.position.set(px, o.z + h, py); F.root.rotation.set(0, -Math.atan2(J.Dy, J.Dx) + Math.PI * .75, fall); J.fx = s2[0]; J.fy = s2[1]; }
+      return;
+    }
+    if (J.npcFig && !J.handed) {                                             // водитель лежит: дальше это обычный прохожий — встанет и полезет драться или уйдёт
+      J.handed = true; const slot = people.find(pp => pp.inactive);
+      if (slot) { const yaw = Math.atan2(car.y - J.fy, car.x - J.fx), fight = Math.random() < .55;
+        Object.assign(slot, { inactive: false, dead: false, mode: 'down', downT: 1.7, fallA: Math.PI / 2, carHit: !fight, x: J.fx, y: J.fy, yaw, angryT: 14, hitCd: 1, punchT: 0, kos: 0, driverOf: { x: J.fx + J.Dx * 400, y: J.fy + J.Dy * 400, halt: true } });
+        slot.kind = 'remy'; slot.outfit = J.outfit; if (slot.rh) pedFree(slot); pedTake(slot, people.indexOf(slot));   // та же одежда — подмены не видно
+        if (fight) { fightT = 8; setTimeout(() => showMsg(t('jackAngry'), 2200), 1500); } }
+      scene.remove(J.npcFig.root); J.npcFig = null;
+    }
+    if (J.t < T4) {                                                          // садимся за руль
+      const k = ease((J.t - T3) / J.te); car.x = J.dX + (J.seatX - J.dX) * k; car.y = J.dY + (J.seatY - J.dY) * k;
+      car.angle = faceCar + angDiff(o.a, faceCar) * k; foot.yaw = car.angle;
+      if (k > .7 && J.m.driver) J.m.driver.visible = true;
+      return;
+    }
+    foot.root.visible = false;
+    if (J.t < T5) { doorA(1 - (J.t - T4) / J.tc); return; }                // захлопываем дверь
+    endJack(true);
+  }
+  function endJack(ok) {
+    const J = jack; if (!J.on) return; J.on = false;
+    if (J.door) { J.door.piv.parent?.remove(J.door.piv); J.door.hole.parent?.remove(J.door.hole); }
+    if (J.npcFig) scene.remove(J.npcFig.root);
+    if (ok) { car.onFoot = true; J.o.done(); }
   }
   function stealTank(o) {
     const tk = o.tk; let x = tk.x, y = tk.y, z = 0, a = 0;
@@ -22236,7 +22320,7 @@ vec3 cwarp( vec3 p ) {
     if (CHIW) {                                           // весь Чикаго: только город, машина, пешком и карта
       CHR.frame(); tpTick();
       if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
-      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateWeapons(dt); updateRooms(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // комнаты, бандиты и миссии работают и в Чикаго
+      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // комнаты, бандиты и миссии работают и в Чикаго
       const far = Math.min(60000, (IS_TOUCH ? 22000 : 34000) + Math.max(0, car.z || 0) * 10), mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6);
       scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, Math.max(0, dt * 1.5)); scene.fog.far = Math.max(1500, scene.fog.far || far); scene.fog.near = scene.fog.far * (.06 - .05 * Math.max(WEATHER.k, mist * .9));
       const cf = scene.fog.far + 3000; if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
@@ -22245,7 +22329,7 @@ vec3 cwarp( vec3 p ) {
       updateVisuals(dt, t); updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock();
     } else {
     if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
-    if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); updateCopHeli(dt); collideVehicles(); updateBoard(dt); window.__tankTick(dt); updateFriends(dt); updateWeapons(dt); updateOuter(dt); updateIsles(dt); updateAirTraffic(dt); }
+    if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); updateCopHeli(dt); collideVehicles(); updateBoard(dt); updateJack(dt); window.__tankTick(dt); updateFriends(dt); updateWeapons(dt); updateOuter(dt); updateIsles(dt); updateAirTraffic(dt); }
     netUpdate(dt, t);
     updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
     if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
