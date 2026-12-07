@@ -1288,7 +1288,7 @@
   if (CHW) {                                                   // дополнительные слои OSM грузятся параллельно
     const J = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
     const [PWJ, X, F, PT, TB, SJ] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), J('chi/pitches.json'), fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null), J('chi/street.json')]);
-    if (X && SJ) { X.p.push(...SJ.p); X.a.push(...SJ.a); }   // уличные мелочи с настоящих мест (OSM): урны, гидранты, столы для пикника, столбики, велопарковки, скульптуры, автоматы, кусты, шкафы связи, стенды, деревья аллей, клумбы, летние веранды
+    if (X && SJ) { X.p.push(...SJ.p); X.a.push(...SJ.a); } if (F && SJ && SJ.f) F.push(...SJ.f);   // + подпорные стенки (OSM retaining_wall)   // уличные мелочи с настоящих мест (OSM): урны, гидранты, столы для пикника, столбики, велопарковки, скульптуры, автоматы, кусты, шкафы связи, стенды, деревья аллей, клумбы, летние веранды
     if (X) { for (const q of X.p) { q[1] *= CHS; q[2] *= CHS; } for (const q of X.a) chS(q[1]); }   // растяжение города
     if (F) for (const q of F) chS(q[2]); if (PWJ) for (const q of PWJ) chS(q[1]);
     if (PT) for (const q of PT) for (const e of [1, 2, 5, 6, 7, 8]) q[e] *= CHS;
@@ -1551,6 +1551,10 @@
           if (k === 60 || k === 61 || k === 70) {                 // урна, гидрант, дерево аллеи — теми же моделями, что и остальные
             if (k === 70 && D.P.some(p => p.k === 1 && Math.abs(p.x - x) < 3 * CU && Math.abs(p.y - y) < 3 * CU)) continue;
             D.P.push({ k: k === 60 ? 11 : k === 61 ? 10 : 1, s: 0, x, y }); continue; }
+          if (k === 74) {                                         // ферма над дорогой (OSM gantry): стальные опоры по концам, решётчатая балка на 6–7 м
+            it.L = q[3] * CHS; it.a = q[4] / 1000; const ca = Math.cos(it.a), sa = Math.sin(it.a);
+            for (const sd of [-1, 1]) { const px = wx + ca * sd * it.L / 2, py = wy + sa * sd * it.L / 2, o2 = { t: 'c', x: px, y: py, r: .45 * CU, top: 7.5 * CU, bot: 0 }; put(o2, px - o2.r, py - o2.r, px + o2.r, py + o2.r); }
+            T.ex.push(it); continue; }
           if (k !== 67 && D.B.some(b => b.o && wx >= b.o.x0 && wx <= b.o.x1 && wy >= b.o.y0 && wy <= b.o.y1 && chwPip(b.o.P, wx, wy))) continue;   // внутри здания (в холле) — не видно
           if (k === 62 || k === 64 || k === 66 || k === 68 || k === 69 || k === 71) { const r = nearRd(x, y, 30 * CU); if (r) it.a = Math.atan2(r.uy, r.ux) + (k === 64 || k === 62 ? 0 : r.sd > 0 ? Math.PI : 0); }
           const cr = { 62: 1.1, 63: .15, 65: it.r === 1 ? .5 : 1.1, 66: .6, 68: .55, 69: .25, 71: .9 }[k];
@@ -22998,6 +23002,8 @@ vec3 cwarp( vec3 p ) {
             case 28: { const UC = ['#e5383b', '#f4a261', '#2a9d8f', '#e9c46a', '#3a86ff', '#ff006e', '#ffffff', '#8338ec'];   // пляжный зонтик и полотенце
               add(VC, X.umbPole, mat(t, 0), col('#d9d4c7')); add(VC, X.umbTop, mat(t, 0), col(UC[t.c])); add(VC, X.towel, mat(t, 0), col(UC[(t.c + 3) % 8])); break; }
             case 29: add(VC, X.lgFrame, mat(t, 0), col('#f2efe8')); add(VC, X.lgCross, mat(t, 0), col('#d62828')); break;   // вышка спасателя
+            case 74: { add(VC, X.gBeam, mat(t, 0, t.L / CU + .6, 1, 1), col('#8f969b')); const ca = Math.cos(t.a), sa = Math.sin(t.a);   // ферма над дорогой (OSM)
+              for (const sd of [-1, 1]) add(VC, X.gPost, m4.compose(v.set(t.x + ca * sd * t.L / 2, 0, t.y + sa * sd * t.L / 2), q.setFromAxisAngle(Y_AX, 0), sc.set(1, 1, 1)), col('#7d8489')); break; }
             case 62: add(VC, X.picnic, mat(t, 0), col('#8a6a48')); break;   // стол для пикника (OSM)
             case 63: add(VC, X.bollard, mat(t, 0), col(((t.x + t.y) | 0) % 3 ? '#4a4d50' : '#d9a21b')); break;   // столбик (OSM)
             case 64: { const n = Math.max(1, Math.min(6, Math.round((t.r || 4) / 2))); for (let e = 0; e < n; e++) add(VC, X.bikeRack, m4.compose(v.set(t.x + Math.cos(t.a || 0) * (e - (n - 1) / 2) * .9 * CU, 0, t.y + Math.sin(t.a || 0) * (e - (n - 1) / 2) * .9 * CU), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(1, 1, 1)), col('#3b3f44')); break; }   // велопарковка (OSM, по вместимости)
@@ -23198,6 +23204,7 @@ vec3 cwarp( vec3 p ) {
           ped: mergeGeos([T(2.6, .5, 2.6, 0, .25, 0), T(2, 2, 2, 0, 1.5, 0), T(2.3, .25, 2.3, 0, 2.62, 0)]),
           fig: mergeGeos([[new THREE.CapsuleGeometry(M(.32), M(1.1), 4, 10), new THREE.Matrix4().makeTranslation(0, M(3.75), 0)], [new THREE.SphereGeometry(M(.2), 10, 8), new THREE.Matrix4().makeTranslation(0, M(4.62), 0)], C(.28, .36, .9, 0, 3.2, 0, 10), [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(.5), new THREE.Matrix4().makeTranslation(M(.38), M(4.1), 0)], [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(-.25), new THREE.Matrix4().makeTranslation(M(-.36), M(3.85), 0)]]),
           // уличные мелочи с настоящих мест (OSM)
+          gBeam: mergeGeos([T(1, .08, .08, 0, 7.15, .4), T(1, .08, .08, 0, 7.15, -.4), T(1, .08, .08, 0, 6.05, .4), T(1, .08, .08, 0, 6.05, -.4), T(1, 1.1, .03, 0, 6.6, .4), T(1, 1.1, .03, 0, 6.6, -.4)]), gPost: mergeGeos([C(.2, .24, 7.3, 0, 3.65, 0, 8), T(.9, .3, .9, 0, .15, 0)]),
           picnic: mergeGeos([T(1.8, .06, .75, 0, .75, 0), T(1.8, .05, .28, 0, .45, .62), T(1.8, .05, .28, 0, .45, -.62), T(.07, .75, 1.5, .72, .37, 0), T(.07, .75, 1.5, -.72, .37, 0)]),
           bollard: mergeGeos([C(.1, .11, .95, 0, .475, 0, 8), [new THREE.SphereGeometry(M(.1), 8, 4, 0, 6.3, 0, 1.6), new THREE.Matrix4().makeTranslation(0, M(.95), 0)]]),
           bikeRack: mergeGeos([T(.05, .85, .05, 0, .42, -.35), T(.05, .85, .05, 0, .42, .35), T(.05, .05, .75, 0, .85, 0)]),

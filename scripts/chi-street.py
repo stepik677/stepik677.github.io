@@ -7,7 +7,7 @@ def xy(lon, lat): return ((lon - lon0) * kx * 8, (lat0 - lat) * ky * 8)
 def inside(x, y):
     i, j = int(x // TS), int(y // TS)
     return 0 <= i < NX and 0 <= j < NY and K[j * NX + i] == '1'
-P, A = [], []
+P, A, Fz = [], [], []
 ART = {'statue': 0, 'bust': 1, 'sculpture': 2, 'installation': 2, 'totem_pole': 3, '-': 2, 'stone': 2}
 def pt(k, lon, lat, r=0, h=0):
     x, y = xy(lon, lat)
@@ -44,12 +44,23 @@ class W(osmium.SimpleHandler):
                     x, y = ax + (bx - ax) * q / n, ay + (by - ay) * q / n
                     if inside(x, y): P.append([70, round(x), round(y), 0, 0])
             return
+        if t.get('barrier') == 'retaining_wall':                  # подпорная стенка — бетонная стена (высота из OSM или 1,2 м)
+            try: h = int(float(t.get('height', '1.2').split()[0]) * 10)
+            except: h = 12
+            d = [round(pts[0][0]), round(pts[0][1])]
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]): d += [round(bx) - round(ax), round(by) - round(ay)]
+            if any(inside(x, y) for x, y in pts): Fz.append([24, max(5, min(h, 60)), d])
+            return
+        if t.get('man_made') == 'gantry' and len(pts) >= 2:      # ферма с указателями над дорогой: концы — опоры
+            (ax, ay), (bx, by) = pts[0], pts[-1]; L = math.hypot(bx - ax, by - ay)
+            if 6 * 8 < L < 80 * 8 and inside((ax + bx) / 2, (ay + by) / 2): P.append([74, round((ax + bx) / 2), round((ay + by) / 2), round(L), round(math.atan2(by - ay, bx - ax) * 1000)])
+            return
         k = 80 if (t.get('landuse') == 'flowerbed' or t.get('garden:type', '').startswith('flower')) else 81 if t.get('leisure') == 'outdoor_seating' else 0
         if k and w.is_closed() and len(pts) >= 4:
             cx = sum(p[0] for p in pts) / len(pts); cy = sum(p[1] for p in pts) / len(pts)
             if inside(cx, cy): A.append([k, [v for p in pts[:-1] for v in (round(p[0]), round(p[1]))]])
 H().apply_file(sys.argv[1])
 W().apply_file(sys.argv[1], locations=True)
-json.dump({'p': P, 'a': A}, open(sys.argv[3], 'w'), separators=(',', ':'))
+json.dump({'p': P, 'a': A, 'f': Fz}, open(sys.argv[3], 'w'), separators=(',', ':'))
 from collections import Counter
-print(Counter(q[0] for q in P), Counter(q[0] for q in A))
+print(Counter(q[0] for q in P), Counter(q[0] for q in A), len(Fz))
