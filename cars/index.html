@@ -1200,6 +1200,7 @@
   import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
   import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
+  import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
   window.__gameLoaded = true;
 
   // 2D-холст, на котором один раз рисуется земля (дороги, газоны, разметка) — потом это текстура
@@ -7696,7 +7697,7 @@ vec3 cwarp( vec3 p ) {
 
 
   // ================== Пешеходы ==================
-  const PCAP = 440;                                        // 290 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
+  const PCAP = 520;                                        // 290 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
   const pGeo = {
     leg: new THREE.BoxGeometry(3.2, 10, 3.4).translate(0, -5, 0),
     body: new THREE.BoxGeometry(4.6, 9, 7.4).translate(0, 14.5, 0),
@@ -7830,18 +7831,17 @@ vec3 cwarp( vec3 p ) {
     }
   }
   // ближайшие к камере прохожие — настоящие люди (модели), остальные — простые человечки
-  const PED = { pool: { remy: [], michelle: [] }, t: 0, K: IS_TOUCH ? 10 : 16, R2: 650 * 650 };
+  const PED = { pool: { remy: [], michelle: [] }, t: 0, K: IS_TOUCH ? 12 : 20, R2: 650 * 650 };
   const pedC = new THREE.Color(), pedHex = (m, i) => { if (!m.instanceColor) return pickR(SHIRTS); m.getColorAt(i, pedC); return '#' + pedC.getHexString(); };
   function pedFree(pp) { const h = pp.rh; h.used = null; h.root.visible = false; pp.rh = null; }
   function pedTake(pp, i) {
-    if (!pp.kind) pp.kind = Math.random() < .4 ? 'michelle' : 'remy';
+    if (!pp.kind) pp.kind = Math.random() < .45 ? 'michelle' : 'remy';
     const kind = REAL[pp.kind].src ? pp.kind : 'remy', pool = PED.pool[kind];
     let h = pool.find(q => !q.used);
     if (!h) { if (pool.length >= PED.K) return; h = buildHero(null, true, kind); pool.push(h); }
     if (!h.remy) return;
-    if (!pp.outfit) pp.outfit = { shirt: pedHex(pInst.body.m, i), pants: pedHex(pInst.leg.m, i * 2), skin: pedHex(pInst.head.m, i), hairC: pedHex(pInst.hair.m, i),
-      shoes: pickR(['#f5f5f5', '#212121', '#5d4037', '#9e9e9e']), cap: pickR(SHIRTS), hat: kind === 'remy' && Math.random() < .2 ? 'cap' : 'none', hair: 'short' };
-    h.used = pp; pp.rh = h; h.setOutfit(pp.outfit); h.root.visible = true;
+    if (!pp.look || pp.look.kind !== kind) { pp.look = pickR(PEOPLE_BY[kind]); pp.outfit = lookOutfit(pp.look); }   // один из 150 горожан
+    h.used = pp; pp.rh = h; h.setOutfit(pp.outfit); lookApply(h, pp.look); h.root.visible = true;
   }
   function pedAssign(n) {
     if (!REAL.remy.src) return;
@@ -7875,7 +7875,9 @@ vec3 cwarp( vec3 p ) {
       };
     }
     h.used = P; P.hero = h; P.root.add(h.root); h.root.position.set(0, 0, 0); h.root.rotation.set(0, 0, 0); h.root.visible = true;
-    h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: npcHex(P.skin), cap: npcHex(P.capM), hairC: pickR(HAIR), shoes: '#212121', hat: kind === 'soldier' ? 'none' : 'cap', hair: 'short' });
+    if (!P.look) { const L = pickR(PEOPLE_BY.remy); P.look = { ...L, bag: null, phones: false, glasses: L.glasses === 'sun' ? null : L.glasses, hat: 'cap', hatC: npcHex(P.capM), top: npcHex(P.shirt), bottom: npcHex(P.pants), shoes: '#212121' }; }
+    h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: P.look.skin, cap: npcHex(P.capM), hairC: P.look.hairC, shoes: '#212121', hat: kind === 'soldier' ? 'none' : 'cap', hair: P.look.bald ? 'bald' : 'short' });
+    lookApply(h, P.look);   // форма та же, а люди под ней — разные
     for (const o of P.box) o.visible = false;
   }
   function npcAssign() {
@@ -7904,7 +7906,7 @@ vec3 cwarp( vec3 p ) {
     if (!h || h.kind !== kind) { const f = VIG.heroes.find(q => !q.used && q.kind === kind); if (f) h = f; else if (VIG.heroes.length < VIG.max * 2 + 2) { h = buildHero(null, true, kind); VIG.heroes.push(h); } }
     if (!h || h.used || !h.remy) return null;
     h.used = true; h.root.visible = true;
-    h.setOutfit({ shirt: pickR(SHIRTS), pants: pickR(PANTS), skin: pickR(SKIN), hairC: pickR(HAIR), shoes: pickR(['#f5f5f5', '#212121', '#5d4037']), hat: Math.random() < .15 ? 'cap' : 'none', cap: pickR(SHIRTS), hair: 'short' });
+    const L = pickR(PEOPLE_BY[h.kind]); h.setOutfit(lookOutfit(L)); lookApply(h, { ...L, bag: L.bag === 'hand' ? null : L.bag });
     return h;
   }
   function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
@@ -7967,7 +7969,7 @@ vec3 cwarp( vec3 p ) {
     rageCd -= dt; runCd -= dt;
     if (CHIW) chwPeople();
     const n = people.length;
-    PED.t -= dt; if (PED.t <= 0) { PED.t = .25; pedAssign(n); npcAssign(); }
+    PED.t = Math.min(PED.t, .25) - dt; if (PED.t <= 0) { PED.t = .25; pedAssign(n); npcAssign(); }
     for (const k in pInst) pInst[k].m.count = n * pInst[k].per;
     const fighter = car.onFoot && foot.ko <= 0;              // с тобой можно драться, только когда ты пешком
     for (let i = 0; i < n; i++) {
@@ -8071,7 +8073,7 @@ vec3 cwarp( vec3 p ) {
     for (const k in pInst) pInst[k].m.instanceMatrix.needsUpdate = true;
     vigTick(dt);
   }
-  spawnPeople(IS_TOUCH ? 150 : 290);                        // больше прохожих на тротуарах
+  spawnPeople(IS_TOUCH ? 190 : 380);                        // больше прохожих на тротуарах
   // запасные человечки — водители, которые выходят из машины после аварии
   for (let j = 0; j < 8; j++) {
     const i = people.length;
@@ -9392,7 +9394,8 @@ vec3 cwarp( vec3 p ) {
   // руки и ноги зеркалим (оружие — в правой руке), туловище — нет (наклон в поворот должен остаться в свою сторону)
   const RLIMB = { ua: 'Arm', fa: 'ForeArm', hand: 'Hand', th: 'UpLeg', sh: 'Leg', ft: 'Foot' };
   try {
-    for (const k in REAL) { const R = REAL[k]; new GLTFLoader().load(R.url, g => { R.src = g.scene; for (const h of R.heroes) remyAttach(h); R.heroes.length = 0; }, undefined, () => {}); }
+    for (const k in REAL) { const R = REAL[k]; new GLTFLoader().load(R.url, g => { R.src = g.scene;
+      if (k === 'michelle') g.scene.traverse(o => { if (o.isMesh && o.material.map && !MTEX.cls) try { mtexPrep(o.material.map.image, o.geometry); } catch (e) {} }); for (const h of R.heroes) remyAttach(h); R.heroes.length = 0; }, undefined, () => {}); }
   } catch (e) {}
   function remyAttach(h) {
     if (h.remy) return;
@@ -9444,6 +9447,12 @@ vec3 cwarp( vec3 p ) {
     moveKids(); h.hand = handA;
     const headA = anchor(bone.Head, null), hat0 = Object.values(h.hats)[0], hatAt = hat0 && hat0.parent;
     if (hatAt) { headA.add(hatAt); hatAt.position.set(HHEAD[0] - .3, HHEAD[1] + .38 - .8, 0); hatAt.scale.setScalar(1.13); }
+    // ещё крепления — для очков, рюкзаков и сумок (разные прохожие)
+    const chestA = anchor(bone.Spine2, null), handLA = anchor(bone.LeftHand, links.find(L => L.rb === bone.LeftHand).corr[1]);
+    headA.updateMatrixWorld(true); chestA.updateMatrixWorld(true);
+    const inA = (A, b) => A.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
+    const hTop = bone.HeadTop_End ? inA(headA, bone.HeadTop_End) : new THREE.Vector3(0, 3.4, 0), eye = bone.LeftEye && bone.RightEye ? inA(headA, bone.LeftEye).add(inA(headA, bone.RightEye)).multiplyScalar(.5) : null;
+    const eSep = eye ? inA(headA, bone.LeftEye).distanceTo(inA(headA, bone.RightEye)) / 2 : .39, shL = inA(chestA, bone.LeftArm), shR = inA(chestA, bone.RightArm), nk = inA(chestA, bone.Neck);
     // материалы — свои у каждого человека (цвет одежды из магазина)
     const mats = {}, envL = (typeof NIGHT !== 'undefined' ? (NIGHT.heroMats = NIGHT.heroMats || []) : []);
     model.traverse(o => {
@@ -9454,7 +9463,7 @@ vec3 cwarp( vec3 p ) {
       o.geometry.computeBoundingSphere(); o.boundingSphere = o.geometry.boundingSphere.clone(); o.boundingSphere.radius *= 1.6;   // не рисуем, когда не в кадре
     });
     const qo = new THREE.Quaternion(), qr = new THREE.Quaternion();
-    h.remy = { rg, mats, headA, handA, grip: 0, sync() {
+    h.remy = { rg, mats, headA, handA, chestA, handLA, bone, s, y0: -box.min.y, sy: s, hTop, eye, eSep, shW: Math.abs(shL.z - shR.z) / 2, shY: (shL.y + shR.y) / 2, nk, grip: 0, sync() {
       if (h.bones.handR.children.length > 1) moveKids();
       for (const L of links) {
         qo.copy(L.old.quaternion); if (L.mirror) { qo.x = -qo.x; qo.y = -qo.y; }
@@ -9465,12 +9474,13 @@ vec3 cwarp( vec3 p ) {
       let gr = 0; for (const c of handA.children) if (c.visible) gr = 1;
       h.remy.grip += (gr - h.remy.grip) * .25;
       for (const F of fingers) F.b.quaternion.slerpQuaternions(F.q0, F.q1, h.remy.grip);
-      tv.copy(h.bones.hips.position).sub(oldHip0).applyQuaternion(RQi).divideScalar(s).applyMatrix4(hipParInv);
+      tv.copy(h.bones.hips.position).sub(oldHip0).applyQuaternion(RQi).divideScalar(h.remy.sy).applyMatrix4(hipParInv);
       hips.position.copy(hipsRest).add(tv);
     } };
     const uw = h.root.updateMatrixWorld;
     h.root.updateMatrixWorld = function (f) { if (this.visible) h.remy.sync(); return uw.call(this, f); };
     remyOutfit(h, h.outfit0);
+    if (h.look) lookApply(h, h.look);
   }
   function remyOutfit(h, o) {
     const O = cleanOutfit(o), M = h.remy.mats, c = new THREE.Color(), d = new THREE.Color();
@@ -9482,6 +9492,245 @@ vec3 cwarp( vec3 p ) {
     // прежнего человечка не видно (кроме шапки и оружия, они уже на Remy)
     h.bones.hips.traverse(x => { if (x.isMesh) x.visible = false; });
     h.root.children.forEach(x => { if (x.isSkinnedMesh) x.visible = false; });
+  }
+  // ---------- много разных людей: из двух моделей собираем сотни непохожих горожан ----------
+  // рост, полнота, цвет кожи и волос, одежда (у девушек — перекраска частей текстуры), очки, наушники, борода, рюкзак, сумка, шапки
+  const LK = {
+    skin: ['#ffe3c8', '#f7d0a8', '#f1c27d', '#e5b07a', '#d39a63', '#c68642', '#a86b3c', '#8d5524', '#6b4226', '#4e2f1c'],
+    hair: ['#0d0d0d', '#1f140d', '#2b1b10', '#3f2716', '#5a3825', '#7a5232', '#a0703c', '#c9a15b', '#e0c48a', '#8a3b12', '#a85a2a', '#8f8f8f', '#cfcfcf'],
+    top: ['#f2f2f2', '#e8e4da', '#1c1c1c', '#3a3a3a', '#6e6e6e', '#a8a8a8', '#1c2a4a', '#2e4b7a', '#5b8bd0', '#9cc3e6', '#7a1f2b', '#b3262e', '#d9534f', '#e98aa5',
+      '#f3c6d3', '#5c2d6e', '#8e6bbf', '#1e5631', '#4c7a3d', '#8aa06a', '#6b6b3a', '#c8b88a', '#d8c7a5', '#a5743f', '#6d4c33', '#e0a030', '#f2d24b', '#e8743b', '#2a8c8c', '#7fc8c0'],
+    bottom: ['#1f2a44', '#2b3c5e', '#3d5a80', '#5a7aa6', '#7d9cc4', '#141414', '#2e2e2e', '#555555', '#8a8a8a', '#c2b28f', '#a38f6a', '#6b5a43', '#4a3b2c', '#3b4a2a', '#5e6b3c', '#e8e2d4', '#7a2a2a'],
+    shoes: ['#f5f5f5', '#e0e0e0', '#1a1a1a', '#2d2d2d', '#5d4037', '#7b5a3c', '#3e2a1e', '#9e9e9e', '#1f3a5f', '#8b1e1e'],
+    acc: ['#111111', '#2b2b2b', '#5d4037', '#8b0000', '#1f3a5f', '#2e5e3e', '#c0a060', '#d9d9d9', '#e85d75', '#f0b030'],
+  };
+  function lookRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function makeLook(seed, kind) {
+    const R = lookRng(seed * 7919 + 13), pick = a => a[Math.floor(R() * a.length)], ch = p => R() < p;
+    const f = kind ? kind === 'michelle' : ch(.45), age = R(), old = age > .82, kid = !f && age < .05;
+    const L = { kind: f ? 'michelle' : 'remy', seed };
+    L.hs = (f ? .93 : .95) + R() * .11 - (old ? .03 : 0);                       // рост
+    const build = R(); L.ws = .93 + build * .13; L.belly = build > .72 ? 1.06 + (build - .72) * 1.1 : 1;   // худой … полный
+    L.arm = 1 + Math.max(0, build - .6) * .35; L.leg = 1 + Math.max(0, build - .65) * .3;
+    L.skin = pick(LK.skin);
+    L.hairC = old ? pick(['#8f8f8f', '#cfcfcf', '#b0b0b0', '#6e6e6e']) : pick(LK.hair.slice(0, 11));
+    L.bald = !f && (old ? ch(.45) : ch(.08));
+    L.top = ch(.5) ? pick(LK.top.slice(0, 10)) : pick(LK.top); L.bottom = pick(LK.bottom); L.shoes = pick(LK.shoes);   // спокойные цвета — чаще, как на настоящей улице
+    if (ch(.3)) L.bottom = pick(LK.bottom.slice(0, 5));                         // джинсы — самые частые
+    L.hat = 'none'; L.hatC = pick(LK.top);
+    const hr = R(); if (!f) { if (hr < .14) L.hat = 'cap'; else if (hr < .22) L.hat = 'beanie'; else if (hr < .245) L.hat = 'cowboy'; }
+    L.glasses = !f && ch(old ? .5 : .2) ? (ch(.45) ? 'sun' : 'clear') : null;   // у девушки свои очки и наушники уже есть
+    L.phones = !f && !old && ch(.12); L.phonesC = pick(LK.acc);
+    L.beard = !f && ch(old ? .45 : .3) ? pick(['full', 'full', 'stubble', 'mustache', 'goatee']) : null;
+    const bg = R(); L.bag = bg < .17 ? 'backpack' : bg < .3 ? 'cross' : f && bg < .48 ? 'hand' : null; L.bagC = pick(LK.acc);
+    L.speed = old ? .72 : .9 + R() * .25;
+    return L;
+  }
+  const PEOPLE = Array.from({ length: 150 }, (_, i) => makeLook(i));   // 150 разных горожан
+  const PEOPLE_BY = { remy: PEOPLE.filter(L => L.kind === 'remy'), michelle: PEOPLE.filter(L => L.kind === 'michelle') };
+  const lookOutfit = L => ({ shirt: L.top, pants: L.bottom, skin: L.skin, hairC: L.hairC, shoes: L.shoes, hat: L.hat, cap: L.hatC, hair: L.bald ? 'bald' : 'short' });
+  // девушки: одежда и кожа нарисованы на одной текстуре — делим её на части (верх, низ, кожа, волосы) и перекрашиваем
+  const MTEX = { cls: null, cache: new Map() };
+  function mtexPrep(img, geo) {
+    const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true });
+    // где на текстуре голова: рисуем треугольники модели выше шеи (тёмное там — волосы, а не кроссовки)
+    const P = geo.attributes.position, U = geo.attributes.uv, I = geo.index; let y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < P.count; i++) { const y = P.getY(i); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    x.fillStyle = '#fff'; x.strokeStyle = '#fff'; x.lineWidth = 2; const yh = y0 + (y1 - y0) * .86, nT = I ? I.count / 3 : P.count / 3;
+    for (let t = 0; t < nT; t++) {
+      const a = I ? I.getX(t * 3) : t * 3, b = I ? I.getX(t * 3 + 1) : t * 3 + 1, e = I ? I.getX(t * 3 + 2) : t * 3 + 2;
+      if (P.getY(a) + P.getY(b) + P.getY(e) < yh * 3) continue;
+      x.beginPath(); x.moveTo(U.getX(a) * W, U.getY(a) * H); x.lineTo(U.getX(b) * W, U.getY(b) * H); x.lineTo(U.getX(e) * W, U.getY(e) * H); x.closePath(); x.fill(); x.stroke();
+    }
+    const hm = x.getImageData(0, 0, W, H).data; x.clearRect(0, 0, W, H); x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, W, H).data, cls = new Uint8Array(W * H), lum = new Float32Array(W * H), sum = [0, 0, 0, 0, 0], cnt = [0, 0, 0, 0, 0];
+    for (let i = 0; i < W * H; i++) {
+      const r = d[i * 4] / 255, g = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx, sa = mx ? (mx - mn) / mx : 0;
+      let hu = 0; if (mx > mn) { hu = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; hu *= 60; if (hu < 0) hu += 360; }
+      const k = hu >= 38 && hu <= 65 && sa > .45 && v > .55 ? 2 : hu >= 8 && hu <= 40 && sa > .25 && sa < .75 && v > .2 && v < .9 ? 3 : sa < .18 && v > .3 ? 1 : v <= .3 && hm[i * 4] > 128 ? 4 : 0;
+      const l = .3 * r + .59 * g + .11 * b; cls[i] = k; lum[i] = l; sum[k] += l; cnt[k]++;
+    }
+    MTEX.W = W; MTEX.H = H; MTEX.cls = cls; MTEX.lum = lum; MTEX.src = d; MTEX.ref = sum.map((v, k) => v / Math.max(1, cnt[k]));
+  }
+  function mtexGet(L) {
+    const key = [L.top, L.bottom, L.skin, L.hairC].join();
+    let t = MTEX.cache.get(key); if (t) { MTEX.cache.delete(key); MTEX.cache.set(key, t); return t; }
+    const { W, H, cls, lum, src, ref } = MTEX, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), im = x.createImageData(W, H), o = im.data;
+    const col = [null, L.top, L.bottom, L.skin, L.hairC].map(h => h && new THREE.Color(h)), gain = [0, 1.15, 1.1, 1, 1.3];
+    for (let i = 0; i < W * H; i++) {
+      const k = cls[i];
+      if (!k) { o[i * 4] = src[i * 4]; o[i * 4 + 1] = src[i * 4 + 1]; o[i * 4 + 2] = src[i * 4 + 2]; o[i * 4 + 3] = 255; continue; }
+      const C = col[k], m = Math.min(1.6, lum[i] / ref[k]) * gain[k] * 255;   // тени и складки — из исходной картинки, цвет — новый
+      o[i * 4] = Math.min(255, C.r * m); o[i * 4 + 1] = Math.min(255, C.g * m); o[i * 4 + 2] = Math.min(255, C.b * m); o[i * 4 + 3] = 255;
+    }
+    x.putImageData(im, 0, 0);
+    t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    MTEX.cache.set(key, t);
+    if (MTEX.cache.size > 40) for (const [k0, t0] of MTEX.cache) if (!(t0.userData.n > 0)) { t0.dispose(); MTEX.cache.delete(k0); break; }
+    return t;
+  }
+  // размеры туловища в системе груди (кость Spine2): для каждой высоты — где спина (back) и грудь (front)
+  function torsoSize(h) {
+    const R = REAL[h.kind]; if (R.torso) return R.torso;
+    const X = h.remy, B = X.bone, V = new THREE.Vector3(), sl = {}, step = X.shW * .2;
+    h.root.updateMatrixWorld(true); X.chestA.updateMatrixWorld(true);
+    X.rg.traverse(o => {
+      if (!o.isSkinnedMesh || /Hair|Eye|lash|Shoes|Bottoms|visor/i.test(o.name)) return;
+      const sk = o.skeleton, ids = new Set(); sk.bones.forEach((b, i) => { if (/(Spine|Spine1|Spine2)(_\d+)?$/.test(b.name)) ids.add(i); }); if (!ids.size) return;   // по имени: у некоторых моделей кости повторяются
+      const si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight, P = o.geometry.attributes.position;
+      for (let i = 0; i < P.count; i++) {
+        let w = 0; for (let k = 0; k < 4; k++) if (ids.has(si.getComponent(i, k))) w += sw.getComponent(i, k); if (w < .5) continue;
+        V.fromBufferAttribute(P, i); o.applyBoneTransform(i, V); o.localToWorld(V); X.chestA.worldToLocal(V);
+        if (Math.abs(V.z) > X.shW * .5) continue;                           // середина спины/груди, без рук
+        const k = Math.round(V.y / step), q = sl[k] || (sl[k] = [1e9, -1e9]); q[0] = Math.min(q[0], V.x); q[1] = Math.max(q[1], V.x);
+      }
+    });
+    const ks = Object.keys(sl).map(Number).sort((a, b) => a - b), at = (y, j, d) => { if (!ks.length) return d; const k = Math.round(y / step); let best = ks[0]; for (const q of ks) if (Math.abs(q - k) < Math.abs(best - k)) best = q; return sl[best][j]; };
+    R.torso = { back: y => at(y, 0, -X.shW * .6), front: y => at(y, 1, X.shW * .6) };
+    return R.torso;
+  }
+  // аксессуары: строятся один раз на человека, потом только включаются/выключаются
+  function lookAcc(h) {
+    if (h.remy.acc) return h.remy.acc;
+    const X = h.remy, E = X.eye || new THREE.Vector3(1.07, 1.07, 0), u = X.eSep / .39, Rh = 1.15 * u;   // от глаз (единицы — как у человечка)
+    const std = (c, r = .6, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+    const A = { m: { frame: std('#111', .35, .3), lens: new THREE.MeshStandardMaterial({ color: '#0b0b0b', roughness: .08, metalness: .5 }), clear: new THREE.MeshStandardMaterial({ color: '#cfe6ff', roughness: .05, transparent: true, opacity: .18 }),
+      beard: std('#2b1b10', .95), phones: std('#111', .45, .2), bag: std('#333', .7), strap: std('#222', .8) }, lens: [] };
+    const add = (par, g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; par.add(o); return o; };
+    const H = new THREE.Group(); X.headA.add(H); H.position.copy(E); H.position.z = 0; H.scale.setScalar(u);   // дальше — от точки между глаз
+    // очки: две линзы, перемычка, дужки до ушей
+    const gl = new THREE.Group(); H.add(gl); gl.position.set(.36, 0, 0);
+    const lr = .3, ls = .4;
+    for (const sz of [-1, 1]) {
+      add(gl, new THREE.TorusGeometry(lr, .035, 6, 18), A.m.frame, 0, 0, sz * ls, 0, Math.PI / 2, 0);
+      A.lens.push(add(gl, new THREE.CircleGeometry(lr, 18), A.m.lens, -.01, 0, sz * ls, 0, Math.PI / 2, 0));
+      add(gl, new THREE.BoxGeometry(1.25, .045, .045), A.m.frame, -.62, .05, sz * (ls + lr), 0, sz * -.12, 0);
+    }
+    add(gl, new THREE.BoxGeometry(.045, .045, ls * 2 - lr * 2 + .04), A.m.frame, 0, .1, 0);
+    A.glasses = gl;
+    // наушники: дуга через макушку и чашки на ушах
+    const ph = new THREE.Group(); H.add(ph); ph.position.set(-1.0, -.35, 0);
+    add(ph, new THREE.TorusGeometry(1.2, .09, 6, 22, Math.PI), A.m.phones, 0, 0, 0, 0, Math.PI / 2, 0).scale.set(1, 1.6, 1);
+    for (const sz of [-1, 1]) add(ph, new THREE.CylinderGeometry(.38, .38, .26, 16), A.m.phones, 0, 0, sz * 1.12, Math.PI / 2, 0, 0);
+    A.phones = ph;
+    // рюкзак и сумка через плечо — на груди (кость Spine2); сумка в руке — в левой кисти
+    // туловище: где спина и грудь (по вершинам модели, один раз на вид модели), чтобы рюкзак прилегал к спине
+    const W = X.shW, TS = torsoSize(h), yT = X.shY - W * .15, yB = X.shY - W * 1.45;   // верх и низ рюкзака
+    const bk = Math.min(TS.back(yT), TS.back((yT + yB) / 2)), bp = new THREE.Group(); X.chestA.add(bp);
+    const pw = W * 1.05, ph2 = yT - yB, pd = W * .5;
+    add(bp, new RoundedBoxGeometry(pd, ph2, pw, 3, pd * .35), A.m.bag, bk - pd * .42, (yT + yB) / 2, 0);
+    add(bp, new RoundedBoxGeometry(pd * .55, ph2 * .42, pw * .78, 2, pd * .2), A.m.bag, bk - pd * .95, yB + ph2 * .3, 0);
+    for (const sz of [-1, 1]) {                                          // лямки: со спины через плечо на грудь и под мышку
+      const fr = TS.front(X.shY - W * .5), zs = sz * W * .42;
+      const cv = new THREE.CatmullRomCurve3([new THREE.Vector3(bk - pd * .2, yT - W * .05, zs), new THREE.Vector3(bk * .45, X.shY + W * .22, zs), new THREE.Vector3(fr * .55, X.shY + W * .12, zs * 1.05),
+        new THREE.Vector3(fr + W * .03, X.shY - W * .45, zs * 1.1), new THREE.Vector3(fr * .4, X.shY - W * 1.0, zs * 1.75), new THREE.Vector3(bk * .55, yB + ph2 * .2, zs * 1.6), new THREE.Vector3(bk - pd * .1, yB + ph2 * .15, zs * 1.2)]);
+      add(bp, new THREE.TubeGeometry(cv, 24, W * .045, 4), A.m.strap, 0, 0, 0).scale.set(1, 1, 1);
+    }
+    A.backpack = bp;
+    // сумка через плечо: ремень от левого плеча к правому бедру, сумка — у бедра
+    const cb = new THREE.Group(), pts = [], yc = X.shY - W * 1.0; X.chestA.add(cb);
+    for (let k = 0; k < 48; k++) {                                         // наклонное кольцо: верх — на плече, низ — у другого бедра
+      const t = k / 48 * Math.PI * 2, sn = Math.sin(t), y = yc + Math.cos(t) * W * 1.05, z = -Math.cos(t) * W * .62;
+      pts.push(new THREE.Vector3(sn > 0 ? TS.front(y) * sn ** .5 + W * .05 : TS.back(y) * (-sn) ** .5 - W * .05, y, z));
+    }
+    add(cb, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 64, W * .035, 4, true), A.m.strap, 0, 0, 0);
+    add(cb, new RoundedBoxGeometry(W * .55, W * .5, W * .2, 2, W * .06), A.m.bag, 0, yc - W * 1.25, W * .8);
+    A.cross = cb;
+    const hb = new THREE.Group(); X.handLA.add(hb);
+    add(hb, new THREE.BoxGeometry(W * .55, W * .5, W * .28), A.m.bag, 0, -W * .62, 0);
+    add(hb, new THREE.TorusGeometry(W * .2, W * .03, 4, 12, Math.PI), A.m.strap, 0, -W * .38, 0);
+    A.hand = hb;
+    A.Rh = Rh; X.acc = A; return A;
+  }
+  // борода, щетина, усы: тонкий слой поверх кожи лица (те же вершины, что у лица, и та же анимация) с маской-рисунком
+  const BEARD = {};
+  function beardPrep(h) {
+    const X = h.remy; if (BEARD.geo || !X.eye) return;
+    let mesh; X.rg.traverse(o => { if (o.isSkinnedMesh && o.name === 'Body') mesh = o; }); if (!mesh) return;
+    const G = mesh.geometry, P = G.attributes.position, U = G.attributes.uv, I = G.index, E = X.eye, u = X.eSep / .39, v = new THREE.Vector3();
+    h.root.updateMatrixWorld(true); X.headA.updateMatrixWorld(true);
+    const hp = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); mesh.applyBoneTransform(i, v); mesh.localToWorld(v); X.headA.worldToLocal(v); v.sub(E).divideScalar(u); hp[i * 3] = v.x; hp[i * 3 + 1] = v.y; hp[i * 3 + 2] = v.z; }
+    // зоны (единицы — от точки между глаз): x вперёд, y вверх, z вбок
+    const full = (px, py, pz) => py < -.62 - Math.max(0, .9 - Math.abs(pz)) * .1 && py > -1.85 + Math.max(0, -.2 - px) * .9 && px > -.95 && !(py < -.84 && py > -1.0 && Math.abs(pz) < .28 && px > .1) && Math.abs(pz) < 1.1;
+    const must = (px, py, pz) => py < -.64 && py > -.84 && px > .22 && Math.abs(pz) < .3 + (-.64 - py) * .3;
+    const Z = { full, stubble: full, mustache: must, goatee: (px, py, pz) => (py < -1.02 && py > -1.65 && px > .05 && Math.abs(pz) < .3) || must(px, py, pz) };
+    const near = (px, py, pz) => py < -.4 && py > -2.1 && px > -1.2 && Math.abs(pz) < 1.3;   // треугольники слоя (с запасом)
+    const nT = I ? I.count / 3 : P.count / 3, idx = [], tri = t => [0, 1, 2].map(k => I ? I.getX(t * 3 + k) : t * 3 + k);
+    for (let t = 0; t < nT; t++) { const [a, b, e] = tri(t); if (near((hp[a * 3] + hp[b * 3] + hp[e * 3]) / 3, (hp[a * 3 + 1] + hp[b * 3 + 1] + hp[e * 3 + 1]) / 3, (hp[a * 3 + 2] + hp[b * 3 + 2] + hp[e * 3 + 2]) / 3)) idx.push(a, b, e); }
+    const g = new THREE.BufferGeometry(); for (const k in G.attributes) g.setAttribute(k, G.attributes[k]); g.setIndex(idx); g.boundingSphere = G.boundingSphere;
+    BEARD.geo = g; BEARD.tex = {};
+    const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+    for (const k in Z) {
+      x.filter = 'none'; x.fillStyle = '#000'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.strokeStyle = '#fff'; x.lineWidth = .8;
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = idx[t], b = idx[t + 1], e = idx[t + 2];
+        if (!Z[k]((hp[a * 3] + hp[b * 3] + hp[e * 3]) / 3, (hp[a * 3 + 1] + hp[b * 3 + 1] + hp[e * 3 + 1]) / 3, (hp[a * 3 + 2] + hp[b * 3 + 2] + hp[e * 3 + 2]) / 3)) continue;
+        x.beginPath(); x.moveTo(U.getX(a) * S, U.getY(a) * S); x.lineTo(U.getX(b) * S, U.getY(b) * S); x.lineTo(U.getX(e) * S, U.getY(e) * S); x.closePath(); x.fill(); x.stroke();
+      }
+      const o = document.createElement('canvas'); o.width = o.height = S; const y = o.getContext('2d');
+      y.filter = 'blur(' + (k === 'stubble' ? 2.2 : .9) + 'px)'; y.drawImage(c, 0, 0); y.filter = 'none';
+      const im = y.getImageData(0, 0, S, S), d = im.data;
+      for (let i = 0; i < S * S; i++) { const n = Math.random(); const q = d[i * 4] * (k === 'stubble' ? .3 + n * .14 : Math.min(1, d[i * 4] / 200) * (.86 + n * .14)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = q; }
+      y.putImageData(im, 0, 0);
+      const t = new THREE.CanvasTexture(o); t.flipY = false; BEARD.tex[k] = t;
+    }
+  }
+  function beardSet(h, style, hairC) {
+    const X = h.remy; if (!X) return;
+    if (style && !BEARD.geo) beardPrep(h);
+    if (!X.beard && style && BEARD.geo) {
+      let body; X.rg.traverse(o => { if (o.isSkinnedMesh && o.name === 'Body') body = o; });
+      const m = new THREE.MeshStandardMaterial({ color: '#2b1b10', roughness: .95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      m.envMap = X.mats.Body && X.mats.Body.envMap; m.envMapIntensity = .3;
+      const bm = new THREE.SkinnedMesh(BEARD.geo, m); bm.name = 'Beard'; bm.bind(body.skeleton, body.bindMatrix); bm.frustumCulled = false; bm.renderOrder = 1;
+      body.parent.add(bm); X.beard = bm;
+    }
+    if (!X.beard) return;
+    X.beard.visible = !!style; if (!style) return;
+    const m = X.beard.material; if (m.alphaMap !== BEARD.tex[style]) { m.alphaMap = BEARD.tex[style]; m.needsUpdate = true; }
+    m.color.set(hairC).multiplyScalar(style === 'stubble' ? .7 : .85);
+  }
+  // часть тела толще/тоньше: кость bn по ширине k, детям — обратная поправка (их кости не растягиваются)
+  const lkM = new THREE.Matrix4(), lkS = new THREE.Matrix4();
+  function lookScale(b, k, kids) {
+    if (!b) return; b.scale.set(k, 1, k);
+    for (const c of kids) { if (!c) continue;
+      lkM.makeRotationFromQuaternion(c.quaternion); lkS.makeScale(1 / k, 1, 1 / k);
+      const M = lkM.clone().transpose().multiply(lkS).multiply(lkM), e = M.elements; c.scale.set(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
+    }
+  }
+  function lookApply(h, L) {
+    h.look = L; if (!h.remy) return;
+    const X = h.remy, B = X.bone;
+    // фигура
+    X.rg.scale.set(X.s * L.ws, X.s * L.hs, X.s * L.ws); X.rg.position.y = X.y0 * X.s * L.hs; X.sy = X.s * L.hs;
+    const bl = L.belly, chest = 1 + (bl - 1) * .45;
+    if (B.Spine) { B.Spine.scale.set(bl, 1, bl); }
+    lookScale(B.Spine2, chest / bl, []);
+    if (B.Neck) B.Neck.scale.set(1 / chest, 1, 1 / chest);
+    for (const sd of ['Left', 'Right']) {
+      const sh = B[sd + 'Shoulder']; if (sh) { lkM.makeRotationFromQuaternion(sh.quaternion); lkS.makeScale(1 / chest, 1, 1 / chest); const M = lkM.clone().transpose().multiply(lkS).multiply(lkM), e = M.elements; sh.scale.set(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10])); }
+      if (B[sd + 'Arm']) B[sd + 'Arm'].scale.set(L.arm, 1, L.arm);
+      if (B[sd + 'ForeArm']) B[sd + 'ForeArm'].scale.set(1 / Math.sqrt(L.arm), 1, 1 / Math.sqrt(L.arm));
+      if (B[sd + 'UpLeg']) B[sd + 'UpLeg'].scale.set(L.leg, 1, L.leg);
+      if (B[sd + 'Leg']) B[sd + 'Leg'].scale.set(1 / Math.sqrt(L.leg), 1, 1 / Math.sqrt(L.leg));
+    }
+    if (h.kind === 'michelle' && MTEX.cls) {                                   // девушки: своя перекрашенная текстура
+      for (const n in X.mats) { const m = X.mats[n]; if (!m.map) continue; const t = mtexGet(L); if (m.map !== t) { m.map.userData.n = (m.map.userData.n || 1) - 1; m.map = t; t.userData.n = (t.userData.n || 0) + 1; } }
+    }
+    if (h.kind === 'soldier') return;
+    const A = lookAcc(h);
+    A.glasses.visible = !!L.glasses; for (const l of A.lens) l.material = L.glasses === 'sun' ? A.m.lens : A.m.clear;
+    A.phones.visible = !!L.phones && L.hat !== 'cowboy'; A.m.phones.color.set(L.phonesC || '#111');
+    beardSet(h, L.beard, L.hairC);
+    A.backpack.visible = L.bag === 'backpack'; A.cross.visible = L.bag === 'cross'; A.hand.visible = L.bag === 'hand' && h.kind === 'michelle'; A.m.bag.color.set(L.bagC || '#333');
+  }
+  function lookClear(h) {                                                    // без случайной внешности (обычная фигура, без аксессуаров)
+    h.look = null; if (!h.remy) return; const X = h.remy;
+    X.rg.scale.setScalar(X.s); X.rg.position.y = X.y0 * X.s; X.sy = X.s; for (const n in X.bone) X.bone[n].scale.set(1, 1, 1);
+    if (!X.acc) return; const A = X.acc;
+    for (const o of [A.glasses, A.phones, A.backpack, A.cross, A.hand]) o.visible = false; beardSet(h, null);
   }
   let fightT = 0;                                          // идёт драка — друзья спешат на помощь
   const foot = { ...buildHero(null), vz: 0, ph: 0, hp: 100, ko: 0, punchT: 0, punchCd: 0, sinceHit: 9, turn: 0, yaw: 0, coyote: 0, jumpBuf: 0, prevJump: false, jumpHeld: false, onGround: true, land: 0, roll: 0, runLock: false };
@@ -24058,7 +24307,7 @@ vec3 cwarp( vec3 p ) {
 
   let last = performance.now();
   function loop(t) {
-    const dt = Math.min(.033, (t - last) / 1000) * (window.__usjSlow || 1);   // уникальный трюк — замедление
+    const dt = Math.max(0, Math.min(.033, (t - last) / 1000)) * (window.__usjSlow || 1);   // время назад не идёт   // уникальный трюк — замедление
     last = t;
     const subs = dt > .018 ? 2 : 1;                       // когда игра подтормаживает — считаем движение мелкими шагами, чтобы не пролетать сквозь стены
     for (let i = 0; i < subs; i++) update(dt / subs);
