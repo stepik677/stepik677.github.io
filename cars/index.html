@@ -21629,7 +21629,28 @@ vec3 cwarp( vec3 p ) {
         g.restore(); wear(g, x, y, 512, 128, 120); tags.push({ u0: x / 1024, v0: 1 - (y + 128) / 1024, u1: (x + 512) / 1024, v1: 1 - y / 1024 }); });
       const lit = [];
       LIT.forEach((f, i) => { const x = i * 128, y = 896; g.save(); g.beginPath(); g.rect(x, y, 128, 128); g.clip(); g.translate(x, y); f(g); g.restore(); lit.push({ u0: x / 1024, v0: 0, u1: (x + 128) / 1024, v1: 128 / 1024 }); });
-      const tex = new THREE.CanvasTexture(A); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      // прозрачные пиксели атласа «заливаем» цветом соседних: иначе издалека (в уменьшенных мип-уровнях) наклейки чернеют и выглядят как дыры в стене
+      const tex = (() => {
+        const W = A.width, H = A.height, src = A.getContext('2d').getImageData(0, 0, W, H).data, o = new Uint8Array(W * H * 4);
+        for (let y = 0; y < H; y++) o.set(src.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // как у CanvasTexture: верх картинки — вверху
+        let on = new Uint8Array(W * H), sr = 0, sg = 0, sb = 0, n = 0;
+        for (let i = 0; i < W * H; i++) if (o[i * 4 + 3] > 8) { on[i] = 1; sr += o[i * 4]; sg += o[i * 4 + 1]; sb += o[i * 4 + 2]; n++; }
+        for (let pass = 0; pass < 12; pass++) {
+          const nx = on.slice(); let grew = 0;
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const i = y * W + x; if (on[i]) continue; let r = 0, g = 0, b = 0, c = 0;
+            if (x > 0 && on[i - 1]) { r += o[i * 4 - 4]; g += o[i * 4 - 3]; b += o[i * 4 - 2]; c++; }
+            if (x < W - 1 && on[i + 1]) { r += o[i * 4 + 4]; g += o[i * 4 + 5]; b += o[i * 4 + 6]; c++; }
+            if (y > 0 && on[i - W]) { const j = (i - W) * 4; r += o[j]; g += o[j + 1]; b += o[j + 2]; c++; }
+            if (y < H - 1 && on[i + W]) { const j = (i + W) * 4; r += o[j]; g += o[j + 1]; b += o[j + 2]; c++; }
+            if (c) { o[i * 4] = r / c; o[i * 4 + 1] = g / c; o[i * 4 + 2] = b / c; nx[i] = 1; grew++; }
+          }
+          on = nx; if (!grew) break;
+        }
+        if (n) for (let i = 0; i < W * H; i++) if (!on[i]) { o[i * 4] = sr / n; o[i * 4 + 1] = sg / n; o[i * 4 + 2] = sb / n; }
+        const t = new THREE.DataTexture(o, W, H, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+        t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+      })();
       const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: .4, roughness: .7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       // урны: тёмно-зелёный металл с рёбрами, надпись города и наклейки — 4 варианта
       const cans = [0, 1, 2, 3].map(v => { const c = mk(512, 256), q = c.getContext('2d'); q.fillStyle = '#3f5e4e'; q.fillRect(0, 0, 512, 256);
