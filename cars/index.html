@@ -1217,6 +1217,11 @@
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
   const CHS = CHW ? 1.4 : 1;                                   // город растянут по горизонтали в 1,4 раза (улицы, кварталы, расстояния); высоты — настоящие
   const chS = a => { for (let k = 0; k < a.length; k++) a[k] *= CHS; return a; };   // координаты из файлов данных → растянутые
+  const chBaseIn = (x, y, m = 0, strip = true) => {                          // точка на месте военной базы Чикаго (пустырь South Works) или подъезда к ней — там карту OSM не строим
+    if (!CHIW) return false; const bx = (-87.540 - CHW.lon0) * CHW.kx * 8 * CHS + 4000, by = (CHW.lat0 - 41.735) * CHW.ky * 8 * CHS + 875;
+    const ax = (-87.9048 - CHW.lon0) * CHW.kx * 8 * CHS + 400, ay = (CHW.lat0 - 41.9786) * CHW.ky * 8 * CHS - 8750;   // и ангары с грузовым терминалом в О'Харе
+    return (Math.abs(x - bx) < 3450 + m && Math.abs(y - by) < 3075 + m) || (strip && Math.abs(y - by + 1800) < 380 && x > bx - 3450 - 980 && x < bx) || (Math.abs(x - ax) < 2900 + m && Math.abs(y - ay) < 1050 + m);
+  };
   if (CHIW) { window.__usd = true; for (const el of document.querySelectorAll('.pill.money')) if (el.firstChild && el.firstChild.nodeType === 3) el.firstChild.textContent = '💵 '; }   // в Чикаго платят долларами
   // настоящий рельеф Чикаго (USGS 3DEP через тайлы Terrarium): высота над уровнем озера Мичиган, сетка 25 м, шаг 0,2 м.
   // Русла рек, выемки шоссе и узкие насыпи сглажены — улицы остаются ровными поперёк, а город плавно поднимается к западу и к хребту Beverly
@@ -1247,6 +1252,9 @@
     if (X) { for (const q of X.p) { q[1] *= CHS; q[2] *= CHS; } for (const q of X.a) chS(q[1]); }   // растяжение города
     if (F) for (const q of F) chS(q[2]); if (PWJ) for (const q of PWJ) chS(q[1]);
     if (PT) for (const q of PT) for (const e of [1, 2, 5, 6, 7, 8]) q[e] *= CHS;
+    if (X) { X.p = X.p.filter(q => !chBaseIn(q[1], q[2], 60)); X.a = X.a.filter(q => !chBaseIn(q[1][0], q[1][1], 60)); }   // на месте военной базы — ничего из OSM
+    if (F) { for (let k = F.length - 1; k >= 0; k--) { const d = F[k][2]; let x = 0, y = 0; for (let i = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; if (chBaseIn(x, y, 60)) { F.splice(k, 1); break; } } } }
+    if (PWJ) { const out = []; for (const q of PWJ) { let cur = []; const p = q[1]; for (let i = 0; i < p.length; i += 2) { if (chBaseIn(p[i], p[i + 1], 250)) { if (cur.length >= 4) out.push([q[0], cur, q[2]]); cur = []; } else cur.push(p[i], p[i + 1]); } if (cur.length >= 4) out.push([q[0], cur, q[2]]); } PWJ.length = 0; PWJ.push(...out); }   // ЛЭП обходят базу: пролёты над ней убраны
     CHW.power = PWJ || [];                                     // ЛЭП из OSM: [высота м, точки, тип опоры 1 — решётчатая, 2 — столб, 0 — не указан]
     CHW.tall = TB;                                             // все небоскрёбы города (видны издалека)
     const M = CHW.ex = new Map(), ts = CHW.ts * 8 * CHS;             // мелочи из OSM по квадратам: флагштоки, щиты, почтовые ящики, велопрокат, скамейки, переезды, резервуары, водонапорные башни, трубы, бассейны
@@ -1332,6 +1340,11 @@
     for (const bw of B) if (bw.bowl === 1) for (const b of B) if (!b.bowl) {   // части стадиона внутри чаши (высокие трибуны) — входят в чашу
       const p = b.p, n = p.length / 2; let cx = 0, cy = 0; for (let k = 0; k < n; k++) { cx += p[k * 2]; cy += p[k * 2 + 1]; }
       if (chwPip(bw.p, cx / n, cy / n)) { b.bowl = 2; bw.h = Math.max(bw.h, b.h); }
+    }
+    {   // на месте военной базы и подъезда к ней — пусто: деревья, столбы и постройки OSM убираем
+      const ox = i * CTS, oy = j * CTS, inH = (x, y) => chBaseIn(x + ox, y + oy, 60);
+      if (CHW) { for (let k = L.length - 1; k >= 0; k--) if (L[k].k >= 5 && L[k].k <= 9 && L[k].p.some((v, i) => !(i & 1) && chBaseIn(v + ox, L[k].p[i + 1] + oy, -50, false))) L.splice(k, 1);   // служебные проезды со столбами
+        for (let k = P.length - 1; k >= 0; k--) if (inH(P[k].x, P[k].y)) P.splice(k, 1); for (let k = B.length - 1; k >= 0; k--) if (inH(B[k].p[0], B[k].p[1])) B.splice(k, 1); }
     }
     return { A, L, B, P, names };
   }
@@ -6290,6 +6303,7 @@ vec3 cwarp( vec3 p ) {
   function solidAtZ(px, py, zz) {
     if (CHIW) { const rb = window.__roomBox, z = zz ?? (car.z || 0);
       if (rb && Math.abs(px - rb[0]) < 700 && Math.abs(py - rb[1]) < 600) { for (const o of outerObs) if (px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < o.top && z + 18 > (o.bot || 0)) return true; return false; }   // в комнате — её стены и мебель
+      if (WMOBS.size) { const L = WMOBS.get(wmObsKey(px, py)); if (L) for (const o of L) if (px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < o.top && z + 18 > o.bot) return true; }   // военная база
       return chwSolid(px, py, z); }
     const tol = zz === undefined ? climbTol : 12;
     const outC = px < 2 || py < 2 || px > WORLD - 2 || py > WORLD - 2;      // за городом — свои дома и заборы
@@ -12692,6 +12706,7 @@ vec3 cwarp( vec3 p ) {
       if (so.ground) {                                        // ходит по базе; при тревоге бежит к тебе
         const dd = Math.hypot(car.x - so.x, car.y - so.y);
         if (alarm2 && dd < 900) { if (dd > 200) { so.tx = car.x; so.ty = car.y; } else { so.tx = so.x; so.ty = so.y; } }
+        else if (so.stay) { so.tx = so.hx; so.ty = so.hy; }               // часовой и строй стоят на месте
         else if (Math.hypot(so.tx - so.x, so.ty - so.y) < 10) { so.tx = so.hx + (Math.random() - .5) * 300; so.ty = so.hy + (Math.random() - .5) * 200; }
         const mx = so.tx - so.x, my = so.ty - so.y, md = Math.hypot(mx, my), sp = alarm2 ? 150 : 50;
         let moving = false;
@@ -16066,7 +16081,7 @@ vec3 cwarp( vec3 p ) {
     bctx.setTransform(1, 0, 0, 1, 0, 0); bctx.fillStyle = CHIW && bmStyle !== 'sat' ? '#1c2126' : bmStyle === 'sat' ? '#1d6a99' : '#1f3d57'; bctx.fillRect(0, 0, px, px);
     bctx.setTransform(s, 0, 0, s, px / 2 - bmView.cx * s, px / 2 - bmView.cy * s);
     bctx.imageSmoothingQuality = 'high';
-    if (CHIW) { const hw = px / 2 / s; CHR.drawMap(bctx, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw, s, true, bmStyle !== 'sat'); }   // весь Чикаго
+    if (CHIW) { const hw = px / 2 / s; CHR.drawMap(bctx, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw, s, true, bmStyle !== 'sat'); for (const B of WM_BASES) if (B.chi) mapLabel(bctx, s, B.apt ? '✈️ ' + t('aptName') : '🪖 ' + t('wbName'), B.x, B.y, 13, B.apt ? '#90caf9' : '#ef9a9a'); }   // весь Чикаго
     else {
     bctx.drawImage(worldCanvas(bmStyle === 'sat'), GX0, GY0, GX1 - GX0, GY1 - GY0);   // весь мир
     { const hw = px / 2 / s; window.__wmDetail?.(bctx, s, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw); }   // улицы и дома стран при приближении
@@ -16632,6 +16647,14 @@ vec3 cwarp( vec3 p ) {
     Object.entries({ ru: { f1Lap: 'Круг: {t} с · лучший: {b} с', f1Go: 'Круг начался! Проедь всю трассу и вернись к старту' }, en: { f1Lap: 'Lap: {t} s · best: {b} s', f1Go: 'Lap started! Drive the whole track and come back to the start' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     Object.entries({ ru: { mapGo: '🚀 Поехать сюда', mapGoBoat: '🚤 На лодке так нельзя — возьми машину или самолёт', mapArrived: '🚀 Ты на месте!' },
       en: { mapGo: '🚀 Go here', mapGoBoat: '🚤 Not on a boat — take a car or a plane', mapArrived: '🚀 You have arrived!' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+    Object.entries({   // надписи большой базы в Чикаго
+      ru: { aptGate: 'ПОСТ ОХРАНЫ АЭРОПОРТА', aptHangar: 'АНГАР {n} · ТЕХОБСЛУЖИВАНИЕ', aptCargo: 'ГРУЗОВОЙ ТЕРМИНАЛ', aptName: 'Ангары и грузовой терминал', wbChiGate: 'КПП · ПРЕДЪЯВИТЕ ПРОПУСК', wbChiStop: 'СТОП', wbChiSign: 'ВОЕННАЯ БАЗА\nВЪЕЗД ВОСПРЕЩЁН', wbChiMess: 'СТОЛОВАЯ', wbChiHQ: 'ШТАБ', wbChiMotor: 'АВТОПАРК', wbChiFire: 'ПОЖАРНАЯ ЧАСТЬ', wbChiAmmo: 'ОПАСНО! БОЕПРИПАСЫ' },
+      en: { aptGate: 'AIRPORT SECURITY', aptHangar: 'HANGAR {n} · MAINTENANCE', aptCargo: 'CARGO TERMINAL', aptName: 'Hangars & cargo terminal', wbChiGate: 'CHECKPOINT · SHOW YOUR PASS', wbChiStop: 'STOP', wbChiSign: 'MILITARY BASE\nNO ENTRY', wbChiMess: 'MESS HALL', wbChiHQ: 'HEADQUARTERS', wbChiMotor: 'MOTOR POOL', wbChiFire: 'FIRE STATION', wbChiAmmo: 'DANGER! AMMUNITION' },
+      uk: { aptGate: 'ПОСТ ОХОРОНИ АЕРОПОРТУ', aptHangar: 'АНГАР {n} · ТЕХОБСЛУГОВУВАННЯ', aptCargo: 'ВАНТАЖНИЙ ТЕРМІНАЛ', aptName: 'Ангари й вантажний термінал', wbChiGate: 'КПП · ПОКАЖІТЬ ПЕРЕПУСТКУ', wbChiStop: 'СТОП', wbChiSign: 'ВІЙСЬКОВА БАЗА\nВʼЇЗД ЗАБОРОНЕНО', wbChiMess: 'ЇДАЛЬНЯ', wbChiHQ: 'ШТАБ', wbChiMotor: 'АВТОПАРК', wbChiFire: 'ПОЖЕЖНА ЧАСТИНА', wbChiAmmo: 'НЕБЕЗПЕЧНО! БОЄПРИПАСИ' },
+      de: { aptGate: 'FLUGHAFENSICHERHEIT', aptHangar: 'HANGAR {n} · WARTUNG', aptCargo: 'FRACHTTERMINAL', aptName: 'Hangars & Frachtterminal', wbChiGate: 'KONTROLLPUNKT · AUSWEIS ZEIGEN', wbChiStop: 'STOP', wbChiSign: 'MILITÄRBASIS\nZUTRITT VERBOTEN', wbChiMess: 'KANTINE', wbChiHQ: 'HAUPTQUARTIER', wbChiMotor: 'FUHRPARK', wbChiFire: 'FEUERWACHE', wbChiAmmo: 'GEFAHR! MUNITION' },
+      fr: { aptGate: 'SÛRETÉ AÉROPORT', aptHangar: 'HANGAR {n} · MAINTENANCE', aptCargo: 'TERMINAL FRET', aptName: 'Hangars et terminal fret', wbChiGate: 'POSTE DE CONTRÔLE · LAISSEZ-PASSER', wbChiStop: 'STOP', wbChiSign: 'BASE MILITAIRE\nENTRÉE INTERDITE', wbChiMess: 'MESS', wbChiHQ: 'QUARTIER GÉNÉRAL', wbChiMotor: 'PARC AUTO', wbChiFire: 'CASERNE DE POMPIERS', wbChiAmmo: 'DANGER ! MUNITIONS' },
+      es: { aptGate: 'SEGURIDAD DEL AEROPUERTO', aptHangar: 'HANGAR {n} · MANTENIMIENTO', aptCargo: 'TERMINAL DE CARGA', aptName: 'Hangares y terminal de carga', wbChiGate: 'PUESTO DE CONTROL · MUESTRE SU PASE', wbChiStop: 'ALTO', wbChiSign: 'BASE MILITAR\nPROHIBIDO EL PASO', wbChiMess: 'COMEDOR', wbChiHQ: 'CUARTEL GENERAL', wbChiMotor: 'PARQUE MÓVIL', wbChiFire: 'BOMBEROS', wbChiAmmo: '¡PELIGRO! MUNICIÓN' },
+      zh: { aptGate: '机场安检', aptHangar: '{n}号机库 · 维修', aptCargo: '货运站', aptName: '机库与货运站', wbChiGate: '检查站 · 出示通行证', wbChiStop: '停', wbChiSign: '军事基地\n禁止入内', wbChiMess: '食堂', wbChiHQ: '司令部', wbChiMotor: '车场', wbChiFire: '消防站', wbChiAmmo: '危险！弹药库' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     const MC = {}, Mt = c => MC[c] || (MC[c] = new THREE.MeshStandardMaterial({ color: c, roughness: .75 }));
     const GLD = new THREE.MeshStandardMaterial({ color: '#ffca28', metalness: .7, roughness: .3, emissive: '#7a5a00', emissiveIntensity: .25 });
     function lmBuild(model) {                                       // упрощённые, но узнаваемые модели
@@ -17581,7 +17604,7 @@ vec3 cwarp( vec3 p ) {
         const m = new THREE.Mesh(g, RAMPM); m.material.side = THREE.DoubleSide; m.position.set(cx, h, cy); m.rotation.y = -Math.atan2(uy, ux); m.castShadow = m.receiveShadow = true; grp.add(m); U.meshes.push(m);
         const st = new THREE.Mesh(new THREE.BoxGeometry(L3 * 1.02, .8, 5), RAMPM2); st.position.set(cx, h + H3 / 2 + 1, cy); st.rotation.set(0, -Math.atan2(uy, ux), Math.atan2(H3, L3)); grp.add(st); U.meshes.push(st);
       }
-      function addOb(U, ob) { U.obs.push(ob); for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const key = wmObsKey(kx2, ky2); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); } }
+      function addOb(U, ob) { U.obs.push(ob); for (let kx2 = ob.x; kx2 < ob.x + ob.w + 800; kx2 += 800) for (let ky2 = ob.y; ky2 < ob.y + ob.h + 800; ky2 += 800) { const key = wmObsKey(Math.min(kx2, ob.x + ob.w), Math.min(ky2, ob.y + ob.h)); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); } }
       const XG = { trunk: new THREE.CylinderGeometry(1.4, 2.2, 16, 6).translate(0, 8, 0), pine: new THREE.ConeGeometry(10, 30, 7).translate(0, 10, 0), leaf: new THREE.IcosahedronGeometry(13, 0), palm: new THREE.ConeGeometry(17, 5, 7),
         pool: new THREE.BoxGeometry(70, 1.5, 36), pole: new THREE.CylinderGeometry(1.1, 1.6, 52, 6).translate(0, 26, 0), head: new THREE.BoxGeometry(12, 2.5, 6), carBody: new THREE.BoxGeometry(21, 9, 44).translate(0, 7, 0), carCab: new THREE.BoxGeometry(18, 8, 22).translate(0, 15.5, 2),
         poleM: new THREE.MeshStandardMaterial({ color: '#4a4e54', metalness: .5, roughness: .5 }),
@@ -17894,6 +17917,7 @@ vec3 cwarp( vec3 p ) {
         const ON = new Map();
         const ARMY = ['#556b2f', '#4b5320', '#6b6b47', '#3d4a2f'];
         function buildBase(B) {
+          if (B.chi) return B.apt ? buildChiApt(B) : buildChiBase(B);
           const g = new THREE.Group(); scene.add(g);
           const o = { B, g, obs: [], parked: [], sol: [], tanks: [], shells: [], radar: null, alert: false, inT: 0, warned: false, mats: [] };
           const R = B.R, gz = B.h, T = B.tier, bx = B.x, by = B.y;
@@ -17962,6 +17986,381 @@ vec3 cwarp( vec3 p ) {
           }
           ON.set(B, o);
         }
+        // ---------- ЧИКАГО: большая военная база на берегу озера (пустырь бывшего завода South Works, 87-я улица) ----------
+        // КПП со шлагбаумами, штаб и плац, казармы, автопарк с танками, огромные ангары, перрон с истребителями, взлётная полоса, радары, зенитки, вышки
+        if (CHIW) { const [cx, cy] = chwLL(41.735, -87.540); WM_BASES.push({ chi: 1, x: cx + 4000, y: cy + 875, RX: 3450, RY: 3075, R: 3450, h: 0, tier: 3, nm: 'Fort', id: 901 }); }
+        function buildChiBase(B) {
+          const g = new THREE.Group(); scene.add(g);
+          const o = { B, g, obs: [], parked: [], sol: [], tanks: [], shells: [], radar: null, alert: false, inT: 0, warned: false, mats: [], geos: [], bars: [], aa: [], flags: [] };
+          const bx = B.x, by = B.y, RX = B.RX, RY = B.RY, few = IS_TOUCH;
+          let sd = 4242; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647, pick = a => a[Math.floor(r() * a.length)];
+          const PARTS = new Map(), UP = new THREE.Vector3(0, 1, 0);
+          const put = (mat, geo, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1) => { let L = PARTS.get(mat); if (!L) PARTS.set(mat, L = []); L.push([geo, new THREE.Matrix4().compose(new THREE.Vector3(bx + x, z, by + y), new THREE.Quaternion().setFromAxisAngle(UP, ry), new THREE.Vector3(sx, sy, sz))]); };
+          const blk = (mat, x, y, w, d, h, z0 = 0, ry = 0) => put(typeof mat === 'string' ? Mt(mat) : mat, BOXG, x, y, z0 + h / 2, ry, w, h, d);   // коробка: w — вдоль x, d — вдоль y
+          const ob = (x, y, w, d, h, z0 = 0) => { const q = { x: bx + x - w / 2, y: by + y - d / 2, w, h: d, top: z0 + h, bot: z0 - 40 }; addOb(o, q); return q; };
+          const one = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(bx + x, z, by + y); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; g.add(m); o.mats.push(m); return m; };
+          const ground = (mat, x, y, w, d, lift, ry = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d, Math.min(60, Math.ceil(w / 160)), Math.min(60, Math.ceil(d / 160))).rotateX(-Math.PI / 2), mat);   // мелкая сетка: у огромных треугольников «плывёт» глубина и сквозь бетон видна земля
+            m.position.set(bx + x, lift + 1, by + y); m.rotation.y = ry; m.receiveShadow = true; g.add(m); o.mats.push(m); return m; };
+          const gm = (map, po, rough = .9) => new THREE.MeshStandardMaterial({ map, roughness: rough, polygonOffset: true, polygonOffsetFactor: po * 2, polygonOffsetUnits: po * 4 });   // сильнее, чем у разметки улиц города
+          const txt = (s, w, h, bg, fg, font) => outerTex(w, h, (q, W, H) => { q.fillStyle = bg; q.fillRect(0, 0, W, H); q.strokeStyle = fg; q.lineWidth = Math.max(4, H / 18); q.strokeRect(q.lineWidth, q.lineWidth, W - 2 * q.lineWidth, H - 2 * q.lineWidth); q.fillStyle = fg; q.textAlign = 'center'; q.textBaseline = 'middle'; const L = String(s).split('\n'); q.font = font || `bold ${Math.floor(H / (L.length + .9))}px "Segoe UI", sans-serif`; L.forEach((l, i) => q.fillText(l, W / 2, H / 2 + (i - (L.length - 1) / 2) * H / (L.length + .4), W - 30)); });
+          const sign = (s, x, y, z, ry, w, h, bg = '#1b2a17', fg = '#ffd54f', px = 1024) => one(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: txt(s, px, Math.round(px * h / w), bg, fg), side: THREE.DoubleSide }), x, y, z, ry);
+          const camo = outerTex(128, 128, (q, w, h) => { q.fillStyle = '#5b6b45'; q.fillRect(0, 0, w, h); for (let i = 0; i < 40; i++) { q.fillStyle = ['#3f4b2f', '#7a7556', '#2f3524', '#6b7a52'][i % 4]; q.beginPath(); q.ellipse(r() * w, r() * h, 6 + r() * 14, 4 + r() * 9, r() * 3, 0, 7); q.fill(); } });
+          const concrete = (rep, light = true) => { const t0 = concreteTex(light); t0.repeat.set(rep[0], rep[1]); return t0; };
+          // ===== земля: сухая трава, бетонный перрон, дороги =====
+          ground(gm(outerTex(128, 128, (q, w, h) => noiseFill(q, w, h, '#76804f', ['#6a7446', '#828c59', '#5f693f', '#8a8a5c'], 1600), RX / 260, RY / 260), -2), 0, 0, RX * 2 + 40, RY * 2 + 40, .5);
+          const APR = [-1040, 960];                                                                     // перрон (по y)
+          ground(gm(concrete([RX / 220, (APR[1] - APR[0]) / 220]), -3), 0, (APR[0] + APR[1]) / 2, RX * 2 - 240, APR[1] - APR[0], .7);
+          const roadTex = outerTex(128, 256, (q, w, h) => { noiseFill(q, w, h, '#3b3d40', ['#333538', '#45474b'], 900); q.fillStyle = '#e8e8e8'; q.fillRect(6, 0, 5, h); q.fillRect(w - 11, 0, 5, h); q.fillStyle = '#ffcc00'; q.fillRect(w / 2 - 3, 0, 6, h * .55); });
+          const road = (x0, y0, x1, y1, w, lift = .9) => { const L = Math.hypot(x1 - x0, y1 - y0), t0 = roadTex.clone(); t0.needsUpdate = true; t0.repeat.set(1, L / (w * 2)); ground(gm(t0, -4), (x0 + x1) / 2, (y0 + y1) / 2, w, L, lift, Math.abs(y1 - y0) > Math.abs(x1 - x0) ? 0 : Math.PI / 2); };
+          const GV = -1800;                                                                            // въезд — с запада, с улицы вдоль озера
+          road(-RX - 900, GV, -RX + 80, GV, 300, .95);
+          road(-RX + 80, GV, RX - 200, GV, 260, .9);
+          for (const x of [-1900, 300, 2500]) road(x, -RY + 160, x, GV - 130, 200, 1);
+          road(-3300, -2240, -2000, -2240, 150, 1.05);
+          road(RX - 200, GV, RX - 200, APR[0], 220, 1);
+          // ===== забор с колючей проволокой и подсветкой =====
+          const fenceTex = outerTex(64, 64, (q, w, h) => { q.clearRect(0, 0, w, h); q.strokeStyle = 'rgba(190,198,205,.95)'; q.lineWidth = 2; for (let i = -h; i < w; i += 10) { q.beginPath(); q.moveTo(i, 0); q.lineTo(i + h, h); q.stroke(); q.beginPath(); q.moveTo(i + h, 0); q.lineTo(i, h); q.stroke(); } });
+          const fence = (x0, y0, x1, y1) => {
+            const L = Math.hypot(x1 - x0, y1 - y0), a = -Math.atan2(y1 - y0, x1 - x0), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+            const fm = new THREE.MeshStandardMaterial({ map: fenceTex.clone(), transparent: true, alphaTest: .3, side: THREE.DoubleSide, roughness: .6, metalness: .4 }); fm.map.repeat.set(L / 40, 1.1); fm.map.needsUpdate = true;
+            one(new THREE.PlaneGeometry(L, 46), fm, mx, my, 28, a).castShadow = false;
+            blk('#a3a39b', mx, my, L, 7, 5, 0, a);
+            for (const z of [52, 57, 62]) blk('#2b2f33', mx, my, L, 1.2, 1.2, z, a);
+            for (let s = 0; s <= L; s += 110) { const px = x0 + (x1 - x0) * s / L, py = y0 + (y1 - y0) * s / L; blk('#4a4f55', px, py, 3, 3, 64, 0); }
+            ob(mx, my, Math.abs(x1 - x0) + 10, Math.abs(y1 - y0) + 10, 66);
+          };
+          fence(-RX, -RY, RX, -RY); fence(-RX, RY, RX, RY); fence(RX, -RY, RX, RY); fence(-RX, -RY, -RX, GV - 175); fence(-RX, GV + 175, -RX, RY);
+          const lampM = new THREE.MeshStandardMaterial({ color: '#fffde7', emissive: '#fff3c0', emissiveIntensity: 2.4 });
+          for (let x = -RX + 300; x < RX; x += 900) for (const y of [-RY + 40, RY - 40]) { blk('#5d646b', x, y, 4, 4, 110); blk(lampM, x, y + (y < 0 ? 8 : -8), 18, 10, 7, 108); }
+          for (let y = -RY + 600; y < RY; y += 900) for (const x of [-RX + 40, RX - 40]) if (Math.abs(y - GV) > 300) { blk('#5d646b', x, y, 4, 4, 110); blk(lampM, x + (x < 0 ? 8 : -8), y, 10, 18, 7, 108); }
+          // ===== КПП: навес, будка охраны, два шлагбаума, бетонные блоки «змейкой», мешки с песком =====
+          {
+            const cxp = -RX + 200;
+            blk('#bdbdb5', cxp, GV, 330, 36, 5);                                                       // островок между полосами
+            blk(new THREE.MeshStandardMaterial({ color: '#9cc3dc', roughness: .08, metalness: .6 }), cxp, GV, 64, 30, 30, 5); blk('#eceff1', cxp, GV, 74, 40, 5, 35); ob(cxp, GV, 330, 36, 40);
+            for (const [dx, dy] of [[-155, -195], [155, -195], [-155, 195], [155, 195]]) { blk('#d7d7d0', cxp + dx, GV + dy, 10, 10, 76); ob(cxp + dx, GV + dy, 10, 10, 76); }
+            blk('#e9ecef', cxp, GV, 390, 450, 9, 76); blk('#c62828', cxp, GV, 394, 454, 5, 79); blk('#f5f5f5', cxp, GV, 396, 456, 3, 84);
+            for (const dy of [-110, 110]) for (const dx of [-110, 0, 110]) blk(lampM, cxp + dx, GV + dy, 50, 8, 1, 75);
+            sign(t('wbChiGate'), cxp - 199, GV, 81, -Math.PI / 2, 380, 22, '#c62828', '#ffffff');
+            sign(t('wbChiGate'), cxp + 199, GV, 81, Math.PI / 2, 380, 22, '#c62828', '#ffffff');
+            const mkBar = (px, py, dir) => {                                                          // шлагбаум: стойка, рука из красно-белых секций, поднимается, когда подъезжаешь
+              blk('#eceff1', px, py, 12, 12, 24); blk('#c62828', px, py, 13, 13, 4, 18);
+              const pv = new THREE.Group(); pv.position.set(bx + px, 20, by + py); g.add(pv);
+              for (let k = 0; k < 8; k++) { const m = new THREE.Mesh(BOXG, Mt(k % 2 ? '#f5f5f5' : '#d32f2f')); m.scale.set(4, 4, 17); m.position.z = dir * (8 + k * 17); m.castShadow = true; pv.add(m); }
+              const q = ob(px, py + dir * 75, 10, 150, 26);
+              o.bars.push({ pv, q, dir, k: 0, x: bx + px, y: by + py });
+            };
+            mkBar(-RX + 40, GV + 22, 1); mkBar(-RX + 360, GV - 22, -1);
+            sign(t('wbChiStop'), -RX - 60, GV + 160, 40, -Math.PI / 2, 70, 70, '#c62828', '#ffffff', 256); blk('#9e9e9e', -RX - 60, GV + 160, 3, 3, 76);
+            for (let x = -RX - 820; x < -RX - 60; x += 95) for (const y of [GV - 170, GV + 170]) { blk('#cfcfc8', x, y, 70, 18, 22); ob(x, y, 70, 18, 22); }
+            for (const [x, y] of [[-RX - 320, GV + 85], [-RX - 520, GV - 85]]) { blk('#cfcfc8', x, y, 70, 60, 22); blk('#f57f17', x, y, 72, 62, 3, 22); ob(x, y, 70, 60, 25); }   // «змейка» — сбросить скорость
+            const sand = Mt('#b49c68');
+            for (const sy of [-1, 1]) { const ux = -RX - 160, uy = GV + sy * 290; for (let a = 0; a < 6.28; a += .45) blk(sand, ux + Math.cos(a) * 42, uy + Math.sin(a) * 42, 22, 12, 16, 0, -a); blk('#2b2f33', ux, uy, 30, 3, 3, 18); ob(ux, uy, 90, 90, 18); }
+            sign(t('wbChiSign'), -RX - 760, GV - 300, 70, -Math.PI / 2, 340, 90, '#1b2a17', '#ffd54f');
+            for (const dy of [-130, 130]) blk('#4a4f55', -RX - 760, GV - 300 + dy, 4, 4, 115);
+          }
+          // флаги
+          const flagTex = outerTex(152, 80, (q, w, h) => { for (let i = 0; i < 13; i++) { q.fillStyle = i % 2 ? '#ffffff' : '#b22234'; q.fillRect(0, i * h / 13, w, h / 13 + 1); } q.fillStyle = '#3c3b6e'; q.fillRect(0, 0, w * .4, h * 7 / 13); q.fillStyle = '#fff'; for (let a = 0; a < 5; a++) for (let b = 0; b < 4; b++) q.fillRect(5 + a * 12, 5 + b * 10, 3, 3); });
+          const flagM = new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: .8 });
+          const flag = (x, y, hgt = 110) => { blk('#eceff1', x, y, 2.6, 2.6, hgt); const f = one(new THREE.PlaneGeometry(46, 25).translate(23, 0, 0), flagM, x, y, hgt - 14); f.castShadow = false; o.flags.push(f); };
+          for (let k = 0; k < 3; k++) flag(-RX + 470 + k * 60, GV - 230);
+          // ===== север: казармы, столовая, штаб с плацем =====
+          const bld = (x, y, w, d, h, wall, win, roof = '#4e5b3a') => {                               // здание с окнами по фасадам
+            const t0 = glassTex(wall, win); t0.repeat.set(Math.max(1, Math.round(w / 170)), Math.max(1, Math.round(h / 45))); t0.needsUpdate = true;
+            const t1 = t0.clone(); t1.repeat.set(Math.max(1, Math.round(d / 170)), t0.repeat.y); t1.needsUpdate = true;
+            const mw = new THREE.MeshStandardMaterial({ map: t0, roughness: .8 }), md = new THREE.MeshStandardMaterial({ map: t1, roughness: .8 }), mr = Mt(roof);
+            const m = one(BOXG, [md, md, mr, mr, mw, mw], x, y, h / 2); m.scale.set(w, h, d);
+            blk(roof, x, y, w + 8, d + 8, 5, h); blk('#9e9e9e', x, y, w + 4, d + 4, 3);
+            ob(x, y, w, d, h + 5);
+          };
+          for (const x of [-2850, -2300]) for (const y of [-2880, -2620, -2400]) { bld(x, y, 470, 140, 48, '#c8b88a', '#3a4750', '#5d4037'); for (const s of [-1, 1]) blk('#8d6e63', x + s * 120, y + 78, 40, 16, 4); }
+          bld(-2575, -2090, 1000, 150, 42, '#b8ab8a', '#37474f', '#455a64');
+          sign(t('wbChiMess'), -2575, -2014, 36, 0, 220, 30);
+          bld(-950, -2770, 900, 250, 92, '#d4cbb3', '#2f4a60', '#3e4a2f');
+          for (let k = 0; k < 8; k++) blk('#f5f5f5', -1230 + k * 80, -2630, 9, 9, 70);
+          blk('#e8e2d0', -950, -2630, 660, 30, 6, 70); sign(t('wbChiHQ'), -950, -2613, 82, 0, 300, 34);
+          for (let k = 0; k < 5; k++) flag(-1250 + k * 150, -2540, 120);
+          ground(gm(outerTex(256, 128, (q, w, h) => { noiseFill(q, w, h, '#787c80', ['#70747a', '#82868a'], 800); q.strokeStyle = '#f5f5f5'; q.lineWidth = 3; q.strokeRect(6, 6, w - 12, h - 12); for (let k = 1; k < 6; k++) { q.beginPath(); q.moveTo(k * w / 6, 10); q.lineTo(k * w / 6, h - 10); q.stroke(); } }), -5), -950, -2240, 1100, 400, 1.1);
+          blk('#bdb5a0', -950, -2058, 120, 30, 10); ob(-950, -2058, 120, 30, 10);                       // трибуна командира
+          // ===== автопарк: навесы с грузовиками, танки, бронемашины =====
+          ground(gm(concrete([10, 4], false), -3), 1900, -2480, 2900, 960, .8);
+          const truck = (x, y, ry, col, kind) => {
+            const tg = new THREE.Group(); tg.position.set(bx + x, 0, by + y); tg.rotation.y = ry; g.add(tg);
+            const cm = Mt(col), dk = Mt('#22262a'), add = (geo, m, px, py, pz, sx, sy, sz) => { const q = new THREE.Mesh(geo, m); q.position.set(px, py, pz); q.scale.set(sx, sy, sz); q.castShadow = true; tg.add(q); };
+            add(BOXG, cm, 34, 17, 0, 26, 24, 28); add(BOXG, dk, 47.5, 22, 0, 1, 9, 24); add(BOXG, dk, 0, 9, 0, 98, 4, 20);
+            if (kind === 'fuel') { const c = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 60, 16).rotateZ(Math.PI / 2), Mt('#d9dde0')); c.position.set(-10, 22, 0); c.castShadow = true; tg.add(c); }
+            else { add(BOXG, Mt(kind === 'tarp' ? '#6b6b4a' : col), -10, 24, 0, 62, 30, 30); }
+            for (const [a, b] of [[34, -15], [34, 15], [-8, -15], [-8, 15], [-30, -15], [-30, 15]]) { const w = new THREE.Mesh(CYL, dk); w.scale.set(7.5, 6, 7.5); w.rotation.x = Math.PI / 2; w.position.set(a, 7.5, b); tg.add(w); }
+            const c = Math.abs(Math.cos(ry)) > .5; ob(x, y, c ? 100 : 34, c ? 34 : 100, 38);
+          };
+          for (let k = 0; k < 3; k++) {                                                                // навесы
+            const x = 900 + k * 900;
+            for (const [dx, dy] of [[-380, -90], [380, -90], [-380, 90], [380, 90], [0, -90], [0, 90]]) { blk('#6d7378', x + dx, -2860 + dy, 8, 8, 64); ob(x + dx, -2860 + dy, 8, 8, 64); }
+            blk('#55606a', x, -2860, 800, 210, 6, 64);
+            for (let j = 0; j < 5; j++) truck(x - 300 + j * 150, -2860, -Math.PI / 2, j % 2 ? '#4b5a32' : '#5d6b45', j === 4 ? 'fuel' : 'tarp');
+          }
+          const tankSpec = CARS.find(c => c.id === 'tank');
+          for (let k = 0; k < (few ? 5 : 7); k++) {                                                   // танки: стоят рядом, при тревоге поворачивают башни и стреляют; можно угнать
+            const x = 700 + k * 340, y = -2330;
+            const m = buildVehicle(tankSpec); m.root.position.set(bx + x, 0, by + y); m.root.rotation.y = Math.PI / 2; if (m.driver) m.driver.visible = false; g.add(m.root);
+            const q = ob(x, y, 46, 80, 30);
+            o.tanks.push({ x: bx + x, y: by + y, tur: m.tur || new THREE.Group(), tg: m.root, cd: 2 + r() * 3, hp: 3, ob: q });
+          }
+          for (let k = 0; k < 4; k++) parkAt(o, 'bronevik', bx + 900 + k * 260, by - 2050, -Math.PI / 2, 0);
+          sign(t('wbChiMotor'), 1900, -1990, 30, 0, 260, 30);
+          // ===== ангары: огромные арочные, открыты к перрону, внутри — самолёты =====
+          const HW = 640, HD = 520, HB = -1560, HWALL = 90, HAN = [-2800, -1950, -1100, -250, 600];
+          const hangM = new THREE.MeshStandardMaterial({ map: (() => { const t0 = metalTex('#7d8a72'); t0.repeat.set(8, 3); return t0; })(), roughness: .55, metalness: .35, side: THREE.DoubleSide });
+          const inJets = ['stels', 'bombardir', 'istrebitel', 'shturmovik', 'istrebitel'];
+          HAN.forEach((hx, i) => {
+            const yc = HB + HD / 2;
+            one(BOXG, hangM, hx - HW / 2 + 7, yc, HWALL / 2).scale.set(14, HWALL, HD); one(BOXG, hangM, hx + HW / 2 - 7, yc, HWALL / 2).scale.set(14, HWALL, HD);
+            const rg = new THREE.CylinderGeometry(HW / 2, HW / 2, HD, 30, 1, true, Math.PI / 2, Math.PI); rg.rotateX(Math.PI / 2);
+            one(rg, hangM, hx, yc, HWALL).scale.set(1, .45, 1);
+            one(BOXG, hangM, hx, HB + 6, HWALL / 2).scale.set(HW, HWALL, 12);
+            const back = one(new THREE.CircleGeometry(HW / 2, 30, 0, Math.PI), hangM, hx, HB + 6, HWALL); back.scale.set(1, .45, 1);
+            for (const s of [-1, 1]) blk('#4b555c', hx + s * (HW / 2 - 70), HB + HD + 4, 130, 10, HWALL - 4);   // раздвинутые ворота
+            blk('#4b555c', hx, HB + HD, HW, 10, 14, HWALL - 6);
+            ground(new THREE.MeshStandardMaterial({ color: '#a6abaf', roughness: .5, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -24 }), hx, yc, HW - 30, HD - 14, 1.2);
+            for (let k = 0; k < 4; k++) blk(lampM, hx, HB + 70 + k * 120, HW * .7, 6, 1, HWALL + 40);
+            sign(String(i + 1), hx, HB + HD + 2, HWALL + 70, 0, 90, 60, '#2e3520', '#ffd54f', 256);
+            ob(hx - HW / 2 + 7, yc, 14, HD, 240); ob(hx + HW / 2 - 7, yc, 14, HD, 240); ob(hx, HB + 6, HW, 12, 240);
+            parkAt(o, inJets[i], bx + hx, by + yc + 40, Math.PI / 2, 0);
+            for (let k = 0; k < 3; k++) { blk('#6d5a3a', hx - HW / 2 + 60, HB + 80 + k * 60, 50, 40, 30); }
+            ob(hx - HW / 2 + 60, HB + 140, 50, 160, 30);
+          });
+          // диспетчерская вышка с радаром, пожарная часть, топливозаправщики
+          {
+            const tx = 1550, ty = -1300;
+            const shaft = one(BOXG, new THREE.MeshStandardMaterial({ map: (() => { const t0 = glassTex('#c9c3b0', '#3e4a52'); t0.repeat.set(1, 6); return t0; })(), roughness: .7 }), tx, ty, 150); shaft.scale.set(80, 300, 80);
+            blk(new THREE.MeshStandardMaterial({ color: '#4fc3f7', roughness: .05, metalness: .7, transparent: true, opacity: .8 }), tx, ty, 130, 130, 44, 300);
+            blk('#37474f', tx, ty, 140, 140, 6, 344); blk('#263238', tx, ty, 140, 140, 4, 298);
+            ob(tx, ty, 80, 80, 350);
+            const rd = new THREE.Group(); rd.position.set(bx + tx, 352, by + ty); g.add(rd); o.radar = rd;
+            const bar = new THREE.Mesh(BOXG, Mt('#eceff1')); bar.scale.set(70, 14, 3); bar.position.y = 18; rd.add(bar); const ms = new THREE.Mesh(CYL, Mt('#4a4f55')); ms.scale.set(3, 14, 3); ms.position.y = 6; rd.add(ms);
+            bld(2400, -1350, 520, 220, 56, '#b0463a', '#ffcdd2', '#5d4037');
+            sign(t('wbChiFire'), 2400, -1238, 46, 0, 240, 28, '#b71c1c', '#ffffff');
+            for (let k = 0; k < 2; k++) truck(2250 + k * 160, -1130, Math.PI / 2, '#c62828', 'box');
+            for (let k = 0; k < 3; k++) truck(3000, -1500 + k * 90, Math.PI, '#5d6b45', 'fuel');
+          }
+          // ===== перрон: истребители и штурмовики в ряд, два транспортника, разметка =====
+          const lineM = new THREE.MeshBasicMaterial({ color: '#ffcc00', polygonOffset: true, polygonOffsetFactor: -14, polygonOffsetUnits: -28 });
+          const jets = ['istrebitel', 'istrebitel', 'shturmovik', 'stels', 'istrebitel', 'bombardir', 'shturmovik', 'istrebitel', 'istrebitel', 'shturmovik'];
+          for (let k = 0; k < (few ? 6 : 10); k++) {
+            const x = -3000 + k * 520, y = 300;
+            ground(lineM, x, y + 140, 6, 560, 1.3); ground(lineM, x, y - 60, 120, 6, 1.3);
+            parkAt(o, jets[k], bx + x, by + y, Math.PI / 2, 0);
+          }
+          ground(lineM, 0, 700, RX * 2 - 500, 6, 1.3);
+          parkAt(o, 'transport', bx + 2300, by - 620, Math.PI / 2, 0); parkAt(o, 'transport', bx + 3000, by - 620, Math.PI / 2, 0);
+          for (let k = 0; k < 4; k++) truck(1300 + k * 120, 700 - 120, -Math.PI / 2, '#5d6b45', k % 2 ? 'fuel' : 'box');
+          // ===== рулёжка и взлётная полоса с разметкой и огнями =====
+          const TY = 1050, RWY = 1800, RL = 6500, RWW = 400;
+          { const t0 = outerTex(128, 256, (q, w, h) => { noiseFill(q, w, h, '#3e4043', ['#36383b', '#46484c'], 900); q.fillStyle = '#ffcc00'; q.fillRect(w / 2 - 3, 0, 6, h); }, 1, RL / 400); ground(gm(t0, -4), 0, TY, 180, RL - 200, .95, Math.PI / 2); }
+          for (const x of [-3150, 0, 3150]) { const t0 = outerTex(128, 256, (q, w, h) => { noiseFill(q, w, h, '#3e4043', ['#36383b', '#46484c'], 900); q.fillStyle = '#ffcc00'; q.fillRect(w / 2 - 3, 0, 6, h); }, 1, 2); ground(gm(t0, -4), x, (TY + RWY) / 2, 160, RWY - TY, 1); }
+          { const t0 = outerTex(256, 512, (q, w, h) => { noiseFill(q, w, h, '#34363a', ['#2d2f32', '#3c3e42'], 3000); q.fillStyle = '#f4f4f4'; q.fillRect(8, 0, 7, h); q.fillRect(w - 15, 0, 7, h); q.fillRect(w / 2 - 3, 0, 6, h * .5); }, 1, RL / 900);
+            ground(gm(t0, -5, .8), 0, RWY, RWW, RL, 1.05, Math.PI / 2); }
+          const wm = new THREE.MeshBasicMaterial({ color: '#f4f4f4', polygonOffset: true, polygonOffsetFactor: -16, polygonOffsetUnits: -32 });
+          for (const s of [-1, 1]) {
+            for (let i = -6; i <= 6; i++) if (i) ground(wm, s * (RL / 2 - 110), RWY + i * 28, 170, 13, 1.4);         // «зебра» порога
+            for (const dy of [-80, 80]) ground(wm, s * (RL / 2 - 520), RWY + dy, 160, 30, 1.4);                  // зона касания
+            const nm = one(new THREE.PlaneGeometry(150, 110).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: outerTex(256, 192, (q, w, h) => { q.clearRect(0, 0, w, h); q.fillStyle = '#f4f4f4'; q.font = 'bold 170px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(s < 0 ? '09' : '27', w / 2, h / 2); }), transparent: true, polygonOffset: true, polygonOffsetFactor: -16, polygonOffsetUnits: -32 }), s * (RL / 2 - 300), RWY, 1.5, s < 0 ? -Math.PI / 2 : Math.PI / 2);
+            nm.castShadow = false;
+          }
+          { const rl = []; for (let x = -RL / 2 + 60; x < RL / 2; x += 160) for (const y of [RWY - RWW / 2 - 8, RWY + RWW / 2 + 8]) rl.push([x, y]);
+            for (const y of [RWY - 120, RWY - 60, RWY, RWY + 60, RWY + 120]) for (const s of [-1, 1]) rl.push([s * (RL / 2 + 20), y]);
+            const lm = new THREE.MeshStandardMaterial({ color: '#fff8e1', emissive: '#ffe082', emissiveIntensity: 2.2 }); for (const [x, y] of rl) blk(lm, x, y, 6, 6, 4); }
+          blk('#4a4f55', -2600, RWY - 330, 3, 3, 60); { const ws = one(new THREE.ConeGeometry(8, 38, 10, 1, true), new THREE.MeshStandardMaterial({ color: '#ff6d00', side: THREE.DoubleSide }), -2582, RWY - 330, 52); ws.rotation.z = Math.PI / 2; }
+          // ===== юг: радарный купол, вращающаяся антенна, склады боеприпасов, вертолётные площадки, топливо, зенитки =====
+          one(new THREE.CylinderGeometry(90, 100, 60, 24), Mt('#9ea3a8'), 1500, 2650, 30); one(new THREE.SphereGeometry(118, 28, 18), Mt('#f2f4f5'), 1500, 2650, 130); ob(1500, 2650, 210, 210, 250);
+          const earth = Mt('#5f7044');
+          for (let k = 0; k < 5; k++) { const x = -2900 + k * 380; const mnd = one(new THREE.CylinderGeometry(70, 70, 200, 16, 1, false, Math.PI / 2, Math.PI).rotateX(Math.PI / 2), earth, x, 2700, 0); mnd.scale.set(1, .85, 1); blk('#263238', x, 2600, 60, 4, 44); blk('#ffd54f', x, 2598, 70, 4, 5, 46); ob(x, 2700, 140, 200, 60); }
+          sign(t('wbChiAmmo'), -2140, 2540, 40, Math.PI, 300, 34, '#ffd54f', '#212121');
+          const padTex = outerTex(256, 256, (q, w, h) => { q.fillStyle = '#3d4246'; q.fillRect(0, 0, w, h); q.strokeStyle = '#ffd54f'; q.lineWidth = 12; q.beginPath(); q.arc(w / 2, h / 2, w / 2 - 14, 0, 7); q.stroke(); q.fillStyle = '#fff'; q.font = 'bold 150px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('H', w / 2, h / 2 + 6); });
+          for (const x of [-500, 0, 500]) { const p = one(new THREE.CircleGeometry(95, 32).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: padTex, roughness: .8, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -24 }), x, 2560, 1.2); p.castShadow = false; parkAt(o, 'boevoy', bx + x, by + 2560, 0, 0); }
+          for (const [x, y] of [[2700, 2450], [2950, 2450], [3200, 2450], [2700, 2750], [2950, 2750], [3200, 2750]]) { one(new THREE.CylinderGeometry(95, 95, 80, 24), Mt('#e0e3e6'), x, y, 40); blk('#c62828', x, y, 20, 192, 8, 64); ob(x, y, 180, 180, 80); }
+          const aaM = new THREE.MeshStandardMaterial({ map: camo, roughness: .8 });
+          for (const [x, y] of [[-3150, 2350], [-3150, 2900], [3250, -400], [-200, 2900], [2300, 2950], [-3200, -600]]) {
+            for (let a = 0; a < 6.28; a += .4) blk('#b49c68', x + Math.cos(a) * 46, y + Math.sin(a) * 46, 24, 12, 16, 0, -a);
+            const ag = new THREE.Group(); ag.position.set(bx + x, 14, by + y); g.add(ag);
+            const tb = new THREE.Mesh(BOXG, aaM); tb.scale.set(24, 16, 22); tb.position.y = 8; ag.add(tb);
+            for (const z of [-6, 6]) { const br = new THREE.Mesh(CYL, Mt('#263238')); br.scale.set(1.8, 46, 1.8); br.rotation.z = Math.PI / 2 - .55; br.position.set(20, 24, z); ag.add(br); }
+            ag.traverse(q => { if (q.isMesh) q.castShadow = true; }); o.aa.push({ g: ag, x: bx + x, y: by + y, spin: .25 + r() * .2 }); ob(x, y, 100, 100, 18);
+          }
+          // ===== вышки охраны с прожекторами =====
+          for (const [x, y] of [[-RX + 80, -RY + 80], [RX - 80, -RY + 80], [-RX + 80, RY - 80], [RX - 80, RY - 80], [0, -RY + 80], [0, RY - 80], [RX - 80, 0], [-RX + 80, GV - 400], [-RX + 80, GV + 420]]) {
+            for (const [a, b] of [[-16, -16], [16, -16], [-16, 16], [16, 16]]) blk('#5d4037', x + a, y + b, 4, 4, 92);
+            for (const z of [30, 60]) { blk('#6d4c41', x, y - 16, 34, 2, 2, z); blk('#6d4c41', x, y + 16, 34, 2, 2, z); }
+            blk(aaM, x, y, 46, 46, 18, 92); blk(new THREE.MeshStandardMaterial({ color: '#90a4ae', roughness: .1, metalness: .5 }), x, y, 47, 47, 8, 100); blk('#3e2723', x, y, 54, 54, 4, 112); blk(lampM, x, y, 10, 10, 6, 116);
+            ob(x, y, 36, 36, 116);
+          }
+          // ===== солдаты: часовые на КПП, строй на плацу, патрули по всей базе =====
+          const skin = ['#f1c27d', '#e0ac69', '#c68642', '#ffdbac', '#8d5524', '#5d3a1a'];
+          const rifleG = new THREE.BoxGeometry(17, 2.2, 1.8).translate(7, -8, 0); SHARED.add(rifleG);
+          const camoP = outerTex(64, 64, (q, w, h) => { q.fillStyle = '#6b7553'; q.fillRect(0, 0, w, h); for (let i = 0; i < 26; i++) { q.fillStyle = ['#4a5236', '#8a8462', '#3b3f2c', '#77805c'][i % 4]; q.beginPath(); q.ellipse(r() * w, r() * h, 3 + r() * 7, 2 + r() * 5, r() * 3, 0, 7); q.fill(); } });
+          const soldier = (x, y, stay, face) => {
+            const p = buildPerson('#ffffff', '#3f4a2c', '#59603f', pick(skin)); p.shirt.map = camoP; p.shirt.needsUpdate = true;
+            const rf = new THREE.Mesh(rifleG, Mt('#1e2124')); rf.castShadow = true; p.limbs[2].add(rf);
+            const vest = new THREE.Mesh(BOXG, Mt('#4a5236')); vest.scale.set(7.5, 8, 9.5); vest.position.y = 16.5; p.root.add(vest);
+            p.root.visible = true; p.root.position.set(bx + x, 0, by + y); p.root.rotation.y = face ?? r() * 6.28; scene.add(p.root);
+            const so = { x: bx + x, y: by + y, z: 0, p, cd: 1 + r() * 2, ground: true, tz: true, hx: bx + x, hy: by + y, tx: bx + x, ty: by + y, ph: r() * 6, down: 0, gang: true, active: false, hp: 2, boss: false, wbase: true, stay };
+            soldiers.push(so); o.sol.push(so);
+          };
+          for (const [x, y, f] of [[-RX - 30, GV - 120, Math.PI], [-RX - 30, GV + 120, Math.PI], [-RX + 200, GV - 50, Math.PI], [-RX + 200, GV + 50, Math.PI], [-RX - 160, GV - 250, Math.PI], [-RX - 160, GV + 330, Math.PI]]) soldier(x, y, true, f);
+          for (let a = 0; a < (few ? 2 : 4); a++) for (let b = 0; b < (few ? 4 : 6); b++) soldier(-1180 + b * 90, -2330 + a * 70, true, Math.PI / 2);   // строй лицом к штабу
+          soldier(-950, -2090, true, -Math.PI / 2);                                                                                                  // командир на трибуне
+          const PAT = [[-2600, -2250], [-1500, -1500], [-200, -1650], [1200, -2100], [2400, -2250], [3000, -2700], [-2800, -900], [-1100, -800], [600, -800], [2200, -300], [-2500, 600], [-500, 650], [1500, 650], [2800, 600], [-1600, 2300], [1000, 2400], [2800, 2200], [-3000, 1400]];
+          for (let k = 0; k < (few ? 9 : PAT.length); k++) soldier(PAT[k][0], PAT[k][1], false);
+          // ===== склеить мелкие детали: по одной сетке на материал =====
+          for (const [mat, L] of PARTS) { const m = new THREE.Mesh(mergeGeos(L), mat); m.castShadow = m.receiveShadow = true; g.add(m); o.geos.push(m); }
+          o.tick = dt => {
+            for (const b of o.bars) {                                                                // шлагбаум открывается, когда подъезжаешь (пока нет тревоги)
+              const want = !o.alert && Math.hypot(car.x - b.x, car.y - b.y) < 420 ? 1 : 0;
+              b.k += Math.sign(want - b.k) * Math.min(Math.abs(want - b.k), dt * 1.4); b.pv.rotation.x = b.dir * -1.35 * b.k * b.k * (3 - 2 * b.k);
+              b.q.top = b.k > .7 ? -999 : 26;
+            }
+            for (const a of o.aa) {
+              if (o.alert && Math.hypot(car.x - a.x, car.y - a.y) < 3000) a.g.rotation.y += angDiff(-Math.atan2(car.y - a.y, car.x - a.x), a.g.rotation.y) * Math.min(1, dt * 2);
+              else a.g.rotation.y += a.spin * dt;
+            }
+            const tt = performance.now() / 1000; for (const f of o.flags) f.rotation.y = Math.sin(tt * 1.3 + f.position.x * .01) * .3;
+          };
+          ON.set(B, o);
+        }
+        // ---------- ЧИКАГО: аэропорт О'Хара — грузовой терминал и ангары техобслуживания у рулёжки (самолёты можно угнать, вокруг работает наземная техника) ----------
+        if (CHIW) { const [cx, cy] = chwLL(41.9786, -87.9048); WM_BASES.push({ chi: 1, apt: 1, x: cx + 400, y: cy - 8750, RX: 2900, RY: 1050, R: 2900, h: 0, tier: 0, nm: 'OHare', id: 902 }); }
+        function buildChiApt(B) {
+          const g = new THREE.Group(); scene.add(g);
+          const o = { B, g, obs: [], parked: [], sol: [], tanks: [], shells: [], radar: null, alert: false, inT: 0, warned: true, mats: [], geos: [], bars: [], movers: [] };
+          const bx = B.x, by = B.y, RX = B.RX, RY = B.RY;
+          let sd = 9137; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647, pick = a => a[Math.floor(r() * a.length)];
+          const PARTS = new Map(), UP = new THREE.Vector3(0, 1, 0);
+          const put = (mat, geo, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1) => { let L = PARTS.get(mat); if (!L) PARTS.set(mat, L = []); L.push([geo, new THREE.Matrix4().compose(new THREE.Vector3(bx + x, z, by + y), new THREE.Quaternion().setFromAxisAngle(UP, ry), new THREE.Vector3(sx, sy, sz))]); };
+          const blk = (mat, x, y, w, d, h, z0 = 0, ry = 0) => put(typeof mat === 'string' ? Mt(mat) : mat, BOXG, x, y, z0 + h / 2, ry, w, h, d);
+          const ob = (x, y, w, d, h, z0 = 0) => { const q = { x: bx + x - w / 2, y: by + y - d / 2, w, h: d, top: z0 + h, bot: z0 - 40 }; addOb(o, q); return q; };
+          const one = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(bx + x, z, by + y); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; g.add(m); o.mats.push(m); return m; };
+          const ground = (mat, x, y, w, d, lift, ry = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d, Math.min(60, Math.ceil(w / 160)), Math.min(60, Math.ceil(d / 160))).rotateX(-Math.PI / 2), mat); m.position.set(bx + x, lift + 1, by + y); m.rotation.y = ry; m.receiveShadow = true; g.add(m); o.mats.push(m); return m; };
+          const gm = (map, po, rough = .9) => new THREE.MeshStandardMaterial({ map, roughness: rough, polygonOffset: true, polygonOffsetFactor: po * 2, polygonOffsetUnits: po * 4 });
+          const txt = (s, w, h, bg, fg) => outerTex(w, h, (q, W, H) => { q.fillStyle = bg; q.fillRect(0, 0, W, H); q.fillStyle = fg; q.textAlign = 'center'; q.textBaseline = 'middle'; const L = String(s).split('\n'); q.font = `bold ${Math.floor(H / (L.length + .9))}px "Segoe UI", sans-serif`; L.forEach((l, i) => q.fillText(l, W / 2, H / 2 + (i - (L.length - 1) / 2) * H / (L.length + .4), W - 30)); });
+          const sign = (s, x, y, z, ry, w, h, bg = '#0d47a1', fg = '#ffffff', px = 1024) => one(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: txt(s, px, Math.round(px * h / w), bg, fg), side: THREE.DoubleSide }), x, y, z, ry);
+          const lampM = new THREE.MeshStandardMaterial({ color: '#fffde7', emissive: '#fff3c0', emissiveIntensity: 2.4 });
+          const lineM = new THREE.MeshBasicMaterial({ color: '#ffcc00', polygonOffset: true, polygonOffsetFactor: -14, polygonOffsetUnits: -28 });
+          // ===== перрон (бетонные плиты) и служебная дорога =====
+          { const t0 = concreteTex(true); t0.repeat.set(RX / 200, RY / 200); ground(gm(t0, -3), 0, 0, RX * 2, RY * 2, .6); }
+          const roadTex = outerTex(128, 256, (q, w, h) => { noiseFill(q, w, h, '#3b3d40', ['#333538', '#45474b'], 900); q.fillStyle = '#e8e8e8'; q.fillRect(6, 0, 5, h); q.fillRect(w - 11, 0, 5, h); for (let y = 0; y < h; y += 64) q.fillRect(w / 2 - 3, y, 6, 34); });
+          { const t0 = roadTex.clone(); t0.needsUpdate = true; t0.repeat.set(1, 1100 / 440); ground(gm(t0, -4), RX + 520, 700, 220, 1100, .9, Math.PI / 2); }
+          for (let k = 0; k < 9; k++) ground(lineM, -2500 + k * 620, -RY + 30, 6, 700, 1.3);                   // линии заруливания на стоянки
+          ground(lineM, 0, -RY + 60, RX * 2 - 100, 6, 1.3);
+          // ===== забор с колючей проволокой; с юга и боков, перрон открыт к рулёжке =====
+          const fenceTex = outerTex(64, 64, (q, w, h) => { q.clearRect(0, 0, w, h); q.strokeStyle = 'rgba(190,198,205,.95)'; q.lineWidth = 2; for (let i = -h; i < w; i += 10) { q.beginPath(); q.moveTo(i, 0); q.lineTo(i + h, h); q.stroke(); q.beginPath(); q.moveTo(i + h, 0); q.lineTo(i, h); q.stroke(); } });
+          const fence = (x0, y0, x1, y1) => {
+            const L = Math.hypot(x1 - x0, y1 - y0), a = -Math.atan2(y1 - y0, x1 - x0), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+            const fm = new THREE.MeshStandardMaterial({ map: fenceTex.clone(), transparent: true, alphaTest: .3, side: THREE.DoubleSide, roughness: .6, metalness: .4 }); fm.map.repeat.set(L / 40, 1.1); fm.map.needsUpdate = true;
+            one(new THREE.PlaneGeometry(L, 46), fm, mx, my, 28, a).castShadow = false;
+            blk('#a3a39b', mx, my, L, 7, 5, 0, a); for (const z of [52, 57]) blk('#2b2f33', mx, my, L, 1.2, 1.2, z, a);
+            for (let s = 0; s <= L; s += 110) blk('#4a4f55', x0 + (x1 - x0) * s / L, y0 + (y1 - y0) * s / L, 3, 3, 60);
+            ob(mx, my, Math.abs(x1 - x0) + 10, Math.abs(y1 - y0) + 10, 62);
+          };
+          const GY = 700;                                                                            // въезд для машин — с востока, через КПП
+          fence(-RX, RY, RX, RY); fence(-RX, -RY + 250, -RX, RY); fence(RX, -RY + 250, RX, GY - 160); fence(RX, GY + 160, RX, RY);
+          // КПП: будка, навес, шлагбаумы, охрана
+          {
+            const cx = RX + 180;
+            blk('#bdbdb5', cx, GY, 300, 30, 5); blk(new THREE.MeshStandardMaterial({ color: '#9cc3dc', roughness: .08, metalness: .6 }), cx, GY, 60, 26, 30, 5); blk('#eceff1', cx, GY, 70, 36, 5, 35); ob(cx, GY, 300, 30, 40);
+            for (const [dx, dy] of [[-140, -170], [140, -170], [-140, 170], [140, 170]]) { blk('#d7d7d0', cx + dx, GY + dy, 10, 10, 70); ob(cx + dx, GY + dy, 10, 10, 70); }
+            blk('#eceff1', cx, GY, 340, 400, 8, 70); blk('#1565c0', cx, GY, 344, 404, 5, 73);
+            for (const dy of [-100, 100]) for (const dx of [-90, 90]) blk(lampM, cx + dx, GY + dy, 50, 8, 1, 69);
+            sign(t('aptGate'), cx + 173, GY, 76, Math.PI / 2, 340, 18, '#1565c0'); sign(t('aptGate'), cx - 173, GY, 76, -Math.PI / 2, 340, 18, '#1565c0');
+            const mkBar = (px, py, dir) => {
+              blk('#eceff1', px, py, 12, 12, 24); const pv = new THREE.Group(); pv.position.set(bx + px, 20, by + py); g.add(pv);
+              for (let k = 0; k < 8; k++) { const m = new THREE.Mesh(BOXG, Mt(k % 2 ? '#f5f5f5' : '#d32f2f')); m.scale.set(4, 4, 17); m.position.z = dir * (8 + k * 17); m.castShadow = true; pv.add(m); }
+              o.bars.push({ pv, q: ob(px, py + dir * 75, 10, 150, 26), dir, k: 0, x: bx + px, y: by + py });
+            };
+            mkBar(RX + 320, GY + 18, 1); mkBar(RX + 40, GY - 18, -1);
+            for (let x = RX + 360; x < RX + 1050; x += 95) for (const y of [GY - 125, GY + 125]) { blk('#cfcfc8', x, y, 70, 16, 20); ob(x, y, 70, 16, 20); }
+          }
+          // ===== ангары техобслуживания: три огромных, ворота открыты к перрону =====
+          const HW = 1150, HD = 600, HH = 190, HB = RY - 40;
+          const hangTex = outerTex(256, 256, (q, w, h) => { q.fillStyle = '#e9edf0'; q.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 16) { q.fillStyle = 'rgba(0,0,0,.07)'; q.fillRect(x, 0, 3, h); } q.fillStyle = '#1565c0'; q.fillRect(0, h * .78, w, h * .08); }, 1, 1);
+          const doorTex = outerTex(256, 128, (q, w, h) => { q.fillStyle = '#b0bec5'; q.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 32) { q.fillStyle = '#90a4ae'; q.fillRect(x, 0, 2, h); } q.fillStyle = '#cfd8dc'; for (let x = 6; x < w; x += 32) q.fillRect(x, 10, 20, 14); });
+          const planes = [['lainer', { color: '#fafafa', color2: '#1a3d8f' }], ['lainer', { color: '#f2f2f2', color2: '#c62828' }], ['transport', { color: '#eceff1' }]];
+          [-1850, -550, 750].forEach((hx, i) => {
+            const yc = HB - HD / 2, wm = new THREE.MeshStandardMaterial({ map: hangTex.clone(), roughness: .6, metalness: .2 }); wm.map.repeat.set(HD / 160, 1); wm.map.needsUpdate = true;
+            const wb = new THREE.MeshStandardMaterial({ map: hangTex.clone(), roughness: .6, metalness: .2 }); wb.map.repeat.set(HW / 160, 1); wb.map.needsUpdate = true;
+            one(BOXG, wm, hx - HW / 2 + 8, yc, HH / 2).scale.set(16, HH, HD); one(BOXG, wm, hx + HW / 2 - 8, yc, HH / 2).scale.set(16, HH, HD); one(BOXG, wb, hx, HB - 8, HH / 2).scale.set(HW, HH, 16);
+            blk('#cfd6db', hx, yc, HW + 20, HD + 20, 14, HH); blk('#90a4ae', hx, yc, HW - 60, HD - 60, 10, HH + 14);   // плоская крыша с надстройкой
+            const df = new THREE.MeshStandardMaterial({ map: doorTex.clone(), roughness: .5, metalness: .3 }); df.map.repeat.set(2, 1); df.map.needsUpdate = true;
+            for (const s of [-1, 1]) { const dm = one(BOXG, df, hx + s * (HW / 2 - 110), HB - HD - 4, HH / 2 - 10); dm.scale.set(200, HH - 20, 10); }   // раздвинутые ворота
+            blk('#37474f', hx, HB - HD - 2, HW, 12, 40, HH - 40);
+            sign(t('aptHangar', { n: i + 1 }), hx, HB - HD - 10, HH - 20, Math.PI, 420, 34, '#0d47a1');
+            ground(new THREE.MeshStandardMaterial({ color: '#b8bec3', roughness: .4, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -24 }), hx, yc, HW - 40, HD - 20, 1.2);
+            for (let k = 0; k < 4; k++) blk(lampM, hx, HB - 80 - k * 130, HW * .75, 6, 1, HH - 6);
+            ob(hx - HW / 2 + 8, yc, 16, HD, HH + 20); ob(hx + HW / 2 - 8, yc, 16, HD, HH + 20); ob(hx, HB - 8, HW, 16, HH + 20);
+            { const [id, over] = planes[i], sp = CARS.find(c => c.id === id), m = buildVehicle({ ...sp, ...over });   // в ангаре — лайнер в натуральную величину на обслуживании
+              m.root.scale.setScalar(2.3); m.root.position.set(bx + hx, 0, by + yc + 40); m.root.rotation.y = Math.PI / 2; if (m.driver) m.driver.visible = false; g.add(m.root);
+              ob(hx, yc + 40, 60, 360, 60); }
+            for (const s of [-1, 1]) { blk('#ffb300', hx + s * 330, yc + 120, 60, 30, 70); blk('#455a64', hx + s * 330, yc + 120, 50, 26, 4, 70); ob(hx + s * 330, yc + 120, 60, 30, 74); }   // подъёмники для техников
+          });
+          // ===== грузовой терминал: склад с доками, контейнеры, фуры =====
+          {
+            const cx = 2150, cy = 500, W = 1250, D = 760, H = 120;
+            const wt = new THREE.MeshStandardMaterial({ map: (() => { const t0 = metalTex('#c9cfd4'); t0.repeat.set(10, 2); return t0; })(), roughness: .6, metalness: .25 });
+            one(BOXG, wt, cx, cy, H / 2).scale.set(W, H, D); blk('#90a4ae', cx, cy, W + 10, D + 10, 6, H); ob(cx, cy, W, D, H + 6);
+            for (let k = 0; k < 7; k++) { blk('#37474f', cx - W / 2 + 120 + k * 170, cy - D / 2 - 2, 110, 6, 80); blk('#ffca28', cx - W / 2 + 120 + k * 170, cy - D / 2 - 4, 120, 6, 6, 80); }
+            sign(t('aptCargo'), cx, cy - D / 2 - 8, 104, Math.PI, 560, 34, '#e65100');
+            const UC = ['#b0bec5', '#90a4ae', '#cfd8dc'];
+            for (let k = 0; k < 14; k++) { const x = cx - W / 2 + 60 + (k % 7) * 160, y = cy - D / 2 - 150 - Math.floor(k / 7) * 70; blk(pick(UC), x, y, 48, 46, 40); blk('#37474f', x, y, 50, 48, 3, 2); ob(x, y, 48, 46, 40); }   // контейнеры ULD
+          }
+          // ===== перрон: самолёты на стоянках (можно угнать — 2 звезды), трапы, тягачи =====
+          const AP = [['lainer', { color: '#ffffff', color2: '#00897b' }, -2350], ['strela', null, -1300], ['strela', { color: '#212121' }, -900], ['lainer', { color: '#eceff1', color2: '#5e35b1' }, 150], ['transport', { color: '#f5f5f5' }, 1400], ['kukuruznik', null, 2500]];
+          for (const [id, over, x] of AP) { placeParked(id, bx + x, by - 450, -Math.PI / 2, 'airport', over); o.parked.push(parkedVeh[parkedVeh.length - 1]); }
+          placeParked('strekoza', bx + 2650, by - 900, 0, 'airport'); o.parked.push(parkedVeh[parkedVeh.length - 1]);
+          const veh = (x, y, ry, kind) => {                                                         // наземная техника аэропорта
+            const tg = new THREE.Group(); tg.position.set(bx + x, 0, by + y); tg.rotation.y = ry; g.add(tg);
+            const add = (col, px, py, pz, sx, sy, sz, rz = 0) => { const q = new THREE.Mesh(BOXG, Mt(col)); q.position.set(px, py, pz); q.scale.set(sx, sy, sz); q.rotation.z = rz; q.castShadow = true; tg.add(q); };
+            const wheels = pts => { for (const [a, b] of pts) { const w = new THREE.Mesh(CYL, Mt('#1c1f22')); w.scale.set(6, 5, 6); w.rotation.x = Math.PI / 2; w.position.set(a, 6, b); tg.add(w); } };
+            if (kind === 'tug') { add('#fbc02d', 0, 9, 0, 40, 10, 24); add('#263238', -10, 19, 0, 14, 10, 20); wheels([[14, -12], [14, 12], [-14, -12], [-14, 12]]); }
+            else if (kind === 'cart') { add('#607d8b', 0, 8, 0, 34, 4, 20); add('#cfd8dc', 0, 18, 0, 32, 16, 18); wheels([[10, -10], [10, 10], [-10, -10], [-10, 10]]); }
+            else if (kind === 'fuel') { add('#eceff1', 34, 17, 0, 26, 24, 28); const c = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 66, 16).rotateZ(Math.PI / 2), Mt('#e0e0e0')); c.position.set(-12, 22, 0); c.castShadow = true; tg.add(c); add('#c62828', -12, 22, 0, 66, 4, 29); wheels([[34, -15], [34, 15], [-8, -15], [-8, 15], [-30, -15], [-30, 15]]); }
+            else if (kind === 'stairs') { add('#eceff1', 20, 12, 0, 30, 14, 24); for (let k = 0; k < 6; k++) add('#9e9e9e', -6 - k * 6, 14 + k * 6, 0, 8, 3, 20); add('#f5f5f5', -26, 34, 11, 44, 2, 2, -.75); add('#f5f5f5', -26, 34, -11, 44, 2, 2, -.75); wheels([[20, -12], [20, 12], [-24, -12], [-24, 12]]); }
+            else if (kind === 'bus') { add('#1565c0', 0, 18, 0, 110, 24, 30); add('#bbdefb', 0, 22, 0, 106, 8, 31); wheels([[40, -15], [40, 15], [-40, -15], [-40, 15]]); }
+            else if (kind === 'cater') { add('#eceff1', 34, 15, 0, 22, 20, 26); add('#607d8b', -10, 14, 0, 62, 6, 26); add('#fafafa', -10, 40, 0, 58, 30, 26); wheels([[34, -14], [34, 14], [-30, -14], [-30, 14]]); }
+            return tg;
+          };
+          for (const [x, y, ry, k] of [[-2200, -300, 0, 'stairs'], [-2550, -330, Math.PI / 2, 'fuel'], [-2050, -620, 0, 'tug'], [300, -300, 0, 'stairs'], [0, -650, 0, 'bus'], [450, -660, Math.PI, 'cater'], [1550, -280, Math.PI / 2, 'fuel'], [-1150, -260, 0, 'tug'], [2600, 120, 0, 'bus'], [2400, 120, 0, 'bus'], [-2900 + 200, 300, 0, 'fuel'], [-2900 + 200, 400, 0, 'fuel']]) { veh(x, y, ry, k); ob(x, y, 70, 40, 30); }
+          for (let k = 0; k < 4; k++) { veh(1700 + k * 40, 60, 0, 'cart'); }
+          { const tug = veh(0, 0, 0, 'tug'), carts = [0, 1, 2].map(() => veh(0, 0, 0, 'cart'));   // тягач с тележками багажа ездит по перрону
+            o.movers.push({ parts: [tug, ...carts], s: 0, path: [[-2700, -820], [2700, -820], [2700, -150], [-2700, -150]] }); }
+          // ===== диспетчерская вышка и служебное здание =====
+          { const tx = -2600, ty = 650;
+            one(new THREE.CylinderGeometry(34, 46, 260, 16), Mt('#cfd8dc'), tx, ty, 130); ob(tx, ty, 90, 90, 300);
+            one(new THREE.CylinderGeometry(72, 58, 44, 16), new THREE.MeshStandardMaterial({ color: '#4fc3f7', roughness: .05, metalness: .7, transparent: true, opacity: .85 }), tx, ty, 282);
+            one(new THREE.CylinderGeometry(78, 78, 8, 16), Mt('#37474f'), tx, ty, 308); blk('#4a4f55', tx, ty, 4, 4, 60, 312); blk('#ff1744', tx, ty, 8, 8, 6, 372);
+            const rd = new THREE.Group(); rd.position.set(bx + tx, 330, by + ty); g.add(rd); o.radar = rd; const bar = new THREE.Mesh(BOXG, Mt('#eceff1')); bar.scale.set(60, 10, 3); rd.add(bar); }
+          // ===== персонал: техники в оранжевых жилетах, охрана на КПП =====
+          const skin = ['#f1c27d', '#e0ac69', '#c68642', '#ffdbac', '#8d5524', '#5d3a1a'];
+          const person = (x, y, shirt, cap, pants, stay, face) => {
+            const p = buildPerson(shirt, cap, pants, pick(skin)); p.root.visible = true; p.root.position.set(bx + x, 0, by + y); p.root.rotation.y = face ?? r() * 6.28; scene.add(p.root);
+            const so = { x: bx + x, y: by + y, z: 0, p, cd: 9, ground: true, tz: true, hx: bx + x, hy: by + y, tx: bx + x, ty: by + y, ph: r() * 6, down: 0, gang: true, active: false, hp: 2, boss: false, wbase: true, stay, crew: true };
+            soldiers.push(so); o.sol.push(so);
+          };
+          for (const [x, y] of [[-2250, -250], [-2000, -560], [-1200, -330], [250, -260], [500, -600], [1500, -320], [1800, -80], [-1850, 200], [-600, 150], [700, 150], [2000, 30], [-2400, -700]]) person(x, y, pick(['#ff6d00', '#ffd600', '#ff9100']), '#eceff1', '#263238', false);
+          for (const [x, y] of [[RX + 180, GY - 60], [RX + 180, GY + 60], [RX + 420, GY - 200]]) person(x, y, '#1a237e', '#0d1b4a', '#212121', true, 0);
+          for (const [mat, L] of PARTS) { const m = new THREE.Mesh(mergeGeos(L), mat); m.castShadow = m.receiveShadow = true; g.add(m); o.geos.push(m); }
+          o.tick = dt => {
+            for (const b of o.bars) { const want = Math.hypot(car.x - b.x, car.y - b.y) < 420 ? 1 : 0; b.k += Math.sign(want - b.k) * Math.min(Math.abs(want - b.k), dt * 1.4); b.pv.rotation.x = b.dir * -1.35 * b.k * b.k * (3 - 2 * b.k); b.q.top = b.k > .7 ? -999 : 26; }
+            for (const mv of o.movers) {                                                             // тягач объезжает перрон, тележки — следом
+              const P = mv.path, seg = P.map((p, i) => Math.hypot(P[(i + 1) % P.length][0] - p[0], P[(i + 1) % P.length][1] - p[1])), tot = seg.reduce((a, b) => a + b, 0);
+              mv.s = (mv.s + dt * 90) % tot;
+              mv.parts.forEach((pt, k) => {
+                let s = ((mv.s - k * 48) % tot + tot) % tot, i = 0; while (s > seg[i]) { s -= seg[i]; i++; }
+                const a = P[i], b = P[(i + 1) % P.length], f = s / seg[i], x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f;
+                pt.position.set(bx + x, 0, by + y); pt.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+              });
+            }
+          };
+          ON.set(B, o);
+        }
         function parkAt(o, id, x, y, angle, gz) {
           const sp = CARS.find(c => c.id === id); if (!sp) return;
           const m = buildVehicle(sp); m.root.position.set(x, gz, y); m.root.rotation.y = -angle; if (m.driver) m.driver.visible = false; scene.add(m.root);
@@ -17969,8 +18368,9 @@ vec3 cwarp( vec3 p ) {
         }
         function freeBase(o) {
           scene.remove(o.g);
-          for (const m of o.mats) { m.material.map?.dispose(); m.material.dispose(); if (m.geometry && !SHARED.has(m.geometry)) m.geometry.dispose(); }
-          for (const ob of o.obs) for (const kx2 of [ob.x, ob.x + ob.w]) for (const ky2 of [ob.y, ob.y + ob.h]) { const LL = WMOBS.get(wmObsKey(kx2, ky2)); if (LL) { const i = LL.indexOf(ob); if (i >= 0) LL.splice(i, 1); } }
+          for (const m of o.mats) { for (const mm of [].concat(m.material)) { mm.map?.dispose(); mm.dispose(); } if (m.geometry && !SHARED.has(m.geometry)) m.geometry.dispose(); }
+          for (const m of o.geos || []) m.geometry.dispose();
+          for (const ob of o.obs) for (let kx2 = ob.x; kx2 < ob.x + ob.w + 800; kx2 += 800) for (let ky2 = ob.y; ky2 < ob.y + ob.h + 800; ky2 += 800) { const LL = WMOBS.get(wmObsKey(Math.min(kx2, ob.x + ob.w), Math.min(ky2, ob.y + ob.h))); if (LL) { const i = LL.indexOf(ob); if (i >= 0) LL.splice(i, 1); } }   // длинные (забор) — во всех клетках
           for (const pv of o.parked) { const i = parkedVeh.indexOf(pv); if (i >= 0) { parkedVeh.splice(i, 1); scene.remove(pv.model.root); } window.__dropWings?.(pv); }
           for (const so of o.sol) { const i = soldiers.indexOf(so); if (i >= 0) soldiers.splice(i, 1); scene.remove(so.p.root); }
           for (const sh of o.shells) scene.remove(sh.m);
@@ -17980,13 +18380,14 @@ vec3 cwarp( vec3 p ) {
         window.__basesFrame = dt => {
           let built = false;
           for (const B of WM_BASES) {
-            const d = Math.max(Math.abs(car.x - B.x), Math.abs(car.y - B.y)), o = ON.get(B);
-            if (!o && !built && d < B.R + 5000) { buildBase(B); built = true; }
-            else if (o && d > B.R + 8000) freeBase(o);
+            if (CHIW && !B.chi) continue;                                   // в Чикаго — только своя база
+            const d = Math.max(Math.abs(car.x - B.x), Math.abs(car.y - B.y)), o = ON.get(B), near = B.chi ? 9000 : 5000;
+            if (!o && !built && d < B.R + near) { buildBase(B); built = true; }
+            else if (o && d > B.R + near + 3000) freeBase(o);
           }
           for (const o of ON.values()) {
-            const B = o.B, inside = Math.abs(car.x - B.x) < B.R && Math.abs(car.y - B.y) < B.R, dB = Math.hypot(car.x - B.x, car.y - B.y);
-            if (o.radar) o.radar.rotation.y += dt * 1.2;
+            const B = o.B, inside = Math.abs(car.x - B.x) < (B.RX || B.R) && Math.abs(car.y - B.y) < (B.RY || B.R), dB = Math.hypot(car.x - B.x, car.y - B.y);
+            if (o.radar) o.radar.rotation.y += dt * 1.2; o.tick?.(dt); if (B.apt) continue;   // аэропорт — без тревоги
             if (inside) { o.inT += dt; if (!o.warned) { o.warned = true; showMsg(t('wbWarn'), 4500); } } else o.inT = Math.max(0, o.inT - dt);
             const stolen = o.parked.some(pv => !parkedVeh.includes(pv)), hurt = o.sol.some(so => so.down > 0);
             if (!o.alert && (o.inT > 1.2 || stolen || hurt || (inside && wanted >= 2))) {   // заехал на базу — сразу тревога, как в GTA
@@ -22708,7 +23109,7 @@ vec3 cwarp( vec3 p ) {
     if (CHIW) {                                           // весь Чикаго: только город, машина, пешком и карта
       CHR.frame(); tpTick();
       if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
-      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // комнаты, бандиты и миссии работают и в Чикаго
+      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); updateBoard(dt); window.__tankTick(dt); window.__basesFrame?.(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // военная база, комнаты, бандиты и миссии работают и в Чикаго
       const far = Math.min(60000, (IS_TOUCH ? 22000 : 34000) + Math.max(0, car.z || 0) * 10), mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6);
       scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, Math.max(0, dt * 1.5)); scene.fog.far = Math.max(1500, scene.fog.far || far); scene.fog.near = scene.fog.far * (.06 - .05 * Math.max(WEATHER.k, mist * .9));
       const cf = scene.fog.far + 3000; if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
