@@ -7670,7 +7670,7 @@ vec3 cwarp( vec3 p ) {
     }
   }
   // ближайшие к камере прохожие — настоящие люди (модели), остальные — простые человечки
-  const PED = { pool: { remy: [], michelle: [] }, t: 0, K: IS_TOUCH ? 6 : 10, R2: 480 * 480 };
+  const PED = { pool: { remy: [], michelle: [] }, t: 0, K: IS_TOUCH ? 10 : 16, R2: 650 * 650 };
   const pedC = new THREE.Color(), pedHex = (m, i) => { if (!m.instanceColor) return pickR(SHIRTS); m.getColorAt(i, pedC); return '#' + pedC.getHexString(); };
   function pedFree(pp) { const h = pp.rh; h.used = null; h.root.visible = false; pp.rh = null; }
   function pedTake(pp, i) {
@@ -7696,11 +7696,43 @@ vec3 cwarp( vec3 p ) {
     for (let j = PED.K; j < cand.length; j++) { const pp = people[cand[j][1]]; if (pp.rh) pedFree(pp); }
     for (let j = 0; j < Math.min(PED.K, cand.length); j++) { const pp = people[cand[j][1]]; if (!pp.rh) pedTake(pp, cand[j][1]); }
   }
+  // остальные люди (полицейские, солдаты, бандиты, продавцы, пассажиры…): рядом с тобой — тоже настоящие
+  const NPCH = { pool: [], K: IS_TOUCH ? 8 : 12, R2: 650 * 650 }, npcV = new THREE.Vector3();
+  const npcShown = o => { for (let q = o; q; q = q.parent) { if (!q.visible) return false; if (q === scene) return true; } return false; };
+  const npcHex = m => '#' + m.color.getHexString();
+  function npcFree(P) { const h = P.hero; P.root.remove(h.root); h.root.visible = false; h.used = null; P.hero = null; for (const o of P.box) o.visible = true; }
+  function npcTake(P) {
+    let h = NPCH.pool.find(q => !q.used);
+    if (!h) { if (NPCH.pool.length >= NPCH.K) return; h = buildHero(null, false, 'remy'); NPCH.pool.push(h); }
+    if (!h.remy) return;
+    if (!P.uw) {                                             // руки и ноги — как у прежнего человечка (так им управляет игра)
+      P.uw = P.root.updateMatrixWorld;
+      P.root.updateMatrixWorld = function (f) {
+        const h = P.hero;
+        if (h) { for (let i = 0; i < 4; i++) h.limbs[i].rotation.copy(P.limbs[i].rotation); for (let i = 0; i < 2; i++) { h.knees[i].rotation.z = -.06 - .3 * Math.max(0, P.limbs[i].rotation.z); h.elbows[i].rotation.z = .15 + .2 * Math.abs(P.limbs[i + 2].rotation.z); } }
+        return P.uw.call(this, f);
+      };
+    }
+    h.used = P; P.hero = h; P.root.add(h.root); h.root.position.set(0, 0, 0); h.root.rotation.set(0, 0, 0); h.root.visible = true;
+    h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: npcHex(P.skin), cap: npcHex(P.capM), hairC: pickR(HAIR), shoes: '#212121', hat: 'cap', hair: 'short' });
+    for (const o of P.box) o.visible = false;
+  }
+  function npcAssign() {
+    const L = buildPerson.list; if (!L || !REAL.remy.src) return;
+    const cand = [];
+    for (const P of L) {
+      if (npcShown(P.root)) { P.root.getWorldPosition(npcV); const d = (npcV.x - car.x) ** 2 + (npcV.z - car.y) ** 2; if (d < NPCH.R2) { cand.push([d, P]); continue; } }
+      if (P.hero) npcFree(P);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (let j = NPCH.K; j < cand.length; j++) if (cand[j][1].hero) npcFree(cand[j][1]);
+    for (let j = 0; j < Math.min(NPCH.K, cand.length); j++) if (!cand[j][1].hero) npcTake(cand[j][1]);
+  }
   function updatePeople(dt) {
     rageCd -= dt; runCd -= dt;
     if (CHIW) chwPeople();
     const n = people.length;
-    PED.t -= dt; if (PED.t <= 0) { PED.t = .25; pedAssign(n); }
+    PED.t -= dt; if (PED.t <= 0) { PED.t = .25; pedAssign(n); npcAssign(); }
     for (const k in pInst) pInst[k].m.count = n * pInst[k].per;
     const fighter = car.onFoot && foot.ko <= 0;              // с тобой можно драться, только когда ты пешком
     for (let i = 0; i < n; i++) {
@@ -8330,7 +8362,7 @@ vec3 cwarp( vec3 p ) {
     const root = new THREE.Group();
     const m = c => new THREE.MeshStandardMaterial({ color: c, roughness: .8 });
     const shirt = m(shirtC), pants = m(pantsC), skin = m(skinC), capM = m(capC);
-    const mk = (geo, mat, parent = root) => { const o = new THREE.Mesh(geo, mat); o.castShadow = true; parent.add(o); return o; };
+    const box = [], mk = (geo, mat, parent = root) => { const o = new THREE.Mesh(geo, mat); o.castShadow = true; parent.add(o); box.push(o); return o; };
     mk(pGeo.body, shirt); mk(pGeo.head, skin);
     const cap = mk(new THREE.SphereGeometry(3.3, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 22.7, 0), capM);
     mk(new THREE.BoxGeometry(4, .6, 5).translate(3, 22.9, 0), capM);           // козырёк кепки
@@ -8340,7 +8372,9 @@ vec3 cwarp( vec3 p ) {
       mk(pGeo[kind], kind === 'leg' ? pants : shirt, g); limbs.push(g);
     }
     root.visible = false; scene.add(root);
-    return { root, limbs, shirt, capM };
+    const P = { root, limbs, shirt, capM, pants, skin, box, hero: null };
+    (buildPerson.list = buildPerson.list || []).push(P);     // рядом с тобой вместо него встанет настоящий человек (npcAssign)
+    return P;
   }
   // ---------- твой человечек (и другие игроки в сети): гладкое тело как у настоящего человека ----------
   // Форма задана «полями расстояний» (мышцы, кости, одежда — плавно слитые объёмы), из них один раз строится сетка.
@@ -9172,10 +9206,11 @@ vec3 cwarp( vec3 p ) {
     // материалы — свои у каждого человека (цвет одежды из магазина)
     const mats = {}, envL = (typeof NIGHT !== 'undefined' ? (NIGHT.heroMats = NIGHT.heroMats || []) : []);
     model.traverse(o => {
-      if (!o.isMesh) return;
+      if (!o.isSkinnedMesh) return;                          // только сама модель (шапки и оружие на ней — со своими материалами)
       const m = o.material.clone(); mats[o.name] = m; o.material = m;
       m.envMap = h.M.skin.envMap || null; m.envMapIntensity = o.name === 'Hair' ? .35 : .6; m.userData.env0 = m.envMapIntensity; if (m.envMap) envL.push(m);
-      o.castShadow = o.name !== 'Eyelashes' && o.name !== 'Eyes'; o.frustumCulled = false;
+      o.castShadow = o.name !== 'Eyelashes' && o.name !== 'Eyes';
+      o.geometry.computeBoundingSphere(); o.boundingSphere = o.geometry.boundingSphere.clone(); o.boundingSphere.radius *= 1.6;   // не рисуем, когда не в кадре
     });
     const qo = new THREE.Quaternion(), qr = new THREE.Quaternion();
     h.remy = { rg, mats, headA, handA, grip: 0, sync() {
@@ -9198,10 +9233,10 @@ vec3 cwarp( vec3 p ) {
   }
   function remyOutfit(h, o) {
     const O = cleanOutfit(o), M = h.remy.mats, c = new THREE.Color(), d = new THREE.Color();
-    const rel = (m, col, def) => { if (!m) return; c.set(col); d.set(def); m.color.setRGB(c.r / Math.max(.02, d.r), c.g / Math.max(.02, d.g), c.b / Math.max(.02, d.b)); };
+    const rel = (m, col, def, mx = 9) => { if (!m) return; c.set(col); d.set(def); m.color.setRGB(Math.min(mx, c.r / Math.max(.02, d.r)), Math.min(mx, c.g / Math.max(.02, d.g)), Math.min(mx, c.b / Math.max(.02, d.b))); };
     const cloth = (m, col, def, base) => { if (!m) return; if (col === def) m.color.setRGB(...base, THREE.SRGBColorSpace); else m.color.set(col); };   // по умолчанию — как у модели
     cloth(M.Tops, O.shirt, OUTFIT0.shirt, [.259, .256, .263]); cloth(M.Bottoms, O.pants, OUTFIT0.pants, [.459, .45, .42]);
-    rel(M.Shoes, O.shoes, OUTFIT0.shoes); rel(M.Body, O.skin, OUTFIT0.skin); rel(M.Hair, O.hairC, OUTFIT0.hairC);
+    rel(M.Shoes, O.shoes, OUTFIT0.shoes); rel(M.Body, O.skin, OUTFIT0.skin, 1); rel(M.Hair, O.hairC, OUTFIT0.hairC, 1);   // светлее, чем у модели, не делаем — иначе кожа и волосы «светятся»
     if (M.Hair) M.Hair.visible = O.hair !== 'bald';
     // прежнего человечка не видно (кроме шапки и оружия, они уже на Remy)
     h.bones.hips.traverse(x => { if (x.isMesh) x.visible = false; });
