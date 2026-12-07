@@ -21893,9 +21893,19 @@ vec3 cwarp( vec3 p ) {
             lp.push([new THREE.BoxGeometry(M_ST(7), M_ST(4), M_ST(.6)).rotateY(-Math.atan2(dz, dx) + Math.PI / 2).rotateX(0), new THREE.Matrix4().makeTranslation(x + dx / d * M_ST(.6), H + M_ST(17), z + dz / d * M_ST(.6))]); }
           const lm = new THREE.Mesh(mergeGeos(lp), STADL); lm.position.set(T.i * CTS, 0, T.j * CTS); lm.castShadow = true; scene.add(lm); (T.tm ||= []).push(lm);
         }
-        for (let t = 0; t < NT; t++) {                         // ряды кресел: чередуем цвета, каждый 4-й — проход
-          const s0 = .96 - t * .3 / NT, s1 = .96 - (t + 1) * .3 / NT, z0 = H * (1 - t / NT) * .92, z1 = H * (1 - (t + 1) / NT) * .92 + 2 * CU * (t + 1 === NT ? 1 : 0);
-          band(ring(s0, z0), ring(s1, z1), t % 4 === 3 ? [.55, .55, .53] : t & 1 ? [.12, .26, .5] : [.15, .3, .58]);
+        {   // трибуны — настоящие ступени: на каждой ряд кресел (текстура с сиденьями по 0,55 м), между рядами — бетонная подступёнка
+          const zt = H * .92, zb = 2 * CU, NS = Math.max(16, Math.min(48, Math.round((zt - zb) / (.5 * CU)))), sp = [], su = [], sc = [];
+          const green = wc[1] > wc[0] * 1.08 && wc[1] > wc[2] * 1.05, sm = seatMat(green ? '#2e6b3a' : '#1f4e9a');
+          for (let t = 0; t < NS; t++) {
+            const s0 = .96 - t * .3 / NS, s1 = .96 - (t + 1) * .3 / NS, z0 = zt - (zt - zb) * t / NS, z1 = zt - (zt - zb) * (t + 1) / NS;
+            const A = ring(s0, z0), B = ring(s1, z0), sh = .86 + ((t * 7) % 5) * .035; let acc = 0;
+            for (let k = 0; k < n; k++) { const k2 = (k + 1) % n, a = k * 3, b2 = k2 * 3, L = Math.hypot(A[b2] - A[a], A[b2 + 2] - A[a + 2]), u0 = acc / (.55 * CU), u1 = (acc + L) / (.55 * CU); acc += L;
+              sp.push(A[a], z0, A[a + 2], A[b2], z0, A[b2 + 2], B[b2], z0, B[b2 + 2], A[a], z0, A[a + 2], B[b2], z0, B[b2 + 2], B[a], z0, B[a + 2]);
+              su.push(u0, 1, u1, 1, u1, 0, u0, 1, u1, 0, u0, 0); for (let q = 0; q < 6; q++) sc.push(sh, sh, sh); }
+            band(ring(s1, z0), ring(s1, z1), t % 2 ? [.5, .5, .48] : [.46, .46, .44]);   // подступёнок
+          }
+          const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2)); sg.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3)); sg.computeVertexNormals();
+          const smesh = new THREE.Mesh(sg, sm); smesh.position.set(T.i * CTS, 0, T.j * CTS); smesh.receiveShadow = true; scene.add(smesh); (T.tm ||= []).push(smesh);
         }
         band(ring(.66, 2 * CU), ring(.66, 0), [.2, .35, .28]);
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
@@ -22383,6 +22393,19 @@ vec3 cwarp( vec3 p ) {
     const M_ST = m => m * CU;
     const STADL = new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: .5, metalness: .3, emissive: '#fff6dc', emissiveIntensity: 0 }); STADL.userData.glow = .9; nightFacades.push(STADL);   // мачты прожекторов: ночью светятся
     const BOWLF = new Map();
+    function seatMat(c) {                                       // кресла стадиона: спинка и сиденье на бетонной ступени, сверху вид — ряд кресел
+      const C = (seatMat.c ||= {}); if (C[c]) return C[c];
+      const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d');
+      g.fillStyle = '#9a9a94'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#86867f'; g.fillRect(0, 56, 64, 8);   // бетон, край ступени
+      const col = new THREE.Color(c), dk = '#' + col.clone().multiplyScalar(.62).getHexString(), lt = '#' + col.clone().lerp(new THREE.Color('#ffffff'), .18).getHexString();
+      g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(7, 12, 52, 34);                                            // тень от кресла
+      g.fillStyle = dk; g.beginPath(); g.roundRect(6, 6, 52, 14, 5); g.fill();                              // спинка
+      g.fillStyle = c; g.beginPath(); g.roundRect(8, 18, 48, 22, 6); g.fill();                              // сиденье
+      g.fillStyle = lt; g.fillRect(12, 21, 40, 4);
+      g.fillStyle = '#55554f'; g.fillRect(1, 10, 3, 30); g.fillRect(60, 10, 3, 30);                        // подлокотники
+      const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = THREE.RepeatWrapping; tx.anisotropy = 8;
+      return C[c] = new THREE.MeshStandardMaterial({ map: tx, vertexColors: true, roughness: .8, side: THREE.DoubleSide });
+    }
     function bowlFacade(wc, Hm) {                              // фасад стадиона: цвет стены из OSM, пролёт 8 м — опора, арка входа внизу, тёмные проёмы галерей выше
       const key = wc.map(v => Math.round(v * 8)).join() + ':' + Math.round(Hm / 4); if (BOWLF.has(key)) return BOWLF.get(key);
       const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'), rgb = (f, a = 1) => `rgba(${wc.map(v => Math.round(Math.min(255, v * 255 * f))).join()},${a})`;
