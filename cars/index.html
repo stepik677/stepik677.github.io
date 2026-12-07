@@ -3430,7 +3430,7 @@ vec3 cwarp( vec3 p ) {
     menuOpen = false;
     startEl.style.display = 'none';
     document.documentElement.classList.remove('menuOpen');
-    if (!window.__started) { window.__started = true; startTime = performance.now(); document.documentElement.classList.add('started'); showMsg(t('startMsg'), 4500); }
+    if (!window.__started) { window.__started = true; startTime = performance.now(); document.documentElement.classList.add('started'); showMsg(t('startMsg'), 4500); window.__resume?.(); }
     held.clear(); touchHeld.clear(); refreshKeys();
     window.__musicStart?.();                                // фонк-радио: звук можно включить только после нажатия
     if (window.__goHash) { window.__goHash(); setTimeout(() => window.__goHash(true), 400); }   // ссылка вида .../cars/?go=cave1 — сразу туда
@@ -16548,12 +16548,39 @@ vec3 cwarp( vec3 p ) {
   function tpTick() {
     if (!tpWait) return;
     car.vx = car.vy = car.vz = 0;
-    if (CHR.ready(car.x, car.y) || performance.now() - tpWait.t > 15000) { tpWait = null; window.__tpBusy = 0; tpEl.classList.remove('on'); showMsg(t('mapArrived'), 2500); }
+    if (CHR.ready(car.x, car.y) || performance.now() - tpWait.t > 15000) {
+      if (window.__resumeSnap) { window.__resumeSnap = false; const n = chrNear(car.x, car.y, 4000); if (n) { Object.assign(car, { x: n.x, y: n.y, angle: Math.atan2(n.uy, n.ux) }); Object.assign(vstate, { x: car.x, y: car.y, z: 0, angle: car.angle }); camAng = car.angle; updateCamera(0, true); } }
+      tpWait = null; window.__tpBusy = 0; tpEl.classList.remove('on'); showMsg(t('mapArrived'), 2500); }
   }
   bmGoEl.addEventListener('click', () => {                         // телепорта нет: метка остаётся, карта закрывается — едешь сам по стрелкам навигатора
     if (!dest) return;
     bmGoEl.style.display = 'none'; toggleMap(false); showMsg(t('mapRoute'), 3500);
   });
+  {   // если игра перезагрузилась (приложение выгрузило страницу, сбой) — продолжаем с того же места, а не со старта
+    const RK = 'mashinki_resume', RMAX = 30 * 60 * 1000;
+    const keep = () => {
+      if (!CHIW || !window.__started || tpWait || window.__shopIn || isBoatSpec(spec)) return;
+      const x = car.onFoot ? vstate.x : car.x, y = car.onFoot ? vstate.y : car.y;
+      try { localStorage.setItem(RK, JSON.stringify({ x: Math.round(x), y: Math.round(y), t: Date.now() })); } catch (e) {}
+    };
+    setInterval(keep, 3000);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
+    window.addEventListener('pagehide', keep);
+    window.__resume = () => {
+      if (!CHIW || /[?&#]go=/.test(location.search + location.hash)) return;   // ссылка ?go= — туда, а не на старое место
+      let r = null; try { r = JSON.parse(localStorage.getItem(RK) || 'null'); } catch (e) {}
+      if (!r || !(Date.now() - r.t < RMAX) || !isFinite(r.x) || !isFinite(r.y)) return;
+      if (car.onFoot || Math.hypot(r.x - car.x, r.y - car.y) < 300) return;
+      chrLoad();                                                   // граф улиц — чтобы потом поставить машину на дорогу
+      const n = chrNear(r.x, r.y, 4000);                          // район ещё не загружен — к улице привяжем, когда построится
+      Object.assign(car, { x: n ? n.x : r.x, y: n ? n.y : r.y, z: 0, vx: 0, vy: 0, vz: 0, air: false, ramp: null, loop: null, steer: 0, angle: n ? Math.atan2(n.uy, n.ux) : car.angle }); window.__resumeSnap = !n;
+      if (car.fly) { car.fly.spd = 0; car.fly.vz = 0; car.fly.pitch = car.fly.bank = 0; }
+      Object.assign(vstate, { x: car.x, y: car.y, z: car.z, angle: car.angle });
+      tpWait = { t: performance.now() }; window.__tpBusy = 1; tpEl.classList.add('on');
+      camAng = car.angle; updateCamera(0, true); window.__chunks?.(0, true);
+      setTimeout(() => showMsg(t('resumed'), 3500), 300);
+    };
+  }
   document.getElementById('mMapBtn').addEventListener('click', () => { if (!window.__gameReady) return; hideStart(); if (!menuOpen) toggleMap(true); });
   bmc.addEventListener('pointerup', bmUp); bmc.addEventListener('pointercancel', bmUp);
   bmc.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); }, { passive: false });
@@ -17030,8 +17057,8 @@ vec3 cwarp( vec3 p ) {
       en: { wbName: 'Military base', wbWarn: '⚠️ Military base! No entry. Leave now or they will sound the alarm!', wbAlarm: '🚨 Alarm at the military base! Soldiers and tanks open fire!' },
       uk: { wbName: 'Військова база', wbWarn: '⚠️ Військова база! Стороннім вхід заборонено. Іди, інакше піднімуть тривогу!', wbAlarm: '🚨 Тривога на військовій базі! Солдати й танки відкрили вогонь!' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     Object.entries({ ru: { f1Lap: 'Круг: {t} с · лучший: {b} с', f1Go: 'Круг начался! Проедь всю трассу и вернись к старту' }, en: { f1Lap: 'Lap: {t} s · best: {b} s', f1Go: 'Lap started! Drive the whole track and come back to the start' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
-    Object.entries({ ru: { mapGo: '🧭 Проложить маршрут', mapRoute: '🧭 Маршрут проложен — езжай по стрелкам на дороге', mapGoBoat: '🚤 На лодке так нельзя — возьми машину или самолёт', mapArrived: '🚀 Ты на месте!' },
-      en: { mapGo: '🧭 Set route', mapRoute: '🧭 Route set — follow the arrows on the road', mapGoBoat: '🚤 Not on a boat — take a car or a plane', mapArrived: '🚀 You have arrived!' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+    Object.entries({ ru: { resumed: '↩️ Продолжаешь с того места, где остановился', mapGo: '🧭 Проложить маршрут', mapRoute: '🧭 Маршрут проложен — езжай по стрелкам на дороге', mapGoBoat: '🚤 На лодке так нельзя — возьми машину или самолёт', mapArrived: '🚀 Ты на месте!' },
+      en: { resumed: '↩️ Continuing from where you left off', mapGo: '🧭 Set route', mapRoute: '🧭 Route set — follow the arrows on the road', mapGoBoat: '🚤 Not on a boat — take a car or a plane', mapArrived: '🚀 You have arrived!' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
     Object.entries({   // надписи большой базы в Чикаго
       ru: { wbChiSecret: 'ЗАКРЫТАЯ ЗОНА · ВХОД ТОЛЬКО ПО ПРОПУСКАМ', aptGate: 'ПОСТ ОХРАНЫ АЭРОПОРТА', aptHangar: 'АНГАР {n} · ТЕХОБСЛУЖИВАНИЕ', aptCargo: 'ГРУЗОВОЙ ТЕРМИНАЛ', aptName: 'Ангары и грузовой терминал', wbChiGate: 'КПП · ПРЕДЪЯВИТЕ ПРОПУСК', wbChiStop: 'СТОП', wbChiSign: 'ВОЕННАЯ БАЗА\nВЪЕЗД ВОСПРЕЩЁН', wbChiMess: 'СТОЛОВАЯ', wbChiHQ: 'ШТАБ', wbChiMotor: 'АВТОПАРК', wbChiFire: 'ПОЖАРНАЯ ЧАСТЬ', wbChiAmmo: 'ОПАСНО! БОЕПРИПАСЫ' },
       en: { wbChiSecret: 'RESTRICTED AREA · AUTHORIZED PERSONNEL ONLY', aptGate: 'AIRPORT SECURITY', aptHangar: 'HANGAR {n} · MAINTENANCE', aptCargo: 'CARGO TERMINAL', aptName: 'Hangars & cargo terminal', wbChiGate: 'CHECKPOINT · SHOW YOUR PASS', wbChiStop: 'STOP', wbChiSign: 'MILITARY BASE\nNO ENTRY', wbChiMess: 'MESS HALL', wbChiHQ: 'HEADQUARTERS', wbChiMotor: 'MOTOR POOL', wbChiFire: 'FIRE STATION', wbChiAmmo: 'DANGER! AMMUNITION' },

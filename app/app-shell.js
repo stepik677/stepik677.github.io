@@ -72,7 +72,7 @@
   // --- Кнопка «Назад» на Android: из игры — в меню, из меню — выход
   if (P.App) {
     P.App.addListener('backButton', function () {
-      if (!isMenu) goMenu();
+      if (!isMenu) { if (window.confirm('Выйти в главное меню?')) goMenu(); }   // случайный жест «назад» от края экрана не выкидывает из игры
       else P.App.exitApp();
     });
   }
