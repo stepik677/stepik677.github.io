@@ -31,6 +31,12 @@ class H(osmium.SimpleHandler):
         elif t.get('tourism') == 'information' and t.get('information') in ('board', 'map'): pt(69, lon, lat)
         elif am == 'recycling' and t.get('recycling_type', 'container') == 'container': pt(71, lon, lat)
         elif t.get('leisure') == 'outdoor_seating': pt(72, lon, lat)
+        elif t.get('man_made') in ('mast', 'tower') and t.get('tower:type', 'communication' if t.get('man_made') == 'mast' else '-') in ('communication', 'lighting'):   # антенная мачта / вышка связи
+            try: h = float(t.get('height', '0').split()[0])
+            except: h = 0
+            ty = 0 if t.get('tower:type') == 'lighting' else 2 if 'lattice' in t.get('tower:construction', '') else 1   # 0 — мачта освещения, 1 — столб связи, 2 — решётчатая вышка
+            pt(75, lon, lat, ty, round(min(h, 300)))
+        elif bar == 'lift_gate': pt(76, lon, lat)
 class W(osmium.SimpleHandler):
     def way(s, w):
         t = w.tags

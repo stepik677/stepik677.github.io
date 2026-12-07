@@ -1555,6 +1555,11 @@
             it.L = q[3] * CHS; it.a = q[4] / 1000; const ca = Math.cos(it.a), sa = Math.sin(it.a);
             for (const sd of [-1, 1]) { const px = wx + ca * sd * it.L / 2, py = wy + sa * sd * it.L / 2, o2 = { t: 'c', x: px, y: py, r: .45 * CU, top: 7.5 * CU, bot: 0 }; put(o2, px - o2.r, py - o2.r, px + o2.r, py + o2.r); }
             T.ex.push(it); continue; }
+          if (k === 75) {                                         // антенная мачта / вышка связи (OSM): на крыше — 6 м, на земле — 30 м, если высоты нет
+            for (const b of D.B) { const o = b.o; if (o && wx >= o.x0 && wx <= o.x1 && wy >= o.y0 && wy <= o.y1 && chwPip(o.P, wx, wy)) it.roof = Math.max(it.roof, b.h); }
+            it.H = (q[4] || (it.roof ? 6 : [30, 35, 45][q[3]])) * CU; if (!it.roof) { const o2 = { t: 'c', x: wx, y: wy, r: (q[3] === 2 ? 1.6 : .5) * CU, top: it.H, bot: 0 }; put(o2, wx - o2.r, wy - o2.r, wx + o2.r, wy + o2.r); }
+            T.ex.push(it); continue; }
+          if (k === 76) { const r = nearRd(x, y, 12 * CU); if (r) it.a = Math.atan2(r.uy, r.ux) + Math.PI / 2; T.ex.push(it); continue; }   // шлагбаум (OSM): стрела поперёк проезда
           if (k !== 67 && D.B.some(b => b.o && wx >= b.o.x0 && wx <= b.o.x1 && wy >= b.o.y0 && wy <= b.o.y1 && chwPip(b.o.P, wx, wy))) continue;   // внутри здания (в холле) — не видно
           if (k === 62 || k === 64 || k === 66 || k === 68 || k === 69 || k === 71) { const r = nearRd(x, y, 30 * CU); if (r) it.a = Math.atan2(r.uy, r.ux) + (k === 64 || k === 62 ? 0 : r.sd > 0 ? Math.PI : 0); }
           const cr = { 62: 1.1, 63: .15, 65: it.r === 1 ? .5 : 1.1, 66: .6, 68: .55, 69: .25, 71: .9 }[k];
@@ -23004,6 +23009,10 @@ vec3 cwarp( vec3 p ) {
             case 29: add(VC, X.lgFrame, mat(t, 0), col('#f2efe8')); add(VC, X.lgCross, mat(t, 0), col('#d62828')); break;   // вышка спасателя
             case 74: { add(VC, X.gBeam, mat(t, 0, t.L / CU + .6, 1, 1), col('#8f969b')); const ca = Math.cos(t.a), sa = Math.sin(t.a);   // ферма над дорогой (OSM)
               for (const sd of [-1, 1]) add(VC, X.gPost, m4.compose(v.set(t.x + ca * sd * t.L / 2, 0, t.y + sa * sd * t.L / 2), q.setFromAxisAngle(Y_AX, 0), sc.set(1, 1, 1)), col('#7d8489')); break; }
+            case 75: if (t.r === 0 && !t.roof) { add(VC, X.mastPole, mat(t, 0, 2.2, t.H, 2.2), col('#9ea3a6')); add(VC, X.lightRing, mat(t, t.H), col('#5c6266')); }   // мачта освещения (OSM): венец прожекторов
+              else if (t.r === 2 && !t.roof) { const k2 = t.H / (45 * CU); add(VC, X.mastLat, mat(t, t.roof, k2, k2, k2), col('#a9adb0')); add(VC, X.mastAnt, mat(t, t.roof + t.H * .92), col('#e8e8e4')); }   // вышка связи: решётчатая (OSM)
+              else { add(VC, X.mastPole, mat(t, t.roof, t.roof ? 1 : 3, t.H, t.roof ? 1 : 3), col('#9ea3a6')); add(VC, X.mastAnt, mat(t, t.roof + t.H * .8), col('#e8e8e4')); } break;   // антенная мачта (OSM)
+            case 76: add(VC, X.gatePost, mat(t, 0), col('#e3b11b')); add(VC, X.gateBoom, mat(t, 0), col('#f2f2ee')); break;   // шлагбаум (OSM)
             case 62: add(VC, X.picnic, mat(t, 0), col('#8a6a48')); break;   // стол для пикника (OSM)
             case 63: add(VC, X.bollard, mat(t, 0), col(((t.x + t.y) | 0) % 3 ? '#4a4d50' : '#d9a21b')); break;   // столбик (OSM)
             case 64: { const n = Math.max(1, Math.min(6, Math.round((t.r || 4) / 2))); for (let e = 0; e < n; e++) add(VC, X.bikeRack, m4.compose(v.set(t.x + Math.cos(t.a || 0) * (e - (n - 1) / 2) * .9 * CU, 0, t.y + Math.sin(t.a || 0) * (e - (n - 1) / 2) * .9 * CU), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(1, 1, 1)), col('#3b3f44')); break; }   // велопарковка (OSM, по вместимости)
@@ -23205,6 +23214,15 @@ vec3 cwarp( vec3 p ) {
           fig: mergeGeos([[new THREE.CapsuleGeometry(M(.32), M(1.1), 4, 10), new THREE.Matrix4().makeTranslation(0, M(3.75), 0)], [new THREE.SphereGeometry(M(.2), 10, 8), new THREE.Matrix4().makeTranslation(0, M(4.62), 0)], C(.28, .36, .9, 0, 3.2, 0, 10), [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(.5), new THREE.Matrix4().makeTranslation(M(.38), M(4.1), 0)], [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(-.25), new THREE.Matrix4().makeTranslation(M(-.36), M(3.85), 0)]]),
           // уличные мелочи с настоящих мест (OSM)
           gBeam: mergeGeos([T(1, .08, .08, 0, 7.15, .4), T(1, .08, .08, 0, 7.15, -.4), T(1, .08, .08, 0, 6.05, .4), T(1, .08, .08, 0, 6.05, -.4), T(1, 1.1, .03, 0, 6.6, .4), T(1, 1.1, .03, 0, 6.6, -.4)]), gPost: mergeGeos([C(.2, .24, 7.3, 0, 3.65, 0, 8), T(.9, .3, .9, 0, .15, 0)]),
+          mastPole: new THREE.CylinderGeometry(M(.06), M(.16), 1, 6).translate(0, .5, 0),
+          mastLat: (() => { const P = [], top = .35, bot = 1.6, HH = M(45);   // решётчатая вышка 45 м (дальше — масштаб): три ноги сходятся кверху, распорки через каждые 4,5 м
+            const leg = (h, a) => [Math.cos(a) * M(bot + (top - bot) * h), h * HH, Math.sin(a) * M(bot + (top - bot) * h)];
+            const bar = (p0, p1, r) => { const d = new THREE.Vector3(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), L = d.length(), g = new THREE.CylinderGeometry(r, r, L, 3); g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(p0[0], p0[1], p0[2]); P.push([g, new THREE.Matrix4()]); };
+            for (let i = 0; i < 3; i++) { const a = i * 2.094, b = a + 2.094; bar(leg(0, a), leg(1, a), M(.1)); for (let h = 0; h < .99; h += .1) { bar(leg(h, a), leg(h, b), M(.05)); bar(leg(h, a), leg(h + .1, b), M(.04)); } }
+            return mergeGeos(P); })(),
+          lightRing: mergeGeos([[new THREE.TorusGeometry(M(1.3), M(.12), 4, 12).rotateX(Math.PI / 2), new THREE.Matrix4()], ...[0, 1, 2, 3, 4, 5].map(i => { const a = i * 1.047; return T(.5, .3, .6, Math.cos(a) * 1.3, -.2, Math.sin(a) * 1.3); })]),
+          mastAnt: mergeGeos([0, 1, 2].map(i => { const a = i * 2.094 + .5; return T(.3, 1.4, .12, Math.cos(a) * .45, 0, Math.sin(a) * .45); })),
+          gatePost: T(.3, 1.1, .3, 0, .55, 0)[0].translate(0, M(.55), 0), gateBoom: T(4, .1, .1, 2.1, 1, 0)[0].translate(M(2.1), M(1), 0),
           picnic: mergeGeos([T(1.8, .06, .75, 0, .75, 0), T(1.8, .05, .28, 0, .45, .62), T(1.8, .05, .28, 0, .45, -.62), T(.07, .75, 1.5, .72, .37, 0), T(.07, .75, 1.5, -.72, .37, 0)]),
           bollard: mergeGeos([C(.1, .11, .95, 0, .475, 0, 8), [new THREE.SphereGeometry(M(.1), 8, 4, 0, 6.3, 0, 1.6), new THREE.Matrix4().makeTranslation(0, M(.95), 0)]]),
           bikeRack: mergeGeos([T(.05, .85, .05, 0, .42, -.35), T(.05, .85, .05, 0, .42, .35), T(.05, .05, .75, 0, .85, 0)]),
