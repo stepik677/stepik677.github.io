@@ -21670,6 +21670,40 @@ vec3 cwarp( vec3 p ) {
       { const uv = canGeo.attributes.uv, n0 = side.toNonIndexed().attributes.position.count + lid.toNonIndexed().attributes.position.count; for (let i = n0; i < uv.count; i++) uv.setXY(i, .5, 10 / 256); }
       return STK = { cells, tags, lit, mat, cans, canGeo };
     }
+    function railKit() {                                         // шпалы на щебне (текстура повторяется через 0,6 м) и стальные рельсы
+      if (railKit.k) return railKit.k;
+      const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d');
+      let sd = 11; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      g.fillStyle = '#6f675e'; g.fillRect(0, 0, 64, 256);
+      for (let i = 0; i < 2600; i++) { const v = 70 + R() * 70 | 0; g.fillStyle = `rgb(${v + 8},${v + 2},${v - 6})`; g.fillRect(R() * 64, R() * 256, 1 + R() * 2.5, 1 + R() * 2.5); }   // щебень
+      g.fillStyle = '#4a3a2c'; g.fillRect(20, 26, 24, 204); g.fillStyle = '#5a4836'; g.fillRect(22, 26, 6, 204);                       // шпала
+      g.fillStyle = 'rgba(30,24,18,.5)'; g.fillRect(44, 26, 3, 204);
+      g.fillStyle = '#2c2a28'; g.fillRect(22, 62, 20, 10); g.fillRect(22, 184, 20, 10);                                                    // подкладки под рельсы
+      const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = THREE.RepeatWrapping; tx.anisotropy = 8;
+      return railKit.k = { bed: new THREE.MeshStandardMaterial({ map: tx, roughness: .95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+        steel: new THREE.MeshStandardMaterial({ color: '#8a8580', roughness: .35, metalness: .85 }) };
+    }
+    function buildRails(T) {                                     // железная дорога объёмом: полоса щебня со шпалами и две нитки рельсов (колея 1,435 м)
+      const D = T.d, K = railKit(), bp = [], bu = [], rp = [], W = 1.6 * CU, Y = .04 * CU, G = .72 * CU, RW = .07 * CU, RH = .17 * CU;
+      for (const l of D.L) if (l.k >= 20 && l.k <= 22 && !(l.fl & 3)) {
+        const p = l.p, n = p.length / 2; if (n < 2) continue; let acc = 0;
+        for (let k = 0; k + 1 < n; k++) {
+          const ax = p[k * 2], ay = p[k * 2 + 1], bx = p[k * 2 + 2], by = p[k * 2 + 3], L = Math.hypot(bx - ax, by - ay); if (L < .5) continue;
+          const nx = -(by - ay) / L, ny = (bx - ax) / L, u0 = acc / (.6 * CU), u1 = (acc + L) / (.6 * CU); acc += L;
+          const P = (x, y, o, h) => [x + nx * o, h, y + ny * o];
+          const q = (A, B, C, Dd) => { rp.push(...A, ...B, ...C, ...A, ...C, ...Dd); };
+          { const A = P(ax, ay, W, Y), B = P(bx, by, W, Y), C = P(bx, by, -W, Y), E = P(ax, ay, -W, Y); bp.push(...A, ...B, ...C, ...A, ...C, ...E); bu.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1); }
+          for (const o of [G, -G]) {                              // рельс: верх и две боковины
+            const a0 = P(ax, ay, o - RW / 2, Y + RH), a1 = P(ax, ay, o + RW / 2, Y + RH), b0 = P(bx, by, o - RW / 2, Y + RH), b1 = P(bx, by, o + RW / 2, Y + RH);
+            q(a1, b1, b0, a0); q(P(ax, ay, o + RW / 2, Y), P(bx, by, o + RW / 2, Y), b1, a1); q(a0, b0, P(bx, by, o - RW / 2, Y), P(ax, ay, o - RW / 2, Y));
+          }
+        }
+      }
+      if (!bp.length) return;
+      const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(bu, 2)); bg.computeVertexNormals();
+      const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.computeVertexNormals();
+      for (const [g, m, sh] of [[bg, K.bed, false], [rg, K.steel, true]]) { const me = new THREE.Mesh(g, m); me.material.side = THREE.DoubleSide; me.receiveShadow = true; me.castShadow = sh; me.position.set(T.i * CTS, 0, T.j * CTS); scene.add(me); (T.tm ||= []).push(me); }
+    }
     function buildStreetArt(T) {                                   // наклейки и граффити на стенах вдоль улиц, мусор на тротуарах
       const D = T.d, K = stickerKit(); let s = (T.i * 73856093 ^ T.j * 19349663) >>> 0 || 1; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
       const C = 16 * CU, G = new Map(), SG = [], key = (x, y) => (x + 64) * 4096 + y + 64;
@@ -21774,7 +21808,7 @@ vec3 cwarp( vec3 p ) {
     }
     function buildBuildings(T, lod) {
       if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
-      const D = T.d; houseFronts(D); buildRoadMesh(T); buildStreetArt(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod); T.bl = lod;
+      const D = T.d; houseFronts(D); buildRoadMesh(T); buildStreetArt(T); buildRails(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod); T.bl = lod;
       { const bl = geo.userData.bush, nb = bl.length / 4; if (nb) {   // кусты у домов: те же карточки листвы, что у деревьев, только низко и плотно
         const im = new THREE.InstancedMesh(TREE.bush, TREE.crownM, nb), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
         for (let k = 0; k < nb; k++) { const s = bl[k * 4 + 2], hh = bl[k * 4 + 3]; q.setFromAxisAngle(Y_AX, hh * 1.7); m4.compose(ps.set(bl[k * 4], 0, bl[k * 4 + 1]), q, sc.set(s, s * (.8 + (hh % 3) * .15), s)); im.setMatrixAt(k, m4); im.setColorAt(k, col.set(TREE.bushC[hh % TREE.bushC.length])); }
