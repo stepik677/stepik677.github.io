@@ -7647,10 +7647,38 @@ vec3 cwarp( vec3 p ) {
       Object.assign(pp, { b: { route }, s: s0, dir: Math.random() < .5 ? 1 : -1, inactive: false, mode: 'walk', dodge: 0, side: 0, x: q[0], y: q[1], fallA: 0, downT: 0 });
     }
   }
+  // ближайшие к камере прохожие — настоящие люди (модели), остальные — простые человечки
+  const PED = { pool: { remy: [], michelle: [] }, t: 0, K: IS_TOUCH ? 6 : 10, R2: 480 * 480 };
+  const pedC = new THREE.Color(), pedHex = (m, i) => { if (!m.instanceColor) return pickR(SHIRTS); m.getColorAt(i, pedC); return '#' + pedC.getHexString(); };
+  function pedFree(pp) { const h = pp.rh; h.used = null; h.root.visible = false; pp.rh = null; }
+  function pedTake(pp, i) {
+    if (!pp.kind) pp.kind = Math.random() < .4 ? 'michelle' : 'remy';
+    const kind = REAL[pp.kind].src ? pp.kind : 'remy', pool = PED.pool[kind];
+    let h = pool.find(q => !q.used);
+    if (!h) { if (pool.length >= PED.K) return; h = buildHero(null, true, kind); pool.push(h); }
+    if (!h.remy) return;
+    if (!pp.outfit) pp.outfit = { shirt: pedHex(pInst.body.m, i), pants: pedHex(pInst.leg.m, i * 2), skin: pedHex(pInst.head.m, i), hairC: pedHex(pInst.hair.m, i),
+      shoes: pickR(['#f5f5f5', '#212121', '#5d4037', '#9e9e9e']), cap: pickR(SHIRTS), hat: kind === 'remy' && Math.random() < .2 ? 'cap' : 'none', hair: 'short' };
+    h.used = pp; pp.rh = h; h.setOutfit(pp.outfit); h.root.visible = true;
+  }
+  function pedAssign(n) {
+    if (!REAL.remy.src) return;
+    const cx = car.x, cy = car.y, cand = [];                       // рядом с тобой (пешком или в машине)
+    for (let i = 0; i < n; i++) {
+      const pp = people[i];
+      if (pp.inactive) { if (pp.rh) pedFree(pp); continue; }
+      const d = (pp.x - cx) ** 2 + (pp.y - cy) ** 2;
+      if (d < PED.R2) cand.push([d, i]); else if (pp.rh) pedFree(pp);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (let j = PED.K; j < cand.length; j++) { const pp = people[cand[j][1]]; if (pp.rh) pedFree(pp); }
+    for (let j = 0; j < Math.min(PED.K, cand.length); j++) { const pp = people[cand[j][1]]; if (!pp.rh) pedTake(pp, cand[j][1]); }
+  }
   function updatePeople(dt) {
     rageCd -= dt; runCd -= dt;
     if (CHIW) chwPeople();
     const n = people.length;
+    PED.t -= dt; if (PED.t <= 0) { PED.t = .25; pedAssign(n); }
     for (const k in pInst) pInst[k].m.count = n * pInst[k].per;
     const fighter = car.onFoot && foot.ko <= 0;              // с тобой можно драться, только когда ты пешком
     for (let i = 0; i < n; i++) {
@@ -7731,6 +7759,12 @@ vec3 cwarp( vec3 p ) {
         }
       }
       pp.ph += dt * (walking ? spd * .32 : 0);
+      if (pp.rh) {                                          // настоящий человек: та же позиция, походка, удар и падение
+        const h = pp.rh; h.root.visible = true; h.root.position.set(x, hop + (pp.b.z || 0), y); h.root.rotation.set(0, -yaw, pp.fallA || 0);
+        animHero(h, { spd: walking ? spd : 0, ph: pp.ph, t: performance.now() / 1000, punch: pp.punchT > 0 ? pp.punchT : 0, ko: pp.mode === 'down' || pp.mode === 'fly' }, dt);
+        for (const [k, per] of [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]]) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);
+        continue;
+      }
       const sw = walking ? Math.sin(pp.ph) * .6 : 0;
       pQ.setFromAxisAngle(tY, -yaw); pBase.compose(pV.set(x, hop + (pp.b.z || 0), y), pQ, T_ONE);   // b.z — высота земли маршрута (люди в Горнограде, посёлке, деревне)
       if (pp.fallA > 0) pBase.multiply(pRot.makeRotationZ(pp.fallA));       // падает на спину
@@ -8922,7 +8956,7 @@ vec3 cwarp( vec3 p ) {
     g.fillStyle = '#060606'; g.beginPath(); g.ellipse(128, 64, 10, 10, 0, 0, Math.PI * 2); g.fill();
     EYETEX = new THREE.CanvasTexture(c); EYETEX.colorSpace = THREE.SRGBColorSpace; EYETEX.anisotropy = 4; return EYETEX;
   }
-  function buildHero(outfit, addToScene = true) {
+  function buildHero(outfit, addToScene = true, kind = 'remy') {
     const G2 = heroGeo(), HT = hatGeo(), root = new THREE.Group();
     const std = (c, r, extra) => new THREE.MeshStandardMaterial({ color: c, roughness: r, ...extra });
     const cloth = (c, r) => new THREE.MeshPhysicalMaterial({ color: c, roughness: r, sheen: .25, sheenRoughness: .8, sheenColor: '#888888' });
@@ -8991,7 +9025,7 @@ vec3 cwarp( vec3 p ) {
     };
     h.setOutfit(outfit);
     root.visible = false; if (addToScene) scene.add(root);
-    if (REMY.src) remyAttach(h); else REMY.heroes.push(h);   // настоящий человек — как только загрузится
+    h.kind = kind; if (REAL[kind].src) remyAttach(h); else REAL[kind].heroes.push(h);   // настоящий человек — как только загрузится
     return h;
   }
   // поза человечка: ходьба и бег, прыжок, приземление, кувырок, плавание, покой; всё плавно
@@ -9054,22 +9088,23 @@ vec3 cwarp( vec3 p ) {
   // ---------- настоящий человек: модель Remy (Mixamo); двигается по невидимому скелету человечка ----------
   // Старый скелет по-прежнему считает все позы (бег, прыжок, оружие, плавание…), а его повороты каждый кадр
   // переносятся на кости Remy. Пока модель грузится (или если не загрузилась) — виден прежний человечек.
-  const REMY = { src: null, heroes: [] };
+  // remy — твой персонаж (и прохожие-мужчины в разной одежде), michelle — прохожие-девушки
+  const REAL = { remy: { url: 'remy.glb', H: 24.4, src: null, heroes: [] }, michelle: { url: 'michelle.glb', H: 23.3, src: null, heroes: [] } };
   const RQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), RQi = RQ.clone().invert();   // Remy смотрит в +Z, человечек — в +X
   const RTORSO = { hips: 'Hips', spine: 'Spine', chest: 'Spine2', neck: 'Neck', head: 'Head' };
   // руки и ноги зеркалим (оружие — в правой руке), туловище — нет (наклон в поворот должен остаться в свою сторону)
   const RLIMB = { ua: 'Arm', fa: 'ForeArm', hand: 'Hand', th: 'UpLeg', sh: 'Leg', ft: 'Foot' };
   try {
-    new GLTFLoader().load('remy.glb', g => { REMY.src = g.scene; for (const h of REMY.heroes) remyAttach(h); REMY.heroes.length = 0; }, undefined, () => {});
+    for (const k in REAL) { const R = REAL[k]; new GLTFLoader().load(R.url, g => { R.src = g.scene; for (const h of R.heroes) remyAttach(h); R.heroes.length = 0; }, undefined, () => {}); }
   } catch (e) {}
   function remyAttach(h) {
     if (h.remy) return;
-    const model = cloneSkinned(REMY.src), rg = new THREE.Group();
+    const R = REAL[h.kind || 'remy'], model = cloneSkinned(R.src), rg = new THREE.Group();
     rg.quaternion.copy(RQ); rg.add(model); h.root.add(rg);
     rg.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model), rootInv = new THREE.Matrix4().copy(h.root.matrixWorld).invert();
     box.applyMatrix4(rootInv);
-    const s = 24.4 / (box.max.y - box.min.y); rg.scale.setScalar(s); rg.position.y = -box.min.y * s;
+    const s = R.H / (box.max.y - box.min.y); rg.scale.setScalar(s); rg.position.y = -box.min.y * s;
     rg.updateMatrixWorld(true);
     const bone = {}; model.traverse(o => { if (o.isBone) bone[o.name.replace('mixamorig', '')] = o; });
     const rgInv = new THREE.Matrix4().copy(rg.matrixWorld).invert(), tmpM = new THREE.Matrix4(), tq = new THREE.Quaternion(), tv = new THREE.Vector3(), ts = new THREE.Vector3();
