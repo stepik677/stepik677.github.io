@@ -11961,6 +11961,139 @@ vec3 cwarp( vec3 p ) {
     if (chiSafe.x) { Object.assign(car, { x: chiSafe.x, y: chiSafe.y, vx: 0, vy: 0, z: 0 }); car.angle = chiSafe.a + Math.PI; camAng = car.angle; }
     showMsg('💦 Плюх! Ты упал в Чикаго-ривер', 2200);
   }
+  // ---------- УЛИЧНЫЕ ВСТРЕЧИ (Чикаго, пешком): из подъезда выходит прохожий, подходит и заговаривает — пиво, дорогу спросить, про «Буллз», мелочь на автобус ----------
+  const STREET_TX = {
+    ru: { yes: 'Да', no: 'Нет', keys: '(Y / N)',
+      beer: { q: 'Эй, друг! Пива со мной попьёшь? 🍺', a: 'Давай!', b: 'Нет, спасибо',
+        ya: ['Вот это я понимаю! Держи, холодненькое 🍺', 'Видел вчера «Буллз»? Трёшка на последней секунде!', 'Я тут сорок лет живу. Зимой ветер с озера — жуть.', 'Всё, мне пора. Бывай, друг! 👋'],
+        na: ['Ну, как хочешь. Хорошего дня!'], done: '🍺 Посидели с новым знакомым — здоровье +15' },
+      way: { q: 'Извини, не подскажешь, как пройти к Navy Pier?', a: 'Покажу', b: 'Не знаю',
+        ya: ['О, туда, к озеру? Спасибо, дружище!', 'Держи пятёрку за помощь 🙂'], na: ['Ладно, спрошу кого-нибудь ещё.'], done: '🧭 Помог туристу: +{p}' },
+      fan: { q: 'Слушай, ты за «Буллз» или за «Никс»? 🏀', a: 'Буллз!', b: 'Никс',
+        ya: ['Наш человек! Go Bulls! 🐂', 'В эту пятницу смотрим матч в баре на углу, приходи!'], na: ['Никс?! В Чикаго?! Ну ты даёшь… 😤'], done: '' },
+      bus: { q: 'Слушай, не будет пары долларов на автобус? 🚌', a: 'Держи $5', b: 'Нет',
+        ya: ['Спасибо тебе огромное! Удачи!'], na: ['Эх… ладно, извини.'], done: '💵 Помог человеку: −{p}' },
+      dog: { q: 'Привет! Ты собаку мою не видел? Рыжая такая, Бисквит зовут 🐕', a: 'Видел', b: 'Нет',
+        ya: ['Правда?! Где? Побегу туда, спасибо!'], na: ['Ох… буду дальше искать. Бисквит! Бисквит!'], done: '' } },
+    en: { yes: 'Yes', no: 'No', keys: '(Y / N)',
+      beer: { q: 'Hey buddy! Wanna grab a beer with me? 🍺', a: 'Sure!', b: 'No, thanks',
+        ya: ['That’s what I’m talking about! Here, ice cold 🍺', 'Did you see the Bulls last night? Buzzer-beater three!', 'Forty years in this city. That lake wind in winter — brutal.', 'Alright, gotta go. Take care, friend! 👋'],
+        na: ['Suit yourself. Have a good one!'], done: '🍺 Hung out with a new friend — health +15' },
+      way: { q: 'Excuse me, how do I get to Navy Pier?', a: 'I’ll show you', b: 'No idea',
+        ya: ['Oh, toward the lake? Thanks, pal!', 'Here’s five bucks for your help 🙂'], na: ['OK, I’ll ask someone else.'], done: '🧭 Helped a tourist: +{p}' },
+      fan: { q: 'Hey, you a Bulls fan or a Knicks fan? 🏀', a: 'Bulls!', b: 'Knicks',
+        ya: ['My man! Go Bulls! 🐂', 'We’re watching the game Friday at the bar on the corner — come by!'], na: ['Knicks?! In Chicago?! Wow… 😤'], done: '' },
+      bus: { q: 'Hey, got a couple bucks for the bus? 🚌', a: 'Here’s $5', b: 'No',
+        ya: ['Thank you so much! Good luck!'], na: ['Oh well… sorry to bother you.'], done: '💵 Helped someone out: −{p}' },
+      dog: { q: 'Hi! Have you seen my dog? Ginger, name’s Biscuit 🐕', a: 'I saw it', b: 'No',
+        ya: ['Really?! Where? I’ll run over there, thanks!'], na: ['Oh no… I’ll keep looking. Biscuit! Biscuit!'], done: '' } },
+  };
+  const ENC = { cd: 45 + Math.random() * 40, cur: null, ui: null, last: '' };
+  function encUI() {
+    if (ENC.ui) return ENC.ui;
+    const st = document.createElement('style'); st.textContent = '#encBox{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:60;background:rgba(15,20,28,.9);color:#fff;border-radius:16px;padding:12px 16px;font:600 17px "Segoe UI",sans-serif;text-align:center;max-width:min(92vw,520px);box-shadow:0 6px 24px rgba(0,0,0,.4);display:none}'
+      + '#encBox .q{margin-bottom:10px;line-height:1.3}#encBox button{font:700 16px "Segoe UI",sans-serif;margin:0 6px;padding:9px 18px;border:0;border-radius:12px;cursor:pointer;color:#fff}#encBox .y{background:#2e7d32}#encBox .n{background:#616161}#encBox .k{opacity:.55;font-size:12px;margin-top:6px}';
+    document.head.appendChild(st);
+    const box = document.createElement('div'); box.id = 'encBox'; box.innerHTML = '<div class="q"></div><button class="y"></button><button class="n"></button><div class="k"></div>'; document.body.appendChild(box);
+    const pick = v => e => { e.preventDefault(); e.stopPropagation(); encAnswer(v); };
+    box.querySelector('.y').addEventListener('pointerdown', pick(true)); box.querySelector('.n').addEventListener('pointerdown', pick(false));
+    window.addEventListener('keydown', e => { if (!ENC.cur || ENC.cur.ph !== 'ask' || e.repeat) return; if (e.code === 'KeyY') { e.preventDefault(); encAnswer(true); } else if (e.code === 'KeyN') { e.preventDefault(); encAnswer(false); } }, true);
+    return ENC.ui = box;
+  }
+  function encBubble(N, txt) {
+    const b = N.bub, q = b.c.getContext('2d'); q.clearRect(0, 0, 1024, 160); if (!txt) { b.sp.visible = false; return; }
+    q.font = 'bold 44px "Segoe UI", sans-serif'; const w = Math.min(1000, q.measureText(txt).width + 60), x0 = 512 - w / 2;
+    q.fillStyle = 'rgba(255,255,255,.96)'; q.beginPath(); q.roundRect(x0, 6, w, 104, 34); q.fill(); q.beginPath(); q.moveTo(490, 108); q.lineTo(512, 150); q.lineTo(534, 108); q.fill();
+    q.fillStyle = '#0d1b2a'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, 512, 58, 960); b.t.needsUpdate = true; b.sp.visible = true;
+  }
+  function encSpawn() {
+    const kinds = ['beer', 'beer', 'beer', 'way', 'fan', 'bus', 'dog'].filter(k => k !== ENC.last), kind = pickR(kinds);
+    // точка у стены дома (как будто вышел из подъезда), 22–34 м от тебя, путь к тебе свободен
+    const M = 8.08, a0 = car.angle || 0;
+    for (let tr = 0; tr < 40; tr++) {
+      const a = a0 + (Math.random() - .5) * Math.PI * 1.6, d = (22 + Math.random() * 12) * M, x = car.x + Math.cos(a) * d, y = car.y + Math.sin(a) * d;
+      if (chwSolid(x, y, 0)) continue;
+      let wall = false; for (let k = 0; k < 8 && !wall; k++) { const b = k * Math.PI / 4; if (chwSolid(x + Math.cos(b) * 2.5 * M, y + Math.sin(b) * 2.5 * M, 0)) wall = true; }
+      if (!wall) continue;
+      let ok = true; for (let s = 1; s < 10 && ok; s++) { const f = s / 10; if (chwSolid(x + (car.x - x) * f, y + (car.y - y) * f, 0)) ok = false; }
+      if (!ok) continue;
+      const shirt = pickR(['#37474f', '#6d4c41', '#1565c0', '#c62828', '#2e7d32', '#424242', '#ef6c00', '#5d4037']), cap = kind === 'fan' ? '#c8102e' : pickR(['#212121', '#c8102e', '#0d47a1', '#5d4037', '#9e9e9e']);
+      const P = buildPerson(kind === 'fan' ? '#c8102e' : shirt, cap, pickR(['#1a237e', '#263238', '#3e2723', '#455a64']), pickR(['#f1c27d', '#e0ac69', '#c68642', '#8d5524']));
+      P.root.visible = true; P.root.position.set(x, car.z || 0, y);
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); sp.scale.set(64, 10, 1); sp.position.y = 33; sp.renderOrder = 12; sp.visible = false; P.root.add(sp);
+      let bottle = null;
+      if (kind === 'beer') { bottle = new THREE.Group(); const gl = new THREE.MeshStandardMaterial({ color: '#5a3210', roughness: .15, metalness: .2, transparent: true, opacity: .92 });
+        const b1 = new THREE.Mesh(new THREE.CylinderGeometry(.75, .75, 3.2, 10), gl); b1.position.y = -1.6; const b2 = new THREE.Mesh(new THREE.CylinderGeometry(.3, .7, 1.6, 10), gl); b2.position.y = .7;
+        const lb = new THREE.Mesh(new THREE.CylinderGeometry(.77, .77, 1.4, 10), new THREE.MeshStandardMaterial({ color: '#f3e3b3', roughness: .6 })); lb.position.y = -1.6;
+        bottle.add(b1, b2, lb); bottle.position.set(1.2, -7.6, 0); P.limbs[2].add(bottle); }
+      ENC.cur = { kind, P, bub: { c, t: tx, sp }, bottle, ph: 'walk', t: 0, ph0: Math.random() * 6, line: 0, say: 0, give: false };
+      ENC.last = kind; return true;
+    }
+    return false;
+  }
+  function encRemove() {
+    const N = ENC.cur; if (!N) return; ENC.cur = null; encUI().style.display = 'none';
+    if (N.P.hero && typeof npcFree === 'function') npcFree(N.P);
+    scene.remove(N.P.root); const L = buildPerson.list, i = L ? L.indexOf(N.P) : -1; if (i >= 0) L.splice(i, 1);
+    N.P.root.traverse(o => { if (o.isMesh || o.isSprite) { o.material.map?.dispose?.(); } });
+  }
+  function encAnswer(yes) {
+    const N = ENC.cur; if (!N || N.ph !== 'ask') return;
+    const S = (STREET_TX[LANG] || STREET_TX.ru)[N.kind];
+    encUI().style.display = 'none'; N.yes = yes; N.lines = yes ? S.ya : S.na; N.line = 0; N.say = 0; N.ph = 'talk';
+    if (yes && N.kind === 'bus') { const p = 5; if (save.money >= p) { save.money -= p; persist(); showMsg(S.done.replace('{p}', '$' + p), 3500); } }
+    if (yes && N.kind === 'beer') N.drink = true;
+  }
+  function updateStreetLife(dt) {
+    const N = ENC.cur, busy = !car.onFoot || ROOM.cur || wanted > 0 || mapOpen || (car.z || 0) > 6;
+    if (!N) {
+      ENC.cd -= dt; if (ENC.cd > 0 || busy || Math.hypot(car.vx, car.vy) > 260) return;
+      ENC.cd = encSpawn() ? 100 + Math.random() * 80 : 8; return;
+    }
+    N.t += dt;
+    const R = N.P.root, dx = car.x - R.position.x, dy = car.y - R.position.z, d = Math.hypot(dx, dy), L = N.P.limbs;
+    const walk = (vx, vy, sp) => { const k = sp * dt / (Math.hypot(vx, vy) || 1); R.position.x += vx * k; R.position.z += vy * k; R.rotation.y = -Math.atan2(vy, vx);
+      const s = Math.sin(N.t * 9) * .55; L[0].rotation.z = s; L[1].rotation.z = -s; L[2].rotation.z = -s * .7; L[3].rotation.z = s * .7; };
+    const still = () => { for (const l of L) l.rotation.z *= .85; };
+    R.position.y += ((car.z || 0) - R.position.y) * Math.min(1, dt * 4);
+    if (N.ph === 'walk') {
+      if (d > 90 * 8.08 || busy || N.t > 45) { N.ph = 'leave'; N.t = 0; return; }
+      if (d > 4.2 * 8.08) walk(dx, dy, 13 + Math.min(10, d / 30));
+      else { still(); R.rotation.y = -Math.atan2(dy, dx); N.ph = 'ask'; N.t = 0;
+        const S = (STREET_TX[LANG] || STREET_TX.ru), Q = S[N.kind]; encBubble(N, Q.q);
+        const ui = encUI(); ui.querySelector('.q').textContent = Q.q; ui.querySelector('.y').textContent = Q.a; ui.querySelector('.n').textContent = Q.b; ui.querySelector('.k').textContent = IS_TOUCH ? '' : S.keys; ui.style.display = 'block'; }
+      return;
+    }
+    if (N.ph === 'ask') {
+      still(); R.rotation.y = -Math.atan2(dy, dx); L[2].rotation.z = .25 + Math.sin(N.t * 3) * .15;   // жестикулирует
+      if (d > 14 * 8.08 || busy || N.t > 20) { encBubble(N, ''); encUI().style.display = 'none'; N.ph = 'leave'; N.t = 0; }
+      return;
+    }
+    if (N.ph === 'talk') {
+      still(); R.rotation.y = -Math.atan2(dy, dx);
+      if (N.drink) { const k = (Math.sin(N.t * 1.3) + 1) / 2; L[2].rotation.z = .3 + k * 1.5; }   // пьёт из бутылки
+      N.say -= dt;
+      if (N.say <= 0) {
+        if (N.line < N.lines.length) { encBubble(N, N.lines[N.line++]); N.say = 3.6; }
+        else {
+          const S = (STREET_TX[LANG] || STREET_TX.ru)[N.kind];
+          if (N.yes && N.kind === 'beer') { foot.hp = Math.min(100, foot.hp + 15); showMsg(S.done, 3500); }
+          if (N.yes && N.kind === 'way') { save.money += 5; persist(); showMsg(S.done.replace('{p}', '$5'), 3500); }
+          encBubble(N, ''); N.ph = 'leave'; N.t = 0; N.dir = Math.atan2(-dy, -dx) + (Math.random() - .5);
+        }
+      }
+      if (d > 30 * 8.08) { encBubble(N, ''); N.ph = 'leave'; N.t = 0; }
+      return;
+    }
+    if (N.ph === 'leave') {
+      if (N.dir === undefined) N.dir = Math.atan2(-dy, -dx);
+      const nx = R.position.x + Math.cos(N.dir) * 20, ny = R.position.z + Math.sin(N.dir) * 20;
+      if (chwSolid(nx, ny, 0)) N.dir += 1.3 * dt * 3;
+      walk(Math.cos(N.dir), Math.sin(N.dir), 14);
+      if (N.t > 9 || d > 120 * 8.08) encRemove();
+    }
+  }
   function updateRooms(dt) {
     ROOM.cd -= dt;
     const R = ROOM.cur; if (!R) return;
@@ -21071,6 +21204,171 @@ vec3 cwarp( vec3 p ) {
     const roadPaintM = new THREE.MeshStandardMaterial({ map: ROADPAINT, vertexColors: true, alphaTest: .5, roughness: .55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     const curbM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, envMap: scene.userData.env, envMapIntensity: .5 }); cityEnvMats.push(curbM);
     const PAINT_C = [new THREE.Color('#ecebe4'), new THREE.Color('#e3b53a')];
+    // ── уличная «жизнь» на поверхностях: наклейки (фанатские «Буллз», флаг Чикаго, 312, «Hello my name is», смайлы…), граффити-теги, мусор на тротуарах
+    // один атлас 1024×1024: наклейки 8×4 ячейки по 128 (верх), теги 2×3 по 512×128, мусор 8 ячеек по 128 (низ)
+    let STK = null;
+    function stickerKit() {
+      if (STK) return STK;
+      const R = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+      const cells = [], mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+      const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+      const star6 = (g, x, y, r) => { g.beginPath(); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6 - Math.PI / 2, q = i & 1 ? r * .5 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); g.fill(); };
+      const txt = (g, s, x, y, size, col, w = 116, font = 'Impact, "Arial Black", sans-serif') => { g.font = `${size}px ${font}`; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s, x, y, w); };
+      const horns = (g, cx, cy, s, col) => {                       // бык: голова-щит, рога, ноздри — свой рисунок
+        g.fillStyle = col; g.beginPath(); g.moveTo(cx - 34 * s, cy - 22 * s); g.quadraticCurveTo(cx - 46 * s, cy - 40 * s, cx - 30 * s, cy - 50 * s); g.quadraticCurveTo(cx - 34 * s, cy - 34 * s, cx - 16 * s, cy - 26 * s); g.fill();
+        g.beginPath(); g.moveTo(cx + 34 * s, cy - 22 * s); g.quadraticCurveTo(cx + 46 * s, cy - 40 * s, cx + 30 * s, cy - 50 * s); g.quadraticCurveTo(cx + 34 * s, cy - 34 * s, cx + 16 * s, cy - 26 * s); g.fill();
+        g.beginPath(); g.moveTo(cx - 22 * s, cy - 30 * s); g.lineTo(cx + 22 * s, cy - 30 * s); g.lineTo(cx + 16 * s, cy + 4 * s); g.quadraticCurveTo(cx, cy + 22 * s, cx - 16 * s, cy + 4 * s); g.closePath(); g.fill();
+        g.fillStyle = 'rgba(0,0,0,.85)'; for (const k of [-1, 1]) { g.beginPath(); g.arc(cx + k * 8 * s, cy - 14 * s, 3.5 * s, 0, 7); g.fill(); g.beginPath(); g.arc(cx + k * 5 * s, cy + 6 * s, 2.5 * s, 0, 7); g.fill(); } };
+      const S = [   // наклейки: (g) рисует в 128×128
+        g => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.fillStyle = '#c8102e'; g.beginPath(); g.arc(64, 64, 55, 0, 7); g.fill(); horns(g, 64, 66, .95, '#111'); txt(g, 'BULLS', 64, 98, 26, '#fff', 90); },
+        g => { g.fillStyle = '#fff'; rr(g, 4, 30, 120, 68, 10); g.fill(); g.fillStyle = '#111'; rr(g, 8, 34, 112, 60, 8); g.fill(); txt(g, 'GO BULLS', 64, 56, 30, '#c8102e'); txt(g, 'CHICAGO', 64, 82, 16, '#fff'); },
+        g => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.arc(64, 64, 55, 0, 7); g.fill(); horns(g, 64, 70, 1.05, '#c8102e'); },
+        g => { g.fillStyle = '#fff'; rr(g, 6, 24, 116, 80, 6); g.fill(); g.fillStyle = '#41b6e6'; g.fillRect(10, 38, 108, 11); g.fillRect(10, 80, 108, 11); g.fillStyle = '#e4002b'; for (let k = 0; k < 4; k++) star6(g, 25 + k * 26, 64, 10); g.strokeStyle = '#ddd'; g.lineWidth = 2; g.strokeRect(10, 28, 108, 72); },
+        g => { g.fillStyle = '#fff'; rr(g, 6, 14, 116, 100, 14); g.fill(); g.fillStyle = '#41b6e6'; rr(g, 11, 19, 106, 90, 11); g.fill(); txt(g, 'CHI', 64, 58, 58, '#fff'); g.fillStyle = '#e4002b'; star6(g, 64, 96, 9); },
+        g => { g.fillStyle = '#111'; rr(g, 8, 34, 112, 60, 4); g.fill(); txt(g, '312', 64, 66, 52, '#fff'); },
+        g => { g.fillStyle = '#d32f2f'; rr(g, 6, 22, 116, 86, 8); g.fill(); txt(g, 'HELLO', 64, 36, 20, '#fff', 100, 'bold Arial, sans-serif'); txt(g, 'my name is', 64, 52, 12, '#fff', 100, 'Arial, sans-serif'); g.fillStyle = '#fff'; g.fillRect(12, 62, 104, 40);
+          g.strokeStyle = '#111'; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); g.moveTo(20, 90); for (let k = 0; k < 7; k++) g.quadraticCurveTo(26 + k * 13, 60 + (k & 1) * 30, 32 + k * 13, 84 - (k % 3) * 6); g.stroke(); },
+        g => { g.fillStyle = '#ffd600'; g.beginPath(); g.arc(64, 64, 54, 0, 7); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.ellipse(46, 52, 6, 11, 0, 0, 7); g.ellipse(82, 52, 6, 11, 0, 0, 7); g.fill(); g.strokeStyle = '#111'; g.lineWidth = 6; g.beginPath(); g.arc(64, 66, 30, .35, Math.PI - .35); g.stroke(); },
+        g => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.fillStyle = '#0e3386'; g.beginPath(); g.arc(64, 64, 53, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 40, 0, 7); g.fill(); txt(g, 'CUBS', 64, 66, 34, '#cc3433', 76, 'bold Georgia, serif'); },
+        g => { g.fillStyle = '#111'; rr(g, 10, 20, 108, 88, 10); g.fill(); txt(g, 'SOX', 64, 64, 50, '#c4ced4', 96, 'bold italic Georgia, serif'); },
+        g => { g.fillStyle = '#ff4081'; g.beginPath(); g.moveTo(10, 30); g.lineTo(118, 22); g.lineTo(112, 100); g.lineTo(16, 106); g.closePath(); g.fill(); txt(g, 'NOISE', 64, 62, 36, '#111'); txt(g, 'FEST', 64, 90, 18, '#fff'); },
+        g => { g.fillStyle = '#00897b'; rr(g, 6, 36, 116, 56, 28); g.fill(); txt(g, 'WINDY CITY', 64, 64, 22, '#fff', 104); },
+        g => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(64, 116); g.lineTo(10, 18); g.quadraticCurveTo(64, -4, 118, 18); g.closePath(); g.fill(); g.fillStyle = '#ffb300'; g.beginPath(); g.moveTo(64, 108); g.lineTo(18, 24); g.quadraticCurveTo(64, 6, 110, 24); g.closePath(); g.fill();
+          g.fillStyle = '#c62828'; for (const [x, y] of [[50, 38], [76, 34], [62, 60], [56, 82], [78, 56]]) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); } txt(g, 'DEEP DISH', 64, 18, 14, '#7a3b00', 80, 'bold Arial, sans-serif'); },
+        g => { g.fillStyle = '#fafafa'; g.beginPath(); g.arc(64, 54, 40, 0, 7); g.fill(); g.fillRect(40, 70, 48, 34); g.fillStyle = '#111'; g.beginPath(); g.arc(48, 54, 11, 0, 7); g.arc(80, 54, 11, 0, 7); g.fill(); g.beginPath(); g.moveTo(64, 64); g.lineTo(58, 76); g.lineTo(70, 76); g.fill(); for (let k = 0; k < 4; k++) g.fillRect(46 + k * 10, 90, 4, 14); },
+        g => { g.fillStyle = '#fff'; rr(g, 8, 30, 112, 68, 34); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.ellipse(64, 64, 48, 26, 0, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 18, 0, 7); g.fill(); g.fillStyle = '#2962ff'; g.beginPath(); g.arc(64, 64, 12, 0, 7); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.arc(64, 64, 6, 0, 7); g.fill(); },
+        g => { g.fillStyle = '#fff'; rr(g, 4, 34, 120, 60, 8); g.fill(); txt(g, 'I', 22, 64, 34, '#111'); g.fillStyle = '#e53935'; g.beginPath(); g.moveTo(52, 80); g.bezierCurveTo(30, 62, 36, 40, 52, 50); g.bezierCurveTo(68, 40, 74, 62, 52, 80); g.fill(); txt(g, 'CHI', 92, 64, 34, '#111', 50); },
+        g => { g.fillStyle = '#212121'; g.beginPath(); g.arc(64, 64, 54, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 8; g.beginPath(); g.arc(64, 64, 38, 0, 7); g.moveTo(64, 26); g.lineTo(64, 102); g.moveTo(64, 64); g.lineTo(37, 91); g.moveTo(64, 64); g.lineTo(91, 91); g.stroke(); },
+        g => { g.fillStyle = '#fff'; rr(g, 4, 40, 120, 48, 4); g.fill(); txt(g, 'SKATE OR DIE', 64, 64, 18, '#d50000', 112, 'bold Arial, sans-serif'); },
+        g => { g.fillStyle = '#ffeb3b'; rr(g, 6, 26, 116, 76, 6); g.fill(); g.strokeStyle = '#111'; g.lineWidth = 3; g.strokeRect(12, 32, 104, 64); txt(g, 'LAKE', 64, 52, 26, '#111'); txt(g, 'EFFECT', 64, 80, 24, '#111'); },
+        g => { g.fillStyle = '#7c4dff'; g.beginPath(); for (let i = 0; i < 14; i++) { const a = i * Math.PI / 7, q = i & 1 ? 40 : 58; g.lineTo(64 + Math.cos(a) * q, 64 + Math.sin(a) * q); } g.fill(); txt(g, 'WOW', 64, 66, 34, '#fff'); },
+        g => { g.fillStyle = '#c8102e'; rr(g, 8, 36, 112, 56, 6); g.fill(); txt(g, 'DA BULLS', 64, 66, 32, '#111', 104); },
+        g => { g.fillStyle = '#eee'; rr(g, 10, 30, 108, 70, 3); g.fill(); g.strokeStyle = '#1a1a1a'; g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(22, 80); g.bezierCurveTo(30, 30, 46, 96, 58, 46); g.bezierCurveTo(66, 30, 74, 88, 86, 54); g.lineTo(104, 74); g.stroke(); },
+        g => { g.fillStyle = '#eee'; rr(g, 12, 26, 104, 76, 3); g.fill(); g.strokeStyle = '#0d47a1'; g.lineWidth = 6; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(20, 50); g.lineTo(40, 86); g.lineTo(56, 40); g.quadraticCurveTo(80, 30, 70, 66); g.lineTo(104, 84); g.stroke(); },
+        g => { g.fillStyle = '#212121'; rr(g, 6, 30, 116, 68, 8); g.fill(); txt(g, '773', 64, 64, 44, '#ffd600'); },
+        g => { g.fillStyle = '#e0e0e0'; g.beginPath(); g.moveTo(14, 30); g.lineTo(108, 24); g.lineTo(114, 60); g.lineTo(94, 66); g.lineTo(100, 98); g.lineTo(20, 104); g.closePath(); g.fill(); txt(g, 'LOST CAT', 60, 46, 18, '#111', 90, 'bold Arial, sans-serif'); g.fillStyle = '#999'; g.fillRect(36, 58, 46, 32); },   // обрывок
+        g => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.fillStyle = '#c8102e'; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fill(); txt(g, '6x', 64, 52, 40, '#fff'); txt(g, 'CHAMPS', 64, 86, 20, '#111'); },
+        g => { g.fillStyle = '#43a047'; rr(g, 8, 28, 112, 72, 36); g.fill(); txt(g, 'RECYCLE', 64, 64, 22, '#fff', 100, 'bold Arial, sans-serif'); },
+        g => { g.fillStyle = '#ff6f00'; rr(g, 16, 16, 96, 96, 10); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.moveTo(64, 30); g.lineTo(96, 92); g.lineTo(32, 92); g.closePath(); g.fill(); txt(g, '!', 64, 74, 40, '#ff6f00'); },
+        g => { g.fillStyle = '#fff'; rr(g, 4, 30, 120, 68, 34); g.fill(); g.fillStyle = '#111'; rr(g, 9, 35, 110, 58, 29); g.fill(); txt(g, 'CHI-TOWN', 64, 64, 26, '#fff', 100); },
+        g => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.fillStyle = '#ff1744'; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fill(); txt(g, 'PUNK', 64, 58, 36, '#fff'); txt(g, 'ROCK', 64, 88, 20, '#111'); },
+        g => { g.fillStyle = '#26c6da'; g.beginPath(); g.moveTo(64, 10); g.lineTo(116, 64); g.lineTo(64, 118); g.lineTo(12, 64); g.closePath(); g.fill(); txt(g, 'CHI', 64, 66, 36, '#111'); },
+        g => { g.fillStyle = '#f5f5f5'; rr(g, 6, 40, 116, 48, 4); g.fill(); g.fillStyle = '#111'; for (let k = 0; k < 24; k++) g.fillRect(12 + k * 4.4, 46, (k * 7) % 3 + 1, 26); txt(g, '0 31 2 77', 64, 80, 10, '#111', 100, 'Arial, sans-serif'); },
+      ];
+      const TAGS = [['KRUSH', '#ff3d00', '#111'], ['DEZO', '#00e5ff', '#1a237e'], ['CHI', '#ffea00', '#d50000'], ['MOKE', '#76ff03', '#111'], ['RIOT', '#e040fb', '#fff'], ['ZEKS', '#ff9100', '#263238']];
+      const LIT = [   // мусор: стакан, обёртка, банка, газета, листья, жвачка, окурки… (вид сверху)
+        g => { g.fillStyle = '#fafafa'; g.beginPath(); g.moveTo(30, 50); g.lineTo(98, 40); g.lineTo(100, 78); g.lineTo(32, 82); g.closePath(); g.fill(); g.fillStyle = '#c62828'; g.fillRect(56, 44, 12, 36); g.fillStyle = '#ddd'; g.beginPath(); g.ellipse(99, 59, 6, 19, 0, 0, 7); g.fill(); },
+        g => { g.fillStyle = '#ffca28'; g.beginPath(); g.moveTo(34, 40); g.lineTo(90, 30); g.lineTo(98, 70); g.lineTo(70, 96); g.lineTo(30, 84); g.closePath(); g.fill(); g.fillStyle = '#d84315'; g.fillRect(44, 54, 40, 12); },
+        g => { g.fillStyle = '#b0bec5'; rr(g, 30, 50, 70, 28, 12); g.fill(); g.fillStyle = '#1565c0'; g.fillRect(44, 50, 40, 28); g.fillStyle = '#eceff1'; g.fillRect(58, 56, 10, 16); },
+        g => { g.fillStyle = '#e8e4d8'; g.beginPath(); g.moveTo(16, 30); g.lineTo(110, 22); g.lineTo(116, 96); g.lineTo(22, 104); g.closePath(); g.fill(); g.fillStyle = '#9e9e9e'; for (let k = 0; k < 7; k++) g.fillRect(28, 38 + k * 9, 76 - (k % 2) * 20, 3); g.fillStyle = '#555'; g.fillRect(28, 30, 50, 6); },
+        g => { for (let k = 0; k < 7; k++) { g.fillStyle = ['#8d6e63', '#a1887f', '#6d4c41', '#bf8f3a'][k % 4]; g.save(); g.translate(30 + (k * 37) % 70, 30 + (k * 53) % 70); g.rotate(k * 1.3); g.beginPath(); g.ellipse(0, 0, 14, 7, 0, 0, 7); g.fill(); g.restore(); } },
+        g => { g.fillStyle = 'rgba(40,40,40,.55)'; for (let k = 0; k < 9; k++) { g.beginPath(); g.arc(20 + (k * 41) % 90, 20 + (k * 67) % 90, 4 + k % 3 * 2, 0, 7); g.fill(); } },
+        g => { for (let k = 0; k < 5; k++) { g.save(); g.translate(30 + (k * 29) % 70, 40 + (k * 43) % 50); g.rotate(k * 1.7); g.fillStyle = '#eeeeee'; g.fillRect(0, 0, 18, 4); g.fillStyle = '#e65100'; g.fillRect(18, 0, 6, 4); g.restore(); } },
+        g => { g.fillStyle = '#5d4037'; g.beginPath(); g.moveTo(28, 40); g.lineTo(96, 36); g.lineTo(102, 90); g.lineTo(26, 94); g.closePath(); g.fill(); g.fillStyle = '#795548'; g.fillRect(30, 60, 70, 4); },
+      ];
+      const A = mk(1024, 1024), g = A.getContext('2d');
+      const wear = (gg, x, y, w, h, k) => { gg.save(); gg.globalCompositeOperation = 'destination-out'; for (let i = 0; i < k; i++) { gg.globalAlpha = .2 + R() * .6; gg.fillRect(x + R() * w, y + R() * h, 1 + R() * 6, 1 + R() * 3); } gg.restore(); };
+      S.forEach((f, i) => { const x = (i % 8) * 128, y = Math.floor(i / 8) * 128; g.save(); g.beginPath(); g.rect(x, y, 128, 128); g.clip(); g.translate(x, y); f(g); g.restore();
+        wear(g, x, y, 128, 128, 40); g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(120,110,90,${.08 + R() * .2})`; g.fillRect(x, y, 128, 128); g.restore(); cells.push({ u0: x / 1024, v0: 1 - (y + 128) / 1024, u1: (x + 128) / 1024, v1: 1 - y / 1024 }); });
+      const tags = [];
+      TAGS.forEach(([w, fill, line], i) => { const x = (i % 2) * 512, y = 512 + Math.floor(i / 2) * 128; g.save(); g.beginPath(); g.rect(x, y, 512, 128); g.clip();
+        g.translate(x + 256, y + 66); g.rotate((R() - .5) * .12); g.font = 'bold italic 96px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.lineJoin = 'round'; g.lineWidth = 20; g.strokeStyle = line; g.strokeText(w, 0, 0, 470); g.lineWidth = 6; g.strokeStyle = '#fff'; g.strokeText(w, 0, 0, 470); g.fillStyle = fill; g.fillText(w, 0, 0, 470);
+        g.fillStyle = fill; for (let k = 0; k < 7; k++) { const dx = (R() - .5) * 380; g.fillRect(dx, 30, 3 + R() * 3, 14 + R() * 26); }   // подтёки
+        g.restore(); wear(g, x, y, 512, 128, 120); tags.push({ u0: x / 1024, v0: 1 - (y + 128) / 1024, u1: (x + 512) / 1024, v1: 1 - y / 1024 }); });
+      const lit = [];
+      LIT.forEach((f, i) => { const x = i * 128, y = 896; g.save(); g.beginPath(); g.rect(x, y, 128, 128); g.clip(); g.translate(x, y); f(g); g.restore(); lit.push({ u0: x / 1024, v0: 0, u1: (x + 128) / 1024, v1: 128 / 1024 }); });
+      const tex = new THREE.CanvasTexture(A); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: .4, roughness: .7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      // урны: тёмно-зелёный металл с рёбрами, надпись города и наклейки — 4 варианта
+      const cans = [0, 1, 2, 3].map(v => { const c = mk(512, 256), q = c.getContext('2d'); q.fillStyle = '#3f5e4e'; q.fillRect(0, 0, 512, 256);
+        for (let x = 0; x < 512; x += 16) { q.fillStyle = 'rgba(0,0,0,.25)'; q.fillRect(x, 0, 3, 236); q.fillStyle = 'rgba(255,255,255,.06)'; q.fillRect(x + 3, 0, 2, 236); }
+        q.fillStyle = '#1b2721'; q.fillRect(0, 0, 512, 22); q.fillRect(0, 214, 512, 22); q.fillStyle = '#161616'; q.fillRect(0, 236, 512, 20);   // верх 20 px — тёмная крышка
+        q.font = 'bold 22px Arial, sans-serif'; q.fillStyle = 'rgba(235,235,225,.8)'; q.textAlign = 'center'; for (const x of [128, 384]) q.fillText('CITY OF CHICAGO', x, 60);
+        const n = 5 + v * 2; for (let k = 0; k < n; k++) { const ci = Math.floor(R() * S.length), cl = cells[ci], sz = 56 + R() * 44, x = R() * 470, y = 74 + R() * 120;
+          q.save(); q.translate(x, y); q.rotate((R() - .5) * .8); q.drawImage(A, cl.u0 * 1024, (1 - cl.v1) * 1024, 128, 128, -sz / 2, -sz / 2, sz, sz); q.restore(); }
+        for (let k = 0; k < 400; k++) { q.fillStyle = `rgba(${R() < .5 ? '0,0,0' : '160,150,120'},${.05 + R() * .12})`; q.fillRect(R() * 512, R() * 236, 1 + R() * 4, 1 + R() * 4); }
+        q.fillStyle = 'rgba(70,55,30,.3)'; q.fillRect(0, 190, 512, 24);
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return new THREE.MeshStandardMaterial({ map: t, roughness: .5, metalness: .1 }); });
+      const M = x => x * CU, side = new THREE.CylinderGeometry(M(.29), M(.26), M(.86), 18, 1, true).translate(0, M(.43), 0), lid = new THREE.SphereGeometry(M(.31), 18, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, .35, 1).translate(0, M(.86), 0);
+      { const uv = side.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 236 / 256 + 20 / 256); }
+      { const uv = lid.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i), 10 / 256); }
+      const canGeo = mergeGeos([[side, new THREE.Matrix4()], [lid, new THREE.Matrix4()], [new THREE.TorusGeometry(M(.3), M(.025), 5, 18).rotateX(Math.PI / 2).translate(0, M(.86), 0), new THREE.Matrix4()]]);
+      { const uv = canGeo.attributes.uv, n0 = side.toNonIndexed().attributes.position.count + lid.toNonIndexed().attributes.position.count; for (let i = n0; i < uv.count; i++) uv.setXY(i, .5, 10 / 256); }
+      return STK = { cells, tags, lit, mat, cans, canGeo };
+    }
+    function buildStreetArt(T) {                                   // наклейки и граффити на стенах вдоль улиц, мусор на тротуарах
+      const D = T.d, K = stickerKit(); let s = (T.i * 73856093 ^ T.j * 19349663) >>> 0 || 1; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      const C = 16 * CU, G = new Map(), SG = [], key = (x, y) => (x + 64) * 4096 + y + 64;
+      for (const l of D.L) if (l.k >= 1 && l.k <= 8 && !(l.fl & 3)) for (let k = 0; k + 3 < l.p.length; k += 2) {
+        const si = SG.length, ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3]; SG.push(ax, ay, bx, by, l.w, l.k);
+        for (let x = Math.floor(Math.min(ax, bx) / C); x <= Math.floor(Math.max(ax, bx) / C); x++) for (let y = Math.floor(Math.min(ay, by) / C); y <= Math.floor(Math.max(ay, by) / C); y++) { const kk = key(x, y); let a = G.get(kk); if (!a) G.set(kk, a = []); a.push(si); }
+      }
+      if (!SG.length) return;
+      const streetD = (x, y) => { let bd = 1e9; const gx = Math.floor(x / C), gy = Math.floor(y / C);
+        for (let i = gx - 1; i <= gx + 1; i++) for (let j = gy - 1; j <= gy + 1; j++) for (const si of G.get(key(i, j)) || []) {
+          const ax = SG[si], ay = SG[si + 1], dx = SG[si + 2] - ax, dy = SG[si + 3] - ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+          const d = Math.hypot(ax + dx * t - x, ay + dy * t - y) - SG[si + 4] / 2; if (d < bd) bd = d; }
+        return bd; };
+      const pos = [], uv = [], nor = [];
+      const quad = (cx, cy, cz, rx, ry, rz, ux, uy, uz, nx, ny, nz, w, h, c) => {   // r — вправо, u — вверх по картинке
+        const P = (a, b) => [cx + rx * a * w / 2 + ux * b * h / 2, cy + ry * a * w / 2 + uy * b * h / 2, cz + rz * a * w / 2 + uz * b * h / 2];
+        const V = [[-1, -1, c.u0, c.v0], [1, -1, c.u1, c.v0], [1, 1, c.u1, c.v1], [-1, -1, c.u0, c.v0], [1, 1, c.u1, c.v1], [-1, 1, c.u0, c.v1]];
+        for (const [a, b, u, v] of V) { pos.push(...P(a, b)); uv.push(u, v); nor.push(nx, ny, nz); } };
+      const wall = (x, y, nx, ny, hgt, w, h, rot, c) => {                     // наклейка на стену: (nx, ny) — наружу
+        let rx = ny, rz = -nx, ux = 0, uy = 1, uz = 0; const cs = Math.cos(rot), sn = Math.sin(rot);
+        const Rx = rx * cs, Ry = sn, Rz = rz * cs, Ux = -rx * sn, Uy = cs, Uz = -rz * sn;
+        quad(x + nx * .03 * CU, hgt, y + ny * .03 * CU, Rx, Ry, Rz, Ux, Uy, Uz, nx, 0, ny, w, h, c); };
+      for (const b of D.B) {
+        if (b.bowl || b.gar || b.cnp || b.lmh || b.mst || b.wht || (b.mh || 0) > 0 || b.h < 3 * CU) continue;
+        const p = b.p, n = p.length / 2; if (n < 3) continue;
+        let A = 0; for (let k = 0; k < n; k++) { const q = (k + 1) % n; A += p[k * 2] * p[q * 2 + 1] - p[q * 2] * p[k * 2 + 1]; }
+        const house = b.k === 1 && b.h < 10 * CU, sg = A > 0 ? 1 : -1;
+        for (let k = 0; k < n; k++) {
+          const q = (k + 1) % n, ax = p[k * 2], ay = p[k * 2 + 1], ex = p[q * 2] - ax, ey = p[q * 2 + 1] - ay, L = Math.hypot(ex, ey); if (L < 3 * CU) continue;
+          const nx = sg * ey / L, ny = -sg * ex / L, mx = ax + ex / 2 + nx * 2 * CU, my = ay + ey / 2 + ny * 2 * CU;
+          if (mx < 0 || my < 0 || mx > CTS || my > CTS) continue;
+          const sd = streetD(mx, my); if (sd > 14 * CU || sd < -CU) continue;
+          const dens = house ? .08 : .9, nS = Math.floor(L / (3 * CU) * dens + R());
+          for (let i = 0; i < nS; i++) {
+            const t = .08 + R() * .84, sz = (.16 + R() * .3) * CU, c = K.cells[Math.floor(R() * K.cells.length)], cl = R() < .35;   // иногда — кучкой
+            const n2 = cl ? 2 + Math.floor(R() * 4) : 1, hy = (.9 + R() * 1.3) * CU;
+            for (let j = 0; j < n2; j++) { const tt = Math.max(.02, Math.min(.98, t + (R() - .5) * .5 * CU / L)), c2 = j ? K.cells[Math.floor(R() * K.cells.length)] : c;
+              wall(ax + ex * tt, ay + ey * tt, nx, ny, hy + (R() - .5) * .4 * CU, sz, sz, (R() - .5) * .7, c2); }
+          }
+          if (!house && L > 5 * CU && R() < .14) {                             // граффити-тег
+            const w = (1.4 + R() * 1.6) * CU, t = Math.max(w / 2 / L + .02, Math.min(1 - w / 2 / L - .02, .2 + R() * .6));
+            if (w < L * .9) wall(ax + ex * t, ay + ey * t, nx, ny, (.8 + R() * .7) * CU + w / 8, w, w / 4, (R() - .5) * .08, K.tags[Math.floor(R() * K.tags.length)]);
+          }
+        }
+      }
+      for (const t of D.P) {                                                 // наклейки на столбах фонарей (6-гранный столб: на грани)
+        if (t.k !== 3 || R() < .45) continue;
+        const psi = -(t.a ?? (t.x * 3 + t.y) % 6.28), n2 = 1 + Math.floor(R() * 5);
+        for (let j = 0; j < n2; j++) {
+          const hy = (.9 + R() * 1.4) * CU, r = 1.3 - .4 * hy / 62, th = (Math.floor(R() * 6) + .5) * Math.PI / 3, lx = Math.sin(th), lz = Math.cos(th);
+          const nx = lx * Math.cos(psi) + lz * Math.sin(psi), ny = -lx * Math.sin(psi) + lz * Math.cos(psi), ap = r * .866;
+          wall(t.x + nx * ap, t.y + ny * ap, nx, ny, hy, r * .92, r * .92 * (.8 + R() * .4), (R() - .5) * .3, K.cells[Math.floor(R() * K.cells.length)]);
+        }
+      }
+      for (const l of D.L) {                                                 // мусор у бордюров и на тротуарах
+        if (!(l.k >= 3 && l.k <= 7) || (l.fl & 3)) continue;
+        let d = R() * 12 * CU;
+        for (let k = 0; k + 3 < l.p.length; k += 2) {
+          const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue; const ux = (bx - ax) / L, uy = (by - ay) / L;
+          for (; d < L; d += (6 + R() * 16) * CU) {
+            const sd = R() < .5 ? -1 : 1, off = l.w / 2 + (.25 + R() * 1.8) * CU, x = ax + ux * d - uy * sd * off, y = ay + uy * d + ux * sd * off;
+            if (x < 0 || y < 0 || x > CTS || y > CTS || streetD(x, y) < .1 * CU) continue;
+            const a = R() * 6.28, rx = Math.cos(a), rz = Math.sin(a), sz = (.25 + R() * .3) * CU;
+            quad(x, .02 * CU + .002 * CU * (k % 7), y, rx, 0, rz, rz, 0, -rx, 0, 1, 0, sz, sz, K.lit[Math.floor(R() * K.lit.length)]);
+          }
+          d -= L;
+        }
+      }
+      if (!pos.length) return;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, K.mat); m.receiveShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); (T.tm ||= []).push(m);
+    }
     function buildRoadMesh(T) {                                // разметка и бордюры квадрата — настоящей геометрией: чёткие вблизи
       const { Q, K } = roadMarks(T.d), out = [];
       if (Q.length) {
@@ -21103,7 +21401,7 @@ vec3 cwarp( vec3 p ) {
     }
     function buildBuildings(T, lod) {
       if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; return; }   // сменили детализацию
-      const D = T.d; houseFronts(D); buildRoadMesh(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod); T.bl = lod;
+      const D = T.d; houseFronts(D); buildRoadMesh(T); buildStreetArt(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht), lod); T.bl = lod;
       { const bl = geo.userData.bush, nb = bl.length / 4; if (nb) {   // кусты у домов: те же карточки листвы, что у деревьев, только низко и плотно
         const im = new THREE.InstancedMesh(TREE.bush, TREE.crownM, nb), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
         for (let k = 0; k < nb; k++) { const s = bl[k * 4 + 2], hh = bl[k * 4 + 3]; q.setFromAxisAngle(Y_AX, hh * 1.7); m4.compose(ps.set(bl[k * 4], 0, bl[k * 4 + 1]), q, sc.set(s, s * (.8 + (hh % 3) * .15), s)); im.setMatrixAt(k, m4); im.setColorAt(k, col.set(TREE.bushC[hh % TREE.bushC.length])); }
@@ -21691,7 +21989,7 @@ vec3 cwarp( vec3 p ) {
           const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
           const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .5 })); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         } }
-      inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); inst(D.P.filter(t => t.k === 11), STF.can, STF.mCan, 0, 1);
+      inst(D.P.filter(t => t.k === 10), STF.hyd, STF.mHyd, 0, 1); { const K = stickerKit(), cl = D.P.filter(t => t.k === 11); for (let v = 0; v < 4; v++) inst(cl.filter(t => (Math.floor(t.x * 3 + t.y * 7) & 3) === v), K.canGeo, K.cans[v], 0, 1); }   // урны с наклейками — 4 варианта
     }
     const BOWLM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide });
     const MASTM = new THREE.MeshStandardMaterial({ color: "#c3c7cb", roughness: .45, metalness: .5 });
@@ -23109,7 +23407,7 @@ vec3 cwarp( vec3 p ) {
     if (CHIW) {                                           // весь Чикаго: только город, машина, пешком и карта
       CHR.frame(); tpTick();
       if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
-      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); updateBoard(dt); window.__tankTick(dt); window.__basesFrame?.(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // военная база, комнаты, бандиты и миссии работают и в Чикаго
+      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); updateStreetLife(dt); updateBoard(dt); window.__tankTick(dt); window.__basesFrame?.(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // военная база, комнаты, бандиты и миссии работают и в Чикаго
       const far = Math.min(60000, (IS_TOUCH ? 22000 : 34000) + Math.max(0, car.z || 0) * 10), mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6);
       scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, Math.max(0, dt * 1.5)); scene.fog.far = Math.max(1500, scene.fog.far || far); scene.fog.near = scene.fog.far * (.06 - .05 * Math.max(WEATHER.k, mist * .9));
       const cf = scene.fog.far + 3000; if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
