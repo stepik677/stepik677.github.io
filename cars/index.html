@@ -8372,7 +8372,7 @@ vec3 cwarp( vec3 p ) {
             car.vx += .7 * vn * nx; car.vy += .7 * vn * ny;
           } else crashCar(o, -nx * J * 1.8, -ny * J * 1.8, J * 1.4);
           damageCar(o, Math.max(0, J - 150) * .3, HIT_CAP);        // удар мнёт машину, но не поджигает (как в GTA)
-          if (vn < -110) setTimeout(() => { if (traffic.includes(o)) startRoadRage(o); }, 2200);   // потом водитель выходит разбираться
+          if (vn < -110) setTimeout(() => { if (traffic.includes(o) && !(Math.random() < .5 && window.__encCrash?.(o))) startRoadRage(o); }, 2200);   // потом водитель выходит: разбираться или (в Чикаго, иногда) предложить денег
         } else { car.vx -= 1.5 * vn * nx; car.vy -= 1.5 * vn * ny; o.v *= .3; }
         if (!car.onFoot && vn < -150) hitCar((-vn - 150) * .035, HIT_CAP, -nx, -ny);   // своя машина тоже мнётся, но от ударов не горит
         if (vn < -110) {
@@ -11963,9 +11963,9 @@ vec3 cwarp( vec3 p ) {
     if (chiSafe.x) { Object.assign(car, { x: chiSafe.x, y: chiSafe.y, vx: 0, vy: 0, z: 0 }); car.angle = chiSafe.a + Math.PI; camAng = car.angle; }
     showMsg('💦 Плюх! Ты упал в Чикаго-ривер', 2200);
   }
-  // ---------- УЛИЧНЫЕ ВСТРЕЧИ (Чикаго, пешком): из подъезда выходит прохожий, подходит и заговаривает — пиво, дорогу спросить, про «Буллз», мелочь на автобус ----------
+  // ---------- случайные встречи на улице: люди подходят и что-то предлагают (пиво, хот-дог, «Ролекс», спрятаться от полиции в мусорке…) ----------
   const STREET_TX = {
-    ru: { yes: 'Да', no: 'Нет', keys: '(Y / N)',
+    ru: { keys: '(Y / N)', poor: 'Денег не хватает? Ну, в другой раз.',
       beer: { q: 'Эй, друг! Пива со мной попьёшь? 🍺', a: 'Давай!', b: 'Нет, спасибо',
         ya: ['Вот это я понимаю! Держи, холодненькое 🍺', 'Видел вчера «Буллз»? Трёшка на последней секунде!', 'Я тут сорок лет живу. Зимой ветер с озера — жуть.', 'Всё, мне пора. Бывай, друг! 👋'],
         na: ['Ну, как хочешь. Хорошего дня!'], done: '🍺 Посидели с новым знакомым — здоровье +15' },
@@ -11976,8 +11976,39 @@ vec3 cwarp( vec3 p ) {
       bus: { q: 'Слушай, не будет пары долларов на автобус? 🚌', a: 'Держи $5', b: 'Нет',
         ya: ['Спасибо тебе огромное! Удачи!'], na: ['Эх… ладно, извини.'], done: '💵 Помог человеку: −{p}' },
       dog: { q: 'Привет! Ты собаку мою не видел? Рыжая такая, Бисквит зовут 🐕', a: 'Видел', b: 'Нет',
-        ya: ['Правда?! Где? Побегу туда, спасибо!'], na: ['Ох… буду дальше искать. Бисквит! Бисквит!'], done: '' } },
-    en: { yes: 'Yes', no: 'No', keys: '(Y / N)',
+        ya: ['Правда?! Где? Побегу туда, спасибо!'], na: ['Ох… буду дальше искать. Бисквит! Бисквит!'], done: '' },
+      hotdog: { q: 'Хот-дог по-чикагски! Сегодня угощаю бесплатно 🌭', a: 'Давай!', b: 'Не голоден',
+        ya: ['С горчицей, огурчиком и перчиком — как положено!', 'Только кетчуп не проси, в Чикаго так не делают 😄'], na: ['Твоё дело! Налетай, народ!'], done: '🌭 Вкусно! Здоровье +20' },
+      watch: { q: 'Псс… «Ролекс» за $20. Оригинал, честное слово ⌚', a: 'Беру', b: 'Не надо',
+        ya: ['Отличный выбор! Носи с гордостью.', '…Ну, я пошёл. Быстро пошёл.'], na: ['Пожалеешь! Такие часы раз в жизни бывают!'], done: '⌚ Часы остановились через минуту… −{p}' },
+      selfie: { q: 'Ого, это же ты! Можно с тобой селфи? 📸', a: 'Давай', b: 'Не сейчас',
+        ya: ['Скажи «Чи-и-икаго»!', 'Ха, отлично вышло! Выложу в сеть!'], na: ['Эх… ну ладно.'], done: '📸 Теперь ты звезда чьего-то Инстаграма' },
+      wallet: { q: 'Эй! Это не ты кошелёк уронил? 👛', a: 'Мой!', b: 'Не мой',
+        ya: ['Держи! Аккуратнее в следующий раз.'], yb: ['Да? А как зовут на фотке в правах?', '…Так и знал. Иди-иди! 😠'],
+        na: ['Честный человек — редкость! Держи $10 за честность.'], done: '👛 +{p}' },
+      magic: { q: 'Хочешь фокус? Загадай любую карту! 🎩', a: 'Загадал', b: 'Нет',
+        ya: ['Так-так… Твоя карта — дама пик!', 'Нет? Хм… это была разминка.', 'А это не твоя монетка за ухом? 🪙 Оставь себе!'], na: ['Магия не для всех… 🎩'], done: '🪙 Фокусник подарил монетку: +{p}' },
+      lotto: { q: 'Лотерейный билет за $5! Главный приз — $200! 🎟️', a: 'Беру', b: 'Нет',
+        ya: ['Стираем… Ох, не повезло! В другой раз!'], yb: ['Стираем… ДЖЕКПОТ!!! 🎉', 'Вот это да! Держи свои деньги!'], na: ['А вдруг бы выиграл…'], done: '🎟️ Лотерея: −{p}', doneB: '🎉 Лотерея: выигрыш +{p}!' },
+      pizza: { q: 'Мне по ошибке привезли десять пицц 🍕 Будешь кусок?', a: 'Конечно', b: 'Нет',
+        ya: ['Чикагская, толстая! Осторожно, горячая.'], na: ['Ладно, ещё девять человек найду…'], done: '🍕 Сытно! Здоровье +10' },
+      medic: { q: 'Ты весь побитый! Я фельдшер — давай перевяжу 🩹', a: 'Давай', b: 'Справлюсь',
+        ya: ['Так… тут прижмём… тут забинтуем.', 'Готово! И постарайся больше не драться.'], na: ['Ну смотри, береги себя!'], done: '🩹 Перевязали — здоровье 100' },
+      mech: { q: 'Видел твою тачку — вся помятая. Я механик, сделаю за $40 🔧', a: 'Делай', b: 'Не надо',
+        ya: ['Пять минут! …Тут выправим… тут подкрутим.', 'Готово! Как с завода!'], na: ['Ну, катайся на помятой.'], done: '🔧 Машину починили: −{p}' },
+      wash: { q: 'Помыть стекло? Всего $2! 🧽', a: 'Мой', b: 'Нет',
+        ya: ['Вжик-вжик… Блестит как новое! ✨'], na: ['Ну и езди с грязным!'], done: '🧽 Стекло чистое: −{p}' },
+      crash: { q: 'Ой, простите! Я засмотрелся. Давайте я заплачу за ремонт?', a: 'Давайте', b: 'Не надо',
+        ya: ['Вот, держите на ремонт. И ещё раз простите!'], na: ['Вы очень добрый человек! Спасибо!'], done: '🤝 Виновник заплатил: +{p}' },
+      crash2: { q: 'Слушай, давай без полиции? Вот $150, и разошлись 🤫', a: 'Договорились', b: 'Нет',
+        ya: ['Вот и славно. Ничего не было, да? 😉'], na: ['Ну как знаешь… Сам разбирайся со страховой.'], done: '🤫 Разошлись без полиции: +{p}' },
+      trash: { q: 'Псс! Залезай ко мне в мусорку — скроемся от полиции! 🗑️', a: 'Залезаю!', b: 'Фу, нет',
+        hide: '🗑️ Сидите в мусорке… Пахнет бананами… Сирены проносятся мимо…',
+        ya: ['Всё, чисто. Копы уехали!', 'Заходи ещё — у меня тут уютно 😄'], na: ['Как знаешь! А я тут посижу.'], done: '🗑️ Ты скрылся от полиции в мусорке!' },
+      alley: { q: 'Эй, сюда! Через подворотню — я знаю короткий путь! 🏃', a: 'Веди!', b: 'Сам справлюсь',
+        hide: '🏃 Бежите дворами… через забор… через чей-то огород…',
+        ya: ['Ушли! А ты быстрый.', 'С тебя $20 за экскурсию 😏'], na: ['Ну беги, беги!'], done: '🏃 Ушёл от полиции дворами!' } },
+    en: { keys: '(Y / N)', poor: 'Short on cash? Maybe next time.',
       beer: { q: 'Hey buddy! Wanna grab a beer with me? 🍺', a: 'Sure!', b: 'No, thanks',
         ya: ['That’s what I’m talking about! Here, ice cold 🍺', 'Did you see the Bulls last night? Buzzer-beater three!', 'Forty years in this city. That lake wind in winter — brutal.', 'Alright, gotta go. Take care, friend! 👋'],
         na: ['Suit yourself. Have a good one!'], done: '🍺 Hung out with a new friend — health +15' },
@@ -11988,112 +12019,261 @@ vec3 cwarp( vec3 p ) {
       bus: { q: 'Hey, got a couple bucks for the bus? 🚌', a: 'Here’s $5', b: 'No',
         ya: ['Thank you so much! Good luck!'], na: ['Oh well… sorry to bother you.'], done: '💵 Helped someone out: −{p}' },
       dog: { q: 'Hi! Have you seen my dog? Ginger, name’s Biscuit 🐕', a: 'I saw it', b: 'No',
-        ya: ['Really?! Where? I’ll run over there, thanks!'], na: ['Oh no… I’ll keep looking. Biscuit! Biscuit!'], done: '' } },
+        ya: ['Really?! Where? I’ll run over there, thanks!'], na: ['Oh no… I’ll keep looking. Biscuit! Biscuit!'], done: '' },
+      hotdog: { q: 'Chicago-style hot dog! Free today, on the house 🌭', a: 'Sure!', b: 'Not hungry',
+        ya: ['Mustard, pickle, peppers — the right way!', 'Just don’t ask for ketchup, we don’t do that here 😄'], na: ['Your loss! Come and get it, folks!'], done: '🌭 Delicious! Health +20' },
+      watch: { q: 'Psst… a “Rolex” for $20. Genuine, I swear ⌚', a: 'I’ll take it', b: 'No way',
+        ya: ['Great choice! Wear it with pride.', '…Well, I’m off. Quickly off.'], na: ['You’ll regret it! Once-in-a-lifetime deal!'], done: '⌚ The watch stopped a minute later… −{p}' },
+      selfie: { q: 'No way, it’s you! Can I get a selfie? 📸', a: 'Sure', b: 'Not now',
+        ya: ['Say “Chi-ca-go”!', 'Ha, great shot! Posting it right now!'], na: ['Aw… OK then.'], done: '📸 You’re the star of someone’s Instagram now' },
+      wallet: { q: 'Hey! Did you drop your wallet? 👛', a: 'It’s mine!', b: 'Not mine',
+        ya: ['Here you go! Be careful next time.'], yb: ['Yeah? So what’s the name on the license?', '…Thought so. Get lost! 😠'],
+        na: ['An honest person — rare! Here’s $10 for honesty.'], done: '👛 +{p}' },
+      magic: { q: 'Wanna see a trick? Pick any card! 🎩', a: 'Got one', b: 'No',
+        ya: ['Hmm… Your card is the queen of spades!', 'No? Well… that was a warm-up.', 'Hey, is this your coin behind your ear? 🪙 Keep it!'], na: ['Magic isn’t for everyone… 🎩'], done: '🪙 The magician gave you a coin: +{p}' },
+      lotto: { q: 'Lottery ticket, $5! Top prize — $200! 🎟️', a: 'I’ll take one', b: 'No',
+        ya: ['Scratching… Oh, no luck! Next time!'], yb: ['Scratching… JACKPOT!!! 🎉', 'Wow! Here’s your money!'], na: ['What if you’d won…'], done: '🎟️ Lottery: −{p}', doneB: '🎉 Lottery win: +{p}!' },
+      pizza: { q: 'They delivered me ten pizzas by mistake 🍕 Want a slice?', a: 'Of course', b: 'No',
+        ya: ['Chicago deep dish! Careful, it’s hot.'], na: ['OK, nine more people to find…'], done: '🍕 Filling! Health +10' },
+      medic: { q: 'You look beaten up! I’m a paramedic — let me patch you up 🩹', a: 'Please', b: 'I’m fine',
+        ya: ['OK… press here… bandage there.', 'Done! And try not to fight anymore.'], na: ['Alright, take care of yourself!'], done: '🩹 Patched up — health 100' },
+      mech: { q: 'Saw your ride — all dented. I’m a mechanic, I’ll fix it for $40 🔧', a: 'Do it', b: 'No',
+        ya: ['Five minutes! …Straighten this… tighten that.', 'Done! Good as new!'], na: ['Fine, drive it dented.'], done: '🔧 Car repaired: −{p}' },
+      wash: { q: 'Clean your windshield? Just $2! 🧽', a: 'Go ahead', b: 'No',
+        ya: ['Squeak, squeak… Shiny as new! ✨'], na: ['Fine, drive with it dirty!'], done: '🧽 Clean windshield: −{p}' },
+      crash: { q: 'Oh, I’m so sorry! My fault. Let me pay for the repair?', a: 'OK', b: 'No need',
+        ya: ['Here, for the repair. Sorry again!'], na: ['You’re a very kind person! Thanks!'], done: '🤝 The other driver paid: +{p}' },
+      crash2: { q: 'Listen, no cops, OK? Here’s $150 and we’re good 🤫', a: 'Deal', b: 'No',
+        ya: ['Great. Nothing happened, right? 😉'], na: ['Suit yourself… Deal with the insurance then.'], done: '🤫 Settled without the police: +{p}' },
+      trash: { q: 'Psst! Get in the trash can with me — we’ll hide from the cops! 🗑️', a: 'Getting in!', b: 'Ew, no',
+        hide: '🗑️ Hiding in a trash can… Smells like bananas… Sirens rush past…',
+        ya: ['OK, all clear. The cops are gone!', 'Come back anytime — it’s cozy in here 😄'], na: ['Suit yourself! I’ll stay right here.'], done: '🗑️ You hid from the police in a trash can!' },
+      alley: { q: 'Hey, this way! Through the alley — I know a shortcut! 🏃', a: 'Lead the way!', b: 'I got this',
+        hide: '🏃 Running through backyards… over a fence… through someone’s garden…',
+        ya: ['We lost them! You’re fast.', 'That’ll be $20 for the tour 😏'], na: ['Run, then, run!'], done: '🏃 Lost the police through the alleys!' } },
   };
-  const ENC = { cd: 45 + Math.random() * 40, cur: null, ui: null, last: '' };
+  const M8 = 8.08;
+  const encMsg = (s, p) => s && showMsg(s.replace('{p}', '$' + p), 3500);
+  const encGain = p => { save.money += p; persist(); };
+  // вид встречи: m — когда бывает (foot — идёшь пешком, car — стоишь в машине, want — убегаешь от полиции пешком, crash — после аварии), w — как часто,
+  // cost — цена «да», end — что даёт в конце разговора; шмотки: shirt/cap, prop — что в руке
+  const ENC_K = {
+    beer: { m: 'foot', w: 3, prop: 'bottle', yes: N => { N.drink = true; }, end: (N, S) => { if (N.yes) { foot.hp = Math.min(100, foot.hp + 15); encMsg(S.done); } } },
+    way: { m: 'foot', w: 1, end: (N, S) => { if (N.yes) { encGain(5); encMsg(S.done, 5); } } },
+    fan: { m: 'foot', w: 1, shirt: '#c8102e', cap: '#c8102e' },
+    bus: { m: 'foot', w: 1, cost: 5, end: (N, S) => { if (N.paid) encMsg(S.done, 5); } },
+    dog: { m: 'foot', w: 1, prop: 'leash' },
+    hotdog: { m: 'foot', w: 2, shirt: '#f5f5f5', cap: '#ffd54f', prop: 'hotdog', end: (N, S) => { if (N.yes) { foot.hp = Math.min(100, foot.hp + 20); encMsg(S.done); } } },
+    watch: { m: 'foot', w: 1, shirt: '#3e2723', cap: '#212121', cost: 20, end: (N, S) => { if (N.paid) encMsg(S.done, 20); } },
+    selfie: { m: 'foot', w: 1, prop: 'phone', yes: N => { N.flashAt = 1; } },
+    wallet: { m: 'foot', w: 1, prop: 'wallet', yes: (N, S) => { if (Math.random() < .5) { N.lines = S.yb; N.bad = true; } },
+      end: (N, S) => { if (N.yes && !N.bad) { encGain(30); encMsg(S.done, 30); } else if (!N.yes) { encGain(10); encMsg(S.done, 10); } } },
+    magic: { m: 'foot', w: 1, shirt: '#4a148c', cap: '#111111', end: (N, S) => { if (N.yes) { encGain(1); encMsg(S.done, 1); } } },
+    lotto: { m: 'foot', w: 1, cost: 5, yes: (N, S) => { if (N.paid && Math.random() < .2) { N.lines = S.yb; N.win = true; } },
+      end: (N, S) => { if (N.win) { encGain(200); encMsg(S.doneB, 200); } else if (N.paid) encMsg(S.done, 5); } },
+    pizza: { m: 'foot', w: 1, end: (N, S) => { if (N.yes) { foot.hp = Math.min(100, foot.hp + 10); encMsg(S.done); } } },
+    medic: { m: 'foot', w: 8, shirt: '#eceff1', cap: '#d32f2f', cond: () => foot.hp < 50, end: (N, S) => { if (N.yes) { foot.hp = 100; encMsg(S.done); } } },
+    mech: { m: 'foot', w: 6, shirt: '#1e3a5f', cap: '#1e3a5f', cost: 40, cond: () => player && player.dmg > 25 && !player.wreck && !player.burn,
+      end: (N, S) => { if (N.paid && player && !player.wreck) { repairCar(); encMsg(S.done, 40); } } },
+    wash: { m: 'car', w: 1, shirt: '#ff6f00', cap: '#424242', prop: 'squeegee', cost: 2, end: (N, S) => { if (N.paid) encMsg(S.done, 2); } },
+    crash: { m: 'crash', w: 1, end: (N, S) => { if (N.yes) { const p = 60 + Math.round(Math.random() * 9) * 10; encGain(p); encMsg(S.done, p); } } },
+    crash2: { m: 'crash', w: 1, shirt: '#212121', end: (N, S) => { if (N.yes) { encGain(150); encMsg(S.done, 150); } } },
+    trash: { m: 'want', w: 3, shirt: '#6d6d4e', cap: '#4e4e3a', hideT: 6 },
+    alley: { m: 'want', w: 2, shirt: '#455a64', cap: '#263238', hideT: 4,
+      end: (N, S) => { if (N.yes && save.money >= 20) { save.money -= 20; persist(); encMsg('💵 −{p}', 20); } } },
+  };
+  const ENC = { cd: 35 + Math.random() * 30, wcd: 6, ccd: 20, stopT: 0, cur: null, ui: null, fx: null, last: '' };
   function encUI() {
     if (ENC.ui) return ENC.ui;
     const st = document.createElement('style'); st.textContent = '#encBox{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:60;background:rgba(15,20,28,.9);color:#fff;border-radius:16px;padding:12px 16px;font:600 17px "Segoe UI",sans-serif;text-align:center;max-width:min(92vw,520px);box-shadow:0 6px 24px rgba(0,0,0,.4);display:none}'
-      + '#encBox .q{margin-bottom:10px;line-height:1.3}#encBox button{font:700 16px "Segoe UI",sans-serif;margin:0 6px;padding:9px 18px;border:0;border-radius:12px;cursor:pointer;color:#fff}#encBox .y{background:#2e7d32}#encBox .n{background:#616161}#encBox .k{opacity:.55;font-size:12px;margin-top:6px}';
+      + '#encBox .q{margin-bottom:10px;line-height:1.3}#encBox button{font:700 16px "Segoe UI",sans-serif;margin:0 6px;padding:9px 18px;border:0;border-radius:12px;cursor:pointer;color:#fff}#encBox .y{background:#2e7d32}#encBox .n{background:#616161}#encBox .k{opacity:.55;font-size:12px;margin-top:6px}'
+      + '#encFx{position:fixed;inset:0;z-index:59;pointer-events:none;opacity:0;transition:opacity .45s;display:flex;align-items:center;justify-content:center;color:#fff;font:700 22px "Segoe UI",sans-serif;text-align:center;padding:24px;text-shadow:0 2px 6px #000}';
     document.head.appendChild(st);
     const box = document.createElement('div'); box.id = 'encBox'; box.innerHTML = '<div class="q"></div><button class="y"></button><button class="n"></button><div class="k"></div>'; document.body.appendChild(box);
+    const fx = document.createElement('div'); fx.id = 'encFx'; document.body.appendChild(fx); ENC.fx = fx;
     const pick = v => e => { e.preventDefault(); e.stopPropagation(); encAnswer(v); };
     box.querySelector('.y').addEventListener('pointerdown', pick(true)); box.querySelector('.n').addEventListener('pointerdown', pick(false));
-    window.addEventListener('keydown', e => { if (!ENC.cur || ENC.cur.ph !== 'ask' || e.repeat) return; if (e.code === 'KeyY') { e.preventDefault(); encAnswer(true); } else if (e.code === 'KeyN') { e.preventDefault(); encAnswer(false); } }, true);
+    window.addEventListener('keydown', e => { if (!ENC.cur || ENC.cur.ph !== 'ask' || e.repeat) return; if (e.code === 'KeyY' || e.code === 'KeyN') { e.preventDefault(); e.stopPropagation(); encAnswer(e.code === 'KeyY'); } }, true);   // N тут — «нет», а не ночь
     return ENC.ui = box;
   }
+  function encFx(bg, txt, on) { encUI(); const f = ENC.fx; f.style.background = bg; f.textContent = txt || ''; f.style.opacity = on ? '1' : '0'; }
   function encBubble(N, txt) {
     const b = N.bub, q = b.c.getContext('2d'); q.clearRect(0, 0, 1024, 160); if (!txt) { b.sp.visible = false; return; }
     q.font = 'bold 44px "Segoe UI", sans-serif'; const w = Math.min(1000, q.measureText(txt).width + 60), x0 = 512 - w / 2;
     q.fillStyle = 'rgba(255,255,255,.96)'; q.beginPath(); q.roundRect(x0, 6, w, 104, 34); q.fill(); q.beginPath(); q.moveTo(490, 108); q.lineTo(512, 150); q.lineTo(534, 108); q.fill();
     q.fillStyle = '#0d1b2a'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, 512, 58, 960); b.t.needsUpdate = true; b.sp.visible = true;
   }
-  function encSpawn() {
-    const kinds = ['beer', 'beer', 'beer', 'way', 'fan', 'bus', 'dog'].filter(k => k !== ENC.last), kind = pickR(kinds);
-    // точка у стены дома (как будто вышел из подъезда), 22–34 м от тебя, путь к тебе свободен
-    const M = 8.08, a0 = car.angle || 0;
-    for (let tr = 0; tr < 40; tr++) {
-      const a = a0 + (Math.random() - .5) * Math.PI * 1.6, d = (22 + Math.random() * 12) * M, x = car.x + Math.cos(a) * d, y = car.y + Math.sin(a) * d;
-      if (chwSolid(x, y, 0)) continue;
-      let wall = false; for (let k = 0; k < 8 && !wall; k++) { const b = k * Math.PI / 4; if (chwSolid(x + Math.cos(b) * 2.5 * M, y + Math.sin(b) * 2.5 * M, 0)) wall = true; }
-      if (!wall) continue;
-      let ok = true; for (let s = 1; s < 10 && ok; s++) { const f = s / 10; if (chwSolid(x + (car.x - x) * f, y + (car.y - y) * f, 0)) ok = false; }
-      if (!ok) continue;
-      const shirt = pickR(['#37474f', '#6d4c41', '#1565c0', '#c62828', '#2e7d32', '#424242', '#ef6c00', '#5d4037']), cap = kind === 'fan' ? '#c8102e' : pickR(['#212121', '#c8102e', '#0d47a1', '#5d4037', '#9e9e9e']);
-      const P = buildPerson(kind === 'fan' ? '#c8102e' : shirt, cap, pickR(['#1a237e', '#263238', '#3e2723', '#455a64']), pickR(['#f1c27d', '#e0ac69', '#c68642', '#8d5524']));
-      P.root.visible = true; P.root.position.set(x, car.z || 0, y);
-      const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); sp.scale.set(64, 10, 1); sp.position.y = 33; sp.renderOrder = 12; sp.visible = false; P.root.add(sp);
-      let bottle = null;
-      if (kind === 'beer') { bottle = new THREE.Group(); const gl = new THREE.MeshStandardMaterial({ color: '#5a3210', roughness: .15, metalness: .2, transparent: true, opacity: .92 });
-        const b1 = new THREE.Mesh(new THREE.CylinderGeometry(.75, .75, 3.2, 10), gl); b1.position.y = -1.6; const b2 = new THREE.Mesh(new THREE.CylinderGeometry(.3, .7, 1.6, 10), gl); b2.position.y = .7;
-        const lb = new THREE.Mesh(new THREE.CylinderGeometry(.77, .77, 1.4, 10), new THREE.MeshStandardMaterial({ color: '#f3e3b3', roughness: .6 })); lb.position.y = -1.6;
-        bottle.add(b1, b2, lb); bottle.position.set(1.2, -7.6, 0); P.limbs[2].add(bottle); }
-      ENC.cur = { kind, P, bub: { c, t: tx, sp }, bottle, ph: 'walk', t: 0, ph0: Math.random() * 6, line: 0, say: 0, give: false };
-      ENC.last = kind; return true;
-    }
-    return false;
+  function encProp(kind) {                                   // что у человека в руке
+    const g = new THREE.Group(), m = (c, r = .6, mt = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: mt }), add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); g.add(o); return o; };
+    if (kind === 'bottle') { const gl = new THREE.MeshStandardMaterial({ color: '#5a3210', roughness: .15, metalness: .2, transparent: true, opacity: .92 });
+      add(new THREE.CylinderGeometry(.75, .75, 3.2, 10), gl, 0, -1.6, 0); add(new THREE.CylinderGeometry(.3, .7, 1.6, 10), gl, 0, .7, 0); add(new THREE.CylinderGeometry(.77, .77, 1.4, 10), m('#f3e3b3'), 0, -1.6, 0); }
+    else if (kind === 'hotdog') { add(new THREE.CapsuleGeometry(.75, 3.2, 4, 8).rotateX(Math.PI / 2), m('#e0a95a', .8), 0, 0, 0); add(new THREE.CapsuleGeometry(.45, 3.8, 4, 8).rotateX(Math.PI / 2), m('#a8402a', .5), 0, .55, 0);
+      add(new THREE.BoxGeometry(.25, .2, 3.4), m('#f2c200', .5), 0, 1.05, 0); }
+    else if (kind === 'phone') add(new THREE.BoxGeometry(.25, 2.6, 1.3), m('#111111', .3, .4), 0, 0, 0);
+    else if (kind === 'wallet') add(new THREE.BoxGeometry(.5, 1.6, 2.2), m('#4e342e', .7), 0, 0, 0);
+    else if (kind === 'squeegee') { add(new THREE.CylinderGeometry(.18, .18, 4, 6), m('#9e9e9e', .4, .5), 0, 1.6, 0); add(new THREE.BoxGeometry(.5, .5, 3.4), m('#212121', .7), 0, 3.6, 0); }
+    else if (kind === 'leash') add(new THREE.TorusGeometry(.9, .14, 5, 12), m('#c62828', .6), 0, 0, 0);
+    g.position.set(1.2, -7.6, 0); return g;
   }
+  function encPick(mode) {
+    const L = Object.keys(ENC_K).filter(k => ENC_K[k].m === mode && k !== ENC.last && (!ENC_K[k].cond || ENC_K[k].cond()));
+    let s = 0; for (const k of L) s += ENC_K[k].w; let r = Math.random() * s; for (const k of L) if ((r -= ENC_K[k].w) <= 0) return k; return L[0];
+  }
+  function encPerson(kind, x, y) {
+    const K = ENC_K[kind];
+    const P = buildPerson(K.shirt || pickR(['#37474f', '#6d4c41', '#1565c0', '#c62828', '#2e7d32', '#424242', '#ef6c00', '#5d4037']), K.cap || pickR(['#212121', '#c8102e', '#0d47a1', '#5d4037', '#9e9e9e']),
+      pickR(['#1a237e', '#263238', '#3e2723', '#455a64']), pickR(['#f1c27d', '#e0ac69', '#c68642', '#8d5524']));
+    P.root.visible = true; P.root.position.set(x, car.z || 0, y); P.root.rotation.y = -Math.atan2(car.y - y, car.x - x);
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); sp.scale.set(64, 10, 1); sp.position.y = 33; sp.renderOrder = 12; sp.visible = false; P.root.add(sp);
+    if (K.prop) P.limbs[2].add(encProp(K.prop));
+    ENC.cur = { kind, P, bub: { c, t: tx, sp }, ph: 'walk', t: 0, line: 0, say: 0 };
+    ENC.last = kind; return ENC.cur;
+  }
+  // место для встречи: d0…d1 м от тебя, свободное; wall — у стены дома (будто вышел из подъезда); путь к тебе свободен
+  function encSpot(d0, d1, wall, spread = 1.6) {
+    const a0 = Math.atan2(car.vy, car.vx) || car.angle || 0;
+    for (let tr = 0; tr < 40; tr++) {
+      const a = a0 + (Math.random() - .5) * Math.PI * spread, d = (d0 + Math.random() * (d1 - d0)) * M8, x = car.x + Math.cos(a) * d, y = car.y + Math.sin(a) * d;
+      if (chwSolid(x, y, 0)) continue;
+      if (wall) { let w = false; for (let k = 0; k < 8 && !w; k++) { const b = k * Math.PI / 4; if (chwSolid(x + Math.cos(b) * 2.5 * M8, y + Math.sin(b) * 2.5 * M8, 0)) w = true; } if (!w) continue; }
+      let ok = true; for (let s = 1; s < 10 && ok; s++) { const f = s / 10; if (chwSolid(x + (car.x - x) * f, y + (car.y - y) * f, 0)) ok = false; }
+      if (ok) return [x, y];
+    }
+    return null;
+  }
+  function encSpawn(mode) {
+    const kind = encPick(mode); if (!kind) return false;
+    if (mode === 'want' && kind === 'trash') {               // мужик вылезает из мусорки впереди тебя
+      const p = encSpot(7, 13, true, .9) || encSpot(6, 12, false, .9); if (!p) return false;
+      const K = window.__stickerKit?.(); if (!K) return false; const can = new THREE.Mesh(K.canGeo, K.cans[Math.floor(Math.random() * 4)]); can.position.set(p[0], car.z || 0, p[1]); can.rotation.y = Math.random() * 6; can.scale.set(1.7, 1.45, 1.7); can.castShadow = true; scene.add(can);
+      const N = encPerson(kind, p[0], p[1]); N.can = can; N.ph = 'pop'; N.P.root.position.y = (car.z || 0) - 26; return true;
+    }
+    const p = mode === 'car' ? encSpot(12, 20, false) : mode === 'want' ? encSpot(9, 16, true) || encSpot(9, 16, false) : encSpot(22, 34, true); if (!p) return false;
+    encPerson(kind, p[0], p[1]); return true;
+  }
+  function encCrash(tc) {                                    // после аварии: водитель выходит не драться, а договориться
+    if (!CHIW || ENC.cur || car.onFoot || wanted > 0 || !tc || tc.halt || tc.dead > 0 || ROOM.cur) return false;
+    const x = tc.x + Math.sin(tc.h) * 24, y = tc.y - Math.cos(tc.h) * 24; if (chwSolid(x, y, 0)) return false;
+    tc.halt = true; tc.v = 0; const N = encPerson(encPick('crash'), x, y); N.tc = tc; return true;
+  }
+  window.__encCrash = encCrash;
   function encRemove() {
-    const N = ENC.cur; if (!N) return; ENC.cur = null; encUI().style.display = 'none';
+    const N = ENC.cur; if (!N) return; ENC.cur = null; encUI().style.display = 'none'; encFx('#000', '', false);
     if (N.P.hero && typeof npcFree === 'function') npcFree(N.P);
     scene.remove(N.P.root); const L = buildPerson.list, i = L ? L.indexOf(N.P) : -1; if (i >= 0) L.splice(i, 1);
     N.P.root.traverse(o => { if (o.isMesh || o.isSprite) { o.material.map?.dispose?.(); } });
+    if (N.can) scene.remove(N.can);
+    if (N.tc && traffic.includes(N.tc) && !(N.tc.dead > 0)) N.tc.halt = false;   // водитель вернулся — поехал дальше
+    if (N.hidden && car.onFoot) foot.root.visible = true;
   }
   function encAnswer(yes) {
     const N = ENC.cur; if (!N || N.ph !== 'ask') return;
-    const S = (STREET_TX[LANG] || STREET_TX.ru)[N.kind];
-    encUI().style.display = 'none'; N.yes = yes; N.lines = yes ? S.ya : S.na; N.line = 0; N.say = 0; N.ph = 'talk';
-    if (yes && N.kind === 'bus') { const p = 5; if (save.money >= p) { save.money -= p; persist(); showMsg(S.done.replace('{p}', '$' + p), 3500); } }
-    if (yes && N.kind === 'beer') N.drink = true;
+    const S0 = STREET_TX[LANG] || STREET_TX.ru, S = S0[N.kind], K = ENC_K[N.kind];
+    encUI().style.display = 'none'; encBubble(N, ''); N.yes = yes; N.lines = yes ? S.ya : S.na; N.line = 0; N.say = 0; N.ph = 'talk'; N.t = 0;
+    if (yes && K.cost) { if (save.money >= K.cost) { save.money -= K.cost; persist(); N.paid = true; } else N.lines = [S0.poor]; }
+    if (yes && K.yes) K.yes(N, S);
+    if (yes && K.m === 'want') {                             // прячемся: экран темнеет, погоня кончается
+      N.ph = 'hide'; N.hx = car.x; N.hy = car.y; N.hidden = true; encFx('rgba(0,0,0,.92)', S.hide, true);
+      if (N.kind === 'trash') N.P.root.visible = false;
+    }
+  }
+  function encAskUI(N) {
+    const S = STREET_TX[LANG] || STREET_TX.ru, Q = S[N.kind]; encBubble(N, Q.q); N.ph = 'ask'; N.t = 0;
+    const ui = encUI(); ui.querySelector('.q').textContent = Q.q; ui.querySelector('.y').textContent = Q.a; ui.querySelector('.n').textContent = Q.b; ui.querySelector('.k').textContent = IS_TOUCH ? '' : S.keys; ui.style.display = 'block';
   }
   function updateStreetLife(dt) {
-    const N = ENC.cur, busy = !car.onFoot || ROOM.cur || wanted > 0 || mapOpen || (car.z || 0) > 6;
+    const N = ENC.cur, sp = Math.hypot(car.vx, car.vy), base = ROOM.cur || mapOpen || (car.z || 0) > 6 || !CHIW;
     if (!N) {
-      ENC.cd -= dt; if (ENC.cd > 0 || busy || Math.hypot(car.vx, car.vy) > 260) return;
-      ENC.cd = encSpawn() ? 100 + Math.random() * 80 : 8; return;
+      if (base) return;
+      ENC.cd -= dt; ENC.wcd -= dt; ENC.ccd -= dt;
+      if (car.onFoot && wanted > 0) {                        // убегаешь от полиции пешком — кто-то предлагает спрятаться
+        if (ENC.wcd <= 0) ENC.wcd = Math.random() < .75 && encSpawn('want') ? 45 + Math.random() * 30 : 10;
+        return;
+      }
+      if (wanted > 0) { ENC.wcd = Math.max(ENC.wcd, 4); return; }
+      ENC.wcd = Math.max(ENC.wcd, 4);
+      if (!car.onFoot) {                                     // стоишь в машине (на светофоре) — подходит мойщик стёкол
+        ENC.stopT = sp < 8 ? ENC.stopT + dt : 0;
+        if (ENC.stopT > 3 && ENC.ccd <= 0) ENC.ccd = Math.random() < .5 && encSpawn('car') ? 90 + Math.random() * 60 : 15;
+        return;
+      }
+      if (ENC.cd > 0 || sp > 260) return;
+      ENC.cd = encSpawn('foot') ? 55 + Math.random() * 50 : 8; return;
     }
+    const K = ENC_K[N.kind], S = (STREET_TX[LANG] || STREET_TX.ru)[N.kind];
     N.t += dt;
-    const R = N.P.root, dx = car.x - R.position.x, dy = car.y - R.position.z, d = Math.hypot(dx, dy), L = N.P.limbs;
-    const walk = (vx, vy, sp) => { const k = sp * dt / (Math.hypot(vx, vy) || 1); R.position.x += vx * k; R.position.z += vy * k; R.rotation.y = -Math.atan2(vy, vx);
-      const s = Math.sin(N.t * 9) * .55; L[0].rotation.z = s; L[1].rotation.z = -s; L[2].rotation.z = -s * .7; L[3].rotation.z = s * .7; };
+    const R = N.P.root, L = N.P.limbs, inCar = K.m === 'car' || K.m === 'crash';
+    // куда идёт: пешком — к тебе; к машине — к окну водителя / к лобовому стеклу
+    let tx = car.x, ty = car.y, stopR = 4.2 * M8;
+    if (inCar) { const ca = Math.cos(car.angle), sa = Math.sin(car.angle);
+      if (K.m === 'car') { tx += ca * 3.4 * M8; ty += sa * 3.4 * M8; } else { tx += sa * 2.4 * M8; ty -= ca * 2.4 * M8; } stopR = .7 * M8; }
+    const dx = tx - R.position.x, dy = ty - R.position.z, d = Math.hypot(dx, dy), pd = Math.hypot(car.x - R.position.x, car.y - R.position.z);
+    const face = () => { R.rotation.y = -Math.atan2(car.y - R.position.z, car.x - R.position.x); };
+    const walk = (vx, vy, s) => { const k = s * dt / (Math.hypot(vx, vy) || 1); R.position.x += vx * k; R.position.z += vy * k; R.rotation.y = -Math.atan2(vy, vx);
+      const w = Math.sin(N.t * (s > 20 ? 14 : 9)) * .55; L[0].rotation.z = w; L[1].rotation.z = -w; L[2].rotation.z = -w * .7; L[3].rotation.z = w * .7; };
     const still = () => { for (const l of L) l.rotation.z *= .85; };
-    R.position.y += ((car.z || 0) - R.position.y) * Math.min(1, dt * 4);
+    const gy = car.z || 0;
+    if (N.can) { if (N.ph !== 'pop' && N.ph !== 'leave') R.position.y = gy - 3.5; }   // стоит в мусорке по пояс
+    else R.position.y += (gy - R.position.y) * Math.min(1, dt * 4);
+    // что мешает разговору: зашёл в дом, уехал, началась погоня…
+    const off = base || (K.m === 'foot' && (!car.onFoot || wanted > 0)) || (inCar && (car.onFoot || wanted > 0 || sp > 70)) || (K.m === 'want' && !N.hidden && (!car.onFoot || wanted === 0));
+    if (N.ph === 'pop') {                                    // крышка мусорки, из неё вылезает мужик
+      R.position.y = Math.min(gy - 3.5, R.position.y + 60 * dt); face(); L[2].rotation.z = 2.6; L[3].rotation.z = 2.6;
+      if (R.position.y >= gy - 3.5) { L[2].rotation.z = 0; L[3].rotation.z = 0; encAskUI(N); }
+      return;
+    }
     if (N.ph === 'walk') {
-      if (d > 90 * 8.08 || busy || N.t > 45) { N.ph = 'leave'; N.t = 0; return; }
-      if (d > 4.2 * 8.08) walk(dx, dy, 13 + Math.min(10, d / 30));
-      else { still(); R.rotation.y = -Math.atan2(dy, dx); N.ph = 'ask'; N.t = 0;
-        const S = (STREET_TX[LANG] || STREET_TX.ru), Q = S[N.kind]; encBubble(N, Q.q);
-        const ui = encUI(); ui.querySelector('.q').textContent = Q.q; ui.querySelector('.y').textContent = Q.a; ui.querySelector('.n').textContent = Q.b; ui.querySelector('.k').textContent = IS_TOUCH ? '' : S.keys; ui.style.display = 'block'; }
+      if (pd > 90 * M8 || off || N.t > 45) { N.ph = 'leave'; N.t = 0; return; }
+      if (d > stopR) walk(dx, dy, K.m === 'want' ? 30 : 13 + Math.min(10, d / 30));
+      else { still(); face(); encAskUI(N); }
       return;
     }
     if (N.ph === 'ask') {
-      still(); R.rotation.y = -Math.atan2(dy, dx); L[2].rotation.z = .25 + Math.sin(N.t * 3) * .15;   // жестикулирует
-      if (d > 14 * 8.08 || busy || N.t > 20) { encBubble(N, ''); encUI().style.display = 'none'; N.ph = 'leave'; N.t = 0; }
+      still(); face(); L[2].rotation.z = .25 + Math.sin(N.t * 3) * .15;   // жестикулирует
+      if (K.prop === 'squeegee') L[2].rotation.z = 2.2;
+      if (pd > (N.can ? 30 : inCar ? 12 : 14) * M8 || off || N.t > 20) { encBubble(N, ''); encUI().style.display = 'none'; N.ph = 'leave'; N.t = 0; }
+      return;
+    }
+    if (N.ph === 'hide') {                                   // сидишь в мусорке / бежишь дворами: погоня кончается
+      car.x = N.hx; car.y = N.hy; car.vx = 0; car.vy = 0; foot.root.visible = false;
+      if (wanted > 0 || chase.active) endChase();
+      if (N.t > K.hideT) {
+        N.hidden = false; if (car.onFoot) foot.root.visible = true; N.P.root.visible = true; encFx('#000', '', false); showMsg(S.done, 3500);
+        N.ph = 'talk'; N.t = 0; N.say = .6;
+      }
       return;
     }
     if (N.ph === 'talk') {
-      still(); R.rotation.y = -Math.atan2(dy, dx);
+      still(); face();
       if (N.drink) { const k = (Math.sin(N.t * 1.3) + 1) / 2; L[2].rotation.z = .3 + k * 1.5; }   // пьёт из бутылки
+      if (K.prop === 'squeegee' && N.yes) L[2].rotation.z = 2 + Math.sin(N.t * 9) * .5;            // трёт стекло
+      if (K.prop === 'phone' && N.yes) L[2].rotation.z = 2.3;                                       // держит телефон для селфи
+      if (N.flashAt && N.t > N.flashAt) { N.flashAt = 0; encFx('#fff', '', true); setTimeout(() => encFx('#fff', '', false), 140); }
       N.say -= dt;
       if (N.say <= 0) {
         if (N.line < N.lines.length) { encBubble(N, N.lines[N.line++]); N.say = 3.6; }
-        else {
-          const S = (STREET_TX[LANG] || STREET_TX.ru)[N.kind];
-          if (N.yes && N.kind === 'beer') { foot.hp = Math.min(100, foot.hp + 15); showMsg(S.done, 3500); }
-          if (N.yes && N.kind === 'way') { save.money += 5; persist(); showMsg(S.done.replace('{p}', '$5'), 3500); }
-          encBubble(N, ''); N.ph = 'leave'; N.t = 0; N.dir = Math.atan2(-dy, -dx) + (Math.random() - .5);
-        }
+        else { if (K.end) K.end(N, S); encBubble(N, ''); N.ph = 'leave'; N.t = 0; N.dir = Math.atan2(R.position.z - car.y, R.position.x - car.x) + (Math.random() - .5); }
       }
-      if (d > 30 * 8.08) { encBubble(N, ''); N.ph = 'leave'; N.t = 0; }
+      if (pd > 30 * M8 || (inCar && sp > 70)) { encBubble(N, ''); N.ph = 'leave'; N.t = 0; }
       return;
     }
     if (N.ph === 'leave') {
-      if (N.dir === undefined) N.dir = Math.atan2(-dy, -dx);
+      if (N.can) {                                           // залезает обратно в мусорку
+        R.position.x = N.can.position.x; R.position.z = N.can.position.z; R.position.y -= 40 * dt; L[2].rotation.z = 2.6; L[3].rotation.z = 2.6;
+        if (R.position.y < gy - 26) { N.P.root.visible = false; if (N.t > 8 || pd > 60 * M8) encRemove(); }   // мусорка ещё постоит
+        return;
+      }
+      if (N.tc && traffic.includes(N.tc)) {                  // водитель возвращается в свою машину
+        const ex = N.tc.x + Math.sin(N.tc.h) * 24 - R.position.x, ey = N.tc.y - Math.cos(N.tc.h) * 24 - R.position.z;
+        if (Math.hypot(ex, ey) > 6) walk(ex, ey, 14); else encRemove();
+        if (N.t > 15) encRemove(); return;
+      }
+      if (N.dir === undefined) N.dir = Math.atan2(R.position.z - car.y, R.position.x - car.x);
       const nx = R.position.x + Math.cos(N.dir) * 20, ny = R.position.z + Math.sin(N.dir) * 20;
       if (chwSolid(nx, ny, 0)) N.dir += 1.3 * dt * 3;
       walk(Math.cos(N.dir), Math.sin(N.dir), 14);
-      if (N.t > 9 || d > 120 * 8.08) encRemove();
+      if (N.t > 9 || pd > 120 * M8) encRemove();
     }
   }
   function updateRooms(dt) {
@@ -21298,6 +21478,7 @@ vec3 cwarp( vec3 p ) {
     // ── уличная «жизнь» на поверхностях: наклейки (фанатские «Буллз», флаг Чикаго, 312, «Hello my name is», смайлы…), граффити-теги, мусор на тротуарах
     // один атлас 1024×1024: наклейки 8×4 ячейки по 128 (верх), теги 2×3 по 512×128, мусор 8 ячеек по 128 (низ)
     let STK = null;
+    window.__stickerKit = stickerKit;                         // урна для уличных встреч (мусорка, из которой вылезает мужик)
     function stickerKit() {
       if (STK) return STK;
       const R = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
