@@ -7854,13 +7854,14 @@ vec3 cwarp( vec3 p ) {
     for (let j = 0; j < Math.min(PED.K, cand.length); j++) { const pp = people[cand[j][1]]; if (!pp.rh) pedTake(pp, cand[j][1]); }
   }
   // остальные люди (полицейские, солдаты, бандиты, продавцы, пассажиры…): рядом с тобой — тоже настоящие
-  const NPCH = { pool: [], K: IS_TOUCH ? 8 : 12, R2: 650 * 650 }, npcV = new THREE.Vector3();
+  const NPCH = { pool: { remy: [], soldier: [] }, K: IS_TOUCH ? 8 : 12, R2: 650 * 650 }, npcV = new THREE.Vector3();
   const npcShown = o => { for (let q = o; q; q = q.parent) { if (!q.visible) return false; if (q === scene) return true; } return false; };
   const npcHex = m => '#' + m.color.getHexString();
   function npcFree(P) { const h = P.hero; P.root.remove(h.root); h.root.visible = false; h.used = null; P.hero = null; for (const o of P.box) o.visible = true; }
   function npcTake(P) {
-    let h = NPCH.pool.find(q => !q.used);
-    if (!h) { if (NPCH.pool.length >= NPCH.K) return; h = buildHero(null, false, 'remy'); NPCH.pool.push(h); }
+    const kind = P.mil && REAL.soldier.src ? 'soldier' : 'remy', pool = NPCH.pool[kind];
+    let h = pool.find(q => !q.used);
+    if (!h) { if (pool.length >= NPCH.K) return; h = buildHero(null, false, kind); pool.push(h); }
     if (!h.remy) return;
     if (!P.uw) {                                             // руки и ноги — как у прежнего человечка (так им управляет игра)
       P.uw = P.root.updateMatrixWorld;
@@ -7871,7 +7872,7 @@ vec3 cwarp( vec3 p ) {
       };
     }
     h.used = P; P.hero = h; P.root.add(h.root); h.root.position.set(0, 0, 0); h.root.rotation.set(0, 0, 0); h.root.visible = true;
-    h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: npcHex(P.skin), cap: npcHex(P.capM), hairC: pickR(HAIR), shoes: '#212121', hat: 'cap', hair: 'short' });
+    h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: npcHex(P.skin), cap: npcHex(P.capM), hairC: pickR(HAIR), shoes: '#212121', hat: kind === 'soldier' ? 'none' : 'cap', hair: 'short' });
     for (const o of P.box) o.visible = false;
   }
   function npcAssign() {
@@ -8531,7 +8532,7 @@ vec3 cwarp( vec3 p ) {
       mk(pGeo[kind], kind === 'leg' ? pants : shirt, g); limbs.push(g);
     }
     root.visible = false; scene.add(root);
-    const P = { root, limbs, shirt, capM, pants, skin, box, hero: null };
+    const P = { root, limbs, shirt, capM, pants, skin, box, hero: null, mil: pantsC === '#3b4a1a' };   // зелёные штаны — военный
     (buildPerson.list = buildPerson.list || []).push(P);     // рядом с тобой вместо него встанет настоящий человек (npcAssign)
     return P;
   }
@@ -9304,7 +9305,8 @@ vec3 cwarp( vec3 p ) {
   // Старый скелет по-прежнему считает все позы (бег, прыжок, оружие, плавание…), а его повороты каждый кадр
   // переносятся на кости Remy. Пока модель грузится (или если не загрузилась) — виден прежний человечек.
   // remy — твой персонаж (и прохожие-мужчины в разной одежде), michelle — прохожие-девушки
-  const REAL = { remy: { url: 'remy.glb', H: 24.4, src: null, heroes: [] }, michelle: { url: 'michelle.glb', H: 23.3, src: null, heroes: [] } };
+  const REAL = { remy: { url: 'remy.glb', H: 24.4, src: null, heroes: [] }, michelle: { url: 'michelle.glb', H: 23.3, src: null, heroes: [] },
+    soldier: { url: 'soldier.glb', H: 25.2, src: null, heroes: [] } };   // боец в броне (Mixamo) — военные на базе и в городе
   const RQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), RQi = RQ.clone().invert();   // Remy смотрит в +Z, человечек — в +X
   const RTORSO = { hips: 'Hips', spine: 'Spine', chest: 'Spine2', neck: 'Neck', head: 'Head' };
   // руки и ноги зеркалим (оружие — в правой руке), туловище — нет (наклон в поворот должен остаться в свою сторону)
