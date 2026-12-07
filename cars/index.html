@@ -18517,7 +18517,7 @@ vec3 cwarp( vec3 p ) {
     if (st.k === 'garage') { dest = M.q.door; return near(M.q.door, 120); }
     if (st.k === 'bosses') { const alive = M.gang.filter(so => !so.rope && !(so.down > 0)); if (alive.length) dest = [alive[0].x, alive[0].y]; return !alive.length; }
     if (st.k === 'take') { dest = M.q.inside; if (car.onFoot && near(M.q.inside, 24)) { M.q.loot.sp.visible = M.q.loot.gl.visible = false; return true; } return false; }
-    if (st.k === 'lpick') { dest = M.q.lpAt; if (car.onFoot && near(M.q.lpAt, 24)) { M.q.lp.sp.visible = M.q.lp.gl.visible = false; save.lockpick = 1; persist(); setTimeout(() => showMsg(t('lkGot'), 5000), 3500); return true; } return false; }
+    if (st.k === 'lpick') { dest = M.q.lpAt; if (car.onFoot && near(M.q.lpAt, 24)) { M.q.lp.sp.visible = M.q.lp.gl.visible = M.q.lpBeam.visible = false; save.lockpick = 1; persist(); setTimeout(() => showMsg(t('lkGot'), 7000), 3500); return true; } return false; }
     if (st.k === 'lose') { M.loseT -= dt; dest = null; return M.loseT < 0 && wanted === 0; }
     if (st.k === 'tricks') { M.trN = (window.__tricks || 0) - M.tr0; return M.trN >= st.n; }
     return false;
@@ -18547,10 +18547,14 @@ vec3 cwarp( vec3 p ) {
       oQBosses: 'Beat the thugs: {n} left', oQTake: 'Take the secret weapon in the garage', oQLose: 'Lose the police!', oQTricks: 'Do ramp tricks: {i} / {c}' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   QSTEP.take = () => {};
-  QSTEP.lpick = st => {                                                     // ящик с отмычкой у мастерской
-    const [x, y] = qSpot(st.at[0] + 40, st.at[1] + 40, 20), g = qGroup(x, y); M.q ||= {};
+  function lpBoxMake(at) {                                                  // ящик с отмычкой у мастерской: светится, над ним высокий столб света
+    M.q ||= {}; if (M.q.lp) return;
+    const [x, y] = at, g = qGroup(x, y);                                   // точка заранее выбрана на тротуаре (дома вдали ещё не загружены — искать свободное место тут нельзя)
     qb(g, 26, 14, 16, QM.wood, 0, 7, 0); M.q.lp = qItem(g, '🗝️', 26); M.q.lpAt = [x, y];
-  };
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 520, 16, 1, true).translate(0, 260, 0), new THREE.MeshBasicMaterial({ color: '#40c4ff', transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    g.add(beam); M.q.lpBeam = beam;
+  }
+  QSTEP.lpick = st => lpBoxMake(M.def.lpBox || st.at);
   const qSteps = (weapon, ico, verb) => [
     { k: 'house', weapon, ammo: 36, ico, say: 'qs1', obj: 'oQHouse' }, { k: 'ropes', say: 'qs2', obj: 'oQRopes' }, { k: 'pickup', say: 'qs3', obj: 'oQPickup' },
     { k: 'act', verb, sec: 6, say: 'qs4', obj: 'oQAct' }, { k: 'garage', time: 260, say: 'qs5', obj: 'oQGarage' }, { k: 'act', ref: 'garage', verb: 'qOpening', sec: 5, stars: 2, say: 'qs6', obj: 'oQGate' },
@@ -18674,28 +18678,31 @@ vec3 cwarp( vec3 p ) {
   for (const m of MISSIONS) if (m.type === 'race' && !m.time) m.time = raceTime(m.cps) + 20;
   if (CHIW) {                                                               // в Чикаго — своя миссия «Отмычка» первой в списке, остальные как были
     const LK = chwLL(41.88655, -87.65215);                                  // мастерская слесаря в Фултон-маркет
-    MISSIONS.unshift({ id: 'lockpick', type: 'story', key: 'lkT', money: 2500, at: chwLL(41.8846, -87.6244), steps: [
+    MISSIONS.unshift({ id: 'lockpick', type: 'story', key: 'lkT', money: 2500, lpBox: chwLL(41.8865503, -87.6521004),   /* тротуар North Morgan St у мастерской — проверено: не в доме */ how: ['lkH0', 'lkH1', 'lkH2', 'lkH3', 'lkH4', 'lkH5'], at: chwLL(41.8846, -87.6244), steps: [
       { k: 'goto', at: LK, say: 'lk1', obj: 'oLk1' },
-      { k: 'fight', at: LK, n: 4, boss: 3, say: 'lk2', obj: 'oLk2' },
+      { k: 'fight', at: LK, n: 4, boss: 3, r0: 90, r1: 210, say: 'lk2', obj: 'oLk2' },
       { k: 'lpick', at: LK, say: 'lk3', obj: 'oLk3' } ] });
   }
   Object.entries({
-    ru: { mOnMap: '🗺 Миссия «{n}» на карте — маршрут проложен (жёлтая звезда)', mShow: 'Показать на карте', lkT: '🗝 Отмычка', lk1: '📞 Старый слесарь: «Бандиты забрали мою отмычку — ею открывается любая дверь. Мастерская в Фултон-маркет, приезжай!»', oLk1: 'Езжай к мастерской слесаря', oLk2: 'Разберись с бандой: осталось {n}',
-      lk2: '📞 «Вот они! Разберись с бандой — у тебя пистолет.»', lk3: '📞 «Отмычка в ящике у мастерской. Выйди из машины и подбери её!»', oLk3: 'Подбери отмычку 🗝 (пешком)',
+    ru: { mHowT: 'Как пройти миссию', mHowOk: 'Понятно, поехали! ✔', lkEarly0: '🗝 Ящик здесь, но сначала начнётся драка — бандиты уже идут!', lkEarly1: '🔫 Сначала победи бандитов (осталось {n}), потом забирай отмычку',
+      lkH0: '⭐ Ты уже начал миссию — сверху экрана жёлтая полоска с заданием. Кнопка ❓ в ней снова покажет эту подсказку.', lkH1: '🚗 Езжай к мастерской слесаря в Фултон-маркет: стрелка навигатора ведёт туда, на карте — метка.', lkH2: '🔵 Ящик с отмычкой видно издалека — над ним голубой столб света и значок 🗝.', lkH3: '🔫 Когда подъедешь, появятся 4 бандита и главарь. Стреляй (пистолет уже у тебя) или сбивай их машиной. Сколько осталось — написано в полоске сверху.', lkH4: '🚶 Победил всех? Выйди из машины (E) и подойди вплотную к ящику — отмычка твоя.', lkH5: '🏡 Теперь подходи к двери любого жилого дома и жми E — замок вскроется.', mOnMap: '🗺 Миссия «{n}» на карте — маршрут проложен (жёлтая звезда)', mShow: 'Показать на карте', lkT: '🗝 Отмычка', lk1: '🚗 Шаг 1. Езжай по навигатору (фиолетовая линия и стрелка) к мастерской слесаря. Бандиты украли у него отмычку — верни её!', oLk1: 'Езжай к мастерской слесаря (метка на карте и стрелка навигатора)', oLk2: 'Победи бандитов у мастерской: осталось {n}',
+      lk2: '🔫 Шаг 2. Ты на месте! Рядом бандиты — победи всех: стреляй из пистолета (он у тебя) или сбей машиной. Сколько осталось — в жёлтой полоске сверху.', lk3: '🗝 Шаг 3. Чисто! Выйди из машины (E) и иди к голубому столбу света на тротуаре — там ящик с отмычкой. Подойди к нему вплотную.', oLk3: 'Выйди из машины (E) и подойди к ящику 🗝 у голубого столба света',
       lkGot: '🗝 Отмычка твоя! Теперь можно вскрывать двери чужих домов (E у двери)' },
-    en: { mOnMap: '🗺 Mission “{n}” is on the map — route set (yellow star)', mShow: 'Show on map', lkT: '🗝 Lockpick', lk1: '📞 Old locksmith: “Gangsters took my lockpick — it opens any door. My workshop is in Fulton Market, come quick!”', oLk1: 'Drive to the locksmith’s workshop', oLk2: 'Deal with the gang: {n} left',
-      lk2: '📞 “There they are! Deal with the gang — you have a pistol.”', lk3: '📞 “The lockpick is in the box by the workshop. Get out of the car and pick it up!”', oLk3: 'Pick up the lockpick 🗝 (on foot)',
+    en: { mHowT: 'How to complete the mission', mHowOk: 'Got it, let’s go! ✔', lkEarly0: '🗝 The box is here, but a fight comes first — the gang is coming!', lkEarly1: '🔫 Beat the gang first ({n} left), then take the lockpick',
+      lkH0: '⭐ The mission has started — the yellow bar at the top shows your task. Its ❓ button shows this help again.', lkH1: '🚗 Drive to the locksmith’s workshop in Fulton Market: the navigator arrow leads there, the map has a marker.', lkH2: '🔵 You can see the lockpick box from far away — a blue light beam and a 🗝 icon above it.', lkH3: '🔫 When you arrive, 4 gangsters and their boss appear. Shoot (you already have a pistol) or run them over. The top bar shows how many are left.', lkH4: '🚶 Beat them all? Get out of the car (E) and walk right up to the box — the lockpick is yours.', lkH5: '🏡 Now go to the door of any home and press E — the lock opens.', mOnMap: '🗺 Mission “{n}” is on the map — route set (yellow star)', mShow: 'Show on map', lkT: '🗝 Lockpick', lk1: '🚗 Step 1. Follow the navigator (purple line and arrow) to the locksmith’s workshop. Gangsters stole his lockpick — get it back!', oLk1: 'Drive to the locksmith’s workshop (map marker and navigator arrow)', oLk2: 'Beat the gang at the workshop: {n} left',
+      lk2: '🔫 Step 2. You’re there! Gangsters are nearby — beat them all: shoot with your pistol or run them over. The yellow bar at the top shows how many are left.', lk3: '🗝 Step 3. Clear! Get out of the car (E) and walk to the blue light beam on the sidewalk — the lockpick box is there. Walk right up to it.', oLk3: 'Get out of the car (E) and walk to the 🗝 box under the blue light beam',
       lkGot: '🗝 The lockpick is yours! Now you can open the doors of other people’s houses (E at the door)' },
-    uk: { mOnMap: '🗺 Місія «{n}» на карті — маршрут прокладено (жовта зірка)', mShow: 'Показати на карті', lkT: '🗝 Відмичка', lk1: '📞 Старий слюсар: «Бандити забрали мою відмичку — нею відчиняються будь-які двері. Майстерня у Фултон-маркет, приїжджай!»', oLk1: 'Їдь до майстерні слюсаря', oLk2: 'Розберися з бандою: залишилось {n}',
-      lk2: '📞 «Ось вони! Розберися з бандою — у тебе пістолет.»', lk3: '📞 «Відмичка в ящику біля майстерні. Вийди з машини й підбери її!»', oLk3: 'Підбери відмичку 🗝 (пішки)',
+    uk: { mHowT: 'Як пройти місію', mHowOk: 'Зрозуміло, поїхали! ✔', lkEarly0: '🗝 Ящик тут, але спершу бійка — бандити вже йдуть!', lkEarly1: '🔫 Спершу перемож бандитів (залишилось {n}), потім забирай відмичку',
+      lkH0: '⭐ Місію почато — вгорі жовта смужка із завданням. Кнопка ❓ у ній знову покаже цю підказку.', lkH1: '🚗 Їдь до майстерні слюсаря у Фултон-маркет: стрілка навігатора веде туди, на карті — мітка.', lkH2: '🔵 Ящик з відмичкою видно здалеку — над ним блакитний стовп світла і значок 🗝.', lkH3: '🔫 Коли під’їдеш, з’являться 4 бандити й ватажок. Стріляй (пістолет уже в тебе) або збивай машиною. Скільки залишилось — у смужці вгорі.', lkH4: '🚶 Переміг усіх? Вийди з машини (E) і підійди впритул до ящика — відмичка твоя.', lkH5: '🏡 Тепер підходь до дверей будь-якого житлового будинку й тисни E — замок відчиниться.', mOnMap: '🗺 Місія «{n}» на карті — маршрут прокладено (жовта зірка)', mShow: 'Показати на карті', lkT: '🗝 Відмичка', lk1: '🚗 Крок 1. Їдь за навігатором (фіолетова лінія і стрілка) до майстерні слюсаря. Бандити вкрали в нього відмичку — поверни її!', oLk1: 'Їдь до майстерні слюсаря (мітка на карті й стрілка навігатора)', oLk2: 'Перемож бандитів біля майстерні: залишилось {n}',
+      lk2: '🔫 Крок 2. Ти на місці! Поруч бандити — перемож усіх: стріляй з пістолета або збий машиною. Скільки залишилось — у жовтій смужці вгорі.', lk3: '🗝 Крок 3. Чисто! Вийди з машини (E) та йди до блакитного стовпа світла на тротуарі — там ящик з відмичкою. Підійди впритул.', oLk3: 'Вийди з машини (E) і підійди до ящика 🗝 під блакитним стовпом світла',
       lkGot: '🗝 Відмичка твоя! Тепер можна відчиняти двері чужих будинків (E біля дверей)' },
-    de: { mOnMap: '🗺 Mission „{n}“ auf der Karte — Route gesetzt (gelber Stern)', mShow: 'Auf der Karte zeigen', lkT: '🗝 Dietrich', lk1: '📞 Alter Schlosser: „Gangster haben meinen Dietrich geklaut — er öffnet jede Tür. Meine Werkstatt ist in Fulton Market, komm schnell!“', oLk1: 'Fahr zur Werkstatt des Schlossers', oLk2: 'Erledige die Gang: noch {n}',
+    de: { mHowT: 'So schaffst du die Mission', mHowOk: 'Verstanden, los! ✔', mOnMap: '🗺 Mission „{n}“ auf der Karte — Route gesetzt (gelber Stern)', mShow: 'Auf der Karte zeigen', lkT: '🗝 Dietrich', lk1: '📞 Alter Schlosser: „Gangster haben meinen Dietrich geklaut — er öffnet jede Tür. Meine Werkstatt ist in Fulton Market, komm schnell!“', oLk1: 'Fahr zur Werkstatt des Schlossers', oLk2: 'Erledige die Gang: noch {n}',
       lk2: '📞 „Da sind sie! Erledige die Gang — du hast eine Pistole.“', lk3: '📞 „Der Dietrich liegt in der Kiste bei der Werkstatt. Steig aus und heb ihn auf!“', oLk3: 'Heb den Dietrich 🗝 auf (zu Fuß)',
       lkGot: '🗝 Der Dietrich gehört dir! Jetzt kannst du fremde Haustüren öffnen (E an der Tür)' },
-    fr: { mOnMap: '🗺 Mission « {n} » sur la carte — itinéraire tracé (étoile jaune)', mShow: 'Voir sur la carte', lkT: '🗝 Crochet', lk1: '📞 Vieux serrurier : « Des gangsters ont volé mon crochet — il ouvre toutes les portes. Mon atelier est à Fulton Market, viens vite ! »', oLk1: 'Va à l’atelier du serrurier', oLk2: 'Élimine le gang : encore {n}',
+    fr: { mHowT: 'Comment réussir la mission', mHowOk: 'Compris, on y va ! ✔', mOnMap: '🗺 Mission « {n} » sur la carte — itinéraire tracé (étoile jaune)', mShow: 'Voir sur la carte', lkT: '🗝 Crochet', lk1: '📞 Vieux serrurier : « Des gangsters ont volé mon crochet — il ouvre toutes les portes. Mon atelier est à Fulton Market, viens vite ! »', oLk1: 'Va à l’atelier du serrurier', oLk2: 'Élimine le gang : encore {n}',
       lk2: '📞 « Les voilà ! Occupe-toi du gang — tu as un pistolet. »', lk3: '📞 « Le crochet est dans la caisse près de l’atelier. Descends de voiture et ramasse-le ! »', oLk3: 'Ramasse le crochet 🗝 (à pied)',
       lkGot: '🗝 Le crochet est à toi ! Tu peux maintenant ouvrir les portes des maisons (E à la porte)' },
-    es: { mOnMap: '🗺 Misión «{n}» en el mapa — ruta marcada (estrella amarilla)', mShow: 'Ver en el mapa', lkT: '🗝 Ganzúa', lk1: '📞 Viejo cerrajero: «Unos pandilleros se llevaron mi ganzúa — abre cualquier puerta. Mi taller está en Fulton Market, ¡ven rápido!»', oLk1: 'Ve al taller del cerrajero', oLk2: 'Acaba con la banda: quedan {n}',
+    es: { mHowT: 'Cómo completar la misión', mHowOk: '¡Entendido, vamos! ✔', mOnMap: '🗺 Misión «{n}» en el mapa — ruta marcada (estrella amarilla)', mShow: 'Ver en el mapa', lkT: '🗝 Ganzúa', lk1: '📞 Viejo cerrajero: «Unos pandilleros se llevaron mi ganzúa — abre cualquier puerta. Mi taller está en Fulton Market, ¡ven rápido!»', oLk1: 'Ve al taller del cerrajero', oLk2: 'Acaba con la banda: quedan {n}',
       lk2: '📞 «¡Ahí están! Acaba con la banda — tienes una pistola.»', lk3: '📞 «La ganzúa está en la caja junto al taller. ¡Baja del coche y recógela!»', oLk3: 'Recoge la ganzúa 🗝 (a pie)',
       lkGot: '🗝 ¡La ganzúa es tuya! Ahora puedes abrir las puertas de casas ajenas (E en la puerta)' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
@@ -18754,7 +18761,7 @@ vec3 cwarp( vec3 p ) {
     if (!so || so.down > 0) return;
     so.hp -= n;
     for (let k = 0; k < 6; k++) emit(so.x, (so.z || 0) + 18, so.y, '#fff59d', 1.4, .3, (Math.random() - .5) * 100, Math.random() * 70, (Math.random() - .5) * 100, 0, 1);
-    if (so.hp <= 0) { so.down = 999; so.p.root.rotation.z = 0; if (so.boss) showMsg(t('mBossDown'), 2500); }
+    if (so.hp <= 0) { so.down = 999; so.p.root.rotation.z = 0; if (so.boss) showMsg(t('mBossDown'), 2500); if (M) renderMission(); }   // счётчик врагов в полоске — сразу
     else { so.p.root.rotation.z = .35; setTimeout(() => { if (!(so.down > 0)) so.p.root.rotation.z = 0; }, 220); }   // пошатнулся
   }
   window.__hitGang = hitGang;
@@ -18817,7 +18824,7 @@ vec3 cwarp( vec3 p ) {
     for (const so of M.gang) { scene.remove(so.p.root); const k = soldiers.indexOf(so); if (k >= 0) soldiers.splice(k, 1); }
     if (M.H) { window.__sit = null; resetHeist(M.H); }
     for (let i = parkedVeh.length - 1; i >= 0; i--) if (parkedVeh[i].zone === 'mission') { scene.remove(parkedVeh[i].model.root); parkedVeh.splice(i, 1); }
-    cpRing.visible = false; dest = null; M = null; renderMission();
+    cpRing.visible = false; dest = null; M = null; renderMission(); tipEl.style.opacity = '0';
   }
   function winMission() {
     const def = M.def; cleanupMission();
@@ -18873,11 +18880,12 @@ vec3 cwarp( vec3 p ) {
     if (st.stars) addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, st.stars)] - heat));
     dest = st.k === 'cps' ? st.cps[1] : st.at ? [st.at[0], st.at[1]] : null;
     if (M.si === 0 && M.def.qs) { const Q = M.def.qs; M.q = { house: qSpot(...Q.house), tree: qSpot(...Q.tree, 110), gar: qSpot(...Q.gar, 110) }; }
+    if (M.si === 0 && M.def.lpBox) lpBoxMake(M.def.lpBox);              // ящик с отмычкой виден сразу, издалека
     if (QSTEP[st.k]) QSTEP[st.k](st);
-    if (st.k === 'fight') { ringAround(st.at[0], st.at[1], st.n, 220, 520, { active: true }); if (st.boss) gangMember(st.at[0] + 260, st.at[1], { boss: true, hp: st.boss, active: true }); }
+    if (st.k === 'fight') { ringAround(st.at[0], st.at[1], st.n, st.r0 || 220, st.r1 || 520, { active: true }); if (st.boss) gangMember(st.at[0] + (st.r0 ? st.r0 + 40 : 260), st.at[1], { boss: true, hp: st.boss, active: true }); }
     if (st.gang) M.spawnT = 2;
-    setTimeout(() => showMsg(t(st.say), 7500), M.si ? 600 : 2600);
-    shake = Math.max(shake, 1.2);
+    setTimeout(() => missionTip(t(st.say)), M.si ? 600 : 2600);          // инструкция этапа: 7 секунд на экране, её не перебивают другие сообщения
+    shake = Math.max(shake, 1.2); setTimeout(renderMission, 0);          // полоска с заданием — сразу новый этап
     return false;
   }
   function updateStory(dt, time) {
@@ -18920,10 +18928,33 @@ vec3 cwarp( vec3 p ) {
     else if (d === 'ambush') obj = M.stage ? t('mAmbush', { k: M.kills, s: Math.max(0, Math.ceil(100 - M.hold)) }) : t('mGoFight');
     else obj = t('mDeliver');
     const tm = M.time > 0 ? ' · ' + t('mTime', { s: Math.ceil(M.time) }) : '';
-    missionEl.innerHTML = `<b>⭐ ${esc(mTitle(M.def))}</b><span>${esc(obj)}${tm}</span><button id="mCancel">✖</button>`;
+    missionEl.innerHTML = `<b>⭐ ${esc(mTitle(M.def))}</b><span>${esc(obj)}${tm}</span>${missionHow(M.def).length ? `<button id="mHelp" title="${esc(t('mHowT'))}">❓</button>` : ''}<button id="mCancel">✖</button>`;
     missionEl.classList.add('on');
   }
-  missionEl.addEventListener('click', e => { if (e.target.id === 'mCancel' && M) { cleanupMission(); showMsg(t('mCancel'), 2000); } });
+  missionEl.addEventListener('click', e => { if (e.target.id === 'mCancel' && M) { cleanupMission(); showMsg(t('mCancel'), 2000); } if (e.target.id === 'mHelp' && M) showHow(M.def); });
+  function missionHow(def) {                                                // что делать по шагам: свой текст миссии или цели её этапов
+    if (def.how) return def.how.map(k => t(k));
+    if (def.steps) return def.steps.map(st => t(st.obj).replace(/\s*[:：]?\s*\{[a-z]\}(\s*\/\s*\{[a-z]\})?\s*[a-zа-я.]*/gi, '').trim()).filter(Boolean);
+    return [];
+  }
+  const tipEl = document.createElement('div');                              // подсказка этапа миссии: что делать дальше — держится 7 секунд
+  tipEl.style.cssText = 'position:fixed;left:50%;top:calc(130px + env(safe-area-inset-top));transform:translateX(-50%);z-index:8;max-width:min(620px,92vw);padding:12px 18px;border-radius:16px;background:rgba(20,26,36,.92);border:3px solid #ffd54f;color:#fff;font:700 19px/1.35 system-ui,sans-serif;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.5);pointer-events:none;opacity:0;transition:opacity .4s';
+  document.body.appendChild(tipEl); let tipT = 0;
+  function missionTip(txt) { if (!M) return; tipEl.textContent = txt; tipEl.style.opacity = '1'; clearTimeout(tipT); tipT = setTimeout(() => { tipEl.style.opacity = '0'; }, 7000); }
+  window.__missionTip = missionTip;
+  const howEl = document.createElement('div');
+  howEl.style.cssText = 'position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:16px;font-family:system-ui,sans-serif';
+  document.body.appendChild(howEl);
+  function showHow(def) {                                                   // карточка «Как пройти миссию»
+    const L = missionHow(def); if (!L.length) return;
+    howEl.innerHTML = `<div style="max-width:520px;width:100%;max-height:90vh;overflow:auto;background:#1b2330;color:#fff;border:2px solid #ffd54f;border-radius:18px;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.6)">
+      <div style="font:800 20px system-ui;color:#ffd54f;margin-bottom:4px">${esc(mTitle(def))}</div><div style="opacity:.8;margin-bottom:12px">${esc(t('mHowT'))}</div>
+      <ol style="margin:0;padding-left:22px;line-height:1.45;font-size:16px">${L.map(x => `<li style="margin-bottom:8px">${esc(x)}</li>`).join('')}</ol>
+      <button id="howOk" style="margin-top:8px;width:100%;border:0;border-radius:12px;padding:12px;font:800 16px system-ui;background:linear-gradient(#66bb6a,#2e7d32);color:#fff;cursor:pointer">${esc(t('mHowOk'))}</button></div>`;
+    howEl.style.display = 'flex'; held.clear(); touchHeld.clear(); refreshKeys();
+  }
+  howEl.addEventListener('click', e => { if (e.target.id === 'howOk' || e.target === howEl) { howEl.style.display = 'none'; canvas.focus(); } });
+  window.__howOpen = () => howEl.style.display === 'flex';
   let mRenderT = 0;
   // ================== Подработка «Такси»: подбери пассажира и довези по адресу за время ==================
   const TAXI = { on: false, st: 'idle', n: 0, tl: 0, wait: 0, pick: null, drop: null, d0: 0 };
@@ -19059,7 +19090,9 @@ vec3 cwarp( vec3 p ) {
       }
     }
     if (d === 'heist') { if (updateHeist(dt)) { winMission(); return; } }
-    else if (d === 'story') { qFrame(dt); if (updateStory(dt, time)) { winMission(); return; } if (!M) return; }
+    else if (d === 'story') { qFrame(dt);
+      if (M.q && M.q.lpAt && M.def.steps[M.si].k !== 'lpick' && Math.hypot(car.x - M.q.lpAt[0], car.y - M.q.lpAt[1]) < 60 && !(M.lpWarnT > time)) { M.lpWarnT = time + 6000; showMsg(t(M.si === 0 ? 'lkEarly0' : 'lkEarly1', { n: M.gang.filter(so => !(so.down > 0)).length }), 3500); }   // у ящика раньше времени — объясняем, что сначала
+      if (updateStory(dt, time)) { winMission(); return; } if (!M) return; }
     else if (d === 'find') {
       const G = M.G, dd = Math.hypot(car.x - G.x, car.y - G.y);
       if (!M.near && dd < 450) { M.near = true; dest = [G.rx, G.ry]; showMsg(t('mFindNearMsg'), 3500); }
