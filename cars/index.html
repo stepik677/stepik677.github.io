@@ -1287,7 +1287,8 @@
   })();
   if (CHW) {                                                   // дополнительные слои OSM грузятся параллельно
     const J = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
-    const [PWJ, X, F, PT, TB] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), J('chi/pitches.json'), fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)]);
+    const [PWJ, X, F, PT, TB, SJ] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), J('chi/pitches.json'), fetch('chi/tall.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null), J('chi/street.json')]);
+    if (X && SJ) { X.p.push(...SJ.p); X.a.push(...SJ.a); }   // уличные мелочи с настоящих мест (OSM): урны, гидранты, столы для пикника, столбики, велопарковки, скульптуры, автоматы, кусты, шкафы связи, стенды, деревья аллей, клумбы, летние веранды
     if (X) { for (const q of X.p) { q[1] *= CHS; q[2] *= CHS; } for (const q of X.a) chS(q[1]); }   // растяжение города
     if (F) for (const q of F) chS(q[2]); if (PWJ) for (const q of PWJ) chS(q[1]);
     if (PT) for (const q of PT) for (const e of [1, 2, 5, 6, 7, 8]) q[e] *= CHS;
@@ -1545,6 +1546,17 @@
         const k = q[0], wx = q[1], wy = q[2], x = wx - ox, y = wy - oy; let roof = 0; if (k === 13) continue;   // велополосы рисуются на земле (drawGround)
         if (k === 1 || k === 2 || k === 21) for (const b of D.B) { const o = b.o; if (o && wx >= o.x0 && wx <= o.x1 && wy >= o.y0 && wy <= o.y1 && chwPip(o.P, wx, wy)) roof = Math.max(roof, b.h); }
         const it = { k, x, y, a: (x * 7 + y) % 6.28, roof, r: q[3], h: q[4] * CU };
+        if (k >= 60) {                                            // уличные мелочи с настоящих мест (OSM)
+          if (x < 0 || y < 0 || x >= CTS || y >= CTS) continue;
+          if (k === 60 || k === 61 || k === 70) {                 // урна, гидрант, дерево аллеи — теми же моделями, что и остальные
+            if (k === 70 && D.P.some(p => p.k === 1 && Math.abs(p.x - x) < 3 * CU && Math.abs(p.y - y) < 3 * CU)) continue;
+            D.P.push({ k: k === 60 ? 11 : k === 61 ? 10 : 1, s: 0, x, y }); continue; }
+          if (k !== 67 && D.B.some(b => b.o && wx >= b.o.x0 && wx <= b.o.x1 && wy >= b.o.y0 && wy <= b.o.y1 && chwPip(b.o.P, wx, wy))) continue;   // внутри здания (в холле) — не видно
+          if (k === 62 || k === 64 || k === 66 || k === 68 || k === 69 || k === 71) { const r = nearRd(x, y, 30 * CU); if (r) it.a = Math.atan2(r.uy, r.ux) + (k === 64 || k === 62 ? 0 : r.sd > 0 ? Math.PI : 0); }
+          const cr = { 62: 1.1, 63: .15, 65: it.r === 1 ? .5 : 1.1, 66: .6, 68: .55, 69: .25, 71: .9 }[k];
+          if (cr) { const o2 = { t: 'c', x: wx, y: wy, r: cr * CU, top: (k === 65 ? 3.5 : 1.9) * CU, bot: 0 }; put(o2, wx - o2.r, wy - o2.r, wx + o2.r, wy + o2.r); }
+          T.ex.push(it); continue;
+        }
         if (k === 24) {                                          // заправка (OSM): навес с колонками — навес из OSM, если есть, иначе свой 7,5·n × 11 м у улицы; стела с маркой у тротуара
           const R0 = Math.max(q[3] || 0, 18 * CU), rd = nearRd(x, y, R0 + 60 * CU); let C = null;
           for (const b of D.B) { if (b.k !== 8 || !b.o) continue; const o = b.o, cx = (o.x0 + o.x1) / 2 - ox, cy = (o.y0 + o.y1) / 2 - oy; if (Math.hypot(cx - x, cy - y) > R0 + 15 * CU) continue;
@@ -1632,6 +1644,20 @@
         }                                                      // памятник: постамент по размеру из OSM (или 1.4 м)
         const cr = k === 20 ? it.r : k === 22 ? it.r : k === 21 && !roof ? 5 * CU : k === 23 ? it.r : 0;
         if (cr) { const o2 = { t: 'c', x: wx, y: wy, r: cr, top: k === 21 ? 30 * CU : k === 23 ? 4.5 * CU : it.h, bot: 0 }; put(o2, wx - cr, wy - cr, wx + cr, wy + cr); }
+      }
+    }
+    {   // клумбы и летние веранды кафе (OSM): цветы кустиками, столики с зонтами
+      const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
+      if (E) for (const q of E.a) { if (q[0] !== 80 && q[0] !== 81) continue;
+        const p = q[1].map((v, i) => v - (i & 1 ? oy : ox)); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
+        const st = (q[0] === 80 ? (IS_TOUCH ? 2 : 1.5) : 3.6) * CU, cap = q[0] === 80 ? (IS_TOUCH ? 80 : 200) : 40; let n = 0, h = (p[0] * 13 + p[1] * 7) | 0;
+        if ((T.ncl = (T.ncl || 0)) > (IS_TOUCH ? 700 : 1600)) continue;   // на квадрат — не больше ~1600 кустиков цветов и столиков (память)
+        const LIM = q[0] === 80 ? (IS_TOUCH ? 700 : 1600) : (T.ncl + (IS_TOUCH ? 12 : 20)); if (q[0] === 81 && (T.nct = (T.nct || 0) + 1) > (IS_TOUCH ? 4 : 8)) continue;   // веранд с мебелью на квадрат — до 8 (по 20 столиков)
+        for (let y = y0 + st / 2; y < y1 && n < cap && T.ncl < LIM; y += st) for (let x = x0 + st / 2; x < x1 && n < cap && T.ncl < LIM; x += st) {
+          h = (h * 1103515245 + 12345) & 0x7fffffff; const jx = x + ((h % 100) / 100 - .5) * st * .5, jy = y + (((h >> 8) % 100) / 100 - .5) * st * .5;
+          if (jx < 0 || jy < 0 || jx >= CTS || jy >= CTS || !chwPip(p, jx, jy)) continue; n++;
+          if (q[0] === 81 && D.B.some(b => b.o && jx + ox >= b.o.x0 && jx + ox <= b.o.x1 && jy + oy >= b.o.y0 && jy + oy <= b.o.y1 && chwPip(b.o.P, jx + ox, jy + oy))) continue;
+          T.ncl++; T.ex.push({ k: q[0] === 80 ? 73 : 72, x: jx, y: jy, a: (h % 628) / 100, c: h % 7, roof: 0 }); }
       }
     }
     T.fen = [];                                                // заборы, стены, живые изгороди (OSM): куски ≤ 4 м; на проезжей части не ставим
@@ -20873,6 +20899,11 @@ vec3 cwarp( vec3 p ) {
       }
       { const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);       // бассейны во дворах и парках (OSM): бетонный бортик и голубая вода
         if (E) for (const q of E.a) { const p = q[1].map((v, i) => v - (i & 1 ? T.j * CTS : T.i * CTS));
+          if (q[0] === 80) {                                     // клумба (OSM): тёмная рыхлая земля с бортиком
+            g.beginPath(); chwLinePath(g, p, s); g.closePath(); g.fillStyle = '#5b4632'; g.fill(); g.strokeStyle = '#b9b2a4'; g.lineWidth = Math.max(1, .25 * CU * s); g.stroke(); continue; }
+          if (q[0] === 81) {                                     // летняя веранда кафе (OSM): светлая плитка
+            g.beginPath(); chwLinePath(g, p, s); g.closePath(); g.fillStyle = '#c9c1b2'; g.fill(); continue; }
+          if (q[0] >= 60) continue;
           if (q[0] === 31) {                                     // стройплощадка (OSM): утоптанный грунт, щебень, колеи
             g.save(); g.beginPath(); chwLinePath(g, p, s); g.closePath(); g.fillStyle = '#9d8768'; g.fill(); g.clip();
             let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
@@ -22967,6 +22998,21 @@ vec3 cwarp( vec3 p ) {
             case 28: { const UC = ['#e5383b', '#f4a261', '#2a9d8f', '#e9c46a', '#3a86ff', '#ff006e', '#ffffff', '#8338ec'];   // пляжный зонтик и полотенце
               add(VC, X.umbPole, mat(t, 0), col('#d9d4c7')); add(VC, X.umbTop, mat(t, 0), col(UC[t.c])); add(VC, X.towel, mat(t, 0), col(UC[(t.c + 3) % 8])); break; }
             case 29: add(VC, X.lgFrame, mat(t, 0), col('#f2efe8')); add(VC, X.lgCross, mat(t, 0), col('#d62828')); break;   // вышка спасателя
+            case 62: add(VC, X.picnic, mat(t, 0), col('#8a6a48')); break;   // стол для пикника (OSM)
+            case 63: add(VC, X.bollard, mat(t, 0), col(((t.x + t.y) | 0) % 3 ? '#4a4d50' : '#d9a21b')); break;   // столбик (OSM)
+            case 64: { const n = Math.max(1, Math.min(6, Math.round((t.r || 4) / 2))); for (let e = 0; e < n; e++) add(VC, X.bikeRack, m4.compose(v.set(t.x + Math.cos(t.a || 0) * (e - (n - 1) / 2) * .9 * CU, 0, t.y + Math.sin(t.a || 0) * (e - (n - 1) / 2) * .9 * CU), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(1, 1, 1)), col('#3b3f44')); break; }   // велопарковка (OSM, по вместимости)
+            case 65: if (t.r === 0) { add(VC, X.ped, mat(t, 0, .6, .6, .6), col('#8f8b84')); add(VC, X.fig, mat(t, 0, .6, .6, .6), col('#4d6b5c')); }   // статуя
+              else if (t.r === 1) { add(VC, X.bustPed, mat(t, 0), col('#a8a39a')); add(VC, X.bust, mat(t, 0), col('#5d6f5f')); }   // бюст
+              else if (t.r === 3) add(VC, X.totem, mat(t, 0), col('#8a5a3c'));   // тотемный столб
+              else { add(VC, X.sculBase, mat(t, 0), col('#b5b1a8')); add(VC, X.scul, mat(t, 0), col(['#c0c4c8', '#c8341f', '#2d5d8f', '#d6a21e'][((t.x * 3 + t.y) | 0) % 4])); }   // скульптура (арт-объект OSM)
+              break;
+            case 66: add(VC, X.vend, mat(t, 0), col(['#c8191e', '#1f4e9c', '#202224', '#e8e6e0'][((t.x + t.y * 3) | 0) % 4])); add(VC, X.vendF, mat(t, 0), col('#d8e6ee')); break;   // торговый автомат (OSM)
+            case 67: add(VC, X.shrub, mat(t, 0, .8 + (t.x % 5) / 10, 1, .8 + (t.y % 5) / 10), col(((t.x * 7 + t.y) | 0) % 2 ? '#3f6b35' : '#4f7a3a')); break;   // куст (OSM)
+            case 68: add(VC, X.cab, mat(t, 0), col('#7c8577')); break;   // шкаф связи/электрики (OSM)
+            case 69: add(VC, X.infoPost, mat(t, 0), col('#4a3b2c')); add(VC, X.infoB, mat(t, 0), col('#5a4634')); add(VC, X.infoF, mat(t, 0), col('#e8dfc8')); break;   // информационный стенд (OSM)
+            case 71: add(VC, X.recyc, mat(t, 0), col(((t.x + t.y) | 0) % 2 ? '#2f6db5' : '#2e7d4f')); add(VC, X.recycL, mat(t, 0), col('#1e2326')); break;   // контейнер для вторсырья (OSM)
+            case 72: add(VC, X.cTable, mat(t, 0), col('#2a2c2e')); add(VC, X.cChair, mat(t, 0), col('#3a3d40')); if (t.c % 2 === 0) { add(VC, X.uPole, mat(t, 0), col('#e8e6e0')); add(VC, X.uTop, mat(t, 0), col(['#f2efe8', '#1f5130', '#8d1c24', '#203a5c'][t.c % 4])); } break;   // столик кафе на веранде (OSM)
+            case 73: add(VC, X.flLeaf, mat(t, 0), col('#3e7a34')); add(VC, X.flBloom, mat(t, 0), col(['#e63946', '#f4d35e', '#ffffff', '#c77dff', '#ff70a6', '#ff9f1c', '#4361ee'][t.c])); break;   // цветы на клумбе (OSM)
             case 27: add(VC, X.plPost, mat(t, 0), col('#2f6fb8')); add(VC, X.plDeck, mat(t, 0), col('#e3b03c')); add(VC, X.plRoof, mat(t, 0), col('#d2412f')); add(VC, X.plSlide, mat(t, 0), col('#f2c330')); add(VC, X.plSeat, mat(t, 0), col('#26292c')); break;   // детская площадка
             case 25: add(VC, X.goal, mat(t, 0, 1, t.r, t.r), col('#f2f2f0')); break;   // футбольные ворота (ширина по полю)
             case 24: {                                         // заправка: навес (свой), столбы, островки с колонками, стела с маркой
@@ -23151,6 +23197,22 @@ vec3 cwarp( vec3 p ) {
           goal: mergeGeos([T(.12, 2.44, .12, 0, 1.22, -3.66), T(.12, 2.44, .12, 0, 1.22, 3.66), T(.12, .12, 7.44, 0, 2.44, 0), T(1.8, .06, .06, .9, .03, -3.66), T(1.8, .06, .06, .9, .03, 3.66), T(.06, .06, 7.32, 1.8, .03, 0)]),
           ped: mergeGeos([T(2.6, .5, 2.6, 0, .25, 0), T(2, 2, 2, 0, 1.5, 0), T(2.3, .25, 2.3, 0, 2.62, 0)]),
           fig: mergeGeos([[new THREE.CapsuleGeometry(M(.32), M(1.1), 4, 10), new THREE.Matrix4().makeTranslation(0, M(3.75), 0)], [new THREE.SphereGeometry(M(.2), 10, 8), new THREE.Matrix4().makeTranslation(0, M(4.62), 0)], C(.28, .36, .9, 0, 3.2, 0, 10), [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(.5), new THREE.Matrix4().makeTranslation(M(.38), M(4.1), 0)], [new THREE.CapsuleGeometry(M(.09), M(.75), 3, 6).rotateZ(-.25), new THREE.Matrix4().makeTranslation(M(-.36), M(3.85), 0)]]),
+          // уличные мелочи с настоящих мест (OSM)
+          picnic: mergeGeos([T(1.8, .06, .75, 0, .75, 0), T(1.8, .05, .28, 0, .45, .62), T(1.8, .05, .28, 0, .45, -.62), T(.07, .75, 1.5, .72, .37, 0), T(.07, .75, 1.5, -.72, .37, 0)]),
+          bollard: mergeGeos([C(.1, .11, .95, 0, .475, 0, 8), [new THREE.SphereGeometry(M(.1), 8, 4, 0, 6.3, 0, 1.6), new THREE.Matrix4().makeTranslation(0, M(.95), 0)]]),
+          bikeRack: mergeGeos([T(.05, .85, .05, 0, .42, -.35), T(.05, .85, .05, 0, .42, .35), T(.05, .05, .75, 0, .85, 0)]),
+          bustPed: T(.55, 1.25, .55, 0, .62, 0)[0].translate(0, M(.62), 0), bust: mergeGeos([[new THREE.SphereGeometry(M(.17), 10, 8), new THREE.Matrix4().makeTranslation(0, M(1.62), 0)], [new THREE.CylinderGeometry(M(.2), M(.26), M(.3), 10), new THREE.Matrix4().makeTranslation(0, M(1.38), 0)]]),
+          sculBase: T(1.6, .4, 1.6, 0, .2, 0)[0].translate(0, M(.2), 0), scul: new THREE.TorusKnotGeometry(M(.65), M(.17), 48, 8).translate(0, M(1.55), 0),
+          totem: new THREE.CylinderGeometry(M(.32), M(.38), M(6), 8).translate(0, M(3), 0),
+          vend: T(.9, 1.85, .8, 0, .92, 0)[0].translate(0, M(.92), 0), vendF: T(.66, 1.15, .02, 0, 1.15, .41)[0].translate(0, M(1.15), M(.41)),
+          shrub: new THREE.IcosahedronGeometry(M(.8), 1).scale(1, .72, 1).translate(0, M(.52), 0),
+          cab: T(.9, 1.3, .45, 0, .65, 0)[0].translate(0, M(.65), 0),
+          infoPost: mergeGeos([T(.08, 2.1, .08, -.62, 1.05, 0), T(.08, 2.1, .08, .62, 1.05, 0)]), infoB: T(1.4, .95, .08, 0, 1.5, 0)[0].translate(0, M(1.5), 0), infoF: T(1.3, .85, .01, 0, 1.5, .045)[0].translate(0, M(1.5), M(.045)),
+          recyc: T(1.8, 1.3, 1.2, 0, .65, 0)[0].translate(0, M(.65), 0), recycL: T(1.84, .08, 1.24, 0, 1.33, 0)[0].translate(0, M(1.33), 0),
+          cTable: mergeGeos([C(.4, .4, .04, 0, .74, 0, 12), C(.03, .03, .74, 0, .37, 0, 6), C(.22, .22, .02, 0, .01, 0, 8)]),
+          cChair: mergeGeos([-1, 1].flatMap(sd => [T(.42, .04, .42, sd * .66, .45, 0), T(.04, .45, .42, sd * .87, .68, 0), T(.03, .45, .03, sd * .5, .22, .18), T(.03, .45, .03, sd * .5, .22, -.18), T(.03, .45, .03, sd * .84, .22, .18), T(.03, .45, .03, sd * .84, .22, -.18)])),
+          uPole: C(.025, .025, 2.3, 0, 1.15, 0, 6)[0].translate(0, M(1.15), 0), uTop: new THREE.ConeGeometry(M(1.3), M(.45), 8).translate(0, M(2.45), 0),
+          flLeaf: new THREE.IcosahedronGeometry(M(.42), 0).scale(1, .45, 1).translate(0, M(.18), 0), flBloom: mergeGeos([[.2, .32, .05, .15], [-.18, .3, -.12, .14], [-.02, .36, .2, .13], [.05, .38, -.22, .13], [-.25, .3, .14, .12]].map(([x, y, z, r]) => [new THREE.OctahedronGeometry(M(r), 0), new THREE.Matrix4().makeTranslation(M(x), M(y), M(z))])),
           chim: new THREE.CylinderGeometry(.75, 1, 1, 14).translate(0, .5, 0), mChim: new THREE.MeshStandardMaterial({ color: '#8a4f3d', roughness: .85 }),
         };
       })();
