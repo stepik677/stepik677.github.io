@@ -1336,6 +1336,7 @@
   }
   const CHBALL = [[41.9484, -87.6553, 24]];                     // Wrigley Field: центр поля, высота трибун (м)
   // дороги шире, чем в OSM: машины в игре крупнее настоящих (~в 1,3 раза), а жилая улица Чикаго от бордюра до бордюра ~9 м, а не 7 (+ припаркованные машины)
+  const POLE_GONE = new Set();                                // сбитые фонари и знаки (до перезапуска игры): квадрат перестроится — их там уже нет
   const chwWiden = (k, w) => k >= 1 && k <= 6 ? w * 1.5 : k === 7 ? Math.max(w, 9 * CU) * 1.4 : k === 8 ? w * 1.3 : w;
   function chwParse(buf, i, j) {                               // разбор двоичного тайла (формат CHT1, координаты в дециметрах от угла тайла)
     const dv = new DataView(buf); let o = 4;
@@ -1955,6 +1956,7 @@
     for (const q of D.P) {
       const r = q.k === 1 ? 3.5 : q.k === 2 ? (q.s ? Math.max(14, q.s / 4 * CU) : 24) : q.k === 3 || q.k === 4 ? 1.6 : q.k === 10 ? 1.8 : q.k === 11 ? 2.6 : q.k === 14 ? 1.2 : q.k === 15 ? .8 : 0; if (!r) continue;
       const x = q.x + ox, y = q.y + oy, o = { t: 'c', x, y, r, top: q.k === 2 ? 6 : q.k === 1 ? 200 : 60, bot: 0 };
+      if (q.k === 3 || (q.k === 14 && !q.nm)) { o.q = q; q.pk = T.i + ',' + T.j + ',' + Math.round(q.x) + ',' + Math.round(q.y); if (POLE_GONE.has(q.pk)) o.gone = q.gone = 1; (T.brk ||= []).push(o); }   // фонарь и знак «стоп» на скорости сбиваются
       put(o, x - r, y - r, x + r, y + r);
     }
     T.lcol = [];                                               // опоры надземки «L»: стальные колонны по обе стороны эстакады
@@ -2048,7 +2050,7 @@
   }
   function chwSolid(px, py, z) {
     const m = chwMaskAt(px, py); if (m === 1 || m === 2) return true;
-    return !!chwObsAt(px, py, z, o => !(z >= o.top || z + 18 <= o.bot));
+    return !!chwObsAt(px, py, z, o => !o.gone && !(z >= o.top || z + 18 <= o.bot));
   }
   function chwRoof(x, y, z) { let b = 0; chwObsAt(x, y, z, o => { if (o.t === 'p' && o.top <= z + 14 && o.top > b) b = o.top; return false; }); return b; }
   // ЧИКАГО: центр города построен по настоящей карте OpenStreetMap (© участники OpenStreetMap, ODbL).
@@ -7318,6 +7320,10 @@ vec3 cwarp( vec3 p ) {
     // на большой скорости за кадр машина проезжает далеко — разрешаем заезжать на склон выше
     climbTol = 12 + Math.hypot(car.vx, car.vy) * dt * .5;
     const nx = car.x + car.vx * dt, ny = car.y + car.vy * dt;
+    if (CHIW && !car.onFoot && !car.air && !isFly() && !isBoatSpec(spec) && window.__poleSmash && window.__poleSmash(nx, ny, car.angle, (spec.colL || CAR_L) / 2, (spec.colW || CAR_W) / 2, car.vx, car.vy)) {   // снёс столб: удар, искры, немного теряет скорость
+      car.vx *= .85; car.vy *= .85; shake = Math.max(shake, 2.5);
+      for (let i = 0; i < 12; i++) emit(nx + Math.cos(car.angle) * 24, 8, ny + Math.sin(car.angle) * 24, '#ffd27a', 1.5, .35, (Math.random() - .5) * 160, Math.random() * 90, (Math.random() - .5) * 160, 0, 1);
+    }
     const blocked = collides(nx, ny, car.angle);
     climbTol = 12;
     if (!blocked) { car.x = nx; car.y = ny; }
@@ -7610,10 +7616,17 @@ vec3 cwarp( vec3 p ) {
     return -1;
   }
   // авария: машину отбрасывает, крутит, при сильном ударе подбрасывает и переворачивает
-  function crashCar(o, vx, vy, J) {
+  function crashCar(o, vx, vy, J, spin) {                     // spin — удар машиной: закрутка от места удара, без подлёта
     const was = o.crash > 0;
     o.kvx = (was ? o.kvx : Math.cos(o.h) * o.v) + vx; o.kvy = (was ? o.kvy : Math.sin(o.h) * o.v) + vy;
     o.v = 0; o.crash = 3; o.kz = o.kz || 0; o.kvz = o.kvz || 0; o.roll = o.roll || 0;
+    if (spin !== undefined) {
+      o.skid = 1; o.spin = (o.spin || 0) + spin + (Math.random() - .5) * Math.min(3, J / 200);
+      if (J > 750) o.kvz = Math.max(o.kvz, Math.min(140, (J - 750) * .35));   // только очень сильный удар чуть подбрасывает
+      if (J > 1000 && !o.rollV && Math.random() < .3) o.rollV = (Math.random() < .5 ? -1 : 1) * (5 + Math.random() * 3);
+      return;
+    }
+    o.skid = 0;
     o.spin = (o.spin || 0) + (Math.random() < .5 ? -1 : 1) * Math.min(11, J / 40) * (.6 + Math.random() * .6);
     if (J > 90) o.kvz = Math.max(o.kvz, Math.min(420, (J - 70) * 1.5));
     if (J > 180 && !o.rollV) o.rollV = (Math.random() < .5 ? -1 : 1) * (6 + Math.random() * 4);
@@ -7623,8 +7636,13 @@ vec3 cwarp( vec3 p ) {
     const nx = tc.x + tc.kvx * dt, ny = tc.y + tc.kvy * dt;
     if (solidAtZ(nx, ny, (tc.z || 0) + 4)) { tc.kvx *= -.35; tc.kvy *= -.35; tc.spin *= .6; } else { tc.x = nx; tc.y = ny; }
     const air = tc.kz > 0;
+    if (tc.skid && !air) {                                   // юз: шины трут асфальт — машина плавно тормозит и докручивается
+      const s0 = Math.hypot(tc.kvx, tc.kvy), s1 = Math.max(0, s0 * (1 - .4 * dt) - 380 * dt), f = s0 > 0 ? s1 / s0 : 0; tc.kvx *= f; tc.kvy *= f;
+      tc.h += tc.spin * dt; tc.spin *= Math.max(0, 1 - 1.6 * dt);
+    } else {
     const k = Math.max(0, 1 - (air ? .1 : 1.3) * dt); tc.kvx *= k; tc.kvy *= k;
     tc.h += tc.spin * dt; tc.spin *= Math.max(0, 1 - (air ? .2 : 2.5) * dt);
+    }
     tc.kvz -= 520 * dt; tc.kz = Math.max(0, tc.kz + tc.kvz * dt);
     if (tc.kz <= 0 && tc.kvz < 0) { if (tc.kvz < -330) damageCar(tc, (-tc.kvz - 330) * .4, tc.kvz < -650 ? 100 : HIT_CAP); tc.kvz = tc.kvz < -120 ? -tc.kvz * .3 : 0; }     // подпрыгивает при падении (сильно упала — повреждена)
     if (tc.rollV) {
@@ -7635,11 +7653,12 @@ vec3 cwarp( vec3 p ) {
     const sp = Math.hypot(tc.kvx, tc.kvy);
     if (sp > 90) for (const o of traffic) {                // отлетевшая машина бьёт другие
       if (o === tc || o.crash > 0 || Math.abs(o.x - tc.x) > 34 || Math.abs(o.y - tc.y) > 34 || Math.hypot(o.x - tc.x, o.y - tc.y) > 32) continue;
-      crashCar(o, tc.kvx * .7, tc.kvy * .7, sp * .7); damageCar(o, Math.max(0, sp * .7 - 150) * .3, HIT_CAP); tc.kvx *= .5; tc.kvy *= .5;
+      if (tc.skid) crashCar(o, tc.kvx * .6, tc.kvy * .6, sp * .6, (Math.random() - .5) * Math.min(6, sp / 80)); else crashCar(o, tc.kvx * .7, tc.kvy * .7, sp * .7); damageCar(o, Math.max(0, sp * .7 - 150) * .3, HIT_CAP); tc.kvx *= .5; tc.kvy *= .5;
       for (let i = 0; i < 6; i++) emit(o.x, 8, o.y, '#ffd27a', 1.5, .35, (Math.random() - .5) * 140, Math.random() * 70, (Math.random() - .5) * 140, 0, 1);
     }
     if (tc.crash <= 0 && (tc.kz > 0 || tc.rollV)) tc.crash = .1;          // сначала приземлиться
-    if (tc.crash <= 0) { tc.kvx = tc.kvy = tc.spin = 0; tc.roll = 0; tc.kz = 0; tc.v = 0; tc.ghost = 1.2; tc.decidedJ = -1; }
+    if (tc.crash <= 0 && tc.skid && (Math.hypot(tc.kvx, tc.kvy) > 30 || Math.abs(tc.spin) > .5)) tc.crash = .1;   // доскользить
+    if (tc.crash <= 0) { tc.skid = 0; tc.kvx = tc.kvy = tc.spin = 0; tc.roll = 0; tc.kz = 0; tc.v = 0; tc.ghost = 1.2; tc.decidedJ = -1; }
   }
   // ---------- трафик во «всём Чикаго»: машины едут по настоящим улицам OSM ----------
   const TR_V = { 1: 230, 2: 200, 3: 150, 4: 140, 5: 120, 6: 150, 7: 95 };
@@ -8545,11 +8564,16 @@ vec3 cwarp( vec3 p ) {
         const isTraffic = !o.remote && traffic.includes(o);
         if (isTraffic && !car.onFoot && vn < -40) {             // удар машиной: другую машину отбрасывает, как в настоящей аварии
           const J = -vn;
-          car.vx -= 1.05 * vn * nx; car.vy -= 1.05 * vn * ny;
+          if (spec.flipper) car.vx -= 1.05 * vn * nx, car.vy -= 1.05 * vn * ny;
+          else { car.vx -= .75 * vn * nx; car.vy -= .75 * vn * ny; }   // своя машина теряет часть скорости, но не встаёт как вкопанная
           if (spec.flipper) {                                                // «Клин» переворачивает машины
             crashCar(o, -nx * J * 1.3, -ny * J * 1.3, 320); o.kvz = Math.max(o.kvz || 0, 300 + J * .4); o.rollV = (Math.random() < .5 ? -1 : 1) * (8 + Math.random() * 3);
             car.vx += .7 * vn * nx; car.vy += .7 * vn * ny;
-          } else crashCar(o, -nx * J * 1.8, -ny * J * 1.8, J * 1.4);
+          } else {                                                    // как в жизни: машину толкает и разворачивает, она скользит юзом, но не взлетает
+            const rvx = car.vx - ovx, rvy = car.vy - ovy, rl = Math.hypot(rvx, rvy) || 1, ux = rvx / rl, uy = rvy / rl;
+            const ix = (-nx * .65 + ux * .35) * J * .85, iy = (-ny * .65 + uy * .35) * J * .85;
+            const cr = nx * uy - ny * ux; crashCar(o, ix, iy, J, cr * Math.min(7, J / 70) + (cr < 0 || (!cr && Math.random() < .5) ? -1 : 1) * Math.min(2.5, J / 300));
+          }
           damageCar(o, Math.max(0, J - 150) * .3, HIT_CAP);        // удар мнёт машину, но не поджигает (как в GTA)
           if (vn < -110) setTimeout(() => { if (traffic.includes(o) && !(Math.random() < .5 && window.__encCrash?.(o))) startRoadRage(o); }, 2200);   // потом водитель выходит: разбираться или (в Чикаго, иногда) предложить денег
         } else { car.vx -= 1.5 * vn * nx; car.vy -= 1.5 * vn * ny; o.v *= .3; }
@@ -22141,12 +22165,14 @@ vec3 cwarp( vec3 p ) {
       }
       for (const t of D.P) {                                                 // наклейки на столбах фонарей (6-гранный столб: на грани)
         if (t.k !== 3 || R() < .45) continue;
+        const s0 = pos.length; t.stk = null; if (t.gone) continue;
         const psi = -(t.a ?? (t.x * 3 + t.y) % 6.28), n2 = 1 + Math.floor(R() * 5);
         for (let j = 0; j < n2; j++) {
           const hy = (.9 + R() * 1.4) * CU, r = 1.3 - .4 * hy / 62, th = (Math.floor(R() * 6) + .5) * Math.PI / 3, lx = Math.sin(th), lz = Math.cos(th);
           const nx = lx * Math.cos(psi) + lz * Math.sin(psi), ny = -lx * Math.sin(psi) + lz * Math.cos(psi), ap = r * .866;
           wall(t.x + nx * ap, t.y + ny * ap, nx, ny, hy, r * .92, r * .92 * (.8 + R() * .4), (R() - .5) * .3, K.cells[Math.floor(R() * K.cells.length)]);
         }
+        t.stk = [s0, pos.length];                                          // где наклейки этого столба — сбитый столб уносит их с собой
       }
       for (const l of D.L) {                                                 // мусор у бордюров и на тротуарах
         if (!(l.k >= 3 && l.k <= 7) || (l.fl & 3)) continue;
@@ -22165,6 +22191,7 @@ vec3 cwarp( vec3 p ) {
       if (!pos.length) return;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.computeBoundingSphere();
       const m = new THREE.Mesh(g, K.mat); m.receiveShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); (T.tm ||= []).push(m);
+      for (const t of D.P) if (t.stk) t.stkM = m;
     }
     function buildRoadMesh(T) {                                // разметка и бордюры квадрата — настоящей геометрией: чёткие вблизи
       const { Q, K } = roadMarks(T.d), out = [];
@@ -22733,10 +22760,10 @@ vec3 cwarp( vec3 p ) {
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m; ghLod(T, lod);
       // деревья, фонари, светофоры — инстансами
-      const trees = D.P.filter(q => q.k === 1), poles = D.P.filter(q => q.k === 4), lamps = D.P.filter(q => q.k === 3);
+      const trees = D.P.filter(q => q.k === 1), poles = D.P.filter(q => q.k === 4), lamps = D.P.filter(q => q.k === 3 && !q.gone);
       if (lamps.length) {   // фонари: столб с выносом и светильником; ночью — светлое пятно на асфальте
         const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), ims = [LAMP.pole, LAMP.head, LAMP.pool].map(([g, m]) => new THREE.InstancedMesh(g, m, lamps.length));
-        lamps.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, -(t.a ?? (t.x * 3 + t.y) % 6.28)), one); for (const im of ims) im.setMatrixAt(k, m4); });
+        lamps.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, -(t.a ?? (t.x * 3 + t.y) % 6.28)), one); for (const im of ims) im.setMatrixAt(k, m4); t.ii = ims.map(im => [im, k]); });
         ims[0].castShadow = true;
         for (const im of ims) { im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); }
       }
@@ -23317,8 +23344,9 @@ vec3 cwarp( vec3 p ) {
           const me = new THREE.Mesh(geo, material); me.castShadow = shadow; me.receiveShadow = true; me.position.set(T.i * CTS, 0, T.j * CTS); scene.add(me); T.fm.push(me); };
         mk(VC, STF.vcM, true); mk(TX.ad, X.mAd, false); mk(TX.flag, X.mFlag, false); mk(TX.cflag, X.mCFlag, false); mk(TX.chain, FM.chain, false); mk(TX.bars, FM.bars, false); mk(TX.wood, FM.wood, true);
       }
-      const sto = D.P.filter(t => t.k === 14);
+      const sto = D.P.filter(t => t.k === 14 && !t.gone), f0 = T.fm.length;
       inst(sto, STF.stopPost, STF.mStopB, 1, 1); inst(sto, STF.stopFace, STF.mStop, 1); inst(sto, STF.stopBack, STF.mStopB, 1);
+      { const ims = T.fm.slice(f0); sto.forEach((t, k) => { t.ii = ims.map(im => [im, k]); }); }
       const sh = D.P.filter(t => t.k === 13);
       inst(sh, STF.frame, STF.mFrame, 1, 1); inst(sh, STF.glass, STF.mGlass, 1); inst(sh, STF.ad, STF.mAd, 1); inst(sh, STF.sign, STF.mSign, 1);
       const bsp = D.P.filter(t => t.k === 15); inst(bsp, STF.bpost, STF.mFrame, 1, 1); inst(bsp, STF.sign, STF.mSign, 1);
@@ -24572,6 +24600,53 @@ vec3 cwarp( vec3 p ) {
       lmTicks.push(() => { pm.opacity = NIGHT.k * .6; });
       return { pole: [pg, TREE.poleM], head: [head, hm], pool: [new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2).translate(21, 1.2, 0), pm] };
     })();
+    {   // сбитые столбы: фонарь или знак «стоп» на скорости вырывает из земли — он летит, кувыркается и остаётся лежать
+      const Z0 = new THREE.Matrix4().makeScale(0, 0, 0), DEB = [];
+      const hgt = g => { if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox.max.y; };
+      const smash = (T, o, vx, vy, sp) => {
+        const q = o.q; o.gone = q.gone = 1; POLE_GONE.add(q.pk);
+        for (const [im, k] of q.ii || []) { im.setMatrixAt(k, Z0); im.instanceMatrix.needsUpdate = true; }
+        if (q.stk && q.stkM && q.stkM.geometry) { const P = q.stkM.geometry.attributes.position; for (let v = q.stk[0] / 3; v < q.stk[1] / 3; v++) P.setXYZ(v, q.x, -50, q.y); P.needsUpdate = true; q.stk = null; }
+        const parts = q.k === 3 ? [LAMP.pole, LAMP.head] : [[STF.stopPost, STF.mStopB], [STF.stopFace, STF.mStop], [STF.stopBack, STF.mStopB]];
+        const H = Math.max(...parts.map(([g]) => hgt(g))), G = new THREE.Group(), inner = new THREE.Group();
+        for (const [g, m] of parts) { const me = new THREE.Mesh(g, m); me.castShadow = true; inner.add(me); }
+        const fa = Math.atan2(vy, vx), psi = q.k === 3 ? -(q.a ?? (q.x * 3 + q.y) % 6.28) : -(q.a || 0);
+        G.rotation.order = 'YXZ'; G.rotation.y = -fa; inner.rotation.y = psi + fa; inner.position.y = -H / 2; G.add(inner); scene.add(G);
+        const k = .7 + Math.random() * .25, base = groundHeight(o.x, o.y, car.z);
+        DEB.push({ G, H, x: o.x, y: o.y, z: H / 2, base, vx: vx * k + (Math.random() - .5) * 40, vy: vy * k + (Math.random() - .5) * 40, vz: 90 + sp * (.18 + Math.random() * .12), th: 0, w: Math.min(13, sp * 1.2 / H) * (q.k === 3 ? 1 : 2.2), t: 0 });
+        if (DEB.length > 12) { const d = DEB.shift(); scene.remove(d.G); }
+      };
+      window.__poleSmash = (nx, ny, ang, hl, hw, vx, vy) => {   // машина в точке (nx, ny): какие столбы она задевает
+        const sp = Math.hypot(vx, vy); if (sp < 150) return 0;     // медленно — столб выдерживает (обычный удар)
+        const c = Math.cos(ang), s = Math.sin(ang), seen = new Set(); let n = 0;
+        for (const [ex, ey] of [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw]]) {
+          const T = chwTileAt(nx + ex * c - ey * s, ny + ex * s + ey * c); if (!T || !T.brk || seen.has(T)) continue; seen.add(T);
+          for (const o of T.brk) { if (o.gone) continue;
+            const dx = o.x - nx, dy = o.y - ny; if (Math.abs(dx) > 80 || Math.abs(dy) > 80) continue;
+            const fx = dx * c + dy * s, fy = -dx * s + dy * c;
+            if (Math.abs(fx) < hl + o.r + 2 && Math.abs(fy) < hw + o.r + 2) { smash(T, o, vx, vy, sp); n++; }
+          }
+        }
+        return n;
+      };
+      let last = 0;
+      lmTicks.push(t => {
+        const dt = Math.min(.05, (t - (last || t)) / 1000); last = t; if (!DEB.length || !dt) return;
+        for (let i = DEB.length - 1; i >= 0; i--) {
+          const d = DEB[i]; d.t += dt;
+          if (d.t > 30) { scene.remove(d.G); DEB.splice(i, 1); continue; }
+          d.vz -= 520 * dt;
+          const nx = d.x + d.vx * dt, ny = d.y + d.vy * dt;
+          if (solidAtZ(nx, ny, d.base + d.z)) { d.vx *= -.3; d.vy *= -.3; d.w *= .5; } else { d.x = nx; d.y = ny; }
+          d.base = groundHeight(d.x, d.y, d.base); d.z += d.vz * dt; d.th += d.w * dt;
+          const zmin = d.H / 2 * Math.abs(Math.cos(d.th)) + 1.5;
+          if (d.z <= zmin) { d.z = zmin;
+            if (d.vz < -60) { d.vz = -d.vz * .25; d.vx *= .7; d.vy *= .7; d.w *= .6; for (let e = 0; e < 4; e++) emit(d.x, d.base + 2, d.y, '#ffd27a', 1.2, .3, (Math.random() - .5) * 100, Math.random() * 50, (Math.random() - .5) * 100, 0, 1); }
+            else { d.vz = 0; const f = Math.max(0, 1 - 3 * dt); d.vx *= f; d.vy *= f; const tg = Math.round((d.th - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2; d.th += (tg - d.th) * Math.min(1, 5 * dt); d.w *= Math.max(0, 1 - 5 * dt); } }   // лёг на землю
+          d.G.position.set(d.x, d.base + d.z, d.y); d.G.rotation.z = -d.th;
+        }
+      });
+    }
     const SIGM = new Set();
     const SIG = (() => {
       const pole = mergeGeos([[new THREE.CylinderGeometry(1.2, 1.6, 58, 6).translate(0, 29, 0), new THREE.Matrix4()], [new THREE.BoxGeometry(48, 1.6, 1.6).translate(24, 56, 0), new THREE.Matrix4()]]);
