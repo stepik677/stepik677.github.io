@@ -7955,7 +7955,7 @@ vec3 cwarp( vec3 p ) {
     let h = pool.find(q => !q.used);
     if (!h) { if (pool.length >= PED.K) return; h = buildHero(null, true, kind); pool.push(h); }
     if (!h.remy) return;
-    if (!pp.look || pp.look.kind !== kind) { pp.look = pickR(PEOPLE_BY[kind]); pp.outfit = lookOutfit(pp.look); }   // один из 150 горожан
+    pedLook(pp); if (pp.look.kind !== kind) { pp.look = pickR(PEOPLE_BY[kind]); pp.outfit = lookOutfit(pp.look); }   // один из 150 горожан
     h.used = pp; pp.rh = h; h.setOutfit(pp.outfit); lookApply(h, pp.look); h.root.visible = true;
   }
   function pedAssign(n) {
@@ -7990,7 +7990,7 @@ vec3 cwarp( vec3 p ) {
       };
     }
     h.used = P; P.hero = h; P.root.add(h.root); h.root.position.set(0, 0, 0); h.root.rotation.set(0, 0, 0); h.root.visible = true;
-    if (!P.look) { const L = pickR(PEOPLE_BY.remy); P.look = { ...L, bag: null, phones: false, glasses: L.glasses === 'sun' ? null : L.glasses, hat: 'cap', hatC: npcHex(P.capM), top: npcHex(P.shirt), bottom: npcHex(P.pants), shoes: '#212121' }; }
+    if (!P.look) { const L = pickR(PEOPLE_BY.remy); P.look = { ...L, gait: 'normal', bag: null, phones: false, glasses: L.glasses === 'sun' ? null : L.glasses, hat: 'cap', hatC: npcHex(P.capM), top: npcHex(P.shirt), bottom: npcHex(P.pants), shoes: '#212121' }; }
     h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: P.look.skin, cap: npcHex(P.capM), hairC: P.look.hairC, shoes: '#212121', hat: kind === 'soldier' ? 'none' : 'cap', hair: P.look.bald ? 'bald' : 'short' });
     lookApply(h, P.look);   // форма та же, а люди под ней — разные
     for (const o of P.box) o.visible = false;
@@ -8021,7 +8021,7 @@ vec3 cwarp( vec3 p ) {
     if (!h || h.kind !== kind) { const f = VIG.heroes.find(q => !q.used && q.kind === kind); if (f) h = f; else if (VIG.heroes.length < VIG.max * 2 + 2) { h = buildHero(null, true, kind); VIG.heroes.push(h); } }
     if (!h || h.used || !h.remy) return null;
     h.used = true; h.root.visible = true;
-    const L = pickR(PEOPLE_BY[h.kind]); h.setOutfit(lookOutfit(L)); lookApply(h, { ...L, bag: L.bag === 'hand' ? null : L.bag });
+    const L = pickR(PEOPLE_BY[h.kind]); h.setOutfit(lookOutfit(L)); lookApply(h, { ...L, gait: 'normal', bag: L.bag === 'hand' ? null : L.bag });
     return h;
   }
   function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
@@ -8114,9 +8114,11 @@ vec3 cwarp( vec3 p ) {
         walking = pp.dodge <= 0;
         if (pp.pause > 0) { pp.pause -= dt; walking = false; }      // кто-то остановился: оглядывается, ждёт, смотрит в телефон
         else if (walking && Math.random() < dt * .02) pp.pause = 2 + Math.random() * 6;
-        if (walking) { pp.s += pp.dir * pp.v * dt; spd = pp.v; }
+        const G = GAIT[pedLook(pp).gait] || GAIT.normal;
+        if (walking) { const v = pp.v * G.spd * (pp.look.gait === 'drunk' ? .75 + .5 * Math.max(0, Math.sin(pp.s * .03 + pp.look.gseed)) : 1); pp.s += pp.dir * v * dt; spd = v; }
         const inX = -Math.sin(h), inY = Math.cos(h);
         x += inX * pp.side * 26; y += inY * pp.side * 26;
+        if (pp.look.gait === 'drunk') { const w = Math.sin(pp.s * .045 + pp.look.gseed) * 7 + Math.sin(pp.s * .11) * 2.5; x += inX * w; y += inY * w; }   // пьяного шатает поперёк тротуара
         hop = pp.dodge > .5 ? Math.sin((.9 - pp.dodge) / .4 * Math.PI) * 7 : 0;
         yaw = h + (pp.dir < 0 ? Math.PI : 0);
         pp.x = x; pp.y = y; pp.yaw = yaw;
@@ -8169,7 +8171,11 @@ vec3 cwarp( vec3 p ) {
       pp.ph += dt * (walking ? spd * .32 : 0);
       if (pp.rh) {                                          // настоящий человек: та же позиция, походка, удар и падение
         const h = pp.rh; h.root.visible = true; h.root.position.set(x, hop + (pp.b.z || 0), y); h.root.rotation.set(0, -yaw, pp.fallA || 0);
-        animHero(h, { spd: walking ? spd : 0, ph: pp.ph, t: performance.now() / 1000, punch: pp.punchT > 0 ? pp.punchT : 0, ko: pp.mode === 'down' || pp.mode === 'fly' }, dt);
+        const G = pp.mode === 'walk' && pp.look ? GAIT[pp.look.gait] : null, now = performance.now() / 1000;
+        gaitUndo(h);
+        if (G && pp.look.gait === 'drunk') h.root.rotation.y += Math.sin(now * 1.3 + pp.look.gseed) * .25;
+        animHero(h, { spd: walking ? (G && G.anim ? G.anim : spd) : 0, ph: pp.ph, t: now, punch: pp.punchT > 0 ? pp.punchT : 0, ko: pp.mode === 'down' || pp.mode === 'fly' }, dt);
+        if (G) gaitPose(h, pp.look, walking, pp.ph, now);
         for (const [k, per] of [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]]) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);
         continue;
       }
@@ -9503,6 +9509,61 @@ vec3 cwarp( vec3 p ) {
     if (h.blinkT <= -.13) h.blinkT = 2 + Math.random() * 3.5;
     for (const l of h.lids) l.rotation.z = shut ? -.75 : .8;
   }
+  // ---------- походки прохожих: поверх обычного шага — свой характер движения ----------
+  // spd — скорость относительно обычной, anim — скорость для анимации (бег трусцой)
+  const GAIT = { normal: { spd: 1 }, hips: { spd: 1 }, brisk: { spd: 1.35 }, stroll: { spd: .7 }, phone: { spd: .75 }, pockets: { spd: .9 }, swagger: { spd: .9 },
+    jog: { spd: 2.7, anim: 112 }, drunk: { spd: .8 }, old: { spd: .5 } };
+  function pedLook(pp) {
+    if (!pp.look) { if (!pp.kind) pp.kind = Math.random() < .45 ? 'michelle' : 'remy'; pp.look = pickR(PEOPLE_BY[pp.kind]); pp.outfit = lookOutfit(pp.look); }
+    return pp.look;
+  }
+  function gaitUndo(h) { const u = h.gaitU; if (!u) return; for (let i = u.length - 3; i >= 0; i -= 3) u[i].rotation[u[i + 1]] -= u[i + 2]; u.length = 0; }
+  function gaitPose(h, L, walking, ph, now) {
+    const u = h.gaitU || (h.gaitU = []), add = (o, ax, v) => { if (!o || !v) return; o.rotation[ax] += v; u.push(o, ax, v); };
+    const lg = h.limbs, ar = [lg[2], lg[3]], legs = [lg[0], lg[1]], el = h.elbows, kn = h.knees, sn = Math.sin(ph), cs = Math.cos(ph), sd = L.gseed;
+    const scaleSwing = k => { for (const a of ar) add(a, 'z', a.rotation.z * (k - 1)); };
+    if (walking && L.gait !== 'jog') scaleSwing(L.armK);
+    switch (L.gait) {
+      case 'hips':                                                      // походка от бедра: таз покачивается, руки ближе к телу
+        if (walking) { add(h.hips, 'x', sn * .07); add(h.body, 'x', -sn * .05); for (const l of legs) add(l, 'x', 0); scaleSwing(.75); add(ar[0], 'x', .06); add(ar[1], 'x', -.06); }
+        break;
+      case 'brisk':                                                     // спешит: руки согнуты и работают сильнее, корпус вперёд
+        if (walking) { scaleSwing(1.35); add(el[0], 'z', .45); add(el[1], 'z', .45); add(h.body, 'z', -.07); add(h.head, 'z', .03); }
+        break;
+      case 'stroll':                                                    // гуляет: не спешит, смотрит по сторонам
+        if (walking) scaleSwing(.6);
+        add(h.head, 'y', Math.sin(now * .45 + sd) * .45 * Math.max(0, Math.sin(now * .21 + sd)));
+        break;
+      case 'phone':                                                     // смотрит в телефон: правая рука перед собой, голова опущена
+        add(ar[1], 'z', .4 - ar[1].rotation.z); add(ar[1], 'x', -.22 - ar[1].rotation.x); add(el[1], 'z', 1.55 - el[1].rotation.z);
+        add(h.head, 'z', -.42); add(h.bones.neck, 'z', -.12); if (walking) scaleSwing(.7);
+        break;
+      case 'pockets':                                                   // руки в карманах
+        for (let i = 0; i < 2; i++) { add(ar[i], 'z', -.12 - ar[i].rotation.z); add(ar[i], 'x', (i ? .1 : -.1) - ar[i].rotation.x); add(el[i], 'z', .55 - el[i].rotation.z); }
+        if (walking) add(h.body, 'y', sn * .06);
+        break;
+      case 'swagger':                                                   // вразвалку: плечи ходят, руки чуть в стороны
+        if (walking) { add(h.body, 'y', -sn * .17); add(h.hips, 'y', sn * .07); add(ar[0], 'x', -.16); add(ar[1], 'x', .16); scaleSwing(1.25); add(h.head, 'y', sn * .06); add(h.body, 'x', sn * .04); }
+        break;
+      case 'jog':                                                       // бег трусцой
+        if (walking) { add(h.body, 'z', -.05); add(h.hips, 'x', sn * .03); }
+        break;
+      case 'drunk': {                                                   // пьяный: шатается, голова болтается, руки висят, ноги заплетаются
+        const sw = Math.sin(now * 1.1 + sd) * .5 + Math.sin(now * 2.7 + sd * 2) * .3;
+        add(h.hips, 'x', sw * .12); add(h.body, 'x', -sw * .2); add(h.head, 'x', Math.sin(now * 1.6 + sd) * .22); add(h.head, 'z', -.22 + Math.sin(now * 2.1) * .1);
+        add(ar[0], 'x', -.18 - sw * .15); add(ar[1], 'x', .18 - sw * .15); add(el[0], 'z', -.1); add(el[1], 'z', -.1);
+        if (walking) { scaleSwing(.55); add(legs[0], 'x', -.06 + cs * .07); add(legs[1], 'x', .06 + cs * .07); add(h.body, 'z', .05 + Math.sin(now * .8) * .08); }
+        break;
+      }
+      case 'old':                                                       // пожилой: сутулится, мелкие шаги, колени согнуты
+        add(h.body, 'z', -.36); add(h.head, 'z', .3); add(h.bones.neck, 'z', .05);
+        if (walking) { for (const l of legs) add(l, 'z', l.rotation.z * -.4); add(kn[0], 'z', -.15); add(kn[1], 'z', -.15); scaleSwing(.45); }
+        for (const a of ar) add(a, 'z', .12); add(el[0], 'z', .3); add(el[1], 'z', .3);
+        break;
+      default:
+        if (walking) add(h.body, 'y', -sn * .05);
+    }
+  }
   // ---------- настоящий человек: модель Remy (Mixamo); двигается по невидимому скелету человечка ----------
   // Старый скелет по-прежнему считает все позы (бег, прыжок, оружие, плавание…), а его повороты каждый кадр
   // переносятся на кости Remy. Пока модель грузится (или если не загрузилась) — виден прежний человечек.
@@ -9643,7 +9704,14 @@ vec3 cwarp( vec3 p ) {
     L.phones = !f && !old && ch(.12); L.phonesC = pick(LK.acc);
     L.beard = !f && ch(old ? .45 : .3) ? pick(['full', 'full', 'stubble', 'mustache', 'goatee']) : null;
     const bg = R(); L.bag = bg < .17 ? 'backpack' : bg < .3 ? 'cross' : f && bg < .48 ? 'hand' : null; L.bagC = pick(LK.acc);
-    L.speed = old ? .72 : .9 + R() * .25;
+    L.speed = old ? .72 : .9 + R() * .25; L.old = old;
+    // походка: у каждого своя (спешит, гуляет, бегает трусцой, смотрит в телефон, руки в карманах, вразвалку, пьяный, пожилой)
+    const gr = R(), GT = f ? [['hips', .5], ['brisk', .18], ['stroll', .2], ['jog', .07], ['drunk', .03], ['pockets', .02]]
+      : [['normal', .25], ['brisk', .15], ['stroll', .12], ['pockets', .12], ['phone', .12], ['swagger', .11], ['jog', .07], ['drunk', .06]];
+    let acc = 0; L.gait = GT[GT.length - 1][0]; for (const [g, w] of GT) { acc += w; if (gr < acc) { L.gait = g; break; } }
+    if (old) L.gait = R() < .8 ? 'old' : 'stroll';
+    if (L.gait === 'jog') { L.bag = null; L.phones = !f && R() < .5; L.hat = 'none'; L.top = pick(['#e53935', '#1e88e5', '#fdd835', '#111111', '#f2f2f2', '#43a047', '#ff6d00']); L.bottom = pick(['#141414', '#2e2e2e', '#1f2a44']); L.shoes = pick(['#f5f5f5', '#e0e0e0', '#ff5722']); }
+    L.armK = .8 + R() * .4; L.gseed = R() * 100;
     return L;
   }
   const PEOPLE = Array.from({ length: 150 }, (_, i) => makeLook(i));   // 150 разных горожан
@@ -9760,6 +9828,7 @@ vec3 cwarp( vec3 p ) {
     add(hb, new THREE.BoxGeometry(W * .55, W * .5, W * .28), A.m.bag, 0, -W * .62, 0);
     add(hb, new THREE.TorusGeometry(W * .2, W * .03, 4, 12, Math.PI), A.m.strap, 0, -W * .38, 0);
     A.hand = hb;
+    A.phone = add(X.handA, new THREE.BoxGeometry(.14, 1.15, .6), std('#15171a', .25, .4), .45, -1.05, 0); A.phone.castShadow = false;   // телефон в руке
     A.Rh = Rh; X.acc = A; return A;
   }
   // борода, щетина, усы: тонкий слой поверх кожи лица (те же вершины, что у лица, и та же анимация) с маской-рисунком
@@ -9844,13 +9913,13 @@ vec3 cwarp( vec3 p ) {
     A.glasses.visible = !!L.glasses; for (const l of A.lens) l.material = L.glasses === 'sun' ? A.m.lens : A.m.clear;
     A.phones.visible = !!L.phones && L.hat !== 'cowboy'; A.m.phones.color.set(L.phonesC || '#111');
     beardSet(h, L.beard, L.hairC);
-    A.backpack.visible = L.bag === 'backpack'; A.cross.visible = L.bag === 'cross'; A.hand.visible = L.bag === 'hand' && h.kind === 'michelle'; A.m.bag.color.set(L.bagC || '#333');
+    A.phone.visible = L.gait === 'phone'; A.backpack.visible = L.bag === 'backpack'; A.cross.visible = L.bag === 'cross'; A.hand.visible = L.bag === 'hand' && h.kind === 'michelle'; A.m.bag.color.set(L.bagC || '#333');
   }
   function lookClear(h) {                                                    // без случайной внешности (обычная фигура, без аксессуаров)
     h.look = null; if (!h.remy) return; const X = h.remy;
     X.rg.scale.setScalar(X.s); X.rg.position.y = X.y0 * X.s; X.sy = X.s; for (const n in X.bone) X.bone[n].scale.set(1, 1, 1);
     if (!X.acc) return; const A = X.acc;
-    for (const o of [A.glasses, A.phones, A.backpack, A.cross, A.hand]) o.visible = false; beardSet(h, null);
+    for (const o of [A.glasses, A.phones, A.backpack, A.cross, A.hand, A.phone]) o.visible = false; beardSet(h, null);
   }
   let fightT = 0;                                          // идёт драка — друзья спешат на помощь
   const foot = { ...buildHero(null), vz: 0, ph: 0, hp: 100, ko: 0, punchT: 0, punchCd: 0, sinceHit: 9, turn: 0, yaw: 0, coyote: 0, jumpBuf: 0, prevJump: false, jumpHeld: false, onGround: true, land: 0, roll: 0, runLock: false };
