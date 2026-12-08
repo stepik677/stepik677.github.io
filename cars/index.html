@@ -10232,11 +10232,15 @@ vec3 cwarp( vec3 p ) {
       { const st = nearStealable(); if (st && st.d < Math.hypot(car.x - vstate.x, car.y - vstate.y)) { doSteal(st); return; } }   // угон
       if (Math.hypot(car.x - vstate.x, car.y - vstate.y) > Math.max(60, (spec.colL || 0) / 2 + 20)) return;
       if (player.wreck) { showMsg(t('carWreck'), 2600); return; }               // в сгоревшую машину не сесть
-      car.onFoot = false; player.downA = 0;
-      Object.assign(car, { x: vstate.x, y: vstate.y, z: vstate.z, angle: vstate.angle, vx: 0, vy: 0, steer: 0 });
-      foot.root.visible = false; footBlob.visible = false; setOnFootClass();
-      if (player.driver) player.driver.visible = true;
-      camAng = car.angle;
+      const getIn = () => {
+        car.onFoot = false; player.downA = 0;
+        Object.assign(car, { x: vstate.x, y: vstate.y, z: vstate.z, angle: vstate.angle, vx: 0, vy: 0, steer: 0 });
+        foot.root.visible = false; footBlob.visible = false; setOnFootClass();
+        if (player.driver) player.driver.visible = true;
+        camAng = car.angle;
+      };
+      if (isAirSpec(spec) || isBoatSpec(spec) || spec.tank || player.downA || Math.abs((car.z || 0) - (vstate.z || 0)) > 12) { getIn(); return; }   // самолёт, лодка, упавший байк — сразу
+      startJack({ m: player, sp: spec, x: vstate.x, y: vstate.y, z: vstate.z || 0, a: vstate.angle, npc: false, done: getIn });   // своя машина: подойти к двери, открыть, сесть, захлопнуть
     }
   }
   window.__toggleVehicle = toggleVehicle;
