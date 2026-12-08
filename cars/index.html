@@ -3416,12 +3416,16 @@ vec3 cwarp( vec3 p ) {
 
   // ================== Рендерер ==================
   const renderer = new THREE.WebGLRenderer({ antialias: true });
+  // картинка с холста уже в видеопамяти — сам холст (копия в обычной памяти) больше не нужен: уменьшаем до 1×1.
+  // Только для неизменных картинок (вывески, наклейки, земля). Если видеокарту отберут — страница всё равно перезапускается
+  const killTex = t => { if (!t) return; t.dispose(); const im = t.image; if (im && im.getContext) im.width = im.height = 0; };   // холст выкинутой текстуры освобождаем сразу, не дожидаясь сборки мусора
+  const relCv = t => { t.onUpdate = () => { t.onUpdate = null; const im = t.image; if (im && im.getContext) im.width = im.height = 1; }; return t; };
   {                                                              // телефону не хватило видеопамяти — ОС отбирает WebGL. Ждём возврата, иначе сохраняемся и перезапускаем страницу
     let lostT = 0;
     renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); clearTimeout(lostT);
       try { const L = JSON.parse(localStorage.getItem('mashinki_errlog') || '[]'); L.push([new Date().toISOString(), 'webglcontextlost']); localStorage.setItem('mashinki_errlog', JSON.stringify(L.slice(-30))); } catch (_) {}
       lostT = setTimeout(() => { try { window.__persist?.(); } catch (_) {} location.reload(); }, 4000); });
-    renderer.domElement.addEventListener('webglcontextrestored', () => clearTimeout(lostT));
+    renderer.domElement.addEventListener('webglcontextrestored', () => { clearTimeout(lostT); try { window.__persist?.(); } catch (_) {} location.reload(); });   // часть картинок уже освобождена из памяти — надёжнее начать заново
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_TOUCH ? 1.5 : 2));   // на телефонах — полегче
   renderer.setSize(innerWidth, innerHeight);
@@ -3808,7 +3812,7 @@ vec3 cwarp( vec3 p ) {
 
   WTAG = 1;                                                 // дальше — старый город (в Чикаго не нужен)
   // ---------- Земля: рисуем 2D-карту в текстуру ----------
-  const MARGIN = 64, GS = WORLD + MARGIN * 2, GPX = Math.min(6144, renderer.capabilities.maxTextureSize), gsc = GPX / GS;
+  const MARGIN = 64, GS = WORLD + MARGIN * 2, GPX = CHIW ? 256 : Math.min(6144, renderer.capabilities.maxTextureSize), gsc = GPX / GS;   // в Чикаго земля старого города не видна — холст 6144² (150 МБ) не нужен
   groundCanvas.width = groundCanvas.height = GPX;
   ctx.setTransform(gsc, 0, 0, gsc, MARGIN * gsc, MARGIN * gsc);
   const ALL = { l: -MARGIN, t: -MARGIN, r: WORLD + MARGIN, b: WORLD + MARGIN };
@@ -4887,7 +4891,7 @@ vec3 cwarp( vec3 p ) {
     // ── опознавательный знак / надпись (плоская наклейка)
     const decal = (draw, w, h, x, y, z, rx, ry, rz = 0) => {
       const c = document.createElement('canvas'); c.height = 160; c.width = Math.min(1280, Math.round(160 * w / h)); draw(c.getContext('2d'), c.width, c.height);
-      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      const t = relCv(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.dec = 1;
       const o = add(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: .5, polygonOffset: true, polygonOffsetFactor: -4, depthWrite: false }), x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = false; return o;
     };
     const star = (col, ring) => (g, w, h) => { const cx = w / 2, cy = h / 2, R = w * .46; g.fillStyle = ring; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(cx, cy, R * .86, 0, 7); g.fill();
@@ -21923,7 +21927,7 @@ vec3 cwarp( vec3 p ) {
         if (T.d.A.some(isCut) || T.d.L.some(l => l.k === 30)) { T.wp = new THREE.Mesh(planeGeo, WATERM); T.wp.position.set(T.i * CTS + CTS / 2, -WL, T.j * CTS + CTS / 2); T.wp.receiveShadow = true; scene.add(T.wp); }
         T.qm = buildQuay(T);
       }
-      else { T.gm.material.map.dispose(); T.gm.material.map = tex; T.gm.material.needsUpdate = true; }
+      else { killTex(T.gm.material.map); T.gm.material.map = tex; T.gm.material.needsUpdate = true; }
       T.gr = R;
     }
     // ---------- фасады: настоящие материалы (кирпич, стекло, камень, обшивка, витрины) ----------
@@ -22679,7 +22683,7 @@ vec3 cwarp( vec3 p ) {
       if (!pos.length) return;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.computeBoundingSphere();
       const m = new THREE.Mesh(g, K.mat); m.receiveShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); (T.tm ||= []).push(m);
-      for (const t of D.P) if (t.stk) t.stkM = m;
+      for (const t of D.P) if (t.stk) { t.stkM = m; m.userData.lite = 1; }   // наклейки потом прячем, двигая вершины — массив вершин этой сетки нужен
     }
     function buildRoadMesh(T) {                                // разметка и бордюры квадрата — настоящей геометрией: чёткие вблизи
       const { Q, K } = roadMarks(T.d), out = [];
@@ -23549,7 +23553,7 @@ vec3 cwarp( vec3 p ) {
       const mk = (Pa, Na, Ua, Ia) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(Pa, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(Na, 3)); if (Ua) geo.setAttribute('uv', new THREE.Float32BufferAttribute(Ua, 2)); geo.setIndex(Ia); return geo; };
       const add = m => { m.position.set(T.i * CTS, 0, T.j * CTS); m.receiveShadow = true; scene.add(m); T.tm.push(m); };
       add(new THREE.Mesh(mk(P, N, U, I), shopInt));
-      const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = maxAniso;
+      const tx = relCv(new THREE.CanvasTexture(cv)); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = maxAniso;
       const sm = new THREE.MeshStandardMaterial({ map: tx, emissiveMap: tx, emissive: '#ffffff', emissiveIntensity: 0, roughness: .45 }); sm.userData.glow = .9; nightFacades.push(sm);
       sm.addEventListener('dispose', () => { const i = nightFacades.indexOf(sm); if (i >= 0) nightFacades.splice(i, 1); });
       const sgm = new THREE.Mesh(mk(P2, N2, U2, I2), sm); sgm.userData.own = 1; sgm.castShadow = true; add(sgm);
@@ -23596,7 +23600,7 @@ vec3 cwarp( vec3 p ) {
             g.font = 'bold 30px Arial, sans-serif';
             const tw = g.measureText(name).width, sc = Math.min(1, (470 - x0) / tw); g.save(); g.translate(256 + x0 / 2, r * RH + RH / 2 + 1); g.scale(sc, 1); g.fillText(name, 0, 0); g.restore();
           }
-          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+          const tex = relCv(new THREE.CanvasTexture(cv)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
           const n = names.size, pos = [], uv = [], idx = [];
           for (const it of items) for (const sd of [1, -1]) {
             const ux = it.ux * sd, uy = it.uy * sd, nx = -uy * .25, ny = ux * .25, v0 = 1 - (it.r + 1) / n, v1 = 1 - it.r / n, b = pos.length / 3, HL = it.hl || 11, HH = it.hh || 1.7;
@@ -23691,7 +23695,7 @@ vec3 cwarp( vec3 p ) {
           else if (ty === 'US') { g.fillStyle = '#111'; g.fillRect(x0 + 4, y0 + 4, 120, 120); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x0 + 18, y0 + 12); g.lineTo(x0 + 110, y0 + 12); g.quadraticCurveTo(x0 + 104, y0 + 30, x0 + 114, y0 + 48); g.quadraticCurveTo(x0 + 116, y0 + 96, x0 + 64, y0 + 118); g.quadraticCurveTo(x0 + 12, y0 + 96, x0 + 14, y0 + 48); g.quadraticCurveTo(x0 + 24, y0 + 30, x0 + 18, y0 + 12); g.fill();
             g.fillStyle = '#111'; g.font = `bold ${fs}px Arial, sans-serif`; g.fillText(num, x0 + 64, y0 + 64); }
           else { g.fillStyle = '#111'; g.fillRect(x0 + 4, y0 + 4, 120, 120); g.fillStyle = '#fff'; g.fillRect(x0 + 10, y0 + 10, 108, 108); g.fillStyle = '#111'; g.font = `bold ${fs}px Arial, sans-serif`; g.fillText(num, x0 + 64, y0 + 66); } }));
-        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+        const tex = relCv(new THREE.CanvasTexture(cv)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
         const pos = [], uv = [], idx = [], posts = [], S = .92 * CU, H0 = 2.1 * CU;
         T.shl.forEach((e, r) => { const m = e.t.length, rx = -e.uy, ry = e.ux, v0 = 1 - (r + 1) / n, v1 = 1 - r / n;   // лицом к едущим (смотрят вдоль u), стоят в ряд поперёк дороги
           for (let c = 0; c < m; c++) { const cx = e.x + rx * (c - (m - 1) / 2) * S * 1.05, cy = e.y + ry * (c - (m - 1) / 2) * S * 1.05;
@@ -23849,7 +23853,7 @@ vec3 cwarp( vec3 p ) {
             const lh = Math.min(30, (RH - 26) / L.length); g.fillStyle = '#111'; g.font = `bold ${Math.round(lh * .82)}px Arial, sans-serif`;
             L.forEach((n, i) => { const w = g.measureText(n).width; g.save(); g.translate(RW / 2, y0 + 25 + lh * (i + .5)); g.scale(Math.min(1, (RW - 6) / w), 1); g.fillText(n, 0, 0); g.restore(); });
           }
-          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+          const tex = relCv(new THREE.CanvasTexture(cv)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
           const n = rows.size, pos = [], uv = [], idx = [], m4 = new THREE.Matrix4(), v = new THREE.Vector3(), W = .25 * CU, H = .33 * CU, X0 = -2.65 * CU, Y0 = 2.62 * CU, Z0 = .72 * CU, DZ = .02 * CU;
           for (const t of rs) {
             m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, -t.a), one); const v0 = 1 - (t.ri + 1) / n, v1 = 1 - t.ri / n;
@@ -24154,9 +24158,9 @@ vec3 cwarp( vec3 p ) {
       grp.position.set(T.i * CTS, 0, T.j * CTS); scene.add(grp); T.pm = grp;
     }
     function dropParked(T) { if (T.pm) { scene.remove(T.pm); for (const im of T.pm.children) im.dispose(); } T.pm = undefined; }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry)) && !(STF.ped && (STF.ped.box === m.geometry || STF.ped.face.includes(m.geometry)))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
+    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry)) && !(STF.ped && (STF.ped.box === m.geometry || STF.ped.face.includes(m.geometry)))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { killTex(m.material.map); m.material.dispose(); } }
     function unload(T, keepData) {
-      if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; dropMesh(T.qf); T.qf = null; }
+      if (T.gm) { killTex(T.gm.material.map); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; dropMesh(T.qf); T.qf = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
       if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null;
       dropParked(T);
@@ -24226,6 +24230,13 @@ vec3 cwarp( vec3 p ) {
       geo.computeBoundingSphere(); return geo;
     }
     let loading = 0, budgetT = 0, OFFS = null;
+    function freeCPU(m) {                                    // после отправки в видеокарту массивы вершин больше не нужны (дома и разметку потом только удаляют целиком)
+      m.userData.lite = 1; const g = m.geometry; if (!g || !g.attributes.position || m.isSkinnedMesh) return;
+      if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox();
+      const drop = function () { this.array = new this.array.constructor(1); };
+      for (const a of Object.values(g.attributes)) if (!a.isInterleavedBufferAttribute) a.onUpload(drop);
+      if (g.index) g.index.onUpload(drop);
+    }
     const PREP = [];                                         // скачанные квадраты: разбираем по одному за кадр, чтобы не было рывков
     function frame() {
       TREE_FADE.value.set(camera.position.x, camera.position.z);
@@ -24243,7 +24254,7 @@ vec3 cwarp( vec3 p ) {
           continue;
         }
         if (!T.d) continue;
-        const gr = d <= 1 ? 1024 : d <= 2 ? 512 : d <= RG ? 256 : 0;
+        const gr = IS_TOUCH ? (d === 0 ? 1024 : d <= 1 ? 512 : d <= RG ? 256 : 0) : d <= 1 ? 1024 : d <= 2 ? 512 : d <= RG ? 256 : 0;   // на телефоне подробная земля только под машиной — иначе iOS закрывает игру из-за памяти
         want.push({ T, d, gr, b: d <= RB, lod: d <= 1 ? 0 : 1 });
       }
       want.sort((a, b) => a.d - b.d);
@@ -24263,6 +24274,10 @@ vec3 cwarp( vec3 p ) {
         if (C.m) { scene.remove(C.m); C.m.geometry.dispose(); C.m = null; }
         if (vis.length) { C.m = new THREE.Mesh(tallMerge(C, vis), MATS); C.m.position.set(C.i0 * CTS, 0, C.j0 * CTS); C.m.castShadow = true; scene.add(C.m); }
       }
+      if (IS_TOUCH) for (const T of CHT.values()) {             // телефон: геометрия домов и разметки уже в видеопамяти — копии в памяти освобождаем
+        if (T.bm && !T.bm.userData.lite) freeCPU(T.bm);
+        if (T.tm) for (const m of T.tm) if (m && !m.isInstancedMesh && !m.userData.lite) freeCPU(m);
+      }
       for (const [key, T] of CHT) {                            // далёкие квадраты выгружаем
         const d = Math.max(Math.abs(T.i - ci), Math.abs(T.j - cj));
         if (d > RG + 1 && (T.gm || T.bm)) unload(T);
@@ -24273,7 +24288,8 @@ vec3 cwarp( vec3 p ) {
       }
     }
     // карта-навигатор (тёмная, как в играх): общий вид — картинка chi/mapg.jpg, вблизи — квадраты, нарисованные тем же стилем
-    const MG = new Image(); MG.src = 'chi/mapg.jpg';
+    const MG = new Image(); let MGC = null; MG.src = 'chi/mapg.jpg';
+    if (IS_TOUCH) MG.onload = () => { const c = document.createElement('canvas'); c.width = MG.naturalWidth >> 1; c.height = MG.naturalHeight >> 1; c.getContext('2d').drawImage(MG, 0, 0, c.width, c.height); MGC = c; MG.src = ''; };   // телефон: карта вдвое меньше по памяти
     const MGA = { 16: '#1f4a6e', 1: '#1f4a6e', 11: '#1c2126', 7: '#2c3138', 6: '#2e333a', 8: '#30353b', 15: '#363a40', 2: '#26432f', 13: '#2a4a33', 12: '#284530', 3: '#223d2a', 10: '#2c5535', 4: '#57513d', 5: '#33373d', 9: '#383c43', 14: '#2f3136' };
     const MGO = [16, 11, 7, 6, 8, 15, 2, 13, 12, 3, 10, 4, 5, 9, 14, 1];
     const MGR = { 1: '#f2b233', 2: '#e9c25e', 3: '#dfe3e8', 4: '#c6cbd2', 5: '#a9b0b8', 6: '#e3b84f', 7: '#737a84', 8: '#4c525a', 9: '#5a6068', 14: '#5a6068' };
@@ -24297,7 +24313,7 @@ vec3 cwarp( vec3 p ) {
     }
     function drawMap(g, x0, y0, x1, y1, s, labels, nav = true) {      // карта: вся картинка города, вблизи — подробные квадраты
       if (nav) {
-        if (MG.complete && MG.naturalWidth) g.drawImage(MG, 0, 0, CWX, CWY);
+        if (MGC) g.drawImage(MGC, 0, 0, CWX, CWY); else if (MG.complete && MG.naturalWidth) g.drawImage(MG, 0, 0, CWX, CWY);
         g.fillStyle = MGA[16]; g.fill(ISLP);                          // вокруг острова — вода
         if (s * CTS < 120) { if (labels) drawHoods(g, x0, y0, x1, y1, s); return; }
         let made = 0;
@@ -25372,7 +25388,13 @@ vec3 cwarp( vec3 p ) {
     for (const V of T_VARS) for (const P of [...V.parts, ...V.far]) P.m.userData.keep = 1;   // модели машин трафика нужны и в Чикаго
     for (const k in tInst) tInst[k].m.userData.keep = 1;
     for (const k in pInst) pInst[k].m.userData.keep = 1;
-    for (const o of [...scene.children]) if (o.userData.oldW && !o.userData.keep) scene.remove(o);
+    const gone = []; for (const o of [...scene.children]) if (o.userData.oldW && !o.userData.keep) { scene.remove(o); gone.push(o); }
+    for (let i = parkedVeh.length - 1; i >= 0; i--) if (!parkedVeh[i].model.root.parent) parkedVeh.splice(i, 1);   // самолёты старого аэропорта — их нет на сцене, угонять и показывать на карте нечего
+    {   // картинки-холсты убранного старого мира (трамплины, вывески, наклейки самолётов — ~200 МБ) освобождаем, если ими не пользуется ничто в Чикаго
+      const TK = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'alphaMap', 'bumpMap'], texOf = (q, f) => { for (const m of [].concat(q.material || [])) for (const k of TK) if (m[k]) f(m[k]); };
+      const live = new Set(); scene.traverse(q => texOf(q, t => live.add(t)));
+      for (const o of gone) o.traverse(q => texOf(q, t => { if (!live.has(t) && t.image && t.image.getContext) { t.dispose(); t.image.width = t.image.height = 1; } }));
+    }
     traffic.length = 0; setTrafficCount({ few: 40, mid: 70, many: 110 }[settings.traffic] || 70);
     for (const pp of people) if (!pp.inactive) { pp.chw = 1; pp.inactive = true; pp.b = { route: makeRoute([[0, 0], [1, 0]]) }; }   // прохожие старого города переедут на тротуары Чикаго
     RAMPS.length = 0; PLATS.length = 0; LOOPS.length = 0; TUNNELS.length = 0; outerObs.length = 0;
@@ -25392,7 +25414,7 @@ vec3 cwarp( vec3 p ) {
       try {
         const c = document.createElement('canvas'); c.width = Math.max(1, im.width >> 1); c.height = Math.max(1, im.height >> 1);
         c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-        t.dispose(); t.image = c; t.needsUpdate = true;                              // старая (большая) копия в видеопамяти освобождается
+        t.dispose(); t.image = c; t.needsUpdate = true; if (im instanceof HTMLCanvasElement) im.width = im.height = 0;                              // старая (большая) копия в видеопамяти освобождается
       } catch (e) {}
     };
     setInterval(() => scene.traverse(o => { const ms = o.material; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) for (const k of KEYS) if (m[k]) shrink(m[k]); }), 2000);
