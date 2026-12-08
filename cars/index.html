@@ -10435,6 +10435,7 @@ vec3 cwarp( vec3 p ) {
   }
   function toggleVehicle() {
     if (menuOpen || garageOpen || mapOpen || shopOpen || sleepT > 0) return;
+    if (window.__arenaAct?.()) return;                                       // United Center: войти на матч, бросок, отбор, выход
     if (window.__ticketHere?.()) { window.__buyTicket(); return; }          // касса стадиона — купить билет
     { const mk = window.__nearMission?.(); if (mk) { window.__startMission(mk); return; } }   // начать миссию
     { const sh = shopHere(); if (sh) { if (sh.chw && car.onFoot && !(wanted > 0 || chase.active)) enterShopRoom(sh); else openShop(sh.kind); return; } }        // у входа в магазин — заходим (в Чикаго пешком — внутрь, к продавцу)
@@ -12985,6 +12986,7 @@ vec3 cwarp( vec3 p ) {
     }
   }
   window.__roomPrompt = () => {
+    { const ap = window.__arenaPrompt?.(); if (ap) return ap; }
     const k = IS_TOUCH ? '🚪' : 'E';
     if (ROOM.cur) { const h = roomHot(); return h ? [t('rAct', { k: IS_TOUCH ? h.ico : 'E', n: t(h.key) }), h.ico] : null; }
     { const pp = window.__propPrompt?.(); if (pp) return pp; }                // дверь своего дома, дома на продажу или агентства недвижимости
@@ -13342,6 +13344,7 @@ vec3 cwarp( vec3 p ) {
     }
   }
   function updateRooms(dt) {
+    window.__arenaTick?.(dt);
     ROOM.cd -= dt;
     const R = ROOM.cur; if (!R) return;
     ROOM.t += dt;
@@ -17323,6 +17326,7 @@ vec3 cwarp( vec3 p ) {
       g.beginPath(); g.moveTo(dest[0], dest[1]); g.lineTo(dest[0] - pr * .8, dest[1] - pr * 1.4); g.arc(dest[0], dest[1] - pr * 1.9, pr, Math.PI * .8, Math.PI * .2); g.closePath(); g.fill(); g.stroke();
       g.fillStyle = '#fff'; g.beginPath(); g.arc(dest[0], dest[1] - pr * 1.9, pr * .38, 0, 7); g.fill();
     }
+    window.__ucMap?.(g, s, full);                                             // United Center — значок 🏀
     for (const m of (window.__missionList?.() || [])) {                       // миссии — жёлтые звёзды
       const r = (full ? 12 : 9) / s; g.fillStyle = m.done ? '#9e9e9e' : '#ffd54f'; g.strokeStyle = '#3a2a00'; g.lineWidth = 2 / s;
       g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; g.lineTo(m.at[0] + Math.cos(a) * rr, m.at[1] + Math.sin(a) * rr); } g.closePath(); g.fill(); g.stroke();
@@ -17454,10 +17458,11 @@ vec3 cwarp( vec3 p ) {
     ['shClothes', '', 'background:#ab47bc;border-radius:50%;width:14px;height:14px;border:2px solid #fff'],
     ['shPaint', '', 'background:#ff7043;border-radius:50%;width:14px;height:14px;border:2px solid #fff'],
     ['shGuns', '', 'background:#c62828;border-radius:50%;width:14px;height:14px;border:2px solid #fff'],
+    ['lgArena', '🏀', 'background:#e65100;border-radius:50%'],
   ];
   function renderLegend() {
     document.getElementById('legend').innerHTML = '<h4>' + t('lgTitle') + '</h4>' +
-      LEGEND.filter(([k]) => CHIW ? ['lgYou', 'lgCar', 'lgDest', 'lgPark', 'lgLake', 'lgParking', 'shFood', 'shClothes', 'shPaint', 'shGuns'].includes(k) : !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
+      LEGEND.filter(([k]) => CHIW ? ['lgYou', 'lgCar', 'lgDest', 'lgPark', 'lgLake', 'lgParking', 'shFood', 'shClothes', 'shPaint', 'shGuns', 'lgArena'].includes(k) : !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
   }
   renderLegend(); langHooks.push(renderLegend);
   function drawBigMap(time) {
@@ -25816,6 +25821,356 @@ vec3 cwarp( vec3 p ) {
         const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false, fog: false })); blip.scale.set(34, 34, 1); blip.position.set(cx, bh, cy); blip.renderOrder = 4; scene.add(blip);
         shopMarkers.push({ ico, ring, blip, base: bh, ph: cx * .01 });
       }
+    }
+    {   // ================== United Center: настоящая арена «Чикаго Буллз» (контур здания — из карты OSM, в натуральную величину) и баскетбол внутри ==================
+      const UCP = [257239, 187338, 257248, 187284, 257281, 187184, 257265, 187183, 257262, 186965, 257316, 186964, 257313, 186876, 257400, 186873, 257400, 186819, 257591, 186814, 257592, 186788, 258108, 186772, 258654, 186769, 258653, 186792, 258844, 186788, 258843, 186844, 258936, 186845, 258936, 186927, 258991, 186927, 258999, 187146, 258979, 187154, 259006, 187218, 259020, 187299, 259054, 187299, 259062, 187582, 259032, 187583, 259021, 187655, 258991, 187736, 259007, 187743, 259011, 187966, 258963, 187966, 258963, 188060, 258870, 188060, 258870, 188112, 258677, 188114, 258676, 188142, 257619, 188162, 257617, 188136, 257430, 188140, 257428, 188089, 257336, 188091, 257332, 188002, 257282, 188003, 257281, 187785, 257294, 187779, 257255, 187678, 257245, 187624, 257212, 187627, 257210, 187340];
+      const N = UCP.length / 2, UCX = 258136, UCY = 187466, UH = 226;           // центр и высота (в данных OSM — 222, крыша чуть выше, чтобы накрыть старый дом)
+      const cv = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const q = new THREE.CanvasTexture(c); q.colorSpace = THREE.SRGBColorSpace; q.anisotropy = 4; return q; };
+      const glow = (m, k) => { m.userData.glow = k; nightFacades.push(m); return m; };
+      // ---------- снаружи: стены арены по настоящему контуру, чуть шире старого дома ----------
+      let area = 0; for (let i = 0; i < N; i++) { const j = (i + 1) % N; area += UCP[i * 2] * UCP[j * 2 + 1] - UCP[j * 2] * UCP[i * 2 + 1]; }
+      const sg = area > 0 ? 1 : -1, OFF = 3, P = [];
+      for (let i = 0; i < N; i++) {                                              // каждую вершину сдвигаем наружу на OFF
+        const a = (i + N - 1) % N, b = (i + 1) % N, ax = UCP[i * 2] - UCP[a * 2], ay = UCP[i * 2 + 1] - UCP[a * 2 + 1], bx = UCP[b * 2] - UCP[i * 2], by = UCP[b * 2 + 1] - UCP[i * 2 + 1];
+        const la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1, n1x = ay / la * sg, n1y = -ax / la * sg, n2x = by / lb * sg, n2y = -bx / lb * sg;
+        let mx = n1x + n2x, my = n1y + n2y; const ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml; const k = Math.min(2.5, 1 / Math.max(.4, mx * n1x + my * n1y));
+        P.push(UCP[i * 2] - UCX + mx * OFF * k, UCP[i * 2 + 1] - UCY + my * OFF * k);
+      }
+      const facade = cv(512, 512, (g, w, h) => {                                  // один пролёт фасада: кирпичный низ, высокое стекло, красный пояс, кирпич с окнами, карниз
+        g.fillStyle = '#7b2e22'; g.fillRect(0, 0, w, h);
+        for (let r = 0; r < 64; r++) for (let k = -1; k < 17; k++) { const v = ((r * 7 + k * 13) % 5) * 6; g.fillStyle = `rgb(${128 + v},${52 + v / 2},${40 + v / 3})`; g.fillRect(k * 32 + (r % 2) * 16 + 1, r * 8 + 1, 30, 6); }
+        g.fillStyle = '#d9d4c7'; g.fillRect(0, 0, w, 18); g.fillRect(0, 150, w, 10); g.fillRect(0, 300, w, 12);   // карниз и каменные пояса
+        g.fillStyle = '#ce1141'; g.fillRect(0, 160, w, 14);                       // красный пояс
+        for (const x of [40, 296]) { g.fillStyle = '#1c2733'; g.fillRect(x, 186, 176, 110); const gr = g.createLinearGradient(x, 186, x + 176, 296); gr.addColorStop(0, 'rgba(160,200,230,.55)'); gr.addColorStop(.5, 'rgba(60,90,120,.2)'); gr.addColorStop(1, 'rgba(160,200,230,.35)'); g.fillStyle = gr; g.fillRect(x, 186, 176, 110);
+          g.fillStyle = '#e6e6e6'; for (let k = 0; k <= 4; k++) g.fillRect(x + k * 43, 186, 4, 110); g.fillRect(x, 238, 176, 4); }
+        for (let r = 0; r < 2; r++) for (let k = 0; k < 8; k++) { g.fillStyle = '#26323d'; g.fillRect(16 + k * 62, 40 + r * 54, 34, 36); g.fillStyle = 'rgba(255,230,170,.35)'; g.fillRect(18 + k * 62, 42 + r * 54, 30, 14); }
+        g.fillStyle = '#5a2018'; for (let x = 0; x < w; x += 128) g.fillRect(x, 0, 10, h);   // пилястры
+        g.fillStyle = '#3b3b3b'; g.fillRect(0, 440, w, 72); g.fillStyle = '#9aa3ab'; for (let x = 20; x < w; x += 64) g.fillRect(x, 452, 40, 60);   // цоколь с дверями-воротами
+      });
+      facade.wrapS = THREE.RepeatWrapping;
+      const pos = [], uv = []; let run = 0;
+      for (let i = 0; i < N; i++) { const j = (i + 1) % N, x0 = P[i * 2], y0 = P[i * 2 + 1], x1 = P[j * 2], y1 = P[j * 2 + 1], L = Math.hypot(x1 - x0, y1 - y0), u0 = run / 150, u1 = (run + L) / 150; run += L;
+        pos.push(x0, 0, y0, x1, 0, y1, x1, UH, y1, x0, 0, y0, x1, UH, y1, x0, UH, y0); uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1); }
+      const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); wg.computeVertexNormals();
+      const ucG = new THREE.Group(); ucG.position.set(UCX, 0, UCY); scene.add(ucG);
+      const wallM = new THREE.MeshStandardMaterial({ map: facade, roughness: .85, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: facade, emissiveIntensity: 0 }); glow(wallM, .18);
+      { const m = new THREE.Mesh(wg, wallM); m.castShadow = m.receiveShadow = true; ucG.add(m); }
+      { const sh = new THREE.Shape(); for (let i = 0; i < N; i++) (i ? sh.lineTo : sh.moveTo).call(sh, P[i * 2], -P[i * 2 + 1]);
+        const rg = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2); const roof = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: '#b9bec4', roughness: .9, side: THREE.DoubleSide })); roof.position.y = UH; roof.receiveShadow = true; ucG.add(roof);
+        const s2 = new THREE.Shape(); for (let i = 0; i < N; i++) (i ? s2.lineTo : s2.moveTo).call(s2, P[i * 2] * .62, -P[i * 2 + 1] * .62);   // приподнятая середина крыши над залом
+        const top = new THREE.Mesh(new THREE.ExtrudeGeometry(s2, { depth: 34, bevelEnabled: false }).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#d5d9dd', roughness: .8 })); top.position.y = UH; top.castShadow = true; ucG.add(top);
+        for (let k = 0; k < 10; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(30, 14, 22), new THREE.MeshStandardMaterial({ color: '#8f979e', metalness: .6, roughness: .4 })); b.position.set(-560 + k * 120, UH + 41, (k % 2 ? 1 : -1) * 160); ucG.add(b); } }
+      const sign = (txt, sub, w, h) => { const tx = cv(1024, 256, (g, W, H) => { g.fillStyle = '#ce1141'; g.fillRect(0, 0, W, H); g.strokeStyle = '#ffffff'; g.lineWidth = 10; g.strokeRect(10, 10, W - 20, H - 20);
+          g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 116px "Arial Black", "Segoe UI", sans-serif'; g.fillText(txt, W / 2, sub ? 104 : H / 2 + 6);
+          if (sub) { g.font = 'bold 52px "Segoe UI", sans-serif'; g.fillStyle = '#ffd54f'; g.fillText(sub, W / 2, 200); } });
+        const m = new THREE.MeshStandardMaterial({ map: tx, emissive: '#ffffff', emissiveMap: tx, emissiveIntensity: .35 }); glow(m, 1.1); return new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); };
+      let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9; for (let i = 0; i < N; i++) { bx0 = Math.min(bx0, P[i * 2]); bx1 = Math.max(bx1, P[i * 2]); by0 = Math.min(by0, P[i * 2 + 1]); by1 = Math.max(by1, P[i * 2 + 1]); }
+      for (const [x, y, ry, hy] of [[0, by0 - 2, Math.PI, UH - 70], [0, by1 + 2, 0, UH - 70], [bx0 - 2, 0, -Math.PI / 2, UH - 70], [bx1 + 2, 0, Math.PI / 2, UH - 52]]) {   // «UNITED CENTER» на все четыре стороны
+        const s = sign('UNITED CENTER', 'HOME OF THE CHICAGO BULLS', 380, 95); s.position.set(x, hy, y); s.rotation.y = ry; ucG.add(s); }
+      // атриум — главный вход с восточной стороны: стеклянный объём, двери, вывеска; перед ним — круг входа
+      const ATX = 259062 - UCX, AT0 = 187300 - UCY, AT1 = 187580 - UCY, ATD = 50, ATH = 120, ATW = AT1 - AT0, ATC = (AT0 + AT1) / 2;
+      const atG = cv(512, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#9cc7e6'); gr.addColorStop(.5, '#36597a'); gr.addColorStop(1, '#8fb8d8'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+        g.fillStyle = 'rgba(255,236,190,.5)'; g.fillRect(0, h * .62, w, h * .38); g.fillStyle = '#e8eaec'; for (let x = 0; x <= w; x += 64) g.fillRect(x - 3, 0, 6, h); for (let y = 0; y <= h; y += 64) g.fillRect(0, y - 3, w, 6); });
+      atG.wrapS = THREE.RepeatWrapping; atG.repeat.set(ATW / 60, 1);
+      const atM = new THREE.MeshStandardMaterial({ map: atG, roughness: .08, metalness: .4, emissive: '#ffffff', emissiveMap: atG, emissiveIntensity: 0, envMap: scene.userData.env }); glow(atM, .7);
+      const atS = atG.clone(); atS.needsUpdate = true; atS.repeat.set(ATD / 60, 1); const atMS = atM.clone(); atMS.map = atMS.emissiveMap = atS; glow(atMS, .7);
+      { const b = new THREE.Mesh(new THREE.BoxGeometry(ATD, ATH, ATW), [atM, atM, new THREE.MeshStandardMaterial({ color: '#c8ccd0' }), atM, atMS, atMS]); b.position.set(ATX + ATD / 2, ATH / 2, ATC); ucG.add(b);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(ATD + 8, 6, ATW + 8), new THREE.MeshStandardMaterial({ color: '#ce1141', roughness: .5 })); cap.position.set(ATX + ATD / 2, ATH + 3, ATC); ucG.add(cap);
+        const s = sign('UNITED CENTER', '🏀 BASKETBALL TONIGHT', 220, 55); s.position.set(ATX + ATD + .6, ATH - 34, ATC); s.rotation.y = Math.PI / 2; ucG.add(s);
+        const dm = new THREE.MeshStandardMaterial({ color: '#7f9db8', roughness: .1, metalness: .5, emissive: '#ffe8b0', emissiveIntensity: 0, envMap: scene.userData.env }); glow(dm, .6);
+        for (const dz of [-60, -20, 20, 60]) { const d = new THREE.Mesh(new THREE.PlaneGeometry(26, 34), dm); d.position.set(ATX + ATD + .8, 17, ATC + dz); d.rotation.y = Math.PI / 2; ucG.add(d); }
+        for (const dz of [-ATW / 2 + 20, ATW / 2 - 20]) { const f = new THREE.Mesh(new THREE.BoxGeometry(14, 160, 14), new THREE.MeshStandardMaterial({ color: '#ce1141' })); f.position.set(ATX + ATD + 20, 80, ATC + dz); ucG.add(f);
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(28, 90), new THREE.MeshStandardMaterial({ map: cv(64, 256, (g) => { g.fillStyle = '#ce1141'; g.fillRect(0, 0, 64, 256); g.fillStyle = '#fff'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.fillText('🏀', 32, 60); g.fillText('C', 32, 140); g.fillText('H', 32, 190); g.fillText('I', 32, 240); }), side: THREE.DoubleSide }));
+          fl.position.set(ATX + ATD + 20, 100, ATC + dz + (dz > 0 ? -16 : 16)); fl.rotation.y = Math.PI / 2; ucG.add(fl); } }
+      { const ob = { x: UCX + ATX - 4, y: UCY + AT0, w: ATD + 4, h: ATW, top: ATH + 6, bot: -30 };   // атриум твёрдый
+        for (let kx = ob.x; kx < ob.x + ob.w + 800; kx += 800) for (let ky = ob.y; ky < ob.y + ob.h + 800; ky += 800) { const key = wmObsKey(Math.min(kx, ob.x + ob.w), Math.min(ky, ob.y + ob.h)); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); } }
+      const ENT = [UCX + ATX + ATD + 22, UCY + ATC];                             // круг входа перед дверями атриума
+      const UMK = { ring: null, ico: null, blip: null };
+      { const mk = new THREE.Group(); mk.position.set(ENT[0], 0, ENT[1]); scene.add(mk);
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 8, 32, 1, true), new THREE.MeshBasicMaterial({ color: '#ff7043', transparent: true, opacity: .5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); ring.position.y = 4; mk.add(ring);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(20, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff7043', transparent: true, opacity: .35, depthWrite: false })); disc.position.y = .8; mk.add(disc);
+        const ballTx = cv(128, 128, (g) => { g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(66, 68, 56, 0, 7); g.fill(); g.fillStyle = '#e65100'; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.lineWidth = 8; g.strokeStyle = '#fff'; g.stroke();
+          g.font = '66px "Segoe UI Emoji", "Apple Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🏀', 64, 70); });
+        const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: ballTx, depthWrite: false })); ico.scale.set(18, 18, 1); ico.position.y = 24; mk.add(ico);
+        const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: ballTx, depthWrite: false, fog: false })); blip.scale.set(110, 110, 1); blip.position.set(UCX, UH + 150, UCY); blip.renderOrder = 4; scene.add(blip);
+        Object.assign(UMK, { ring, ico, blip }); }
+      window.__ucMap = (g, s, full) => {                                          // значок на карте и миникарте
+        const r = (full ? 15 : 11) / s; g.save(); g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(UCX + 2 / s, UCY + 2 / s, r, 0, 7); g.fill();
+        g.fillStyle = '#e65100'; g.beginPath(); g.arc(UCX, UCY, r, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5 / s; g.stroke();
+        g.translate(UCX, UCY); g.rotate(mapRotInv); g.font = `${r * 1.25}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🏀', 0, r * .08); g.restore();
+        if (full) mapLabel(g, s, 'United Center', UCX, UCY + r + 12 / s, 13, '#ffcc80'); };
+      window.__ucPos = () => ENT;
+
+      // ---------- внутри: зал с площадкой 28 × 15 м, трибуны со зрителями, табло, кольца ----------
+      const AX = -19500, AY = 38000, AZ = 700, CL = 182, CW = 98, HX = 161, HH = 40, RIM = 4.6, BR = 2.3;   // площадка, кольца (центр кольца в 1,6 м от лицевой), мяч
+      const WX = CL + 40, WY = CW + 34, EXIT = [-130, WY - 14];
+      const A = { on: false, built: false, g: null, ppl: [], ball: null, score: [0, 0], time: 180, state: 'off', msgT: 0, back: null, hud: null, jumbo: null, crowd: null, cheer: 0, protect: 0, steal: 0, call: 0, lastSec: -1, ot: 0, aud: null };
+      const T = (key, p) => t('uc_' + key, p);
+      Object.entries({
+        ru: { uc_enter: 'Нажми {k} — зайти на матч в United Center 🏀', uc_car: '🏀 United Center — выйди из машины и зайди на матч', uc_shoot: 'Нажми {k} — бросок в кольцо 🏀', uc_dunk: 'Нажми {k} — СЛЭМ-ДАНК! 🔥', uc_steal: 'Нажми {k} — отобрать мяч', uc_pass: 'Нажми {k} — «Пас мне!»',
+          uc_exit: 'Нажми {k} — выйти из арены', uc_again: 'Нажми {k} — новый матч', uc_hello: '🏀 United Center! Матч: БЫКИ (ты) против ГОСТЕЙ, 3 минуты. Бег — Shift, прыжок — пробел, бросок — E', uc_tip: 'Подходи к мячу — подберёшь сам. С мячом: E — бросок. Без мяча: E — отобрать или попросить пас',
+          uc_jump: '🏀 Спорный мяч!', uc_two: '🏀 +2! Быки {a} : {b} Гости', uc_three: '🎯 ТРЁХОЧКОВЫЙ! Быки {a} : {b} Гости', uc_dunkm: '🔥 СЛЭМ-ДАНК! Быки {a} : {b} Гости', uc_opp: '😬 Гости забили: Быки {a} : {b} Гости', uc_miss: 'Мимо!', uc_stole: '✋ Мяч твой!', uc_lost: '😮 У тебя отобрали мяч!', uc_nosteal: 'Не вышло отобрать',
+          uc_win: '🏆 ПОБЕДА! Быки {a} : {b} Гости. Награда {p}', uc_lose: 'Гости победили {b} : {a}. За игру {p}', uc_ot: '⏱ Ничья — овертайм 30 секунд!', uc_bye: '🚶 Вышел из United Center', uc_wanted: '🚨 За тобой полиция — сначала оторвись', uc_bulls: 'БЫКИ', uc_guests: 'ГОСТИ', lgArena: 'United Center — баскетбол' },
+        en: { uc_enter: 'Press {k} — go to the game at United Center 🏀', uc_car: '🏀 United Center — get out of the car and go to the game', uc_shoot: 'Press {k} — shoot 🏀', uc_dunk: 'Press {k} — SLAM DUNK! 🔥', uc_steal: 'Press {k} — steal the ball', uc_pass: 'Press {k} — “Pass it!”',
+          uc_exit: 'Press {k} — leave the arena', uc_again: 'Press {k} — new game', uc_hello: '🏀 United Center! BULLS (you) vs GUESTS, 3 minutes. Run — Shift, jump — Space, shoot — E', uc_tip: 'Walk up to the ball to pick it up. With the ball: E — shoot. Without: E — steal or call for a pass',
+          uc_jump: '🏀 Jump ball!', uc_two: '🏀 +2! Bulls {a} : {b} Guests', uc_three: '🎯 THREE-POINTER! Bulls {a} : {b} Guests', uc_dunkm: '🔥 SLAM DUNK! Bulls {a} : {b} Guests', uc_opp: '😬 Guests scored: Bulls {a} : {b} Guests', uc_miss: 'Missed!', uc_stole: '✋ Your ball!', uc_lost: '😮 The ball was stolen!', uc_nosteal: 'Steal failed',
+          uc_win: '🏆 VICTORY! Bulls {a} : {b} Guests. Reward {p}', uc_lose: 'Guests won {b} : {a}. For playing {p}', uc_ot: '⏱ Tie — 30 second overtime!', uc_bye: '🚶 You left United Center', uc_wanted: '🚨 The police are after you — lose them first', uc_bulls: 'BULLS', uc_guests: 'GUESTS', lgArena: 'United Center — basketball' }
+      }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
+      function sfx(kind) {                                                       // звуки зала: свисток, сирена, отскок, сетка, рёв трибун
+        try { if (!A.aud) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; const c = new AC(), b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; A.aud = { c, b }; }
+          const { c, b } = A.aud; if (c.state === 'suspended') c.resume(); const t0 = c.currentTime, out = c.createGain(); out.connect(c.destination);
+          const noise = (dur, f, q, g0) => { const s = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; s.loop = true; bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(g0, t0 + Math.min(.3, dur / 4)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); s.connect(bp); bp.connect(g); g.connect(out); s.start(t0); s.stop(t0 + dur + .05); };
+          const tone = (f, dur, type, g0) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(g0, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + .02); };
+          if (kind === 'cheer') { noise(2.6, 900, .6, .35); noise(2.2, 2200, .8, .18); } else if (kind === 'boo') noise(1.6, 300, 1.2, .25);
+          else if (kind === 'swish') noise(.25, 5000, 1.5, .25); else if (kind === 'bounce') tone(95, .12, 'sine', .4); else if (kind === 'rim') tone(520, .25, 'triangle', .18);
+          else if (kind === 'buzzer') tone(190, 1.1, 'sawtooth', .16); else if (kind === 'whistle') { tone(2900, .35, 'sine', .12); tone(3150, .35, 'sine', .08); }
+        } catch (e) {}
+      }
+      function build() {
+        A.built = true; const g = new THREE.Group(); g.position.set(AX, AZ, AY); g.visible = false; scene.add(g); A.g = g;
+        const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .8, ...o });
+        const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+        const court = cv(1024, 552, (q, w, h) => {                                // паркет и разметка
+          for (let y = 0; y < h; y += 12) for (let x = -((y / 12) % 4) * 40; x < w; x += 160) { const v = ((x * 7 + y * 3) % 9) * 3; q.fillStyle = `rgb(${214 + v / 2},${160 + v},${104 + v})`; q.fillRect(x, y, 158, 11); q.fillStyle = 'rgba(90,50,20,.25)'; q.fillRect(x, y + 11, 160, 1); }
+          const sx = w / (CL * 2), sy = h / (CW * 2), X = v => (v + CL) * sx, Y = v => (v + CW) * sy;
+          q.fillStyle = 'rgba(206,17,65,.85)'; for (const s of [-1, 1]) q.fillRect(s < 0 ? 0 : X(CL - 75), Y(-32), 75 * sx, 64 * sy);   // «краска» под кольцами
+          q.strokeStyle = '#ffffff'; q.lineWidth = 5; q.strokeRect(3, 3, w - 6, h - 6); q.beginPath(); q.moveTo(w / 2, 0); q.lineTo(w / 2, h); q.stroke();
+          q.beginPath(); q.ellipse(w / 2, h / 2, 23 * sx, 23 * sy, 0, 0, 7); q.stroke(); q.fillStyle = '#ce1141'; q.beginPath(); q.ellipse(w / 2, h / 2, 21 * sx, 21 * sy, 0, 0, 7); q.fill();
+          q.fillStyle = '#fff'; q.font = 'bold 30px "Arial Black", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('CHICAGO', w / 2, h / 2);
+          for (const s of [-1, 1]) { const hx = X(s * HX); q.strokeRect(s < 0 ? 0 : X(CL - 75), Y(-32), 75 * sx, 64 * sy);
+            q.beginPath(); q.ellipse(X(s * (CL - 75)), h / 2, 23 * sx, 23 * sy, 0, -Math.PI / 2, Math.PI / 2, s > 0); q.stroke();
+            q.beginPath(); q.ellipse(hx, h / 2, 88 * sx, 88 * sy, 0, s < 0 ? -1.2 : Math.PI - 1.2 + 2.4 - 2.4, s < 0 ? 1.2 : Math.PI + 1.2); q.stroke();
+            const cy = Math.sin(1.2) * 88 * sy, cx = hx + (s < 0 ? 1 : -1) * Math.cos(1.2) * 88 * sx; q.beginPath(); q.moveTo(s < 0 ? 0 : w, h / 2 - cy); q.lineTo(cx, h / 2 - cy); q.moveTo(s < 0 ? 0 : w, h / 2 + cy); q.lineTo(cx, h / 2 + cy); q.stroke();
+            q.save(); q.translate(s < 0 ? 40 : w - 40, h / 2); q.rotate(s < 0 ? -Math.PI / 2 : Math.PI / 2); q.fillStyle = 'rgba(255,255,255,.9)'; q.font = 'bold 26px "Arial Black", sans-serif'; q.fillText('UNITED CENTER', 0, 0); q.restore(); }
+        });
+        add(new THREE.BoxGeometry(1400, 4, 1100), M('#1d1d22', { roughness: .9 }), 0, -2.5, 0);   // пол зала
+        add(new THREE.PlaneGeometry(CL * 2 + 60, CW * 2 + 50).rotateX(-Math.PI / 2), M('#c78a52', { roughness: .5 }), 0, -.3, 0);   // поле вокруг площадки
+        add(new THREE.PlaneGeometry(CL * 2, CW * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: court, roughness: .35, metalness: .05, emissive: '#ffffff', emissiveMap: court, emissiveIntensity: .32 }), 0, 0, 0);
+        PLATS.push({ cx: AX, cy: AY, ux: 1, uy: 0, L: WX * 2 + 40, Wd: WY * 2 + 40, h0: AZ, h1: AZ, bot: AZ - 20 });
+        for (const [x, y, w, d] of [[0, -WY - 4, WX * 2 + 16, 8], [0, WY + 4, WX * 2 + 16, 8], [-WX - 4, 0, 8, WY * 2], [WX + 4, 0, 8, WY * 2]]) outerObs.push({ x: AX + x - w / 2, y: AY + y - d / 2, w, h: d, top: AZ + 200, bot: AZ - 40 });
+        // рекламные борта вокруг поля
+        const board = cv(1024, 64, (q, w, h) => { q.fillStyle = '#111'; q.fillRect(0, 0, w, h); q.font = 'bold 40px "Arial Black", sans-serif'; q.textBaseline = 'middle'; const L2 = ['CHICAGO', '🏀', 'BULLS', '★', 'UNITED CENTER', '🏀', 'WINDY CITY', '★'];
+          let x = 10; for (let k = 0; x < w; k++) { q.fillStyle = k % 2 ? '#ffffff' : '#ff1744'; q.fillText(L2[k % L2.length], x, h / 2 + 2); x += q.measureText(L2[k % L2.length]).width + 26; } });
+        board.wrapS = THREE.RepeatWrapping; const bm = new THREE.MeshStandardMaterial({ map: board, emissive: '#ffffff', emissiveMap: board, emissiveIntensity: .9 }); A.boardTx = board;
+        for (const [x, y, w, ry] of [[0, -WY - 1, WX * 2, 0], [0, WY + 1, WX * 2, Math.PI], [-WX - 1, 0, WY * 2, Math.PI / 2], [WX + 1, 0, WY * 2, -Math.PI / 2]]) { const tx = board.clone(); tx.needsUpdate = true; tx.repeat.set(w / 300, 1); const m = bm.clone(); m.map = m.emissiveMap = tx; const p = add(new THREE.PlaneGeometry(w, 9), m, x, 4.5, y); p.rotation.y = ry; (A.boards ||= []).push(tx); }
+        // трибуны: нижний и верхний ярус, ряды кресел ступеньками; между ними — пояс лож со светом и бегущей строкой
+        const seatM = M('#a3122f', { roughness: .7 }), stepM = M('#2a2a30', { roughness: .9 }), crowd = [];
+        const ringRow = (o, h, dep, m) => { for (const [x, y, w, d] of [[0, -(WY + o + dep / 2), (WX + o + dep) * 2, dep], [0, WY + o + dep / 2, (WX + o + dep) * 2, dep], [-(WX + o + dep / 2), 0, dep, (WY + o) * 2], [WX + o + dep / 2, 0, dep, (WY + o) * 2]]) add(new THREE.BoxGeometry(w, h, d), m, x, h / 2, y); };
+        let o = 26;
+        for (let r = 0; r < 26; r++) { const up = r >= 13, h = up ? 120 + (r - 13) * 13 : 6 + r * 7.5, dep = 13;
+          if (r === 13) { ringRow(o, 110, 16, M('#151518')); const lux = cv(1024, 64, (q, w, h2) => { q.fillStyle = '#0d0d10'; q.fillRect(0, 0, w, h2); for (let x = 6; x < w; x += 40) { q.fillStyle = 'rgba(255,214,150,.85)'; q.fillRect(x, 10, 30, 22); } q.fillStyle = '#ce1141'; q.fillRect(0, 44, w, 20); });
+            lux.wrapS = THREE.RepeatWrapping; lux.repeat.set(8, 1); const lm = new THREE.MeshBasicMaterial({ map: lux });
+            for (const [x, y, w, ry] of [[0, -(WY + o) + .2, (WX + o) * 2, 0], [0, WY + o - .2, (WX + o) * 2, Math.PI], [-(WX + o) + .2, 0, (WY + o) * 2, Math.PI / 2], [WX + o - .2, 0, (WY + o) * 2, -Math.PI / 2]]) { const p = add(new THREE.PlaneGeometry(w, 16), lm, x, 98, y); p.rotation.y = ry; }
+            o += 16; }
+          ringRow(o, h, dep, r % 2 ? stepM : seatM);
+          for (const [x0, y0, x1, y1] of [[-(WX + o), -(WY + o + 6), WX + o, -(WY + o + 6)], [-(WX + o), WY + o + 6, WX + o, WY + o + 6], [-(WX + o + 6), -(WY + o), -(WX + o + 6), WY + o], [WX + o + 6, -(WY + o), WX + o + 6, WY + o]]) {
+            const L = Math.hypot(x1 - x0, y1 - y0), n = Math.floor(L / 11); for (let k = 0; k < n; k++) { if ((r * 31 + k * 17) % 7 === 0) continue; const f = (k + .5) / n; crowd.push([x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, h, Math.atan2(-(x0 + (x1 - x0) * f), -(y0 + (y1 - y0) * f))]); } }
+          o += dep; }
+        A.outer = o;
+        { const n = crowd.length, body = new THREE.InstancedMesh(new THREE.BoxGeometry(6.5, 11, 4.5), new THREE.MeshStandardMaterial({ roughness: .8, emissive: '#ffffff', emissiveIntensity: .12 }), n), head = new THREE.InstancedMesh(new THREE.BoxGeometry(4.4, 4.6, 4.4), new THREE.MeshStandardMaterial({ roughness: .8 }), n);
+          const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), cc = new THREE.Color();
+          const SH = ['#ce1141', '#ce1141', '#ce1141', '#111111', '#ffffff', '#ce1141', '#212121', '#fafafa', '#1565c0', '#ffb300'], SK = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac'];
+          crowd.forEach(([x, y, h, a], i) => { q.setFromEuler(e.set(0, a, 0)); m4.compose(v.set(x, h + 5.5, y), q, one); body.setMatrixAt(i, m4); body.setColorAt(i, cc.set(SH[(i * 7) % SH.length])); m4.compose(v.set(x, h + 13.5, y), q, one); head.setMatrixAt(i, m4); head.setColorAt(i, cc.set(SK[(i * 3) % SK.length])); });
+          g.add(body); g.add(head); A.crowd = { body, head, list: crowd, m4, q, e, v, one }; }
+        // потолок, свет, чемпионские баннеры, огромное табло над центром
+        const roofY = 330, R0 = A.outer + 10;
+        { const c = new THREE.Mesh(new THREE.BoxGeometry((WX + R0) * 2, roofY + 10, (WY + R0) * 2), new THREE.MeshStandardMaterial({ color: '#16161c', roughness: .9, side: THREE.BackSide })); c.position.y = roofY / 2 - 5; g.add(c); }
+        for (let i = -3; i <= 3; i++) for (const s of [-1, 1]) { const l = add(new THREE.BoxGeometry(14, 3, 14), new THREE.MeshBasicMaterial({ color: '#fff7e0' }), i * 70, roofY - 30, s * 90); l.userData.lamp = 1; }
+                [1991, 1992, 1993, 1996, 1997, 1998].forEach((yr, i) => { const tx = cv(128, 256, (q, w, h) => { q.fillStyle = '#ce1141'; q.fillRect(0, 0, w, h); q.fillStyle = '#111'; q.fillRect(0, h - 40, w, 40); q.fillStyle = '#fff'; q.textAlign = 'center';
+            q.font = 'bold 22px sans-serif'; q.fillText('WORLD', 64, 46); q.fillText('CHAMPIONS', 64, 76); q.font = 'bold 44px "Arial Black", sans-serif'; q.fillText(String(yr), 64, 150); q.font = '40px sans-serif'; q.fillText('🏆', 64, 222); });
+          const b = add(new THREE.PlaneGeometry(26, 52), new THREE.MeshStandardMaterial({ map: tx, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: tx, emissiveIntensity: .4 }), -120 + i * 48, roofY - 70, -(WY + 120)); });
+        const jc = document.createElement('canvas'); jc.width = 512; jc.height = 256; const jt = new THREE.CanvasTexture(jc); jt.colorSpace = THREE.SRGBColorSpace; A.jumbo = { c: jc, t: jt };
+        { const jg = new THREE.Group(); jg.position.set(0, 215, 0); g.add(jg); A.jg = jg;
+          const jb = new THREE.Mesh(new THREE.BoxGeometry(84, 46, 84), M('#0b0b0e', { metalness: .6, roughness: .4 })); jg.add(jb);
+          const sm = new THREE.MeshBasicMaterial({ map: jt }); for (let k = 0; k < 4; k++) { const p = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), sm); const a = k * Math.PI / 2; p.position.set(Math.sin(a) * 42.2, 0, Math.cos(a) * 42.2); p.rotation.y = a; jg.add(p); }
+          const rm = new THREE.MeshBasicMaterial({ color: '#ce1141' }); for (const y of [-26, 26]) { const r = new THREE.Mesh(new THREE.BoxGeometry(88, 4, 88), rm); r.position.y = y; jg.add(r); }
+          const cab = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 110, 4), M('#333')); cab.position.y = 78; jg.add(cab); }
+        // кольца: стойка с мягкой защитой, щит, кольцо, сетка
+        A.nets = [];
+        for (const s of [-1, 1]) {
+          add(new THREE.BoxGeometry(22, 22, 30), M('#111'), s * (CL + 36), 11, 0); const pad = add(new THREE.BoxGeometry(10, 26, 26), M('#ce1141'), s * (CL + 22), 13, 0);
+          add(new THREE.BoxGeometry(5, 30, 5), M('#2b2b2b', { metalness: .6 }), s * (CL + 30), 38, 0); add(new THREE.BoxGeometry(36, 5, 5), M('#2b2b2b', { metalness: .6 }), s * (CL + 13), 52, 0);
+          const bb = add(new THREE.BoxGeometry(1, 15, 24), new THREE.MeshStandardMaterial({ color: '#e8f4ff', transparent: true, opacity: .5, roughness: .05, metalness: .2 }), s * (HX + 6.5 + 1), HH + 5.5, 0);
+          for (const [y, h, z, d] of [[HH - 2, .8, 0, 24], [HH + 13, .8, 0, 24], [HH + 5.5, 15, -12, .8], [HH + 5.5, 15, 12, .8]]) add(new THREE.BoxGeometry(1.4, h, d), new THREE.MeshBasicMaterial({ color: '#ffffff' }), s * (HX + 7.5), y, z);   // белая рамка щита
+          add(new THREE.BoxGeometry(1.2, 6, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .9 }), s * (HX + 6.5 + .4), HH + 3.5, 0).scale.set(1, 1, 1);
+          const rim = add(new THREE.TorusGeometry(RIM, .45, 6, 20).rotateX(Math.PI / 2), M('#ff5a1f', { metalness: .5, roughness: .4 }), s * HX, HH, 0);
+          const net = add(new THREE.CylinderGeometry(RIM, RIM * .62, 7, 12, 3, true), new THREE.MeshBasicMaterial({ color: '#ffffff', wireframe: true, transparent: true, opacity: .8 }), s * HX, HH - 3.6, 0); A.nets.push(net);
+          const sc = add(new THREE.BoxGeometry(2, 9, 18), M('#111'), s * (HX + 7), HH + 19, 0); }
+        // столик секретарей и скамейки команд у боковой линии
+        add(new THREE.BoxGeometry(90, 12, 10), new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ce1141', emissiveIntensity: .5 }), 0, 6, WY - 8);
+        for (const s of [-1, 1]) { add(new THREE.BoxGeometry(70, 5, 9), M('#ce1141'), s * 100, 7, WY - 8); for (let k = 0; k < 5; k++) { const p = buildPerson(s < 0 ? '#ce1141' : '#f5f5f5', '#111', s < 0 ? '#ce1141' : '#f5f5f5', ['#8d5524', '#c68642', '#e0ac69'][k % 3]); p.root.visible = true; p.root.scale.setScalar(1.1); p.root.position.set(s * 100 - 28 + k * 14, 0, WY - 6); p.root.rotation.y = Math.PI / 2; g.add(p.root); } }
+        // выход: тоннель под трибуной
+        { const ex = add(new THREE.BoxGeometry(44, 40, 6), M('#050507'), EXIT[0], 20, WY + 22); const s = cv(256, 64, (q) => { q.fillStyle = '#1b5e20'; q.fillRect(0, 0, 256, 64); q.fillStyle = '#fff'; q.font = 'bold 40px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🚪 EXIT', 128, 34); });
+          const sp = add(new THREE.PlaneGeometry(40, 10), new THREE.MeshBasicMaterial({ map: s }), EXIT[0], 48, WY + 18); sp.rotation.y = Math.PI; }
+        // мяч
+        const bt = cv(256, 128, (q, w, h) => { q.fillStyle = '#e8641c'; q.fillRect(0, 0, w, h); q.strokeStyle = '#2a1408'; q.lineWidth = 5; for (const x of [0, 64, 128, 192, 256]) { q.beginPath(); q.moveTo(x, 0); q.lineTo(x, h); q.stroke(); } q.beginPath(); q.moveTo(0, h / 2); q.lineTo(w, h / 2); q.stroke(); });
+        A.ballM = new THREE.Mesh(new THREE.SphereGeometry(BR, 16, 12), new THREE.MeshStandardMaterial({ map: bt, roughness: .6, emissive: '#ff6d00', emissiveIntensity: .15 })); A.ballM.castShadow = true; g.add(A.ballM);
+        // игроки: напарник в красном, двое гостей в белом
+        const mk = (team, shirt, pants, skin, num) => { const p = buildPerson(shirt, '#1a1a1a', pants, skin); p.root.visible = true; p.root.scale.setScalar(1.12); g.add(p.root);
+          const nt = cv(64, 64, (q) => { q.fillStyle = team ? '#1a1a1a' : '#ffffff'; q.font = 'bold 50px "Arial Black", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(String(num), 32, 34); });
+          const nm = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), new THREE.MeshBasicMaterial({ map: nt, transparent: true })); nm.position.set(-3.4, 15, 0); nm.rotation.y = -Math.PI / 2; p.root.add(nm);
+          return { team, p, x: 0, y: 0, vx: 0, vy: 0, a: 0, ph: Math.random() * 6, cd: 0, ai: true }; };
+        A.ppl = [mk(0, '#ce1141', '#ce1141', '#8d5524', 33), mk(1, '#f5f5f5', '#1565c0', '#e0ac69', 7), mk(1, '#f5f5f5', '#1565c0', '#c68642', 11)];
+        A.me = { team: 0, ai: false, x: 0, y: 0 };
+        A.hud = document.createElement('div'); A.hud.style.cssText = 'position:fixed;left:50%;top:max(64px,calc(env(safe-area-inset-top) + 56px));transform:translateX(-50%);z-index:30;display:none;background:rgba(10,10,14,.82);color:#fff;font:700 18px "Segoe UI",sans-serif;padding:6px 16px;border-radius:12px;border:2px solid #ce1141;letter-spacing:.5px;pointer-events:none;white-space:nowrap';
+        document.body.appendChild(A.hud);
+      }
+      const fmtT = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+      function board() {                                                         // табло над площадкой и полоска счёта на экране
+        const [a, b] = A.score, tm = fmtT(A.time); A.hud.innerHTML = `🐂 ${T('bulls')} <b style="color:#ff5252">${a}</b> : <b>${b}</b> ${T('guests')} &nbsp;⏱ ${tm}${A.ot ? ' OT' : ''}`;
+        const q = A.jumbo.c.getContext('2d'); q.fillStyle = '#050505'; q.fillRect(0, 0, 512, 256); q.fillStyle = '#ce1141'; q.fillRect(0, 0, 512, 46); q.fillStyle = '#fff'; q.font = 'bold 30px "Arial Black", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('UNITED CENTER', 256, 25);
+        q.font = 'bold 34px sans-serif'; q.fillStyle = '#ff5252'; q.fillText(T('bulls'), 128, 82); q.fillStyle = '#fff'; q.fillText(T('guests'), 384, 82);
+        q.font = 'bold 96px "Arial Black", sans-serif'; q.fillStyle = '#ffeb3b'; q.fillText(String(a), 128, 160); q.fillText(String(b), 384, 160); q.fillStyle = '#fff'; q.font = 'bold 40px monospace'; q.fillText(tm, 256, 228); A.jumbo.t.needsUpdate = true;
+      }
+      const hoopOf = team => team === 0 ? HX : -HX;                              // куда бросает команда: быки — в правое кольцо
+      const all = () => [A.me, ...A.ppl];
+      const meLocal = () => { A.me.x = car.x - AX; A.me.y = car.y - AY; A.me.a = car.angle; A.me.z = (car.z || AZ) - AZ; };
+      function giveBall(P, protect = .9) { const B = A.ball; B.holder = P; B.flight = null; B.loose = false; A.protect = protect; }
+      function resetBall(team) {                                                 // после гола мяч у пропустившей команды под её кольцом
+        const B = A.ball, cand = all().filter(P => P.team === team); let P = cand[0];
+        if (team === 0) P = A.me; else P = cand[Math.random() < .5 ? 0 : cand.length - 1];
+        if (P.ai) { P.x = -hoopOf(team) * .9; P.y = (Math.random() - .5) * 60; }
+        giveBall(P, 1.5);
+      }
+      function startGame() {
+        A.score = [0, 0]; A.time = 180; A.ot = 0; A.state = 'jump'; A.stT = 0; A.ball = { x: 0, y: 0, h: 30, vx: 0, vy: 0, vh: 0, holder: null, flight: null, loose: false, spin: 0 };
+        const spots = [[-40, 30], [40, -30], [40, 30]]; A.ppl.forEach((P, i) => { P.x = spots[i][0]; P.y = spots[i][1]; P.vx = P.vy = 0; });
+        board(); showMsg(T('jump'), 2200); sfx('whistle');
+      }
+      function enter() {
+        if (wanted > 0 || chase.active) { showMsg(T('wanted'), 2600); return; }
+        if (!A.built) build();
+        A.back = [ENT[0] + 26, ENT[1], 0]; A.on = true; A.g.visible = true; A.g.add(SHOP.light); SHOP.light.position.set(0, 230, 0); SHOP.light.intensity = 1.6; A.ld = SHOP.light.distance; SHOP.light.distance = 1600; window.__shopIn = true; window.__roomBox = [AX, AY, AZ];
+        shopTeleport(AX - 40, AY + 20, 0, AZ); foot.vz = 0; foot.onGround = true;
+        A.hud.style.display = ''; startGame(); setTimeout(() => { if (A.on) showMsg(T('hello'), 5200); }, 2300); setTimeout(() => { if (A.on) showMsg(T('tip'), 5200); }, 7800);
+      }
+      function leave() {
+        A.on = false; A.g.visible = false; window.__shopIn = !!SHOP.in; SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0; SHOP.light.distance = A.ld || 700; window.__roomBox = null; A.hud.style.display = 'none'; A.state = 'off';
+        shopTeleport(A.back[0], A.back[1], A.back[2], 0); foot.vz = 0; showMsg(T('bye'), 2000);
+      }
+      function shoot(P) {                                                        // бросок: шанс зависит от расстояния; данк — почти наверняка
+        const B = A.ball, hx = hoopOf(P.team), d = Math.hypot(hx - P.x, P.y), pz = P.ai ? 0 : A.me.z;
+        const dunk = d < 30, three = d >= 88, layup = d < 52;
+        let p = dunk ? .94 : layup ? .74 : d < 88 ? .52 : d < 130 ? .36 : .14; if (P.ai && P.team === 1) p *= .92;
+        const near = all().some(Q => Q.team !== P.team && Math.hypot(Q.x - P.x, Q.y - P.y) < 15); if (near && !dunk) p *= .7;   // под опекой труднее
+        const score = Math.random() < p, tx = hx + (score ? 0 : (Math.random() < .5 ? -1 : 1) * (RIM + 1.5)), ty = score ? 0 : (Math.random() - .5) * RIM * 2;
+        const h0 = 30 + pz, T0 = dunk ? .32 : .55 + d / 320, g0 = 260;
+        B.holder = null; B.x = P.x; B.y = P.y; B.h = h0; B.vx = (tx - P.x) / T0; B.vy = (ty - P.y) / T0; B.vh = (HH + 1 - h0 + .5 * g0 * T0 * T0) / T0;
+        B.flight = { t: 0, T: T0, score, team: P.team, pts: three ? 3 : 2, dunk, me: !P.ai, g: g0 }; P.cd = .6;
+        if (dunk && !P.ai) { foot.vz = Math.max(foot.vz || 0, 120); }
+      }
+      function pass(from, to) { const B = A.ball, d = Math.hypot(to.x - from.x, to.y - from.y), T0 = .18 + d / 330, g0 = 260;
+        B.holder = null; B.x = from.x; B.y = from.y; B.h = 22; B.vx = (to.x - from.x) / T0; B.vy = (to.y - from.y) / T0; B.vh = (.5 * g0 * T0 * T0) / T0; B.flight = { t: 0, T: T0, pass: to, team: from.team, g: g0 }; from.cd = .5; }
+      function scored(F) {
+        A.score[F.team] += F.pts; const [a, b] = A.score;
+        if (F.team === 0) { showMsg(T(F.dunk ? 'dunkm' : F.pts === 3 ? 'three' : 'two', { a, b }), 2600); sfx('cheer'); A.cheer = 2.4; } else { showMsg(T('opp', { a, b }), 2200); sfx('boo'); }
+        sfx('swish'); A.netT = .5; board(); A.pause = 1.1; A.after = 1 - F.team;
+      }
+      function physics(dt) {
+        const B = A.ball;
+        if (B.holder) { const P = B.holder, px = P.ai ? P.x : A.me.x, py = P.ai ? P.y : A.me.y, a = P.ai ? P.a : A.me.a, dr = Math.abs(Math.sin(A.clock * 9 + (P.ph || 0)));
+          B.x = px + Math.cos(a) * 8 + Math.cos(a + 1.57) * 4; B.y = py + Math.sin(a) * 8 + Math.sin(a + 1.57) * 4; B.h = BR + dr * 15 + (P.ai ? 0 : A.me.z); if (dr < .08 && !B.tick) { B.tick = 1; if (!P.ai || Math.random() < .3) sfx('bounce'); } if (dr > .3) B.tick = 0; return; }
+        if (B.flight) { const F = B.flight; F.t += dt; B.x += B.vx * dt; B.y += B.vy * dt; B.vh -= F.g * dt; B.h += B.vh * dt;
+          if (F.pass) { const to = F.pass, tx = to.ai ? to.x : A.me.x, ty = to.ai ? to.y : A.me.y;   // пас: перехват, если гость рядом с мячом
+            for (const Q of all()) if (Q.team !== F.team && Q.ai && Math.hypot(Q.x - B.x, Q.y - B.y) < 8 && B.h < 34) { giveBall(Q, .6); return; }
+            if (F.t >= F.T || Math.hypot(tx - B.x, ty - B.y) < 8) { giveBall(to, .5); } return; }
+          if (F.t >= F.T) { const hx = hoopOf(F.team);
+            if (F.score) { B.x = hx; B.y = 0; B.h = HH - 2; B.vx = B.vy = 0; B.vh = -60; B.flight = null; B.loose = true; scored(F); }
+            else { sfx('rim'); B.flight = null; B.loose = true; const dx = Math.sign(B.x - hx) || -Math.sign(hx); B.vx = dx * (40 + Math.random() * 60) - Math.sign(hx) * 30; B.vy = (Math.random() - .5) * 120; B.vh = 70 + Math.random() * 60;
+              if (F.me) showMsg(T('miss'), 1000); } }
+          return; }
+        if (B.loose) { B.vh -= 260 * dt; B.x += B.vx * dt; B.y += B.vy * dt; B.h += B.vh * dt;
+          if (B.h < BR) { B.h = BR; if (B.vh < -25) { B.vh = -B.vh * .62; sfx('bounce'); } else B.vh = 0; B.vx *= .86; B.vy *= .86; }
+          if (Math.abs(B.x) > WX - 4) { B.x = Math.sign(B.x) * (WX - 4); B.vx = -B.vx * .6; } if (Math.abs(B.y) > WY - 4) { B.y = Math.sign(B.y) * (WY - 4); B.vy = -B.vy * .6; }
+          if (A.pause > 0) return;
+          for (const P of all()) { const px = P.ai ? P.x : A.me.x, py = P.ai ? P.y : A.me.y; if (Math.hypot(px - B.x, py - B.y) < (P.ai ? 9 : 12) && B.h < 30 && !(P.cd > 0)) { giveBall(P, .5); if (!P.ai) showMsg('🏀', 500); return; } } }
+      }
+      function steer(P, tx, ty, sp, dt) { let dx = tx - P.x, dy = ty - P.y; const d = Math.hypot(dx, dy); let vx = 0, vy = 0; if (d > 3) { vx = dx / d * Math.min(sp, d * 4); vy = dy / d * Math.min(sp, d * 4); }
+        for (const Q of all()) { if (Q === P) continue; const qx = Q.ai ? Q.x : A.me.x, qy = Q.ai ? Q.y : A.me.y, ex = P.x - qx, ey = P.y - qy, e = Math.hypot(ex, ey); if (e < 15 && e > .01) { vx += ex / e * (15 - e) * 9; vy += ey / e * (15 - e) * 9; } }   // не налезают друг на друга
+        P.vx += (vx - P.vx) * Math.min(1, dt * 8); P.vy += (vy - P.vy) * Math.min(1, dt * 8); P.x = Math.max(-WX + 6, Math.min(WX - 6, P.x + P.vx * dt)); P.y = Math.max(-WY + 6, Math.min(WY - 6, P.y + P.vy * dt));
+        const s = Math.hypot(P.vx, P.vy); if (s > 8) P.a = Math.atan2(P.vy, P.vx); P.run = s; }
+      function ai(dt) {
+        const B = A.ball, H = B.holder, me = A.me;
+        for (const P of A.ppl) { P.cd -= dt;
+          const pos = Q => Q.ai ? [Q.x, Q.y] : [me.x, me.y], own = hoopOf(P.team), def = -own;
+          if (A.pause > 0) { steer(P, P.x, P.y, 0, dt); continue; }
+          if (H === P) {                                                         // с мячом: идёт к кольцу, бросает или отдаёт пас
+            const d = Math.hypot(own - P.x, P.y), wob = Math.sin(A.clock * 1.7 + P.ph) * 40;
+            steer(P, own - Math.sign(own) * 20, wob * Math.min(1, d / 120), 92, dt);
+            if (P.team === 0 && A.call > 0) { A.call = 0; pass(P, me); continue; }
+            if (P.cd > 0) continue;
+            if (d < 34 || (d < 95 && Math.random() < dt * .9) || (d < 125 && Math.random() < dt * .22)) { shoot(P); continue; }
+            const mate = all().find(Q => Q !== P && Q.team === P.team); if (mate) { const [mx, my] = pos(mate), open = !all().some(Q => Q.team !== P.team && Math.hypot(pos(Q)[0] - mx, pos(Q)[1] - my) < 22);
+              if (open && Math.hypot(own - mx, my) < d - 20 && Math.random() < dt * (P.team === 0 ? 1.1 : .5)) pass(P, mate); }
+            continue; }
+          if (!H) {                                                              // мяч ничей — ближайший из команды бежит к нему
+            const mates = all().filter(Q => Q.team === P.team), dist = Q => { const [x, y] = pos(Q); return Math.hypot(x - B.x, y - B.y); };
+            const best = mates.reduce((a, b) => dist(a) <= dist(b) ? a : b); if (best === P) { steer(P, B.x, B.y, 118, dt); continue; }
+            steer(P, own * .55, P.team ? 50 : -50, 90, dt); continue; }
+          if (H.team === P.team) { const [hx2, hy2] = pos(H); steer(P, own * .62, hy2 > 0 ? -60 : 60, 95, dt); continue; }   // свои атакуют — открывается под кольцом
+          // защита: становится между игроком с мячом (или своим подопечным) и своим кольцом
+          const opp = all().filter(Q => Q.team !== P.team), mine = P.team === 1 ? (A.ppl.indexOf(P) === 1 ? me : A.ppl[0]) : H, guard = opp.includes(mine) ? mine : H;
+          const [gx, gy] = pos(guard), dx = def - gx, dy = -gy, dl = Math.hypot(dx, dy) || 1;
+          steer(P, gx + dx / dl * 12, gy + dy / dl * 12, guard === H ? 105 : 92, dt);
+          if (guard === H && A.protect <= 0 && P.cd <= 0 && Math.hypot(P.x - gx, P.y - gy) < 22 && Math.random() < dt * (H.ai ? .3 : .2)) {   // попытка отобрать
+            P.cd = 1.2; giveBall(P, .8); if (!H.ai) { showMsg(T('lost'), 1600); sfx('whistle'); } }
+        }
+      }
+      function draw(dt) {
+        const B = A.ball; A.ballM.position.set(B.x, B.h, B.y); A.ballM.rotation.x += dt * 9; A.ballM.rotation.z += dt * 5;
+        for (const P of A.ppl) { const r = P.p.root; r.position.set(P.x, 0, P.y); r.rotation.y = -P.a;
+          const L = P.p.limbs, sw = Math.min(1, (P.run || 0) / 80) * Math.sin(A.clock * 11 + P.ph) * .8;
+          if (L && L[0]) { L[0].rotation.z = sw; L[1].rotation.z = -sw; L[2].rotation.z = -sw * .8; L[3].rotation.z = B.holder === P ? .9 + Math.abs(Math.sin(A.clock * 9 + P.ph)) * .5 : sw * .8; } }
+        for (const n of A.nets) n.scale.y = 1 + Math.max(0, A.netT || 0) * .8;
+        A.jg.rotation.y += dt * .15; for (const tx of A.boards) tx.offset.x = (tx.offset.x + dt * .05) % 1;
+        if (A.cheer > 0) { const C = A.crowd; A.cheer -= dt; const k = Math.max(0, A.cheer);
+          for (let i = 0; i < C.list.length; i++) { const [x, y, h, a] = C.list[i], j = Math.max(0, Math.sin(A.clock * 12 + i * 1.7)) * 5 * Math.min(1, k); C.q.setFromEuler(C.e.set(0, a, 0)); C.m4.compose(C.v.set(x, h + 5.5 + j, y), C.q, C.one); C.body.setMatrixAt(i, C.m4); C.m4.compose(C.v.set(x, h + 13.5 + j, y), C.q, C.one); C.head.setMatrixAt(i, C.m4); }
+          C.body.instanceMatrix.needsUpdate = C.head.instanceMatrix.needsUpdate = true; }
+      }
+      function tick(dt) {
+        UMK.ring && (UMK.ring.material.opacity = .4 + Math.sin(performance.now() / 260) * .12, UMK.ico.position.y = 24 + Math.sin(performance.now() / 320) * 2);
+        if (!A.on) return;
+        dt = Math.min(dt, .05); A.clock = (A.clock || 0) + dt; meLocal();
+        if (Math.abs(A.me.x) > 700 || Math.abs(A.me.y) > 600 || (car.z || 0) < AZ - 60 || !car.onFoot) { leave(); return; }
+        A.netT = (A.netT || 0) - dt; A.protect -= dt; A.call -= dt; A.me.cd = (A.me.cd || 0) - dt;
+        if (A.state === 'jump') { A.stT += dt; const B = A.ball; B.x = 0; B.y = 0; B.h = 30 + Math.min(1, A.stT / 1.5) * 40; if (A.stT > 1.6) { A.state = 'play'; B.loose = true; B.vh = -10; B.vx = (Math.random() - .5) * 40; B.vy = (Math.random() - .5) * 40; } }
+        else if (A.state === 'play') {
+          if (A.pause > 0) { A.pause -= dt; if (A.pause <= 0) resetBall(A.after); }
+          else { A.time -= dt; const sec = Math.ceil(A.time); if (sec !== A.lastSec) { A.lastSec = sec; board(); }
+            if (A.time <= 0) { sfx('buzzer'); const [a, b] = A.score;
+              if (a === b) { A.time = 30; A.ot++; showMsg(T('ot'), 3000); }
+              else { A.state = 'end'; const win = a > b, prize = win ? 1500 : 200; save.money += prize; persist(); showMsg(T(win ? 'win' : 'lose', { a, b, p: fmt(prize) }), 6000); if (win) { sfx('cheer'); A.cheer = 4; } board(); } } }
+          physics(dt); ai(dt);
+        } else if (A.state === 'end') { physics(dt); for (const P of A.ppl) steer(P, P.x, P.y, 0, dt); }
+        draw(dt);
+      }
+      const nearUC = () => Math.hypot(car.x - ENT[0], car.y - ENT[1]) < 40 || (car.x > UCX + bx0 - 45 && car.x < UCX + ATX + ATD + 45 && car.y > UCY + by0 - 45 && car.y < UCY + by1 + 45 && (car.z || 0) < 60);   // у любой стены арены
+      function nearExit() { return Math.hypot(A.me.x - EXIT[0], A.me.y - EXIT[1]) < 34; }
+      window.__arenaTick = tick;
+      window.__arenaPrompt = () => {
+        const k = IS_TOUCH ? '🏀' : 'E';
+        if (!A.on) { if (!nearUC()) return null; return car.onFoot ? [T('enter', { k }), '🏀'] : (Math.hypot(car.vx, car.vy) < 45 ? [T('car'), '🚪'] : null); }
+        meLocal(); const B = A.ball, H = B && B.holder;
+        if (A.state === 'end') return nearExit() ? [T('exit', { k: IS_TOUCH ? '🚪' : 'E' }), '🚪'] : [T('again', { k }), '🔄'];
+        if (H === A.me) return Math.hypot(hoopOf(0) - A.me.x, A.me.y) < 30 ? [T('dunk', { k }), '🔥'] : [T('shoot', { k }), '🏀'];
+        if (H && H.team === 1 && Math.hypot(H.x - A.me.x, H.y - A.me.y) < 24) return [T('steal', { k: IS_TOUCH ? '✋' : 'E' }), '✋'];
+        if (H && H.team === 0) return [T('pass', { k: IS_TOUCH ? '🙌' : 'E' }), '🙌'];
+        if (nearExit()) return [T('exit', { k: IS_TOUCH ? '🚪' : 'E' }), '🚪'];
+        return null;
+      };
+      window.__arenaAct = () => {
+        if (!A.on) { if (!car.onFoot || !nearUC()) return false; enter(); return true; }
+        meLocal(); const B = A.ball, H = B && B.holder;
+        if (A.state === 'end') { if (nearExit()) leave(); else startGame(); return true; }
+        if (H === A.me) { if (A.state === 'play' && !(A.pause > 0)) shoot(A.me); return true; }
+        if (H && H.team === 1 && Math.hypot(H.x - A.me.x, H.y - A.me.y) < 24) { if (A.me.cd > 0) return true; A.me.cd = .8;
+          if (A.protect <= 0 && Math.random() < .45) { H.cd = 1; giveBall(A.me, .9); showMsg(T('stole'), 1200); sfx('whistle'); } else showMsg(T('nosteal'), 900); return true; }
+        if (H && H.team === 0) { A.call = .6; return true; }
+        if (nearExit()) { leave(); return true; }
+        return true;
+      };
+      window.__arenaOn = () => A.on;
+      window.__arena = A;
     }
     applyLang();
   }
