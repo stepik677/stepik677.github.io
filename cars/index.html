@@ -1336,7 +1336,7 @@
   }
   const CHBALL = [[41.9484, -87.6553, 24]];                     // Wrigley Field: центр поля, высота трибун (м)
   // дороги шире, чем в OSM: машины в игре крупнее настоящих (~в 1,3 раза), а жилая улица Чикаго от бордюра до бордюра ~9 м, а не 7 (+ припаркованные машины)
-  const chwWiden = (k, w) => k >= 1 && k <= 6 ? w * 1.35 : k === 7 ? Math.max(w, 9 * CU) * 1.25 : k === 8 ? w * 1.2 : w;
+  const chwWiden = (k, w) => k >= 1 && k <= 6 ? w * 1.5 : k === 7 ? Math.max(w, 9 * CU) * 1.4 : k === 8 ? w * 1.3 : w;
   function chwParse(buf, i, j) {                               // разбор двоичного тайла (формат CHT1, координаты в дециметрах от угла тайла)
     const dv = new DataView(buf); let o = 4;
     const nN = dv.getUint32(o, true), nA = dv.getUint32(o + 4, true), nL = dv.getUint32(o + 8, true), nB = dv.getUint32(o + 12, true), nP = dv.getUint32(o + 16, true); o += 20;
@@ -23519,6 +23519,7 @@ vec3 cwarp( vec3 p ) {
       conc: new THREE.MeshStandardMaterial({ color: '#a29d93', roughness: .9 }), steel: new THREE.MeshStandardMaterial({ color: '#3f5249', roughness: .55, metalness: .4 }),
       light: new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffe2a8', emissiveIntensity: 0, roughness: .5 }) };
     const LGEO = { deck: L => new THREE.BoxGeometry(L, 4, 38), girder: L => new THREE.BoxGeometry(L, 9, 2.5), col: new THREE.BoxGeometry(3.2, 50, 3.2), mat: new THREE.MeshStandardMaterial({ color: '#4d5a52', roughness: .7, metalness: .35 }) };
+    const TREE_FADE = { value: new THREE.Vector2(1e9, 1e9) }, TREE_FAR = CTS * 1.9, TREE_NEAR = CTS * 1.45;   // деревья строятся на 2 квадрата вокруг — дальше их нет; у края плавно растут
     const TREE = (() => {                                       // деревья: крона из нескольких облаков листвы, ветки, кора; три породы
       const leaf = (() => {                                     // пучок листьев: круглое облачко с рваным краем (прозрачный фон)
         const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
@@ -23558,9 +23559,10 @@ vec3 cwarp( vec3 p ) {
         geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('cnr', new THREE.Float32BufferAttribute(Q, 2));
         geo.setIndex(I); geo.computeBoundingSphere(); geo.boundingSphere.radius += 20; return geo;
       }
+      const growVS = sh => { sh.uniforms.uTreeC = TREE_FADE; return sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uTreeC;\nfloat treeGrow( mat4 im ) { vec4 w = modelMatrix * vec4( im[ 3 ].xyz, 1.0 ); return smoothstep( ' + TREE_FAR.toFixed(1) + ', ' + TREE_NEAR.toFixed(1) + ', distance( w.xz, uTreeC ) ); }'); };   // дальние деревья не появляются разом, а вырастают из земли
       const cardVS = sh => {                                      // карточки разворачиваются к камере (и к солнцу — в тени)
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 cnr;').replace('#include <project_vertex>',
-          'vec4 mvPosition = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nmvPosition = instanceMatrix * mvPosition;\nfloat isc = length( instanceMatrix[ 0 ].xyz );\n#else\nfloat isc = 1.0;\n#endif\nmvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * mvPosition ).xyz ), 1.0 );\nmvPosition.xy += cnr * isc;\ngl_Position = projectionMatrix * mvPosition;');
+        sh.vertexShader = growVS(sh).replace('#include <common>', '#include <common>\nattribute vec2 cnr;').replace('#include <project_vertex>',
+          'vec4 mvPosition = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nfloat tgf = treeGrow( instanceMatrix );\nmvPosition = instanceMatrix * vec4( transformed * tgf, 1.0 );\nfloat isc = length( instanceMatrix[ 0 ].xyz ) * tgf;\n#else\nfloat isc = 1.0;\n#endif\nmvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * mvPosition ).xyz ), 1.0 );\nmvPosition.xy += cnr * isc;\ngl_Position = projectionMatrix * mvPosition;');
       };
       function trunkGeo(h, forks) {                              // ствол сужается кверху, у кроны расходится на ветки
         const parts = [[new THREE.CylinderGeometry(1.1, 2.3, h, 7, 1, true).translate(0, h / 2, 0), new THREE.Matrix4()]];
@@ -23573,7 +23575,7 @@ vec3 cwarp( vec3 p ) {
         { blobs: [[0, 47, 0, 14], [0, 59, 0, 13], [7, 42, 5, 11], [-7, 43, -5, 11], [0, 68, 2, 9]], trunk: trunkGeo(32, [[0, .35, 14], [3.1, .4, 13]]) },
       ].map(K => ({ ...K, crown: [crown(K.blobs, 34, 7 + K.blobs.length), crown(K.blobs, 14, 3 + K.blobs.length)] }));
       return {
-        KINDS, trunkM: new THREE.MeshStandardMaterial({ map: bark, color: '#a8968a', roughness: 1 }),
+        KINDS, trunkM: (() => { const m = new THREE.MeshStandardMaterial({ map: bark, color: '#a8968a', roughness: 1 }); m.onBeforeCompile = sh => { sh.vertexShader = growVS(sh).replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\ntransformed *= treeGrow( instanceMatrix );\n#endif'); }; m.customProgramCacheKey = () => 'treeTrunk'; return m; })(),
         crownM: (() => { const m = new THREE.MeshStandardMaterial({ map: leaf, vertexColors: true, roughness: .85, envMap: scene.userData.env, envMapIntensity: .35, alphaTest: .45, side: THREE.DoubleSide }); m.onBeforeCompile = cardVS; m.customProgramCacheKey = () => 'treeCard'; return m; })(),
         crownD: (() => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaf, alphaTest: .45, side: THREE.DoubleSide }); m.onBeforeCompile = cardVS; m.customProgramCacheKey = () => 'treeCardD'; return m; })(),
         bush: crown([[0, 5, 0, 6], [5, 4.5, 2, 5], [-5, 4.5, -2, 5], [1, 7.5, 1, 4.5]], 18, 5), bushC: ['#4f7a36', '#5d8a3c', '#41692e', '#6a8f45', '#557d3a', '#7b9a4e'],
@@ -23708,7 +23710,10 @@ vec3 cwarp( vec3 p ) {
       geo.computeBoundingSphere(); return geo;
     }
     let loading = 0, budgetT = 0, OFFS = null;
+    const PREP = [];                                         // скачанные квадраты: разбираем по одному за кадр, чтобы не было рывков
     function frame() {
+      TREE_FADE.value.set(camera.position.x, camera.position.z);
+      for (let n = window.__tpBusy ? 8 : 1; n > 0 && PREP.length; n--) { const [T, b] = PREP.shift(); try { T.d = chwParse(b, T.i, T.j); chwPrepare(T); } catch (e) { T.bad = 1; T.d = null; console.error(e); } }
       const ci = Math.floor(car.x / CTS), cj = Math.floor(car.y / CTS), RG = IS_TOUCH ? 2 : 3, RB = 2;
       const want = [];
       if (!OFFS || OFFS.r !== RG) { OFFS = []; OFFS.r = RG; for (let dj = -RG - 1; dj <= RG + 1; dj++) for (let di = -RG - 1; di <= RG + 1; di++) OFFS.push([di, dj]); OFFS.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1])); }   // ближние квадраты грузим первыми
@@ -23718,7 +23723,7 @@ vec3 cwarp( vec3 p ) {
         if (!T) {
           if (loading >= (window.__tpBusy ? 12 : 6)) continue;
           T = { i, j }; CHT.set(key, T); loading++;
-          fetch(`chi/t/${i}_${j}.bin`).then(r => r.arrayBuffer()).then(chwGunzip).then(b => { T.d = chwParse(b, i, j); chwPrepare(T); }).catch(() => { T.bad = 1; }).finally(() => loading--);
+          fetch(`chi/t/${i}_${j}.bin`).then(r => r.arrayBuffer()).then(chwGunzip).then(b => { PREP.push([T, b]); }).catch(() => { T.bad = 1; }).finally(() => loading--);
           continue;
         }
         if (!T.d) continue;
