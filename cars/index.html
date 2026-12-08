@@ -17313,7 +17313,7 @@ vec3 cwarp( vec3 p ) {
   ];
   function renderLegend() {
     document.getElementById('legend').innerHTML = '<h4>' + t('lgTitle') + '</h4>' +
-      LEGEND.filter(([k]) => CHIW ? ['lgYou', 'lgCar', 'lgDest', 'lgPark', 'lgLake', 'lgParking'].includes(k) : !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
+      LEGEND.filter(([k]) => CHIW ? ['lgYou', 'lgCar', 'lgDest', 'lgPark', 'lgLake', 'lgParking', 'shFood', 'shClothes', 'shPaint', 'shGuns'].includes(k) : !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
   }
   renderLegend(); langHooks.push(renderLegend);
   function drawBigMap(time) {
@@ -25545,29 +25545,125 @@ vec3 cwarp( vec3 p ) {
     spawnCoins(); resetCar(); scene.fog.far = IS_TOUCH ? 22000 : 34000; scene.fog.near = scene.fog.far * .06; camera.far = scene.fog.far + 3000; camera.updateProjectionMatrix();
     document.getElementById('coins').parentElement.style.display = 'none'; taxiPill.style.display = 'none';   // монет и такси старого города нет
     for (const k in I18N) if (I18N[k].helpExtra) I18N[k].helpExtra = I18N[k].helpExtra.replace(/ · 🚕 T — .*$/, '');
-    {   // магазины Чикаго — по разным районам, а не кучей в углу карты. Места проверены: тротуар у стены настоящего дома, не в доме и не в воде
+    {   // магазины Чикаго — у каждого своё здание: большие магазины, средние и маленькие киоски, все разного размера, в разных районах.
+        // Места найдены заранее: свободный участок у улицы (не дом, не дорога, не вода), фасад смотрит на улицу
       SHOPS.length = 0; shopMarkers.length = 0;
-      const L = [['food', 255257, 151525, 5.498], ['food', 332876, 287898, 4.712], ['food', 244286, 78420, 4.712], ['food', 282452, 183347, 4.712], ['food', 212808, 296050, 0],   // Уикер-парк, Гайд-парк, Линкольн-сквер, Уэст-Луп, Мидуэй
-        ['clothes', 304290, 170383, 3.142], ['clothes', 263514, 64476, 3.142], ['clothes', 271315, 216178, 3.927], ['clothes', 251832, 385431, 1.571],   // Мичиган-авеню, Андерсонвилл, Пилсен, Беверли
-        ['paint', 241592, 122693, 2.356], ['paint', 284291, 244031, 0], ['paint', 173767, 169121, 3.142], ['paint', 372576, 370515, 1.571],   // Логан-сквер, Бриджпорт, Остин, Саут-Чикаго
-        ['guns', 223986, 232241, 5.498], ['guns', 273139, 81829, 2.356], ['guns', 286197, 312217, 3.142], ['guns', 176636, 76864, .785]];   // Литл-Виллидж, Аптаун, Энглвуд, Джефферсон-парк
-      const ringG = new THREE.CylinderGeometry(15, 15, 7, 28, 1, true), discG = new THREE.CircleGeometry(15, 28).rotateX(-Math.PI / 2), poleG = new THREE.CylinderGeometry(1.2, 1.2, 104, 6);
-      const poleM = new THREE.MeshStandardMaterial({ color: '#cfd8dc', metalness: .6, roughness: .4 }), signTx = {};
-      for (const [kind, x, y, a] of L) {
-        const info = SHOP_INFO[kind], S = { kind, x0: x - 30, y0: y - 30, w: 60, h: 60, H: 40, mx: x, my: y, chw: 1 }; SHOPS.push(S);
-        const mk = new THREE.Group(); mk.position.set(x, 0, y); scene.add(mk);
+      const L = [
+        ['food', 255460, 151713, 1, 'mid'],
+        ['food', 332918, 288167, 3, 'big'],
+        ['food', 244646, 78311, 2, 'kiosk'],
+        ['food', 283442, 183141, 2, 'mid'],
+        ['food', 213034, 296155, 2, 'big'],
+        ['clothes', 303237, 170167, 0, 'big'],
+        ['clothes', 263443, 64354, 0, 'mid'],
+        ['clothes', 271480, 216305, 3, 'kiosk'],
+        ['clothes', 251835, 385027, 0, 'mid'],
+        ['paint', 241689, 123261, 3, 'big'],
+        ['paint', 283736, 244378, 3, 'mid'],
+        ['paint', 173816, 169111, 0, 'big'],
+        ['paint', 372762, 370522, 0, 'mid'],
+        ['guns', 223959, 232202, 1, 'mid'],
+        ['guns', 273160, 81793, 0, 'kiosk'],
+        ['guns', 286291, 312268, 1, 'mid'],
+        ['guns', 175989, 77168, 0, 'big']];
+      const SZ = { big: [170, 120, 58], mid: [120, 90, 44], kiosk: [54, 38, 30] };
+      const LOOK = { food: { wall: '#c9a27e', trim: '#2e7d32', name: 'FOOD MARKET', sub: 'FRESH · 24/7' }, clothes: { wall: '#ece3f3', trim: '#6a1b9a', name: 'FASHION', sub: 'CLOTHES · SHOES · HATS' },
+        paint: { wall: '#b0b6bb', trim: '#e65100', name: 'PAINT & TUNING', sub: 'BODY SHOP · RESPRAY' }, guns: { wall: '#6b4a3a', trim: '#b71c1c', name: 'GUN SHOP', sub: 'AMMO · ARMS' } };
+      const cv = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const q = new THREE.CanvasTexture(c); q.colorSpace = THREE.SRGBColorSpace; q.anisotropy = 4; return q; };
+      const brick = cv(256, 256, (g, w, h) => { g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, w, h); for (let r = 0; r < 16; r++) for (let k = -1; k < 9; k++) { const v = 200 + ((r * 7 + k * 13) % 5) * 9; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(k * 32 + (r % 2) * 16 + 1, r * 16 + 1, 30, 14); } });
+      brick.wrapS = brick.wrapT = THREE.RepeatWrapping;
+      const winTex = {};                                                   // что видно в витрине: товар каждого магазина
+      const win = kind => winTex[kind] || (winTex[kind] = cv(512, 256, (g, w, h) => {
+        const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#fff8e6'); gr.addColorStop(1, '#d9c7a6'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+        const R = (a, b) => a + Math.random() * (b - a);
+        if (kind === 'food') { for (let y = 40; y < 240; y += 50) { g.fillStyle = '#8d8d8d'; g.fillRect(0, y + 34, w, 6); for (let x = 4; x < w; x += R(12, 20)) { g.fillStyle = `hsl(${R(0, 360)},70%,${R(40, 60)}%)`; g.fillRect(x, y + R(4, 14), R(9, 14), 34 - R(4, 14) + 4); } }
+          g.font = 'bold 34px sans-serif'; g.fillStyle = '#d32f2f'; g.fillText('SALE -30%', 300, 34); }
+        else if (kind === 'clothes') { for (let x = 30; x < w; x += 92) { g.fillStyle = '#555'; g.fillRect(x + 22, 40, 4, 160); g.beginPath(); g.arc(x + 24, 34, 12, 0, 7); g.fillStyle = '#d7b899'; g.fill(); g.fillStyle = `hsl(${R(0, 360)},60%,50%)`; g.fillRect(x, 50, 48, 80); g.fillStyle = `hsl(${R(0, 360)},40%,35%)`; g.fillRect(x + 6, 130, 36, 80); }
+          g.font = 'bold 30px sans-serif'; g.fillStyle = '#6a1b9a'; g.fillText('NEW COLLECTION', 150, 240); }
+        else if (kind === 'paint') { g.fillStyle = '#9e9e9e'; g.fillRect(0, 180, w, 76); g.fillStyle = '#e53935'; g.fillRect(120, 120, 260, 60); g.fillRect(170, 90, 150, 40); g.fillStyle = '#90caf9'; g.fillRect(180, 96, 130, 28); g.fillStyle = '#212121'; for (const x of [165, 335]) { g.beginPath(); g.arc(x, 182, 22, 0, 7); g.fill(); }
+          for (let k = 0; k < 10; k++) { g.fillStyle = `hsl(${k * 36},70%,50%)`; g.fillRect(10 + k * 9, 60, 7, 14); g.fillRect(420 + (k % 5) * 16, 60 + (k > 4) * 30, 12, 20); } }
+        else { g.fillStyle = '#5d4037'; g.fillRect(0, 0, w, h); g.fillStyle = '#3e2723'; g.fillRect(0, 170, w, 86); g.fillStyle = 'rgba(200,230,255,.35)'; g.fillRect(0, 150, w, 30);
+          for (let r = 0; r < 3; r++) for (let k = 0; k < 6; k++) { const x = 20 + k * 82, y = 30 + r * 42; g.fillStyle = '#1b1b1b'; g.fillRect(x, y, 62, 7); g.fillRect(x + 8, y + 7, 7, 14); g.fillRect(x - 10, y + 2, 16, 10); }
+          for (let k = 0; k < 10; k++) { const x = 18 + k * 48; g.fillStyle = k % 3 ? '#212121' : '#9e9e9e'; g.fillRect(x, 158, 24, 6); g.fillRect(x + 2, 164, 6, 9); } }
+        g.fillStyle = 'rgba(255,255,255,.22)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(140, 0); g.lineTo(40, h); g.lineTo(0, h); g.fill();   // блик на стекле
+      }));
+      const signTex = (kind, big) => cv(1024, 192, (g, w, h) => { const I = SHOP_INFO[kind], K = LOOK[kind];
+        g.fillStyle = '#141414'; g.fillRect(0, 0, w, h); g.strokeStyle = K.trim; g.lineWidth = 14; g.strokeRect(7, 7, w - 14, h - 14);
+        g.fillStyle = '#ffffff'; g.font = 'bold 96px "Segoe UI", "Apple Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = K.trim; g.shadowBlur = 24;
+        g.fillText(I.icon + ' ' + (big ? K.name : t(I.key)), w / 2, big ? 82 : h / 2 + 4); if (big) { g.font = 'bold 40px "Segoe UI", sans-serif'; g.fillStyle = '#ffd54f'; g.fillText(K.sub, w / 2, 156); } });
+      const stripes = kind => cv(128, 16, (g) => { for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#ffffff' : LOOK[kind].trim; g.fillRect(k * 16, 0, 16, 16); } });
+      const glow = (m, k) => { m.userData.glow = k; nightFacades.push(m); return m; };
+      const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .8, ...o });
+      const darkM = M('#263238', { roughness: .5, metalness: .5 }), frameM = M('#37474f', { roughness: .4, metalness: .7 }), roofM = M('#4a4f54', { roughness: .95 }), metalM = M('#cfd8dc', { roughness: .35, metalness: .8 });
+      const doorM = new THREE.MeshStandardMaterial({ color: '#9fd3ef', roughness: .05, metalness: .4, transparent: true, opacity: .55, emissive: '#ffe8b0', emissiveIntensity: 0 }); glow(doorM, .5);
+      const ringG = new THREE.CylinderGeometry(15, 15, 7, 28, 1, true), discG = new THREE.CircleGeometry(15, 28).rotateX(-Math.PI / 2);
+      let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      for (const [kind, cx, cy, f, size] of L) {
+        const info = SHOP_INFO[kind], K = LOOK[kind], vary = .86 + rnd() * .14, [W0, D0, H0] = SZ[size], W = Math.round(W0 * vary), D = Math.round(D0 * (.9 + rnd() * .1));
+        const wh = Math.round(size === 'big' ? 26 : 20 + rnd() * 3), sw = Math.min(W * .86, size === 'big' ? 110 : 74), sh = sw * 192 / 1024;   // витрина, вывеска
+        const H = size === 'kiosk' ? Math.round(H0 * (.9 + rnd() * .2)) : Math.round(Math.max(H0 * (.95 + rnd() * .25), wh + 24 + sh));   // вывеска всегда выше навеса
+        const nx = [1, 0, -1, 0][f], ny = [0, 1, 0, -1][f];
+        const g = new THREE.Group(); g.position.set(cx, 0, cy); g.rotation.y = Math.atan2(nx, ny); scene.add(g);   // локально: +z — фасад на улицу, x — вдоль улицы
+        const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+        const plane = (w, h, m, x, y, z) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); g.add(o); return o; };
+        const tex = brick.clone(); tex.needsUpdate = true; tex.repeat.set(W / 40, H / 40);
+        const wallM = M(K.wall, { map: tex, roughness: .9 });
+        box(W, H, D, [wallM, wallM, roofM, roofM, wallM, wallM], 0, H / 2, 0);                 // корпус
+        box(W + 4, 3, D + 4, M(K.trim, { roughness: .6 }), 0, H + 1.5, 0);                      // карниз цвета магазина
+        box(W + 1, 5, D + 1, M('#3a3f44'), 0, 2.5, 0);                                         // цоколь
+        const FZ = D / 2 + .3;
+        if (size === 'kiosk') {                                                                // киоск: окошко с прилавком, козырёк, вывеска на крыше
+          const ww = W - 12, wm = new THREE.MeshStandardMaterial({ map: win(kind), roughness: .1, metalness: .2, emissive: '#ffffff', emissiveMap: win(kind), emissiveIntensity: 0 }); glow(wm, .8);
+          plane(ww, 16, wm, 0, 19, FZ); box(ww + 2, 1.2, 8, metalM, 0, 11, FZ + 3.5);                // окошко и прилавок
+          box(W + 8, 1.5, 14, M(K.trim), 0, H - 3, FZ + 5).rotation.x = -.18;                    // козырёк
+          const st = new THREE.Mesh(new THREE.PlaneGeometry(W + 6, 9), new THREE.MeshStandardMaterial({ map: stripes(kind), roughness: .7 })); st.position.set(0, H - 6, FZ + 11.5); g.add(st);
+          const sm = new THREE.MeshStandardMaterial({ map: signTex(kind, false), emissive: '#ffffff', emissiveMap: signTex(kind, false), emissiveIntensity: .25 }); glow(sm, 1);
+          for (const s of [1, -1]) { const p = plane(W + 4, 12, sm, 0, H + 10, s * .6); if (s < 0) p.rotation.y = Math.PI; }   // вывеска на крыше — видна с двух сторон
+          box(W + 4, 13, 1, darkM, 0, H + 10, 0);
+          plane(14, 24, doorM, W / 2 - 9, 14, FZ + .1);
+        } else {
+          const dw = size === 'big' ? 26 : 20, dh = Math.min(30, wh + 4), sideW = (W - dw) / 2 - 8;
+          const wm = new THREE.MeshStandardMaterial({ map: win(kind), roughness: .08, metalness: .25, emissive: '#ffffff', emissiveMap: win(kind), emissiveIntensity: 0, envMap: scene.userData.env }); glow(wm, .85);
+          for (const s of [-1, 1]) { const x = s * (dw / 2 + 4 + sideW / 2);
+            if (kind === 'paint' && s < 0) {                                                   // мастерская: гаражные ворота вместо витрины
+              const gm = new THREE.MeshStandardMaterial({ map: cv(64, 128, (q) => { q.fillStyle = '#cfd3d6'; q.fillRect(0, 0, 64, 128); q.fillStyle = '#9aa0a5'; for (let y = 0; y < 128; y += 10) q.fillRect(0, y, 64, 2); }), roughness: .5, metalness: .5 });
+              box(sideW, dh + 6, 1.5, gm, x, (dh + 6) / 2 + 5, FZ); box(sideW + 4, 3, 2.5, M(K.trim), x, dh + 12, FZ + .5); continue; }
+            plane(sideW, wh, wm, x, 7 + wh / 2, FZ);
+            box(sideW + 2, 1.5, 2, frameM, x, 7, FZ + .5); box(sideW + 2, 1.5, 2, frameM, x, 7 + wh, FZ + .5);
+            for (const e of [-1, 1]) box(1.5, wh, 2, frameM, x + e * sideW / 2, 7 + wh / 2, FZ + .5);
+            box(1, wh, 1.6, frameM, x, 7 + wh / 2, FZ + .5);                                    // переплёт
+          }
+          plane(dw, dh, doorM, 0, 5 + dh / 2, FZ + .05); box(dw + 3, 2, 2.5, frameM, 0, 5 + dh, FZ + .6); for (const e of [-1, 1]) box(1.6, dh, 2.5, frameM, e * dw / 2, 5 + dh / 2, FZ + .6);
+          box(1, 8, 2, metalM, 3, 5 + dh / 2, FZ + 1.4);                                       // ручка
+          const awn = new THREE.Mesh(new THREE.BoxGeometry(W - 6, 1.2, 18), [M(K.trim), M(K.trim), new THREE.MeshStandardMaterial({ map: stripes(kind), roughness: .7 }), M(K.trim), M(K.trim), M(K.trim)]);
+          awn.position.set(0, 9 + wh + 4, FZ + 8); awn.rotation.x = .22; awn.castShadow = true; g.add(awn);   // полосатый навес над витринами
+          const valT = stripes(kind); valT.wrapS = THREE.RepeatWrapping; valT.repeat.set((W - 6) / 30, 1);
+          plane(W - 6, 4, new THREE.MeshStandardMaterial({ map: valT, roughness: .7 }), 0, 9 + wh + .5, FZ + 16.8);
+          const sy = wh + 21 + sh / 2, sm = new THREE.MeshStandardMaterial({ map: signTex(kind, size === 'big'), emissive: '#ffffff', emissiveMap: signTex(kind, size === 'big'), emissiveIntensity: .3 }); glow(sm, 1.1);
+          box(sw + 3, sh + 3, 2, darkM, 0, sy, FZ + 1); plane(sw, sh, sm, 0, sy, FZ + 2.1);   // большая светящаяся вывеска на фасаде
+          for (const e of [-1, 1]) { const lm = new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffd54f', emissiveIntensity: .2 }); glow(lm, 2); box(3, 5, 3, lm, e * (dw / 2 + 4), 5 + dh + 6, FZ + 2); }   // фонари у двери
+          for (const e of [-1, 1]) if (W > 100) { box(16, 7, 8, M('#6d4c41'), e * (W / 2 - 14), 3.5, FZ + 9); const b = new THREE.Mesh(new THREE.IcosahedronGeometry(6, 0), M('#43a047', { flatShading: true })); b.position.set(e * (W / 2 - 14), 10, FZ + 9); b.scale.y = .8; g.add(b); }   // кадки с кустами
+          for (let k = 0; k < (size === 'big' ? 3 : 2); k++) { box(14, 8, 12, metalM, -W / 2 + 18 + k * 26 + rnd() * 6, H + 4, -D / 4 + rnd() * 10); }   // кондиционеры на крыше
+          if (size === 'big') {                                                                // большой магазин: ещё и вывеска на крыше
+            const rm = new THREE.MeshStandardMaterial({ map: signTex(kind, false), emissive: '#ffffff', emissiveMap: signTex(kind, false), emissiveIntensity: .3 }); glow(rm, 1.2);
+            for (const e of [-1, 1]) box(2, 18, 2, metalM, e * W * .3, H + 9, -4);
+            for (const s of [1, -1]) { const p = plane(W * .7, W * .7 * 192 / 1024, rm, 0, H + 18 + W * .7 * 96 / 1024, -4 + s * .7); if (s < 0) p.rotation.y = Math.PI; }
+          }
+          for (const e of [-1, 1]) { box(1, H - 6, 1, frameM, e * (W / 2 + .3), H / 2, FZ - 1); }   // водостоки по углам
+        }
+        // столкновение со зданием (улица сетки Чикаго идёт вдоль осей — здание стоит ровно по ним)
+        const hw = (Math.abs(ny) * W + Math.abs(nx) * D) / 2, hd = (Math.abs(nx) * W + Math.abs(ny) * D) / 2;
+        const ob = { x: cx - hw, y: cy - hd, w: hw * 2, h: hd * 2, top: H + 3, bot: -30 };
+        for (let kx = ob.x; kx < ob.x + ob.w + 800; kx += 800) for (let ky = ob.y; ky < ob.y + ob.h + 800; ky += 800) { const key = wmObsKey(Math.min(kx, ob.x + ob.w), Math.min(ky, ob.y + ob.h)); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); }
+        const mx = cx + nx * (D / 2 + 18), my = cy + ny * (D / 2 + 18);                         // вход — перед дверью
+        const S = { kind, x0: cx - hw, y0: cy - hd, w: hw * 2, h: hd * 2, H, mx, my, chw: 1 }; SHOPS.push(S);
+        const mk = new THREE.Group(); mk.position.set(mx, 0, my); scene.add(mk);
         const ring = new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .45, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); ring.position.y = 3.5; mk.add(ring);
         const disc = new THREE.Mesh(discG, new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .35, depthWrite: false })); disc.position.y = .8; mk.add(disc);
         const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false })); ico.scale.set(16, 16, 1); ico.position.y = 20; mk.add(ico);
-        const tx = signTx[kind] || (signTx[kind] = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 112; const g = c.getContext('2d');
-          g.fillStyle = info.sign; g.fillRect(0, 0, 512, 112); g.strokeStyle = '#fff'; g.lineWidth = 6; g.strokeRect(4, 4, 504, 104);
-          g.fillStyle = '#fff'; g.font = 'bold 54px "Segoe UI", "Apple Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(info.icon + ' ' + t(info.key), 256, 60);
-          const q = new THREE.CanvasTexture(c); q.colorSpace = THREE.SRGBColorSpace; return q; })());
-        const bx = x + Math.cos(a) * 14 - Math.sin(a) * 34, by = y + Math.sin(a) * 14 + Math.cos(a) * 34;   // вывеска — у самой стены, сбоку от входа, лицом на улицу
-        for (const f of [0, Math.PI]) { const sign = new THREE.Mesh(new THREE.PlaneGeometry(60, 13), new THREE.MeshBasicMaterial({ map: tx })); sign.position.set(bx, 46, by); sign.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)) + f; scene.add(sign); }   // с двух сторон — читается откуда ни посмотри
-        const pole = new THREE.Mesh(poleG, poleM); pole.position.set(bx, 52, by); scene.add(pole);
-        const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false, fog: false })); blip.scale.set(34, 34, 1); blip.position.set(bx, 122, by); blip.renderOrder = 4; scene.add(blip);
-        shopMarkers.push({ ico, ring, blip, base: 122, ph: x * .01 });
+        const bh = H + (size === 'big' ? 70 : 46);
+        const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false, fog: false })); blip.scale.set(34, 34, 1); blip.position.set(cx, bh, cy); blip.renderOrder = 4; scene.add(blip);
+        shopMarkers.push({ ico, ring, blip, base: bh, ph: cx * .01 });
       }
     }
     applyLang();
