@@ -10436,6 +10436,7 @@ vec3 cwarp( vec3 p ) {
   function toggleVehicle() {
     if (menuOpen || garageOpen || mapOpen || shopOpen || sleepT > 0) return;
     if (window.__arenaAct?.()) return;                                       // United Center: войти на матч, бросок, отбор, выход
+    if (window.__secAct?.()) return;                                         // тайники: залезть внутрь, сейф с кодом, карта на стене
     if (window.__ticketHere?.()) { window.__buyTicket(); return; }          // касса стадиона — купить билет
     { const mk = window.__nearMission?.(); if (mk) { window.__startMission(mk); return; } }   // начать миссию
     { const sh = shopHere(); if (sh) { if (sh.chw && car.onFoot && !(wanted > 0 || chase.active)) enterShopRoom(sh); else openShop(sh.kind); return; } }        // у входа в магазин — заходим (в Чикаго пешком — внутрь, к продавцу)
@@ -12729,6 +12730,26 @@ vec3 cwarp( vec3 p ) {
       cyl(10, 7, 16, '#795548', 215, 0, 60); { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(16, 0), M('#43a047', .12)); b.position.set(215, 30, 60); g.add(b); }
       [[-150, 40, 'rWardrobe'], [60, -112, 'rDresser'], [-175, -70, 'rUnderBed'], [-100, -112, 'rNight'], [190, -110, 'rDrawer']].forEach(([px, pz, key], i) => { hot(px, pz, key, '🔍', 'loot'); R.hot[R.hot.length - 1].i = i; });
       person('#8d6e63', '#37474f', 60, 120, Math.PI); R.owner = R.npc[R.npc.length - 1];   // хозяин (дома не всегда)
+      { // тайник Чикаго: в некоторых домах — сейф в стене (код рядом на стене) и карта с тайниками
+        const sg = new THREE.Group(); sg.position.set(-W / 2 + .5, 0, -40); g.add(sg);
+        const mm = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: .45, metalness: .3, ...o });
+        const body = new THREE.Mesh(new THREE.BoxGeometry(10, 30, 28), mm('#5a6168')); body.position.set(4, 40, 0); sg.add(body);
+        const inner = new THREE.Mesh(new THREE.BoxGeometry(2, 24, 22), new THREE.MeshBasicMaterial({ color: '#0d0d0d' })); inner.position.set(9.2, 40, 0); sg.add(inner);
+        const hinge = new THREE.Group(); hinge.position.set(10, 40, -13); sg.add(hinge);
+        const door = new THREE.Mesh(new THREE.BoxGeometry(2, 27, 25), mm('#6b737b')); door.position.set(0, 0, 12.5); hinge.add(door);
+        const knob = new THREE.Mesh(new THREE.TorusGeometry(2.4, .5, 6, 12), mm('#c0c0c0')); knob.position.set(1.4, -5, 12.5); knob.rotation.y = Math.PI / 2; hinge.add(knob);
+        const kpd = new THREE.Mesh(new THREE.PlaneGeometry(8, 7), new THREE.MeshBasicMaterial({ color: '#1b5e20' })); kpd.position.set(1.1, 5, 12.5); kpd.rotation.y = Math.PI / 2; hinge.add(kpd);
+        const nc = document.createElement('canvas'); nc.width = 256; nc.height = 192; const nt = new THREE.CanvasTexture(nc); nt.colorSpace = THREE.SRGBColorSpace;
+        const note = new THREE.Mesh(new THREE.PlaneGeometry(22, 16.5), new THREE.MeshBasicMaterial({ map: nt, transparent: true })); note.position.set(-W / 2 + 1, 52, -6); note.rotation.y = Math.PI / 2; g.add(note);
+        const mc = document.createElement('canvas'); mc.width = 512; mc.height = 384; { const q = mc.getContext('2d'); q.fillStyle = '#d9c38f'; q.fillRect(0, 0, 512, 384); q.fillStyle = '#6fa3c7'; q.beginPath(); q.moveTo(360, 0); q.bezierCurveTo(330, 120, 400, 220, 350, 384); q.lineTo(512, 384); q.lineTo(512, 0); q.fill();
+          q.strokeStyle = 'rgba(90,60,30,.6)'; q.lineWidth = 3; for (let i = 1; i < 6; i++) { q.beginPath(); q.moveTo(0, i * 64); q.lineTo(350, i * 64 + 8); q.stroke(); }
+          q.strokeStyle = '#c62828'; q.lineWidth = 7; for (const [x, y] of [[120, 250], [260, 110]]) { q.beginPath(); q.moveTo(x - 14, y - 14); q.lineTo(x + 14, y + 14); q.moveTo(x + 14, y - 14); q.lineTo(x - 14, y + 14); q.stroke(); }
+          q.fillStyle = '#3e2723'; q.font = 'bold 34px Georgia, serif'; q.fillText('CHICAGO', 24, 46); q.strokeStyle = '#3e2723'; q.lineWidth = 6; q.strokeRect(6, 6, 500, 372); }
+        const mt = new THREE.CanvasTexture(mc); mt.colorSpace = THREE.SRGBColorSpace;
+        const map = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: mt, roughness: .9, emissive: '#ffffff', emissiveMap: mt, emissiveIntensity: .15 })); map.position.set(-20, 62, -D / 2 + 1); g.add(map);
+        hot(-W / 2 + 26, -40, 'rHSafe', '🔐', 'hsafe'); R.hsafe = { sg, hinge, note, nc, nt, h: R.hot[R.hot.length - 1] }; R.hsafe.h.sp.position.y = 72;
+        hot(-20, -D / 2 + 26, 'rHMap', '🗺️', 'hmap'); R.hmap = { map, h: R.hot[R.hot.length - 1] }; R.hmap.h.sp.position.y = 90;
+      }
     } else if (kind === 'flat') {
       add(150, 2, 110, '#7b1fa2', -40, 0, 70, .12);                       // ковёр
       add(110, 14, 72, '#5d4037', -175, 0, -120); add(104, 8, 66, '#eceff1', -175, 14, -120, .15); add(70, 3, 68, '#3949ab', -150, 22, -120, .1); add(20, 6, 50, '#ffffff', -218, 22, -120, .2);   // кровать
@@ -12914,7 +12935,11 @@ vec3 cwarp( vec3 p ) {
     ROOM.cur = R; ROOM.key = key; ROOM.pend = 0; ROOM.t = 0; R.g.visible = true; window.__shopIn = true; window.__roomBox = [R.x, R.y, RM_Z];
     if (kind === 'house') { const S = ROOM.st.get(key), L = S.loot ||= houseLoot(key);   // в каждом доме своё: деньги, оружие или пусто; что взял — больше нет
       for (const h of R.hot) if (h.act === 'loot') { h.off = L.spots[h.i].done; h.ring.visible = h.sp.visible = !h.off; }
-      if (R.owner) R.owner.p.root.visible = L.home; if (L.home) setTimeout(() => showMsg(t('rOwnerHome'), 2600), 2600); }
+      if (R.owner) R.owner.p.root.visible = L.home; if (L.home) setTimeout(() => showMsg(t('rOwnerHome'), 2600), 2600);
+      if (R.hsafe) { const HS = window.__SEC?.house(key), on = !!(HS && HS.safe), mp = !!(HS && HS.map);   // тайник Чикаго в этом доме?
+        R.hsafe.sg.visible = R.hsafe.note.visible = on; R.hsafe.h.off = !on || HS.open; R.hsafe.h.ring.visible = R.hsafe.h.sp.visible = !R.hsafe.h.off; R.hsafe.hinge.rotation.y = on && HS.open ? 1.7 : 0;
+        if (on) { window.__SEC.drawNote(R.hsafe.nc, HS.code, HS.style); R.hsafe.nt.needsUpdate = true; }
+        R.hmap.map.visible = mp; R.hmap.h.off = !mp; R.hmap.h.ring.visible = R.hmap.h.sp.visible = mp; } }
     R.g.add(SHOP.light); SHOP.light.position.set(0, 120, 0); SHOP.light.intensity = 1.1;
     roomTeleport(R.x + RM_W / 2 - 70, R.y, Math.PI, RM_Z);
     showMsg(roomName(kind), 2500);
@@ -12924,10 +12949,10 @@ vec3 cwarp( vec3 p ) {
   Object.entries({
     ru: { rShGuns: '🔫 Оружейный магазин', rShFood: '🏪 Продуктовый магазин', rShClothes: '👕 Магазин одежды', rShPaint: '🎨 Покраска и тюнинг',
       rBuyGuns: 'выбрать оружие', rBuyFood: 'купить еду', rBuyClothes: 'выбрать одежду', rBuyPaint: 'покраска, ремонт и тюнинг',
-      rAsk_guns: 'Привет! Что хочешь купить?', rAsk_food: 'Здравствуй! Что тебе дать?', rAsk_clothes: 'Привет! Что хочешь примерить?', rAsk_paint: 'Здорово! Что делаем с машиной?' },
+      rHSafe: 'сейф в стене 🔐', rHMap: 'карта на стене 🗺️', rAsk_guns: 'Привет! Что хочешь купить?', rAsk_food: 'Здравствуй! Что тебе дать?', rAsk_clothes: 'Привет! Что хочешь примерить?', rAsk_paint: 'Здорово! Что делаем с машиной?' },
     en: { rShGuns: '🔫 Gun shop', rShFood: '🏪 Grocery store', rShClothes: '👕 Clothing store', rShPaint: '🎨 Paint & tuning',
       rBuyGuns: 'choose a weapon', rBuyFood: 'buy food', rBuyClothes: 'choose clothes', rBuyPaint: 'paint, repair & tuning',
-      rAsk_guns: 'Hi! What do you want to buy?', rAsk_food: 'Hello! What can I get you?', rAsk_clothes: 'Hi! What do you want to try on?', rAsk_paint: 'Hey! What are we doing to your car?' }
+      rHSafe: 'wall safe 🔐', rHMap: 'map on the wall 🗺️', rAsk_guns: 'Hi! What do you want to buy?', rAsk_food: 'Hello! What can I get you?', rAsk_clothes: 'Hi! What do you want to try on?', rAsk_paint: 'Hey! What are we doing to your car?' }
   }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   function leaveRoom() {
     const R = ROOM.cur; if (!R) return;
@@ -12967,6 +12992,9 @@ vec3 cwarp( vec3 p ) {
         if (sp.type === 'cash') roomPay(sp.v, 'rLootCash'); else if (sp.type === 'gun') lootGun(sp.id); else showMsg(t('rLootNone'), 1800);
         if (L.home && L.alarm === 1) { L.alarm = 2; setTimeout(() => showMsg(t('rOwnerCall'), 2800), 1900); }
         break; }
+      case 'hsafe': { const L = S.loot; window.__SEC?.openHouseSafe(ROOM.key, () => { ROOM.cur.hsafe.hinge.rotation.y = 1.7; h.off = true; h.ring.visible = h.sp.visible = false;
+          if (L && L.home && !L.alarm) { L.alarm = 2; ROOM.pend += 6; setTimeout(() => showMsg(t('rOwnerCall'), 2800), 1900); } }); break; }
+      case 'hmap': window.__SEC?.houseMap(ROOM.key); break;
       case 'fridge': heal(40); showMsg(t('rAte'), 2000); break;
       case 'cooler': heal(15); showMsg(t('rWater'), 2000); break;
       case 'tv': { const N = t('rNews'); showMsg(Array.isArray(N) ? pickR(N) : N, 3000); break; }
@@ -12986,7 +13014,7 @@ vec3 cwarp( vec3 p ) {
     }
   }
   window.__roomPrompt = () => {
-    { const ap = window.__arenaPrompt?.(); if (ap) return ap; }
+    { const ap = window.__arenaPrompt?.() || window.__secPrompt?.(); if (ap) return ap; }
     const k = IS_TOUCH ? '🚪' : 'E';
     if (ROOM.cur) { const h = roomHot(); return h ? [t('rAct', { k: IS_TOUCH ? h.ico : 'E', n: t(h.key) }), h.ico] : null; }
     { const pp = window.__propPrompt?.(); if (pp) return pp; }                // дверь своего дома, дома на продажу или агентства недвижимости
@@ -13344,7 +13372,7 @@ vec3 cwarp( vec3 p ) {
     }
   }
   function updateRooms(dt) {
-    window.__arenaTick?.(dt);
+    window.__arenaTick?.(dt); window.__secTick?.(dt);
     ROOM.cd -= dt;
     const R = ROOM.cur; if (!R) return;
     ROOM.t += dt;
@@ -16118,6 +16146,7 @@ vec3 cwarp( vec3 p ) {
       const S = curShop(), cd = S ? (ROB.get(S) || 0) - performance.now() : 0;
       if (S) html += `<h4>💰 ${esc(t('robT'))}</h4><div class="sitem"><div class="ic">💰</div><h3>${esc(t(cd > 0 ? 'robEmpty' : 'robHint'))}</h3><div class="price">${cd > 0 ? Math.ceil(cd / 1000) + ' s' : '★★'}</div><button data-act="rob" style="background:linear-gradient(#e53935,#b71c1c)"${cd > 0 ? ' disabled' : ''}>${esc(t('robBtn'))}</button></div>`;
     }
+    html = (window.__sellHtml?.(item) || '') + html;                          // находки из тайников — продать
     shopItemsEl.innerHTML = html;
     const pv = shopKind === 'paint' || shopKind === 'clothes';
     document.getElementById('tprev').style.display = pv ? '' : 'none';
@@ -16127,6 +16156,7 @@ vec3 cwarp( vec3 p ) {
   shopItemsEl.addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
     const [kind, si, si2] = b.dataset.act.split(':'), i = +si;
+    if (kind === 'sell') { window.__sellItem?.(i); renderShop(); return; }
     if (kind === 'spray') {                                    // перекраска от розыска
       const pr = SPRAY_PRICE * wanted; if (!wanted || car.onFoot) return;
       if (save.money < pr) { showMsg(t('shNoMoney'), 2200); return; }
@@ -17327,6 +17357,7 @@ vec3 cwarp( vec3 p ) {
       g.fillStyle = '#fff'; g.beginPath(); g.arc(dest[0], dest[1] - pr * 1.9, pr * .38, 0, 7); g.fill();
     }
     window.__ucMap?.(g, s, full);                                             // United Center — значок 🏀
+    window.__secMap?.(g, s, full);                                            // тайники, которые ты уже знаешь
     for (const m of (window.__missionList?.() || [])) {                       // миссии — жёлтые звёзды
       const r = (full ? 12 : 9) / s; g.fillStyle = m.done ? '#9e9e9e' : '#ffd54f'; g.strokeStyle = '#3a2a00'; g.lineWidth = 2 / s;
       g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; g.lineTo(m.at[0] + Math.cos(a) * rr, m.at[1] + Math.sin(a) * rr); } g.closePath(); g.fill(); g.stroke();
@@ -17459,10 +17490,12 @@ vec3 cwarp( vec3 p ) {
     ['shPaint', '', 'background:#ff7043;border-radius:50%;width:14px;height:14px;border:2px solid #fff'],
     ['shGuns', '', 'background:#c62828;border-radius:50%;width:14px;height:14px;border:2px solid #fff'],
     ['lgArena', '🏀', 'background:#e65100;border-radius:50%'],
+    ['lgSecret', '?', 'background:#ffb300;border-radius:50%;color:#3e2723;font-weight:700;text-align:center;line-height:16px'],
+    ['lgSecret0', '✓', 'background:#5a5a5a;border-radius:50%;color:#ddd;font-weight:700;text-align:center;line-height:16px'],
   ];
   function renderLegend() {
     document.getElementById('legend').innerHTML = '<h4>' + t('lgTitle') + '</h4>' +
-      LEGEND.filter(([k]) => CHIW ? ['lgYou', 'lgCar', 'lgDest', 'lgPark', 'lgLake', 'lgParking', 'shFood', 'shClothes', 'shPaint', 'shGuns', 'lgArena'].includes(k) : !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
+      LEGEND.filter(([k]) => CHIW ? ['lgYou', 'lgCar', 'lgDest', 'lgPark', 'lgLake', 'lgParking', 'shFood', 'shClothes', 'shPaint', 'shGuns', 'lgArena', 'lgSecret', 'lgSecret0'].includes(k) : !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
   }
   renderLegend(); langHooks.push(renderLegend);
   function drawBigMap(time) {
@@ -26171,6 +26204,310 @@ vec3 cwarp( vec3 p ) {
       };
       window.__arenaOn = () => A.on;
       window.__arena = A;
+    }
+    {   // ================== тайники Чикаго: заброшенные лодки на пляжах, трейлеры, сараи, бункеры, контейнеры; внутри — сейф в стене и код рядом, на стенах — карты с другими тайниками ==================
+      const SPOTS = [["boat",305530,147373,5.93],["boat",396733,400215,2.09],["boat",263955,5478,3.37],["boat",338258,278136,4.48],["boat",284052,77998,0.42],["boat",371547,337478,4.31],["boat",320127,208383,3.21],["boat",276466,44405,3.47],["boat",351633,309863,3.28],["boat",320943,238447,5.92],["bunker",9446,63366,2.53],["bunker",145503,281889,6.22],["bunker",229471,439127,3.89],["bunker",145765,93420,0.1],["bunker",208502,197312,3.06],["bunker",237192,322622,0.21],["trailer",324602,482411,1.38],["trailer",306046,387152,4.44],["trailer",85011,47714,0.68],["trailer",176607,25265,3.27],["trailer",227137,128572,4.77],["trailer",397800,481006,3.59],["trailer",245130,254165,1.92],["trailer",293691,313462,3.45],["trailer",348388,431334,0.15],["shed",157087,157665,5.67],["shed",213504,70694,6.17],["shed",266555,198255,2.95],["shed",84277,113134,3.04],["shed",233088,373198,2.51],["shed",286586,434914,0.72],["shed",187663,311378,1.44],["shed",195072,265090,3.09],["shed",223869,23426,4.84],["container",39811,27623,2.46],["container",35717,100279,5.66],["container",330059,347389,1.65],["container",287022,266991,5.28],["container",354148,381555,0.88],["container",194914,107723,0.63],["container",144415,324465,5.59],["container",263734,144830,0.2]];                                      // [тип, x, y, поворот] — места выбраны по карте OSM: песок пляжей, парки, промзоны (вдали от домов, дорог и воды)
+      const SV = () => { const v = save.sec || (save.sec = {}); for (const k of ['open', 'seen', 'maps']) v[k] ||= {}; v.items ||= []; return v; };
+      const hsh = s => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h; };
+      const rng = s => { let a = hsh(s) || 1; return () => { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; return a / 4294967296; }; };
+      const codeOf = id => String(1000 + hsh('code:' + id) % 9000);
+      const cv = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const q = new THREE.CanvasTexture(c); q.colorSpace = THREE.SRGBColorSpace; q.anisotropy = 4; return q; };
+      const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .9, ...o });
+      // ---------- ценности: главное — дорогие часы ----------
+      const LOOT = [['w1', '⌚', 18000], ['w2', '⌚', 26000], ['w3', '⌚', 12000], ['w4', '⌚', 35000], ['w5', '⌚', 9000], ['gold', '🥇', 15000], ['ring', '💍', 11000], ['chain', '📿', 7000], ['coin', '🪙', 4500], ['ruby', '💎', 20000]];
+      const lootOf = id => { const r = rng('loot:' + id), k = r() < .7 ? Math.floor(r() * 5) : 5 + Math.floor(r() * 5), [key, ico, v] = LOOT[k]; return { key, ico, v: Math.round(v * (.85 + r() * .3) / 100) * 100 }; };
+      Object.entries({
+        ru: { sc_boat: 'заброшенную лодку', sc_trailer: 'брошенный трейлер', sc_shed: 'старый сарай', sc_bunker: 'люк бункера', sc_container: 'ржавый контейнер',
+          sc_in_boat: 'Нажми {k} — залезть в заброшенную лодку 🚤', sc_in_trailer: 'Нажми {k} — зайти в брошенный трейлер 🚐', sc_in_shed: 'Нажми {k} — зайти в старый сарай 🛖', sc_in_bunker: 'Нажми {k} — спуститься в бункер 🕳️', sc_in_container: 'Нажми {k} — залезть в ржавый контейнер 📦',
+          sc_car: '🕵️ Тут что-то спрятано — выйди из машины', sc_safe: 'Нажми {k} — сейф с кодовым замком 🔐', sc_safe0: 'Сейф открыт — пусто', sc_map: 'Нажми {k} — рассмотреть карту на стене 🗺️', sc_out: 'Нажми {k} — выйти наружу',
+          sc_hello: '🕵️ Тайник! Найди сейф — код где-то рядом на стене', sc_wrong: '❌ Неверный код', sc_got: '🎉 В сейфе: {n}! Стоит около {p} — продай в любом магазине', sc_mapgot: '🗺️ На твоей карте отмечено новых тайников: {n} (M — карта)', sc_map0: '🗺️ Все места с этой карты уже отмечены',
+          sc_wanted: '🚨 За тобой полиция — сначала оторвись', sc_title: 'Кодовый замок', sc_hint: 'Введи 4 цифры', sc_sell: '💰 Продать находки', sc_sellBtn: 'Продать', sc_buyH: 'Купить', sc_sold: '💰 Продано: {n} за {p}',
+          sc_code1: 'КОД', sc_hsafe: 'Нажми {k} — сейф в стене 🔐', sc_hmap: 'Нажми {k} — карта на стене 🗺️', lgSecret: 'Тайник (найди сейф внутри)', lgSecret0: 'Тайник пуст',
+          v_w1: 'Золотые часы «Королевский дуб»', v_w2: 'Швейцарские часы с бриллиантами', v_w3: 'Часы «Морской капитан»', v_w4: 'Платиновые часы «Император»', v_w5: 'Старинные карманные часы', v_gold: 'Золотой слиток', v_ring: 'Кольцо с бриллиантом', v_chain: 'Золотая цепь', v_coin: 'Редкая старинная монета', v_ruby: 'Огромный рубин' },
+        en: { sc_boat: 'an abandoned boat', sc_trailer: 'an abandoned trailer', sc_shed: 'an old shed', sc_bunker: 'a bunker hatch', sc_container: 'a rusty container',
+          sc_in_boat: 'Press {k} — climb into the abandoned boat 🚤', sc_in_trailer: 'Press {k} — enter the abandoned trailer 🚐', sc_in_shed: 'Press {k} — enter the old shed 🛖', sc_in_bunker: 'Press {k} — go down into the bunker 🕳️', sc_in_container: 'Press {k} — climb into the rusty container 📦',
+          sc_car: '🕵️ Something is hidden here — get out of the car', sc_safe: 'Press {k} — safe with a code lock 🔐', sc_safe0: 'The safe is open — empty', sc_map: 'Press {k} — look at the map on the wall 🗺️', sc_out: 'Press {k} — go outside',
+          sc_hello: '🕵️ A hideout! Find the safe — the code is on a wall nearby', sc_wrong: '❌ Wrong code', sc_got: '🎉 In the safe: {n}! Worth about {p} — sell it in any shop', sc_mapgot: '🗺️ New hideouts marked on your map: {n} (M — map)', sc_map0: '🗺️ All places from this map are already marked',
+          sc_wanted: '🚨 The police are after you — lose them first', sc_title: 'Code lock', sc_hint: 'Enter 4 digits', sc_sell: '💰 Sell your finds', sc_sellBtn: 'Sell', sc_buyH: 'Buy', sc_sold: '💰 Sold: {n} for {p}',
+          sc_code1: 'CODE', sc_hsafe: 'Press {k} — wall safe 🔐', sc_hmap: 'Press {k} — map on the wall 🗺️', lgSecret: 'Hideout (find the safe inside)', lgSecret0: 'Empty hideout',
+          v_w1: 'Gold watch “Royal Oak”', v_w2: 'Swiss diamond watch', v_w3: 'Watch “Sea Captain”', v_w4: 'Platinum watch “Emperor”', v_w5: 'Antique pocket watch', v_gold: 'Gold bar', v_ring: 'Diamond ring', v_chain: 'Gold chain', v_coin: 'Rare antique coin', v_ruby: 'Huge ruby' }
+      }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
+      const T = (k, p) => t(k, p);
+      // ---------- снаружи: модели (общие материалы и геометрии) ----------
+      const mudTex = (base, mud, n = 70) => cv(512, 256, (g, w, h) => { g.fillStyle = base; g.fillRect(0, 0, w, h);
+        const r = Math.random; for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(110,70,40,${.15 + r() * .2})`; g.fillRect(r() * w, r() * h * .3, 2 + r() * 5, h); }   // ржавые потёки
+        for (let i = 0; i < n; i++) { const x = r() * w, y = h * (.45 + r() * .6), rr = 8 + r() * 40; const gr = g.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, mud); gr.addColorStop(1, 'rgba(70,50,30,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); }
+        g.fillStyle = 'rgba(60,40,25,.75)'; g.fillRect(0, h * .78, w, h * .22);       // низ весь в грязи
+        for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(70,100,40,${.25 + r() * .3})`; g.beginPath(); g.arc(r() * w, h * (.7 + r() * .3), 3 + r() * 10, 0, 7); g.fill(); } });   // тина и мох
+      const TX = {
+        hull: mudTex('#d9dde0', 'rgba(80,55,30,.85)', 90), deck: mudTex('#c9b58e', 'rgba(70,50,30,.8)', 50),
+        trailer: mudTex('#cfc6b0', 'rgba(90,60,35,.7)', 40), rust: mudTex('#8a4a2a', 'rgba(60,35,20,.7)', 40), cont: cv(256, 128, (g, w, h) => { g.fillStyle = '#2f6b8a'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 10) { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x, 0, 4, h); }
+          for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${130 + Math.random() * 40},60,25,${.3 + Math.random() * .5})`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 3 + Math.random() * 14, 2 + Math.random() * 8, 0, 0, 7); g.fill(); } }),
+        plank: cv(256, 256, (g, w, h) => { for (let y = 0; y < h; y += 32) { const v = Math.random() * 30; g.fillStyle = `rgb(${110 + v},${80 + v},${50 + v / 2})`; g.fillRect(0, y, w, 30); g.fillStyle = 'rgba(30,20,10,.6)'; g.fillRect(0, y + 30, w, 2);
+          for (let k = 0; k < 6; k++) { g.fillStyle = 'rgba(40,25,10,.25)'; g.fillRect(Math.random() * w, y + 4 + Math.random() * 22, 30 + Math.random() * 80, 1.5); } } g.fillStyle = 'rgba(40,40,40,.4)'; for (let i = 0; i < 30; i++) g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }),
+        concrete: cv(256, 256, (g, w, h) => { g.fillStyle = '#8d8d88'; g.fillRect(0, 0, w, h); for (let i = 0; i < 1400; i++) { const v = Math.random() * 60 - 30; g.fillStyle = `rgba(${128 + v},${128 + v},${120 + v},.5)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+          g.strokeStyle = 'rgba(40,40,40,.5)'; g.lineWidth = 1.5; for (let i = 0; i < 5; i++) { g.beginPath(); let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (Math.random() - .5) * 50; y += Math.random() * 30; g.lineTo(x, y); } g.stroke(); }
+          for (let i = 0; i < 10; i++) { g.fillStyle = 'rgba(70,60,40,.25)'; g.fillRect(Math.random() * w, 0, 6 + Math.random() * 10, h); } }),
+      };
+      for (const k in TX) TX[k].wrapS = TX[k].wrapT = THREE.RepeatWrapping;
+      const MT = { hull: M('#ffffff', { map: TX.hull }), deck: M('#ffffff', { map: TX.deck }), dark: M('#15181b', { roughness: .4 }), glass: M('#2a3a44', { roughness: .2, metalness: .4, transparent: true, opacity: .75 }),
+        trailer: M('#ffffff', { map: TX.trailer }), rust: M('#ffffff', { map: TX.rust }), cont: M('#ffffff', { map: TX.cont, metalness: .3 }), plank: M('#ffffff', { map: TX.plank }), concrete: M('#ffffff', { map: TX.concrete }),
+        hullX: M('#ffffff', { map: (q => (q.repeat.set(1 / 90, 1 / 30), q.offset.set(0, .1), q))(Object.assign(TX.hull.clone(), { needsUpdate: true })) }), deckX: M('#ffffff', { map: (q => (q.repeat.set(1 / 60, 1 / 40), q))(Object.assign(TX.deck.clone(), { needsUpdate: true })) }),
+        tire: M('#1d1d1d'), mud: new THREE.MeshStandardMaterial({ color: '#4a3826', roughness: 1, transparent: true, opacity: .85, depthWrite: false }), board: M('#7a5a3a'), yellow: M('#e0b000') };
+      const ext = [];                                               // { id, type, x, y, ex, ey } — вход
+      const mkBoat = g => {                                         // катер ~9 м: корпус клином, рубка с выбитой дверью, лёг на бок в песок
+        const sh = new THREE.Shape(); sh.moveTo(-52, -18); sh.lineTo(26, -18); sh.quadraticCurveTo(50, -14, 62, 0); sh.quadraticCurveTo(50, 14, 26, 18); sh.lineTo(-52, 18); sh.lineTo(-52, -18);
+        const hull = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 22, bevelEnabled: true, bevelSize: 3, bevelThickness: 3, bevelSegments: 2 }).rotateX(-Math.PI / 2), MT.hullX); hull.position.y = -6; hull.castShadow = true; g.add(hull);
+        const dk = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), MT.deckX); dk.position.y = 19.5; dk.scale.set(.95, 1, .9); g.add(dk);
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(40, 20, 28), MT.hull); cab.position.set(-14, 30, 0); cab.castShadow = true; g.add(cab);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(46, 2.5, 32), MT.deck); roof.position.set(-14, 41, 0); g.add(roof);
+        for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(26, 8), MT.glass); w.position.set(-12, 34, s * 14.1); w.rotation.y = s > 0 ? 0 : Math.PI; g.add(w); }
+        const fw = new THREE.Mesh(new THREE.PlaneGeometry(22, 8), MT.glass); fw.position.set(6.1, 34, 0); fw.rotation.y = Math.PI / 2; g.add(fw);
+        const door = new THREE.Mesh(new THREE.PlaneGeometry(14, 16), MT.dark); door.position.set(-34.1, 28, 0); door.rotation.y = -Math.PI / 2; g.add(door);   // выбитая дверь рубки (с кормы)
+        const dd = new THREE.Mesh(new THREE.BoxGeometry(1.5, 16, 13), MT.deck); dd.position.set(-44, 22, 9); dd.rotation.set(0, .6, 1.25); g.add(dd);   // сорванная дверь валяется на палубе
+        const mud = new THREE.Mesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), MT.mud); mud.scale.set(80, 1, 42); mud.position.y = .6; g.add(mud);
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(.8, .8, 26, 6), MT.rust); mast.position.set(-14, 54, 0); mast.rotation.z = .5; g.add(mast);
+        g.children.forEach(o => { if (o !== mud) { o.rotation.x += .14; o.position.y -= 3; } });   // завалилась набок и увязла в песке
+        return { door: [-66, 0], box: [120, 44, 40] }; };
+      const mkTrailer = g => {
+        const body = new THREE.Mesh(new RoundedBoxGeometry(80, 34, 30, 3, 5), MT.trailer); body.position.y = 24; body.castShadow = true; g.add(body);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(80.6, 3, 30.6), MT.rust); stripe.position.y = 18; g.add(stripe);
+        for (const x of [-22, 14]) for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), MT.board); w.position.set(x, 30, s * 15.4); w.rotation.y = s > 0 ? 0 : Math.PI; g.add(w);
+          for (const yy of [-2, 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(19, 2.2, .8), MT.board); b.position.set(x, 30 + yy, s * 15.9); b.rotation.z = yy * .04; g.add(b); } }   // окна забиты досками
+        const door = new THREE.Mesh(new THREE.PlaneGeometry(11, 24), MT.dark); door.position.set(30, 21, 15.3); g.add(door);
+        const dr = new THREE.Mesh(new THREE.BoxGeometry(11, 24, 1), MT.trailer); dr.position.set(30 + 7, 21, 20); dr.rotation.y = -1.1; g.add(dr);   // дверь распахнута
+        for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 4, 12).rotateX(Math.PI / 2), MT.tire); w.position.set(-6, 4.5, s * 14); w.rotation.z = s * .3; g.add(w); }   // спущенные колёса
+        const hitch = new THREE.Mesh(new THREE.BoxGeometry(18, 2, 2), MT.rust); hitch.position.set(-48, 6, 0); hitch.rotation.z = -.25; g.add(hitch);
+        for (let k = 0; k < 4; k++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 6, 8), MT.rust); c.position.set(44 + k * 5, 3, 22 + (k % 2) * 5); c.rotation.z = k * .8; g.add(c); }   // ржавые бочки и банки у двери
+        g.rotation.z = .05; return { door: [30, 26], box: [86, 42, 34] }; };
+      const mkShed = g => {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(48, 34, 40), MT.plank); body.position.y = 17; body.castShadow = true; g.add(body);
+        const sh = new THREE.Shape(); sh.moveTo(-27, 0); sh.lineTo(27, 0); sh.lineTo(0, 16); sh.lineTo(-27, 0);
+        const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 46, bevelEnabled: false }).translate(0, 0, -23), MT.rust); roof.position.y = 34; roof.rotation.y = Math.PI / 2; roof.castShadow = true; g.add(roof);
+        const door = new THREE.Mesh(new THREE.PlaneGeometry(16, 26), MT.dark); door.position.set(24.1, 13, 0); door.rotation.y = Math.PI / 2; g.add(door);
+        const dr = new THREE.Mesh(new THREE.BoxGeometry(1.2, 26, 16), MT.plank); dr.position.set(30, 13, 12); dr.rotation.y = -.9; g.add(dr);
+        for (let k = 0; k < 5; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(2, 24, 4), MT.plank); b.position.set(-25, 12, -14 + k * 7); b.rotation.z = (k % 2 ? 1 : -1) * .08; g.add(b); }
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(10, 8), MT.glass); w.position.set(0, 22, 20.1); g.add(w);
+        return { door: [34, 0], box: [52, 50, 44] }; };
+      const mkBunker = g => {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(46, 8, 46), MT.concrete); base.position.y = 2; g.add(base);
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(12, 13, 10, 20), MT.concrete); ring.position.y = 6; g.add(ring);
+        const hole = new THREE.Mesh(new THREE.CircleGeometry(9.5, 20).rotateX(-Math.PI / 2), MT.dark); hole.position.y = 11.2; g.add(hole);
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 2, 20), MT.rust); lid.position.set(16, 14, 0); lid.rotation.z = -1.1; g.add(lid);   // откинутая крышка люка
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(16, 12), new THREE.MeshStandardMaterial({ map: cv(128, 96, (q) => { q.fillStyle = '#e0b000'; q.fillRect(0, 0, 128, 96); q.fillStyle = '#111'; q.beginPath(); q.moveTo(64, 10); q.lineTo(112, 86); q.lineTo(16, 86); q.fill();
+          q.fillStyle = '#e0b000'; q.font = 'bold 46px sans-serif'; q.textAlign = 'center'; q.fillText('!', 64, 80); }), roughness: .8 }));
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(.8, .8, 24, 6), MT.rust); post.position.set(-20, 12, -20); g.add(post); sign.position.set(-20, 26, -19.2); g.add(sign);
+        for (let k = 0; k < 6; k++) { const s = new THREE.Mesh(new THREE.BoxGeometry(10, 6, 8), MT.board); s.position.set(-14 + k * 6, 3, 22 + (k % 2) * 4); s.rotation.y = k; g.add(s); }   // мешки с песком
+        return { door: [0, 0], box: [0, 0, 0], r: 24 }; };
+      const mkCont = g => {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(80, 32, 30), MT.cont); body.position.y = 16; body.castShadow = true; g.add(body);
+        const end = new THREE.Mesh(new THREE.PlaneGeometry(29, 31), MT.dark); end.position.set(40.1, 16, 0); end.rotation.y = Math.PI / 2; g.add(end);
+        for (const s of [-1, 1]) { const d = new THREE.Mesh(new THREE.BoxGeometry(1, 31, 14.5), MT.cont); d.position.set(40 + 7, 16, s * 21); d.rotation.y = s * 1.2; g.add(d); }   // двери нараспашку
+        const rf = new THREE.Mesh(new THREE.BoxGeometry(80, 1, 30), MT.rust); rf.position.y = 32.3; g.add(rf);
+        for (let k = 0; k < 3; k++) { const p = new THREE.Mesh(new THREE.BoxGeometry(14, 3, 14), MT.board); p.position.set(56, 1.5 + k * 3, -24); p.rotation.y = k * .2; g.add(p); }   // поддоны
+        return { door: [52, 0], box: [84, 36, 34] }; };
+      const MK = { boat: mkBoat, trailer: mkTrailer, shed: mkShed, bunker: mkBunker, container: mkCont };
+      const ico = { boat: '🚤', trailer: '🚐', shed: '🛖', bunker: '🕳️', container: '📦' };
+      SPOTS.forEach(([type, x, y, rot], n) => {
+        const id = type[0] + n, g = new THREE.Group(); g.position.set(x, 0, y); g.rotation.y = rot; scene.add(g);
+        const R = MK[type](g);
+        const w2 = (lx, lz) => [x + lx * Math.cos(rot) + lz * Math.sin(rot), y - lx * Math.sin(rot) + lz * Math.cos(rot)];
+        const [ex, ey] = w2(R.door[0], R.door[1]);
+        if (R.box[0]) { const [bw, bh, bd] = R.box, L = Math.max(bw, bd) * .92, Wd = Math.min(bw, bd) * .8, n2 = Math.max(1, Math.ceil(L / Wd));   // твёрдое: цепочка квадратов вдоль корпуса
+          for (let k = 0; k < n2; k++) { const u = -L / 2 + Wd / 2 + (n2 > 1 ? k * (L - Wd) / (n2 - 1) : L / 2 - Wd / 2), [cx2, cy2] = w2(u, 0), ob = { x: cx2 - Wd / 2, y: cy2 - Wd / 2, w: Wd, h: Wd, top: bh, bot: -30 };
+            const key = wmObsKey(cx2, cy2); if (!WMOBS.has(key)) WMOBS.set(key, []); WMOBS.get(key).push(ob); } }
+        ext.push({ id, type, x, y, ex, ey, n });
+      });
+      // ---------- внутри: по одному интерьеру на тип, ставятся далеко за картой ----------
+      const IX = -21500, IZ = 700, IP = { boat: 60000, trailer: 61600, shed: 63200, bunker: 64800, container: 66400 };
+      const DIM = { boat: [170, 96, 46], trailer: [190, 84, 50], shed: [150, 120, 56], bunker: [240, 140, 54], container: [200, 72, 50] };
+      const IN = {}; let cur = null, back = null, kp = null, inT = 0;
+      function buildIn(type) {
+        const [W, D, H] = DIM[type], g = new THREE.Group(), IY = IP[type]; g.position.set(IX, IZ, IY); g.visible = false; scene.add(g);
+        const add = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof m === 'string' ? M(m) : m); o.position.set(x, y + h / 2, z); g.add(o); return o; };
+        const solid = (x, z, w, d) => outerObs.push({ x: IX + x - w / 2, y: IY + z - d / 2, w, h: d, top: IZ + 200, bot: IZ - 40 });
+        const wallTx = { boat: TX.plank, trailer: TX.trailer, shed: TX.plank, bunker: TX.concrete, container: TX.cont }[type].clone(); wallTx.needsUpdate = true; wallTx.repeat.set(W / 80, H / 60);
+        const wallM = new THREE.MeshStandardMaterial({ map: wallTx, roughness: .9, side: THREE.BackSide, emissive: '#ffffff', emissiveMap: wallTx, emissiveIntensity: .18 });
+        { const b = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallM); b.position.y = H / 2; g.add(b); }
+        { const sh = new THREE.Mesh(new THREE.BoxGeometry(1400, 600, 1000), new THREE.MeshBasicMaterial({ color: '#07080a', side: THREE.BackSide })); sh.position.y = 100; g.add(sh); }   // темнота вокруг
+        const flTx = (type === 'bunker' ? TX.concrete : type === 'container' ? TX.rust : TX.deck).clone(); flTx.needsUpdate = true; flTx.repeat.set(W / 70, D / 70);
+        add(W, 2, D, new THREE.MeshStandardMaterial({ map: flTx, roughness: 1, emissive: '#ffffff', emissiveMap: flTx, emissiveIntensity: .12 }), 0, -2, 0);
+        PLATS.push({ cx: IX, cy: IY, ux: 1, uy: 0, L: W + 40, Wd: D + 40, h0: IZ, h1: IZ, bot: IZ - 20 });
+        for (const [x, z, w, d] of [[0, -D / 2 - 4, W + 16, 8], [0, D / 2 + 4, W + 16, 8], [-W / 2 - 4, 0, 8, D], [W / 2 + 4, 0, 8, D]]) solid(x, z, w, d);
+        const lamp = add(6, 3, 6, new THREE.MeshBasicMaterial({ color: '#ffe0a0' }), 0, H - 4, 0);
+        const r = rng('in:' + type), dirt = () => { for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.CircleGeometry(4 + r() * 12, 10).rotateX(-Math.PI / 2), MT.mud); m.position.set((r() - .5) * (W - 20), .3 + i * .01, (r() - .5) * (D - 20)); g.add(m); } };
+        dirt();
+        // обстановка по типу
+        if (type === 'boat') {
+          for (const s of [-1, 1]) for (const x of [-40, 10, 50]) { const p = new THREE.Mesh(new THREE.CircleGeometry(6, 14), new THREE.MeshBasicMaterial({ color: '#9fc4d8' })); p.position.set(x, 30, s * (D / 2 - .5)); p.rotation.y = s > 0 ? Math.PI : 0; g.add(p);
+            const rm = new THREE.Mesh(new THREE.TorusGeometry(6.5, 1, 6, 16), MT.rust); rm.position.copy(p.position); rm.rotation.y = p.rotation.y; g.add(rm); }   // иллюминаторы
+          add(70, 10, 26, MT.deck, -20, 0, D / 2 - 14); add(66, 3, 24, '#6b5d4a', -20, 10, D / 2 - 14); solid(-20, D / 2 - 14, 70, 26);   // койка с грязным матрасом
+          for (const [x, z] of [[40, -28], [52, -18]]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 18, 12), MT.rust); b.position.set(x, 9, z); g.add(b); } solid(46, -24, 30, 24);
+          const net = new THREE.Mesh(new THREE.PlaneGeometry(50, 26, 10, 6), new THREE.MeshBasicMaterial({ color: '#c9c2a0', wireframe: true, transparent: true, opacity: .6 })); net.position.set(10, 26, -D / 2 + 1); g.add(net);
+          const wheel = new THREE.Mesh(new THREE.TorusGeometry(6, .9, 6, 16), MT.board); wheel.position.set(W / 2 - 30, 22, -D / 2 + 10); wheel.rotation.x = .4; g.add(wheel);
+          for (let i = 0; i < 4; i++) add(8, 2, 3, '#3b6b8a', -60 + i * 9, 0, -10 + i * 6).rotation.y = i;   // пустые бутылки, мусор
+        } else if (type === 'trailer') {
+          add(60, 14, 22, '#7b6a55', -40, 0, D / 2 - 12); add(60, 16, 5, '#6d5c48', -40, 14, D / 2 - 3); add(40, 3, 20, '#a08a6a', -40, 22, D / 2 - 30); add(4, 22, 4, '#555', -40, 0, D / 2 - 30); solid(-40, D / 2 - 20, 60, 40);   // диванчик и столик
+          add(50, 26, 18, '#bba98c', 50, 0, -D / 2 + 10); add(52, 2, 20, '#8d8d8d', 50, 26, -D / 2 + 10); add(46, 16, 10, '#a99678', 50, 34, -D / 2 + 5); solid(50, -D / 2 + 10, 50, 18);   // кухонька
+          for (const x of [-60, 20]) { const c = new THREE.Mesh(new THREE.PlaneGeometry(22, 20), new THREE.MeshStandardMaterial({ color: '#8a6d6d', side: THREE.DoubleSide })); c.position.set(x, 32, D / 2 - 1); g.add(c); }
+          for (let i = 0; i < 6; i++) add(5, 4, 4, ['#c62828', '#f9a825', '#1565c0'][i % 3], -70 + i * 15, 0, -8 + (i % 3) * 8).rotation.y = i;
+        } else if (type === 'shed') {
+          add(80, 22, 22, MT.plank, 10, 0, -D / 2 + 12); solid(10, -D / 2 + 12, 80, 22);   // верстак
+          for (let i = 0; i < 6; i++) add(2, 12 + (i % 3) * 3, 1.5, '#555', 24 + i * 8, 30, -D / 2 + 1);   // инструменты на стене
+          for (const y of [10, 26, 42]) add(16, 1.5, 40, MT.plank, W / 2 - 46, y, D / 2 - 22);
+          for (let i = 0; i < 9; i++) add(5, 7, 5, ['#2e7d32', '#c62828', '#9e9e9e'][i % 3], W / 2 - 46, 11.5 + Math.floor(i / 3) * 16, D / 2 - 36 + (i % 3) * 12);   // банки с краской
+          solid(W / 2 - 46, D / 2 - 22, 18, 42);
+          add(26, 12, 16, '#2e7d32', -40, 0, D / 2 - 18); add(3, 22, 3, '#333', -54, 0, D / 2 - 18).rotation.z = .6;   // газонокосилка
+        } else if (type === 'bunker') {
+          for (const s of [-1, 1]) { add(70, 4, 26, '#4a5240', -60, 10, s * (D / 2 - 15)); add(70, 4, 26, '#4a5240', -60, 30, s * (D / 2 - 15)); for (const x of [-94, -26]) add(3, 34, 3, '#333', x, 0, s * (D / 2 - 15)); add(66, 3, 24, '#6b7a5a', -60, 14, s * (D / 2 - 15)); solid(-60, s * (D / 2 - 15), 72, 28); }   // двухъярусные койки
+          for (const y of [8, 22, 36]) add(60, 1.5, 16, '#555', 40, y, -D / 2 + 9);
+          for (let i = 0; i < 12; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 6, 8), M(['#9e9e9e', '#c62828', '#558b2f'][i % 3])); c.position.set(16 + (i % 6) * 9, 12 + Math.floor(i / 6) * 14, -D / 2 + 9); g.add(c); }   // консервы
+          solid(40, -D / 2 + 9, 60, 16);
+          add(24, 14, 14, '#3e4a3a', 40, 0, D / 2 - 10); add(18, 8, 2, '#1b1b1b', 40, 14, D / 2 - 4); { const a = add(.6, 14, .6, '#999', 48, 22, D / 2 - 10); } solid(40, D / 2 - 10, 26, 16);   // рация
+          for (const z of [-20, 20]) { const o = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 30, 10), M('#2e5d3a', { metalness: .4 })); o.position.set(W / 2 - 40, 15, z + (z > 0 ? 20 : -20)); g.add(o); }
+          add(4, 4, 4, '#c62828', 0, H - 12, -D / 2 + 3);   // красная лампа тревоги
+        } else {
+          for (const [x, z, s] of [[-50, -18, 24], [-50, 10, 20], [-26, -22, 18], [40, -20, 22], [60, 20, 18]]) { add(s, s, s, MT.board, x, 0, z).rotation.y = x * .01; solid(x, z, s, s); }   // ящики
+          add(36, 5, 24, '#6b5d4a', 10, 0, D / 2 - 14);   // матрас
+          add(20, 2, 30, '#3e3e3e', -70, 0, 20);
+        }
+        // сейф в задней стене и код рядом; карта на боковой стене; выход — у дверей
+        const SZ = type === 'boat' ? -14 : 0, sx = -W / 2 + .5;
+        const safeG = new THREE.Group(); safeG.position.set(sx, 0, SZ); g.add(safeG);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(10, 30, 28), M('#5a6168', { metalness: .3, roughness: .5 })); body.position.set(4, 22, 0); safeG.add(body);
+        const inner = new THREE.Mesh(new THREE.BoxGeometry(2, 24, 22), M('#0d0d0d')); inner.position.set(9.2, 22, 0); safeG.add(inner);
+        const hinge = new THREE.Group(); hinge.position.set(10, 22, -13); safeG.add(hinge);   // дверца крутится на петле
+        const dm = M('#6b737b', { metalness: .3, roughness: .45 }), door = new THREE.Mesh(new THREE.BoxGeometry(2, 27, 25), dm); door.position.set(0, 0, 12.5); hinge.add(door);
+        const pad = new THREE.Mesh(new THREE.PlaneGeometry(8, 10), new THREE.MeshBasicMaterial({ map: cv(64, 80, (q) => { q.fillStyle = '#111'; q.fillRect(0, 0, 64, 80); q.fillStyle = '#4caf50'; q.fillRect(6, 6, 52, 14); q.fillStyle = '#bbb'; for (let r2 = 0; r2 < 4; r2++) for (let c2 = 0; c2 < 3; c2++) q.fillRect(8 + c2 * 18, 26 + r2 * 13, 12, 9); }) }));
+        pad.position.set(1.1, 4, 12.5); pad.rotation.y = Math.PI / 2; hinge.add(pad);
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(2.4, .5, 6, 12), M('#c0c0c0', { metalness: .9, roughness: .2 })); handle.position.set(1.4, -5, 12.5); handle.rotation.y = Math.PI / 2; hinge.add(handle);
+        const prize = new THREE.Sprite(new THREE.SpriteMaterial({ map: null, depthWrite: false })); prize.scale.set(10, 10, 1); prize.position.set(6, 22, 0); prize.visible = false; safeG.add(prize);
+        const noteC = document.createElement('canvas'); noteC.width = 256; noteC.height = 192; const noteT = new THREE.CanvasTexture(noteC); noteT.colorSpace = THREE.SRGBColorSpace;
+        const note = new THREE.Mesh(new THREE.PlaneGeometry(22, 16.5), new THREE.MeshBasicMaterial({ map: noteT, transparent: true })); note.position.set(sx + .6, 30, SZ + 30); note.rotation.y = Math.PI / 2; g.add(note);
+        const mapT = cv(512, 384, (q, w, h) => { q.fillStyle = '#d9c38f'; q.fillRect(0, 0, w, h); for (let i = 0; i < 200; i++) { q.fillStyle = `rgba(120,80,40,${Math.random() * .12})`; q.beginPath(); q.arc(Math.random() * w, Math.random() * h, 4 + Math.random() * 30, 0, 7); q.fill(); }
+          q.fillStyle = '#6fa3c7'; q.beginPath(); q.moveTo(w * .72, 0); q.bezierCurveTo(w * .64, h * .3, w * .8, h * .55, w * .68, h); q.lineTo(w, h); q.lineTo(w, 0); q.fill();   // озеро
+          q.strokeStyle = 'rgba(90,60,30,.6)'; q.lineWidth = 3; for (let i = 1; i < 6; i++) { q.beginPath(); q.moveTo(0, i * h / 6); q.lineTo(w * .7, i * h / 6 + 10); q.stroke(); q.beginPath(); q.moveTo(i * w / 8, 0); q.lineTo(i * w / 8 - 8, h); q.stroke(); }
+          q.strokeStyle = '#c62828'; q.lineWidth = 4; q.setLineDash([10, 8]); q.beginPath(); q.moveTo(w * .12, h * .8); q.bezierCurveTo(w * .3, h * .5, w * .4, h * .7, w * .56, h * .28); q.stroke(); q.setLineDash([]);
+          q.lineWidth = 7; for (const [x, y] of [[.56, .28], [.3, .62]]) { q.beginPath(); q.moveTo(w * x - 14, h * y - 14); q.lineTo(w * x + 14, h * y + 14); q.moveTo(w * x + 14, h * y - 14); q.lineTo(w * x - 14, h * y + 14); q.stroke(); }
+          q.fillStyle = '#3e2723'; q.font = 'bold 34px Georgia, serif'; q.fillText('CHICAGO', 24, 46); q.strokeStyle = '#3e2723'; q.lineWidth = 6; q.strokeRect(6, 6, w - 12, h - 12); });
+        const mapM = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: mapT, roughness: .9, emissive: '#ffffff', emissiveMap: mapT, emissiveIntensity: .2 })); mapM.position.set(type === 'boat' ? -40 : -10, 32, -D / 2 + .6); g.add(mapM);
+        for (const [x, y] of [[-17, 13], [17, 13], [-17, -13], [17, -13]]) { const p = new THREE.Mesh(new THREE.SphereGeometry(.8, 6, 4), M('#c62828')); p.position.set(mapM.position.x + x, 32 + y, -D / 2 + 1); g.add(p); }   // кнопки
+        const ring = (x, z) => { const m = new THREE.Mesh(new THREE.RingGeometry(9, 12, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .5, depthWrite: false })); m.position.set(x, .8, z); g.add(m); return m; };
+        const R = { type, g, W, D, H, IY, safe: [sx + 22, SZ], map: [mapM.position.x, -D / 2 + 22], exit: [W / 2 - 18, 0], hinge, prize, note, noteC, noteT, mapM, rs: ring(sx + 22, SZ), rm: ring(mapM.position.x, -D / 2 + 22), rx: ring(W / 2 - 18, 0), lamp };
+        R.rx.material = R.rx.material.clone(); R.rx.material.color.set('#80cbc4');
+        IN[type] = R; return R;
+      }
+      const emojiTex = (() => { const C = {}; return e => C[e] || (C[e] = cv(128, 128, (q) => { q.font = '100px "Segoe UI Emoji", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(e, 64, 70); })); })();
+      function drawNote(R, code, style) {                           // код: то маркером по стене, то на бумажке, то нацарапан
+        const q = R.noteC.getContext('2d'); q.clearRect(0, 0, 256, 192);
+        if (style === 0) { q.fillStyle = '#fff59d'; q.save(); q.translate(128, 96); q.rotate(-.06); q.fillRect(-110, -80, 220, 160); q.fillStyle = 'rgba(0,0,0,.08)'; q.fillRect(-110, 64, 220, 16); q.restore(); q.fillStyle = '#1a237e'; q.font = 'bold 30px "Comic Sans MS", cursive'; }
+        else if (style === 1) { q.fillStyle = '#c62828'; q.font = 'bold 30px "Comic Sans MS", cursive'; }
+        else { q.fillStyle = 'rgba(240,240,230,.85)'; q.font = 'bold 30px "Courier New", monospace'; }
+        q.textAlign = 'center'; q.fillText(T('sc_code1') + ':', 128, 64); q.font = q.font.replace('30px', '58px'); q.fillText(code.split('').join(' '), 128, 132);
+        if (style === 1) { q.strokeStyle = '#c62828'; q.lineWidth = 4; q.beginPath(); q.moveTo(40, 160); q.lineTo(216, 156); q.stroke(); }
+        R.noteT.needsUpdate = true;
+      }
+      function setSafe(R, open, item) { R.hinge.rotation.y = open ? 1.7 : 0; R.prize.visible = !!(open && item); if (item) R.prize.material.map = emojiTex(item.ico); R.prize.material.needsUpdate = true; }
+      // ---------- кодовый замок (экранная клавиатура, работает и с телефона, и с клавиатуры) ----------
+      const kpEl = document.createElement('div');
+      kpEl.style.cssText = 'position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55);font-family:"Segoe UI",sans-serif;touch-action:manipulation';
+      kpEl.innerHTML = `<div style="background:linear-gradient(#3a3f45,#24282c);border:3px solid #6b737b;border-radius:18px;padding:16px 18px 18px;box-shadow:0 10px 40px #000a;color:#fff;width:min(300px,86vw);text-align:center">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b data-t style="font-size:18px">🔐</b><button data-k="x" style="background:#0000;border:0;color:#fff;font-size:24px;cursor:pointer">✖</button></div>
+        <div data-d style="background:#0b1a0b;color:#69f0ae;font:700 40px 'Courier New',monospace;letter-spacing:12px;border-radius:8px;padding:8px 0 6px;margin-bottom:6px;min-height:52px">____</div>
+        <div data-h style="font-size:13px;opacity:.75;margin-bottom:10px"></div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✔'].map(k => `<button data-k="${k}" style="font:700 26px 'Segoe UI',sans-serif;padding:12px 0;border-radius:10px;border:0;cursor:pointer;color:#fff;background:${k === '✔' ? '#2e7d32' : k === '⌫' ? '#8d6e63' : '#545b63'};box-shadow:0 3px 0 #0007">${k}</button>`).join('')}</div></div>`;
+      document.body.appendChild(kpEl);
+      const kpD = kpEl.querySelector('[data-d]');
+      function kpShow() { kpD.textContent = (kp.v + '____').slice(0, 4).split('').join(''); }
+      function kpOpen(code, onOk) { kp = { code, onOk, v: '' }; kpEl.querySelector('[data-t]').textContent = '🔐 ' + T('sc_title'); kpEl.querySelector('[data-h]').textContent = T('sc_hint'); kpShow(); kpEl.style.display = 'flex'; held.clear(); touchHeld.clear(); refreshKeys(); car.vx = car.vy = 0; }
+      function kpClose() { kp = null; kpEl.style.display = 'none'; try { canvas.focus(); } catch (e) {} }
+      function kpKey(k) {
+        if (!kp) return; if (k === 'x') { kpClose(); return; }
+        if (k === '⌫') kp.v = kp.v.slice(0, -1); else if (/^\d$/.test(k) && kp.v.length < 4) { kp.v += k; beep(700 + +k * 40, .05); }
+        if (k === '✔' || kp.v.length === 4) { if (kp.v.length < 4) return; kpShow();
+          if (kp.v === kp.code) { const f = kp.onOk; beep(1200, .12); setTimeout(() => beep(1600, .2), 130); setTimeout(() => { kpClose(); f(); }, 350); }
+          else { beep(160, .35, 'sawtooth'); kpD.style.color = '#ff5252'; showMsg(T('sc_wrong'), 1200); const v0 = kp; setTimeout(() => { if (kp === v0) { kp.v = ''; kpD.style.color = '#69f0ae'; kpShow(); } }, 600); } return; }
+        kpShow();
+      }
+      kpEl.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) kpKey(b.dataset.k); else if (e.target === kpEl) kpClose(); });
+      window.addEventListener('keydown', e => { if (!kp) return; e.preventDefault(); e.stopImmediatePropagation();
+        if (/^\d$/.test(e.key)) kpKey(e.key); else if (e.key === 'Backspace') kpKey('⌫'); else if (e.key === 'Enter') kpKey('✔'); else if (e.key === 'Escape') kpKey('x'); }, true);
+      window.addEventListener('keyup', e => { if (kp) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+      let AC0 = null; function beep(f, d, type = 'square') { try { AC0 ||= new (window.AudioContext || window.webkitAudioContext)(); const c = AC0; if (c.state === 'suspended') c.resume(); const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(.08, c.currentTime); g.gain.exponentialRampToValueAtTime(.0001, c.currentTime + d); o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + d + .02); } catch (e) {} }
+      // ---------- находки: получить, показать в магазине, продать ----------
+      const vName = it => it.ico + ' ' + t('v_' + it.key);
+      function takeLoot(id) {
+        const it = lootOf(id); SV().open[id] = 1; SV().items.push({ ...it, id }); persist();
+        showMsg(T('sc_got', { n: vName(it), p: fmt(it.v) }), 5000); popMoney('+' + it.ico + ' ' + fmt(it.v), '#ffd54f'); return it;
+      }
+      function revealFrom(id, n = 2) {                              // карта на стене отмечает ближайшие ещё не известные тайники (не сам этот)
+        if (SV().maps[id]) { const got = SV().maps[id].filter(k => !SV().open[k]).length; showMsg(got ? T('sc_mapgot', { n: got }) : T('sc_map0'), 2600); return; }
+        const me = ext.find(e => e.id === id), r = rng('map:' + id), ox = me ? me.x : car.x, oy = me ? me.y : car.y;
+        const pool = ext.filter(e => e.id !== id && !SV().seen[e.id] && !SV().open[e.id]).map(e => [e, Math.hypot(e.x - ox, e.y - oy) * (.6 + r() * .8)]).sort((a, b) => a[1] - b[1]).slice(0, n).map(a => a[0]);
+        SV().maps[id] = pool.map(e => e.id); for (const e of pool) SV().seen[e.id] = 1; persist();
+        showMsg(pool.length ? T('sc_mapgot', { n: pool.length }) : T('sc_map0'), 3200); if (pool.length) beep(880, .15, 'triangle');
+      }
+      window.__sellHtml = item => { if (!SV().items.length) return '';
+        return `<h4>${esc(T('sc_sell'))}</h4>` + SV().items.map((it, i) => `<div class="sitem"><div class="ic">${it.ico}</div><h3>${esc(t('v_' + it.key))}</h3><div class="price">${fmt(it.v)}</div><button data-act="sell:${i}" style="background:#2e7d32">${esc(T('sc_sellBtn'))}</button></div>`).join('') + `<h4>🛒 ${esc(T('sc_buyH'))}</h4>`; };
+      window.__sellItem = i => { const it = SV().items[i]; if (!it) return; SV().items.splice(i, 1); save.money += it.v; persist(); popMoney(T('sc_sold', { n: it.ico, p: fmt(it.v) }), '#ffd54f'); showMsg(T('sc_sold', { n: vName(it), p: fmt(it.v) }), 2600); };
+      window.__secItems = () => SV().items;
+      // в домах Чикаго: у некоторых — сейф в стене с кодом рядом, у некоторых — карта тайников
+      window.__SEC = { house: key => { const r = rng('house:' + key), a = r(), b = r(); return { safe: a < .3, map: b < .22, code: codeOf('h' + key), open: !!SV().open['h' + key], style: Math.floor(r() * 3) }; },
+        openHouseSafe: (key, done) => { if (SV().open['h' + key]) { showMsg(T('sc_safe0'), 1500); return; } kpOpen(codeOf('h' + key), () => { const it = takeLoot('h' + key); done(it); }); },
+        houseMap: key => revealFrom('h' + key, 2), drawNote: (c, code, style) => { const R = { noteC: c, noteT: { set needsUpdate(v) {} } }; drawNote(R, code, style); }, lootOf: k => lootOf('h' + k) };
+      // ---------- вход и выход ----------
+      const nearExt = () => { if (cur) return null; let best = null, bd = 34; for (const e of ext) { const d = Math.hypot(car.x - e.ex, car.y - e.ey); if (d < bd) { bd = d; best = e; } } return best; };
+      function enter(e) {
+        if (wanted > 0 || chase.active) { showMsg(T('sc_wanted'), 2400); return; }
+        const R = IN[e.type] || buildIn(e.type); cur = { e, R }; back = [e.ex, e.ey]; inT = 0;
+        const open = !!SV().open[e.id], it = open ? null : lootOf(e.id), r = rng('st:' + e.id);
+        drawNote(R, codeOf(e.id), Math.floor(r() * 3)); setSafe(R, open, null);
+        R.hasMap = r() < .6 || e.type === 'bunker'; R.mapM.visible = R.rm.visible = R.hasMap;
+        R.rs.visible = !open; R.g.visible = true; window.__shopIn = true; window.__roomBox = [IX, R.IY, IZ];
+        R.g.add(SHOP.light); SHOP.light.position.set(0, R.H - 8, 0); SHOP.light.intensity = e.type === 'bunker' ? .7 : .9; cur.ld = SHOP.light.distance; SHOP.light.distance = 500;
+        SV().seen[e.id] = 1; persist();
+        shopTeleport(IX + R.W / 2 - 30, R.IY, Math.PI, IZ); foot.vz = 0; foot.onGround = true;
+        showMsg(T(open ? 'sc_safe0' : 'sc_hello'), 3000);
+      }
+      function leave() {
+        const { R } = cur; R.g.visible = false; window.__roomBox = null; window.__shopIn = !!SHOP.in;
+        SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0; SHOP.light.distance = cur.ld || 700;
+        cur = null; kpClose(); shopTeleport(back[0], back[1], car.angle, 0); foot.vz = 0;
+      }
+      const lx = () => car.x - IX, ly = () => car.y - cur.R.IY;
+      function hotIn() { const { R } = cur, x = lx(), y = ly(), d = (p) => Math.hypot(x - p[0], y - p[1]);
+        if (d(R.exit) < 22) return 'exit'; if (!SV().open[cur.e.id] && d(R.safe) < 22) return 'safe'; if (R.hasMap && d(R.map) < 22) return 'map'; return null; }
+      window.__secPrompt = () => {
+        const k = IS_TOUCH ? '🔐' : 'E';
+        if (cur) { const h = hotIn(); return h === 'safe' ? [T('sc_safe', { k }), '🔐'] : h === 'map' ? [T('sc_map', { k: IS_TOUCH ? '🗺️' : 'E' }), '🗺️'] : h === 'exit' ? [T('sc_out', { k: IS_TOUCH ? '🚪' : 'E' }), '🚪'] : null; }
+        const e = nearExt(); if (!e) return null;
+        if (!car.onFoot) return Math.hypot(car.vx, car.vy) < 45 ? [T('sc_car'), '🚪'] : null;
+        return [T('sc_in_' + e.type, { k: IS_TOUCH ? '🕵️' : 'E' }), '🕵️'];
+      };
+      window.__secAct = () => {
+        if (kp) return true;
+        if (cur) { const h = hotIn(); if (h === 'exit') leave();
+          else if (h === 'safe') { const e = cur.e, R = cur.R; kpOpen(codeOf(e.id), () => { const it = takeLoot(e.id); setSafe(R, true, it); R.rs.visible = false; beep(300, .4, 'triangle'); }); }
+          else if (h === 'map') revealFrom(cur.e.id, 2);
+          return true; }
+        const e = nearExt(); if (!e || !car.onFoot) return false; enter(e); return true;
+      };
+      window.__secTick = dt => {
+        if (!cur) return; inT += dt; const { R } = cur;
+        if (Math.abs(lx()) > 600 || Math.abs(ly()) > 500 || (car.z || 0) < IZ - 60 || !car.onFoot) { leave(); return; }
+        const p = performance.now() / 1000; R.rs.material.opacity = .35 + Math.sin(p * 4) * .15; R.rm.material.opacity = .35 + Math.sin(p * 4 + 1) * .15;
+        if (R.prize.visible) R.prize.position.y = 22 + Math.sin(p * 3) * 1.2;
+        R.lamp.material.color.setHSL(.12, .9, .55 + Math.sin(p * 13) * Math.sin(p * 3.1) * .08);   // лампа чуть мигает
+      };
+      window.__secIn = () => !!cur;
+      window.__secMap = (g, s, full) => {                          // на карте — только тайники, которые ты уже видел или нашёл на картах
+        for (const e of ext) { if (!SV().seen[e.id] && !SV().open[e.id]) continue; const done = !!SV().open[e.id], r = (full ? 11 : 8) / s;
+          g.save(); g.fillStyle = done ? 'rgba(90,90,90,.85)' : '#ffb300'; g.beginPath(); g.arc(e.x, e.y, r, 0, 7); g.fill(); g.strokeStyle = done ? '#bbb' : '#3e2723'; g.lineWidth = 2 / s; g.stroke();
+          g.translate(e.x, e.y); g.rotate(mapRotInv); g.fillStyle = done ? '#ddd' : '#3e2723'; g.font = `bold ${r * 1.3}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(done ? '✓' : '?', 0, r * .08); g.restore(); }
+      };
+      window.__secDbg = { ext, IN, SV, codeOf, enter, leave, lootOf, hotIn: () => cur && hotIn(), cur: () => cur, kpKey, kp: () => kp };
+      // старт: две лодки на пляжах уже отмечены на карте — с них и начинается охота
+      { const boats = ext.filter(e => e.type === 'boat'); if (!Object.keys(SV().seen).length && boats.length) { for (const e of [boats[0], boats[Math.floor(boats.length / 2)]]) SV().seen[e.id] = 1; persist(); } }
     }
     applyLang();
   }
