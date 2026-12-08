@@ -8116,8 +8116,8 @@ vec3 cwarp( vec3 p ) {
       };
     }
     h.used = P; P.hero = h; P.root.add(h.root); h.root.position.set(0, 0, 0); h.root.rotation.set(0, 0, 0); h.root.visible = true;
-    if (!P.look) { const L = pickR(PEOPLE_BY.remy); P.look = { ...L, gait: 'normal', bag: null, phones: false, glasses: L.glasses === 'sun' ? null : L.glasses, hat: 'cap', hatC: npcHex(P.capM), top: npcHex(P.shirt), bottom: npcHex(P.pants), shoes: '#212121' }; }
-    h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: P.look.skin, cap: npcHex(P.capM), hairC: P.look.hairC, shoes: '#212121', hat: kind === 'soldier' ? 'none' : 'cap', hair: P.look.bald ? 'bald' : 'short' });
+    if (!P.look) { const L = pickR(PEOPLE_BY.remy); P.look = { ...L, gait: 'normal', bag: null, phones: false, glasses: P.noHat ? null : L.glasses === 'sun' ? null : L.glasses, hat: P.noHat ? 'none' : 'cap', hatC: npcHex(P.capM), top: npcHex(P.shirt), bottom: npcHex(P.pants), shoes: '#212121' }; }
+    h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: P.look.skin, cap: npcHex(P.capM), hairC: P.look.hairC, shoes: '#212121', hat: kind === 'soldier' || P.noHat ? 'none' : 'cap', hair: P.look.bald ? 'bald' : 'short' });
     lookApply(h, P.look);   // форма та же, а люди под ней — разные
     for (const o of P.box) o.visible = false;
   }
@@ -25938,7 +25938,14 @@ vec3 cwarp( vec3 p ) {
       const AX = -19500, AY = 38000, AZ = 700, CL = 182, CW = 98, HX = 161, HH = 40, RIM = 4.6, BR = 2.3;   // площадка, кольца (центр кольца в 1,6 м от лицевой), мяч
       const WX = CL + 40, WY = CW + 34, EXIT = [-130, WY - 14];
       const A = { on: false, built: false, g: null, ppl: [], ball: null, score: [0, 0], time: 180, state: 'off', msgT: 0, back: null, hud: null, jumbo: null, crowd: null, cheer: 0, protect: 0, steal: 0, call: 0, lastSec: -1, ot: 0, aud: null };
-      const T = (key, p) => t('uc_' + key, p);
+      // соперники «Быков»: команды НБА в своих цветах — в каждом матче новая (форма, цифры, скамейка, табло)
+      const NBA = [['HAWKS', '#e03a3e', '#c1d32f'], ['CELTICS', '#007a33', '#ffffff'], ['NETS', '#111111', '#ffffff'], ['HORNETS', '#1d1160', '#00a3b4'], ['CAVALIERS', '#860038', '#fdbb30'],
+        ['MAVERICKS', '#00538c', '#c4ced4'], ['NUGGETS', '#0e2240', '#fec524'], ['PISTONS', '#c8102e', '#ffffff'], ['WARRIORS', '#1d428a', '#ffc72c'], ['ROCKETS', '#ce1141', '#ffffff'],
+        ['PACERS', '#002d62', '#fdbb30'], ['CLIPPERS', '#1d428a', '#ffffff'], ['LAKERS', '#552583', '#fdb927'], ['GRIZZLIES', '#5d76a9', '#12173f'], ['HEAT', '#98002e', '#f9a01b'],
+        ['BUCKS', '#00471b', '#eee1c6'], ['TIMBERWOLVES', '#0c2340', '#78be20'], ['PELICANS', '#0c2340', '#c8a24a'], ['KNICKS', '#006bb6', '#f58426'], ['THUNDER', '#007ac1', '#ef3b24'],
+        ['MAGIC', '#0077c0', '#ffffff'], ['76ERS', '#006bb6', '#ed174c'], ['SUNS', '#1d1160', '#e56020'], ['TRAIL BLAZERS', '#111111', '#e03a3e'], ['KINGS', '#5a2d81', '#ffffff'],
+        ['SPURS', '#c4ced4', '#111111'], ['RAPTORS', '#ce1141', '#111111'], ['JAZZ', '#002b5c', '#f9a01b'], ['WIZARDS', '#002b5c', '#e31837']];
+      const T = (key, p) => { const s = t('uc_' + key, p); return A.opp && typeof s === 'string' ? s.replace(/ГОСТЕЙ|ГОСТИ|Гости|GUESTS|Guests/g, A.opp[0]) : s; };
       Object.entries({
         ru: { uc_enter: 'Нажми {k} — зайти на матч в United Center 🏀', uc_car: '🏀 United Center — выйди из машины и зайди на матч', uc_shoot: 'Нажми {k} — бросок в кольцо 🏀', uc_dunk: 'Нажми {k} — СЛЭМ-ДАНК! 🔥', uc_steal: 'Нажми {k} — отобрать мяч', uc_pass: 'Нажми {k} — «Пас мне!»',
           uc_exit: 'Нажми {k} — выйти из арены', uc_again: 'Нажми {k} — новый матч', uc_hello: '🏀 United Center! Матч: БЫКИ (ты) против ГОСТЕЙ, 3 минуты. Бег — Shift, прыжок — пробел, бросок — E', uc_tip: 'Подходи к мячу — подберёшь сам. С мячом: E — бросок. Без мяча: E — отобрать или попросить пас',
@@ -26031,7 +26038,7 @@ vec3 cwarp( vec3 p ) {
           const sc = add(new THREE.BoxGeometry(2, 9, 18), M('#111'), s * (HX + 7), HH + 19, 0); }
         // столик секретарей и скамейки команд у боковой линии
         add(new THREE.BoxGeometry(90, 12, 10), new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ce1141', emissiveIntensity: .5 }), 0, 6, WY - 8);
-        for (const s of [-1, 1]) { add(new THREE.BoxGeometry(70, 5, 9), M('#ce1141'), s * 100, 7, WY - 8); for (let k = 0; k < 5; k++) { const p = buildPerson(s < 0 ? '#ce1141' : '#f5f5f5', '#111', s < 0 ? '#ce1141' : '#f5f5f5', ['#8d5524', '#c68642', '#e0ac69'][k % 3]); p.root.visible = true; p.root.scale.setScalar(1.1); p.root.position.set(s * 100 - 28 + k * 14, 0, WY - 6); p.root.rotation.y = Math.PI / 2; g.add(p.root); } }
+        for (const s of [-1, 1]) { add(new THREE.BoxGeometry(70, 5, 9), M('#ce1141'), s * 100, 7, WY - 8); for (let k = 0; k < 5; k++) { const p = buildPerson(s < 0 ? '#ce1141' : '#f5f5f5', '#111', s < 0 ? '#ce1141' : '#f5f5f5', ['#8d5524', '#c68642', '#e0ac69'][k % 3]); p.root.visible = true; p.root.scale.setScalar(1.1); p.root.position.set(s * 100 - 28 + k * 14, 0, WY - 6); p.root.rotation.y = Math.PI / 2; g.add(p.root); p.noHat = true; for (const o of p.box.splice(2, 2)) o.visible = false; if (s > 0) (A.bench ||= []).push(p); } }
         // выход: тоннель под трибуной
         { const ex = add(new THREE.BoxGeometry(44, 40, 6), M('#050507'), EXIT[0], 20, WY + 22); const s = cv(256, 64, (q) => { q.fillStyle = '#1b5e20'; q.fillRect(0, 0, 256, 64); q.fillStyle = '#fff'; q.font = 'bold 40px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🚪 EXIT', 128, 34); });
           const sp = add(new THREE.PlaneGeometry(40, 10), new THREE.MeshBasicMaterial({ map: s }), EXIT[0], 48, WY + 18); sp.rotation.y = Math.PI; }
@@ -26039,10 +26046,10 @@ vec3 cwarp( vec3 p ) {
         const bt = cv(256, 128, (q, w, h) => { q.fillStyle = '#e8641c'; q.fillRect(0, 0, w, h); q.strokeStyle = '#2a1408'; q.lineWidth = 5; for (const x of [0, 64, 128, 192, 256]) { q.beginPath(); q.moveTo(x, 0); q.lineTo(x, h); q.stroke(); } q.beginPath(); q.moveTo(0, h / 2); q.lineTo(w, h / 2); q.stroke(); });
         A.ballM = new THREE.Mesh(new THREE.SphereGeometry(BR, 16, 12), new THREE.MeshStandardMaterial({ map: bt, roughness: .6, emissive: '#ff6d00', emissiveIntensity: .15 })); A.ballM.castShadow = true; g.add(A.ballM);
         // игроки: напарник в красном, двое гостей в белом
-        const mk = (team, shirt, pants, skin, num) => { const p = buildPerson(shirt, '#1a1a1a', pants, skin); p.root.visible = true; p.root.scale.setScalar(1.12); g.add(p.root);
+        const mk = (team, shirt, pants, skin, num) => { const p = buildPerson(shirt, '#1a1a1a', pants, skin); p.noHat = true; for (const o of p.box.splice(2, 2)) o.visible = false; p.root.visible = true; p.root.scale.setScalar(1.12); g.add(p.root);
           const nt = cv(64, 64, (q) => { q.fillStyle = team ? '#1a1a1a' : '#ffffff'; q.font = 'bold 50px "Arial Black", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(String(num), 32, 34); });
           const nm = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), new THREE.MeshBasicMaterial({ map: nt, transparent: true })); nm.position.set(-3.4, 15, 0); nm.rotation.y = -Math.PI / 2; p.root.add(nm);
-          return { team, p, x: 0, y: 0, vx: 0, vy: 0, a: 0, ph: Math.random() * 6, cd: 0, ai: true }; };
+          return { team, p, nt, num, x: 0, y: 0, vx: 0, vy: 0, a: 0, ph: Math.random() * 6, cd: 0, ai: true }; };
         A.ppl = [mk(0, '#ce1141', '#ce1141', '#8d5524', 33), mk(1, '#f5f5f5', '#1565c0', '#e0ac69', 7), mk(1, '#f5f5f5', '#1565c0', '#c68642', 11)];
         A.me = { team: 0, ai: false, x: 0, y: 0 };
         A.hud = document.createElement('div'); A.hud.style.cssText = 'position:fixed;left:50%;top:max(64px,calc(env(safe-area-inset-top) + 56px));transform:translateX(-50%);z-index:30;display:none;background:rgba(10,10,14,.82);color:#fff;font:700 18px "Segoe UI",sans-serif;padding:6px 16px;border-radius:12px;border:2px solid #ce1141;letter-spacing:.5px;pointer-events:none;white-space:nowrap';
@@ -26056,7 +26063,7 @@ vec3 cwarp( vec3 p ) {
         q.font = 'bold 96px "Arial Black", sans-serif'; q.fillStyle = '#ffeb3b'; q.fillText(String(a), 128, 160); q.fillText(String(b), 384, 160); q.fillStyle = '#fff'; q.font = 'bold 40px monospace'; q.fillText(tm, 256, 228); A.jumbo.t.needsUpdate = true;
       }
       const hoopOf = team => team === 0 ? HX : -HX;                              // куда бросает команда: быки — в правое кольцо
-      const all = () => [A.me, ...A.ppl];
+      const all = () => [A.me, ...A.ppl.filter(P => !P.p.kd)];   // убитые не играют
       const meLocal = () => { A.me.x = car.x - AX; A.me.y = car.y - AY; A.me.a = car.angle; A.me.z = (car.z || AZ) - AZ; };
       function giveBall(P, protect = .9) { const B = A.ball; B.holder = P; B.flight = null; B.loose = false; A.protect = protect; }
       function resetBall(team) {                                                 // после гола мяч у пропустившей команды под её кольцом
@@ -26065,7 +26072,17 @@ vec3 cwarp( vec3 p ) {
         if (P.ai) { P.x = -hoopOf(team) * .9; P.y = (Math.random() - .5) * 60; }
         giveBall(P, 1.5);
       }
+      function pickOpp() {                                                       // новый соперник: перекрашиваем гостей и их скамейку
+        let o; do o = NBA[Math.floor(Math.random() * NBA.length)]; while (NBA.length > 1 && o === A.opp);
+        A.opp = o; const [, c1, c2] = o;
+        A.ppl.forEach((P, i) => { if (P.team !== 1) return; P.num = [0, 1, 3, 5, 7, 8, 10, 11, 12, 14, 15, 20, 21, 22, 23, 24, 25, 30, 32, 34, 35, 44][Math.floor(Math.random() * 22)];
+          P.p.shirt.color.set(c1); P.p.pants.color.set(c1); P.p.capM.color.set(c2);
+          const c = P.nt.image, q = c.getContext('2d'); q.clearRect(0, 0, 64, 64); q.fillStyle = c2; q.font = 'bold 50px "Arial Black", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(String(P.num), 32, 34); P.nt.needsUpdate = true;
+          P.p.look = null; if (P.p.hero) npcFree(P.p); });                      // настоящий человек на месте гостя переоденется в новую форму
+        for (const p of A.bench || []) { p.shirt.color.set(c1); p.pants.color.set(c1); p.capM.color.set(c2); p.look = null; if (p.hero) npcFree(p); }
+      }
       function startGame() {
+        pickOpp();
         A.score = [0, 0]; A.time = 180; A.ot = 0; A.state = 'jump'; A.stT = 0; A.ball = { x: 0, y: 0, h: 30, vx: 0, vy: 0, vh: 0, holder: null, flight: null, loose: false, spin: 0 };
         const spots = [[-40, 30], [40, -30], [40, 30]]; A.ppl.forEach((P, i) => { P.x = spots[i][0]; P.y = spots[i][1]; P.vx = P.vy = 0; });
         board(); showMsg(T('jump'), 2200); sfx('whistle');
@@ -26125,6 +26142,7 @@ vec3 cwarp( vec3 p ) {
       function ai(dt) {
         const B = A.ball, H = B.holder, me = A.me;
         for (const P of A.ppl) { P.cd -= dt;
+          if (P.p.kd) { if (B.holder === P) { B.holder = null; B.loose = true; B.vx = B.vy = 0; B.vh = 20; } continue; }   // убит — лежит, мяч выпал
           const pos = Q => Q.ai ? [Q.x, Q.y] : [me.x, me.y], own = hoopOf(P.team), def = -own;
           if (A.pause > 0) { steer(P, P.x, P.y, 0, dt); continue; }
           if (H === P) {                                                         // с мячом: идёт к кольцу, бросает или отдаёт пас
