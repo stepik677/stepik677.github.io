@@ -2039,7 +2039,7 @@
   const CHLM = [];                                             // препятствия достопримечательностей (круги, в координатах мира)
   function chwObsAt(px, py, z, fn) {                           // все препятствия в этой точке на высоте машины
     for (const o of CHLM) if ((px - o.x) ** 2 + (py - o.y) ** 2 < o.r * o.r && fn(o)) return o;
-    const T = chwTileAt(px, py); if (!T) return null;
+    const T = chwTileAt(px, py); if (!T || !T.bm) return null;   // дома квадрата ещё не нарисованы — и врезаться не во что (иначе невидимая стена)
     const cx = Math.min(CHC - 1, Math.floor((px - T.i * CTS) / CHCS)), cy = Math.min(CHC - 1, Math.floor((py - T.j * CTS) / CHCS));
     for (const o of T.cells[cy * CHC + cx]) {
       if (o.t === 'c') { if ((px - o.x) ** 2 + (py - o.y) ** 2 < o.r * o.r && fn(o)) return o; continue; }
@@ -2048,8 +2048,7 @@
     }
     return null;
   }
-  function chwSolid(px, py, z) {
-    const m = chwMaskAt(px, py); if (m === 1 || m === 2) return true;
+  function chwSolid(px, py, z) {                               // вода и земля за чертой города — не стены: над ними летаешь, в воду можно упасть (см. chwWaterFall)
     return !!chwObsAt(px, py, z, o => !o.gone && !(z >= o.top || z + 18 <= o.bot));
   }
   function chwRoof(x, y, z) { let b = 0; chwObsAt(x, y, z, o => { if (o.t === 'p' && o.top <= z + 14 && o.top > b) b = o.top; return false; }); return b; }
@@ -25433,6 +25432,21 @@ vec3 cwarp( vec3 p ) {
   }
   window.addEventListener('error', ev => logErr(ev.error || ev.message));
   window.addEventListener('unhandledrejection', ev => logErr(ev.reason));
+  // Чикаго: у воды нет невидимой стены — съехал с набережной или приземлился в реку/озеро: брызги, и машина (или ты) снова на берегу
+  let dryPos = null, wetT = 0;
+  function chwWaterFall(dt) {
+    if (isBoatSpec(spec) || spec.amphib || (!car.onFoot && isFly())) { dryPos = null; return; }
+    const low = car.onFoot ? true : !car.air && (car.z || 0) < 6;
+    if (!low) return;
+    if (chwMaskAt(car.x, car.y) !== 1) { wetT = 0; dryPos = [car.x, car.y, car.angle]; return; }
+    if (!dryPos) return;
+    if (wetT === 0) for (let k = 0; k < 14; k++) emit(car.x + (Math.random() - .5) * 40, 2, car.y + (Math.random() - .5) * 40, '#e3f2fd', 4, .8, (Math.random() - .5) * 90, 60 + Math.random() * 90, (Math.random() - .5) * 90, 14, .9);
+    wetT += dt; if (!car.onFoot) { car.vx *= Math.pow(.05, dt); car.vy *= Math.pow(.05, dt); }
+    if (wetT < .6) return;                                   // секунду тонет в брызгах — и на берег
+    const [x, y, a] = dryPos, back = 30; car.x = x - Math.cos(a) * back; car.y = y - Math.sin(a) * back; car.vx = car.vy = 0; car.z = 0; wetT = 0;
+    showMsg(t('chwSplash'), 2500);
+  }
+  Object.entries({ ru: { chwSplash: '🌊 Плюх! Упал в воду — тебя вытащили на берег.' }, en: { chwSplash: '🌊 Splash! You fell into the water — pulled back to the shore.' } }).forEach(([l, o]) => Object.assign(I18N[l], o));
   function loop(t) {
     requestAnimationFrame(loop);
     try { loopBody(t); } catch (e) { logErr(e); last = t; }
@@ -25443,6 +25457,7 @@ vec3 cwarp( vec3 p ) {
     const subs = dt > .018 ? 2 : 1;                       // когда игра подтормаживает — считаем движение мелкими шагами, чтобы не пролетать сквозь стены
     for (let i = 0; i < subs; i++) update(dt / subs);
     if (CHIW) {                                           // весь Чикаго: только город, машина, пешком и карта
+      chwWaterFall(dt);
       CHR.frame(); tpTick();
       if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
       if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); updateStreetLife(dt); updateBoard(dt); window.__tankTick(dt); window.__basesFrame?.(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // военная база, комнаты, бандиты и миссии работают и в Чикаго
