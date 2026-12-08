@@ -7900,12 +7900,46 @@ vec3 cwarp( vec3 p ) {
   }
   const pBase = new THREE.Matrix4(), pTmp = new THREE.Matrix4(), pRot = new THREE.Matrix4(), pOff = new THREE.Matrix4(), pQ = new THREE.Quaternion(), pV = new THREE.Vector3();
   let rageHintShown = false, rageCd = 0, runCd = 0;
+  // полёт человечка как у настоящего тела: крутится вокруг центра (таза), а не вокруг ступней; кувыркается через голову и чуть вокруг себя,
+  // ударяется о землю, подскакивает, катится и скользит, пока не замрёт лёжа на спине или на животе
+  const P_HC = 11, P_HALF = 12;                               // высота таза над ступнями и полроста (единицы игры)
+  const pQa = new THREE.Quaternion(), pQb = new THREE.Quaternion(), pUp = new THREE.Vector3(), Z_AX = new THREE.Vector3(0, 0, 1);
+  function flyStart(pp, vx, vy, vz, pitchW) {
+    const face = pp.yaw || 0; pp.yaw = Math.atan2(vy, vx);
+    pp.mode = 'fly'; pp.tq = 1; pp.fvx = vx; pp.fvy = vy; pp.fvz = vz; pp.cz = P_HC; pp.fz = 0;
+    pp.fallA = 0; pp.spin = pitchW; pp.twist = face - pp.yaw; pp.tw = (Math.random() - .5) * Math.min(5, 1 + pitchW * .5);
+    pp.dodge = 0; pp.side = 0; pp.flail = 1;
+  }
+  function personPose(pp, x, base, y) {                     // поворот тела и точка ступней (корень модели) — так, чтобы таз был в (x, base + cz, y)
+    pQ.setFromAxisAngle(tY, -pp.yaw); pQa.setFromAxisAngle(Z_AX, pp.fallA); pQb.setFromAxisAngle(tY, pp.twist || 0); pQ.multiply(pQa).multiply(pQb);
+    pUp.set(0, P_HC, 0).applyQuaternion(pQ); pV.set(x - pUp.x, base + pp.cz - pUp.y, y - pUp.z);
+  }
+  function flyStep(pp, dt) {
+    const nx = pp.x + pp.fvx * dt, ny = pp.y + pp.fvy * dt;
+    if (solidAtZ(nx, ny, Math.max(0, pp.cz - P_HC + 4))) { pp.fvx *= -.3; pp.fvy *= -.3; pp.spin *= .6; } else { pp.x = nx; pp.y = ny; }
+    pp.fvz -= 420 * dt; pp.cz += pp.fvz * dt; pp.fallA += pp.spin * dt; pp.twist += pp.tw * dt;
+    const cmin = 2.2 + P_HALF * Math.abs(Math.cos(pp.fallA));   // ниже всего — ступни или голова, лёжа — спина
+    if (pp.cz > cmin) { const k = 1 - .15 * dt; pp.fvx *= k; pp.fvy *= k; return false; }
+    pp.cz = cmin;
+    if (pp.fvz < -90) {                                       // удар о землю: подскок, кувырок замедляется
+      pp.fvz = -pp.fvz * .28; pp.fvx *= .62; pp.fvy *= .62; pp.spin *= .55; pp.tw = pp.tw * .5 + (Math.random() - .5) * 3;
+      for (let i = 0; i < 5; i++) emit(pp.x, 2, pp.y, '#b8b0a2', 2.2, .5, (Math.random() - .5) * 50, Math.random() * 25, (Math.random() - .5) * 50, 14, .35);
+      return false;
+    }
+    pp.fvz = 0; pp.flail = 0;                                   // на земле: катится и скользит, трение тормозит
+    const s0 = Math.hypot(pp.fvx, pp.fvy), s1 = Math.max(0, s0 - (260 + s0 * .8) * dt), f = s0 > 0 ? s1 / s0 : 0; pp.fvx *= f; pp.fvy *= f;
+    pp.spin *= Math.max(0, 1 - 3.2 * dt); pp.tw *= Math.max(0, 1 - 4 * dt);
+    if (Math.abs(pp.spin) < 2.5) {                             // докатился — ложится на спину или на живот
+      const tg = Math.round((pp.fallA - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2, tt = Math.round(pp.twist / Math.PI) * Math.PI, k = Math.min(1, 7 * dt);
+      pp.fallA += (tg - pp.fallA) * k; pp.twist += (tt - pp.twist) * k; pp.spin *= .5;
+      if (s1 < 8 && Math.abs(tg - pp.fallA) < .04) { pp.fallA = tg; pp.twist = tt; return true; }
+    }
+    return false;
+  }
   function knockPerson(pp, sp) {                           // машина сбила человечка — он отлетает, падает и больше не встаёт
-    const ca = Math.cos(car.angle), sa = Math.sin(car.angle), side = Math.random() < .5 ? -1 : 1;
-    pp.dead = true; pp.mode = 'fly'; pp.fz = 0; pp.fvz = 110 + Math.min(sp, 420) * .35;
-    pp.fvx = car.vx * .7 - sa * side * 60; pp.fvy = car.vy * .7 + ca * side * 60;
-    pp.spin = 8 + Math.random() * 4; pp.fallA = 0; pp.dodge = 0; pp.side = 0;
-    pp.yaw = Math.atan2(pp.fvy, pp.fvx);
+    const ca = Math.cos(car.angle), sa = Math.sin(car.angle), side = Math.random() < .5 ? -1 : 1, v = Math.min(sp, 700), k = .82 + Math.random() * .12;
+    pp.dead = true;
+    flyStart(pp, car.vx * k - sa * side * (15 + Math.random() * 30), car.vy * k + ca * side * (15 + Math.random() * 30), 55 + v * (.26 + Math.random() * .08), 2.5 + v / 85 + Math.random() * 1.5);   // ноги подсекло бампером — тело заваливается головой к машине
     car.vx *= .88; car.vy *= .88; shake = Math.max(shake, 1.8);
     if (runCd <= 0) { runCd = 1.2; addWanted(1); showMsg(t('runOver'), 1800); }   // кто-то видел — звезда и полиция
   }
@@ -7975,7 +8009,7 @@ vec3 cwarp( vec3 p ) {
     let h = pool.find(q => !q.used);
     if (!h) { if (pool.length >= PED.K) return; h = buildHero(null, true, kind); pool.push(h); }
     if (!h.remy) return;
-    if (!pp.look || pp.look.kind !== kind) { pp.look = pickR(PEOPLE_BY[kind]); pp.outfit = lookOutfit(pp.look); }   // один из 150 горожан
+    pedLook(pp); if (pp.look.kind !== kind) { pp.look = pickR(PEOPLE_BY[kind]); pp.outfit = lookOutfit(pp.look); }   // один из 150 горожан
     h.used = pp; pp.rh = h; h.setOutfit(pp.outfit); lookApply(h, pp.look); h.root.visible = true;
   }
   function pedAssign(n) {
@@ -8010,7 +8044,7 @@ vec3 cwarp( vec3 p ) {
       };
     }
     h.used = P; P.hero = h; P.root.add(h.root); h.root.position.set(0, 0, 0); h.root.rotation.set(0, 0, 0); h.root.visible = true;
-    if (!P.look) { const L = pickR(PEOPLE_BY.remy); P.look = { ...L, bag: null, phones: false, glasses: L.glasses === 'sun' ? null : L.glasses, hat: 'cap', hatC: npcHex(P.capM), top: npcHex(P.shirt), bottom: npcHex(P.pants), shoes: '#212121' }; }
+    if (!P.look) { const L = pickR(PEOPLE_BY.remy); P.look = { ...L, gait: 'normal', bag: null, phones: false, glasses: L.glasses === 'sun' ? null : L.glasses, hat: 'cap', hatC: npcHex(P.capM), top: npcHex(P.shirt), bottom: npcHex(P.pants), shoes: '#212121' }; }
     h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: P.look.skin, cap: npcHex(P.capM), hairC: P.look.hairC, shoes: '#212121', hat: kind === 'soldier' ? 'none' : 'cap', hair: P.look.bald ? 'bald' : 'short' });
     lookApply(h, P.look);   // форма та же, а люди под ней — разные
     for (const o of P.box) o.visible = false;
@@ -8041,7 +8075,7 @@ vec3 cwarp( vec3 p ) {
     if (!h || h.kind !== kind) { const f = VIG.heroes.find(q => !q.used && q.kind === kind); if (f) h = f; else if (VIG.heroes.length < VIG.max * 2 + 2) { h = buildHero(null, true, kind); VIG.heroes.push(h); } }
     if (!h || h.used || !h.remy) return null;
     h.used = true; h.root.visible = true;
-    const L = pickR(PEOPLE_BY[h.kind]); h.setOutfit(lookOutfit(L)); lookApply(h, { ...L, bag: L.bag === 'hand' ? null : L.bag });
+    const L = pickR(PEOPLE_BY[h.kind]); h.setOutfit(lookOutfit(L)); lookApply(h, { ...L, gait: 'normal', bag: L.bag === 'hand' ? null : L.bag });
     return h;
   }
   function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
@@ -8115,13 +8149,10 @@ vec3 cwarp( vec3 p ) {
       }
       let x, y, yaw, hop = 0, walking = false, spd = 0;
       pp.hitCd -= dt; pp.punchT -= dt;
-      if (pp.mode === 'fly') {                              // летит после удара машиной
-        const nx = pp.x + pp.fvx * dt, ny = pp.y + pp.fvy * dt;
-        if (solidAtZ(nx, ny, Math.max(0, pp.fz))) { pp.fvx *= -.3; pp.fvy *= -.3; } else { pp.x = nx; pp.y = ny; }
-        pp.fz += pp.fvz * dt; pp.fvz -= 420 * dt; pp.fallA += pp.spin * dt;
-        pp.fvx *= 1 - .6 * dt; pp.fvy *= 1 - .6 * dt;
-        if (pp.fz <= 0 && pp.fvz < 0) { pp.fz = 0; pp.mode = 'down'; pp.downT = pp.dead ? 25 : 3.5; pp.fallA = Math.PI / 2; pp.carHit = true; }
-        x = pp.x; y = pp.y; yaw = pp.yaw; hop = Math.max(0, pp.fz);
+      if (pp.mode === 'fly') {                              // летит после удара машиной (или пули/взрыва)
+        if (!pp.tq) flyStart(pp, pp.fvx || 0, pp.fvy || 0, pp.fvz || 0, pp.spin || 4);
+        if (flyStep(pp, dt)) { pp.mode = 'down'; pp.downT = pp.dead ? 25 : 3.5; pp.carHit = true; }
+        x = pp.x; y = pp.y; yaw = pp.yaw; hop = 0;
       } else if (pp.mode === 'walk') {
         let h;
         [x, y, h] = perim(pp.b, pp.s);
@@ -8134,18 +8165,20 @@ vec3 cwarp( vec3 p ) {
         walking = pp.dodge <= 0;
         if (pp.pause > 0) { pp.pause -= dt; walking = false; }      // кто-то остановился: оглядывается, ждёт, смотрит в телефон
         else if (walking && Math.random() < dt * .02) pp.pause = 2 + Math.random() * 6;
-        if (walking) { pp.s += pp.dir * pp.v * dt; spd = pp.v; }
+        const G = GAIT[pedLook(pp).gait] || GAIT.normal;
+        if (walking) { const v = pp.v * G.spd * (pp.look.gait === 'drunk' ? .75 + .5 * Math.max(0, Math.sin(pp.s * .03 + pp.look.gseed)) : 1); pp.s += pp.dir * v * dt; spd = v; }
         const inX = -Math.sin(h), inY = Math.cos(h);
         x += inX * pp.side * 26; y += inY * pp.side * 26;
+        if (pp.look.gait === 'drunk') { const w = Math.sin(pp.s * .045 + pp.look.gseed) * 7 + Math.sin(pp.s * .11) * 2.5; x += inX * w; y += inY * w; }   // пьяного шатает поперёк тротуара
         hop = pp.dodge > .5 ? Math.sin((.9 - pp.dodge) / .4 * Math.PI) * 7 : 0;
         yaw = h + (pp.dir < 0 ? Math.PI : 0);
         pp.x = x; pp.y = y; pp.yaw = yaw;
       } else if (pp.mode === 'down') {                        // лежит после удара
-        pp.downT -= dt; pp.fallA = Math.min(Math.PI / 2, pp.fallA + dt * 9);
+        pp.downT -= dt; if (!pp.tq) pp.fallA = Math.min(Math.PI / 2, pp.fallA + dt * 9);
         x = pp.x; y = pp.y; yaw = pp.yaw;
-        if (pp.downT <= 0 && pp.dead) { pp.inactive = true; pp.dead = false; pp.mode = 'walk'; continue; }   // полежал — и исчез, не воскресает
+        if (pp.downT <= 0 && pp.dead) { pp.inactive = true; pp.dead = false; pp.mode = 'walk'; pp.tq = 0; pp.twist = 0; continue; }   // полежал — и исчез, не воскресает
         if (pp.downT <= 0) {
-          pp.fallA = 0;
+          pp.fallA = 0; pp.tq = 0; pp.twist = 0;
           if (pp.carHit) { pp.carHit = false; pp.mode = 'return'; }          // встал, отряхнулся и пошёл дальше
           else if (pp.driverOf && pp.kos >= 2) { pp.mode = 'return'; showMsg(t('rageGiveUp'), 1800); }   // водитель сдался
           else { pp.mode = 'fight'; pp.angryT = pp.driverOf ? 25 : 14; }
@@ -8188,14 +8221,23 @@ vec3 cwarp( vec3 p ) {
       }
       pp.ph += dt * (walking ? spd * .32 : 0);
       if (pp.rh) {                                          // настоящий человек: та же позиция, походка, удар и падение
-        const h = pp.rh; h.root.visible = true; h.root.position.set(x, hop + (pp.b.z || 0), y); h.root.rotation.set(0, -yaw, pp.fallA || 0);
-        animHero(h, { spd: walking ? spd : 0, ph: pp.ph, t: performance.now() / 1000, punch: pp.punchT > 0 ? pp.punchT : 0, ko: pp.mode === 'down' || pp.mode === 'fly' }, dt);
+        const h = pp.rh; h.root.visible = true;
+        if (pp.tq) { personPose(pp, x, pp.b.z || 0, y); h.root.position.copy(pV); h.root.quaternion.copy(pQ); }
+        else { h.root.position.set(x, hop + (pp.b.z || 0), y); h.root.rotation.set(0, -yaw, pp.fallA || 0); }
+        const G = pp.mode === 'walk' && pp.look ? GAIT[pp.look.gait] : null, now = performance.now() / 1000;
+        gaitUndo(h);
+        if (G && !pp.tq && pp.look.gait === 'drunk') h.root.rotation.y += Math.sin(now * 1.3 + pp.look.gseed) * .25;
+        animHero(h, { spd: walking ? (G && G.anim ? G.anim : spd) : 0, ph: pp.ph, t: now, punch: pp.punchT > 0 ? pp.punchT : 0, ko: pp.mode === 'down' || pp.mode === 'fly', flail: pp.mode === 'fly' && pp.flail, seed: i }, dt);
+        if (G) gaitPose(h, pp.look, walking, pp.ph, now);
         for (const [k, per] of [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]]) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);
         continue;
       }
-      const sw = walking ? Math.sin(pp.ph) * .6 : 0;
+      const sw = walking ? Math.sin(pp.ph) * .6 : pp.mode === 'fly' && pp.flail ? Math.sin(performance.now() * .012 + i) * 1.1 : 0;   // в полёте руки и ноги болтаются
+      if (pp.tq) { personPose(pp, x, pp.b.z || 0, y); pBase.compose(pV, pQ, T_ONE); }   // летит / лежит после удара
+      else {
       pQ.setFromAxisAngle(tY, -yaw); pBase.compose(pV.set(x, hop + (pp.b.z || 0), y), pQ, T_ONE);   // b.z — высота земли маршрута (люди в Горнограде, посёлке, деревне)
       if (pp.fallA > 0) pBase.multiply(pRot.makeRotationZ(pp.fallA));       // падает на спину
+      }
       pInst.body.m.setMatrixAt(i, pBase); pInst.head.m.setMatrixAt(i, pBase); pInst.hair.m.setMatrixAt(i, pBase);
       const punch = pp.punchT > 0 ? Math.sin((.3 - pp.punchT) / .3 * Math.PI) * 1.6 : 0;
       for (const [j, side] of [[0, 1], [1, -1]]) {
@@ -9480,6 +9522,12 @@ vec3 cwarp( vec3 p ) {
       ar = [ph % (Math.PI * 2), (ph + Math.PI) % (Math.PI * 2)]; el = [.3, .3];
       lg = [Math.sin(ph * 3) * .3, -Math.sin(ph * 3) * .3]; kn = [-.25, -.25]; headZ = .7;
     } else if (s.sit) { lg = [1.45, 1.45]; kn = [-1.45, -1.45]; ar = [.35, .35]; el = [.6, .6]; hipY = 10; }
+    else if (s.flail) {                                               // летит после удара: руки и ноги беспорядочно болтаются
+      const a = now * 9 + (s.seed || 0) * 1.7, b = now * 7.3 + (s.seed || 0);
+      lg = [.5 + Math.sin(a) * .7, -.2 + Math.sin(b + 1) * .7]; kn = [-.4 - .4 * Math.abs(Math.sin(b)), -.5 - .4 * Math.abs(Math.cos(a))];
+      ar = [1.2 + Math.sin(b) * 1.1, -.4 + Math.cos(a) * 1.2]; arX = [-1 - .5 * Math.sin(a), 1 + .5 * Math.cos(b)]; el = [.4 + .4 * Math.abs(Math.sin(a)), .5 + .4 * Math.abs(Math.cos(b))];
+      headY = Math.sin(b * .7) * .5; lean = Math.sin(a * .5) * .4;
+    }
     else if (s.ko) { ar = [.3, -.2]; arX = [-1.2, 1.2]; lg = [.15, -.1]; kn = [-.2, -.1]; headY = .4; }
     else if (s.roll > 0) {                                           // кувырок через голову
       const p = 1 - s.roll / .55; flip = -p * Math.PI * 2;
@@ -9527,6 +9575,61 @@ vec3 cwarp( vec3 p ) {
     const shut = !!s.ko || (h.blinkT < 0 && h.blinkT > -.13);
     if (h.blinkT <= -.13) h.blinkT = 2 + Math.random() * 3.5;
     for (const l of h.lids) l.rotation.z = shut ? -.75 : .8;
+  }
+  // ---------- походки прохожих: поверх обычного шага — свой характер движения ----------
+  // spd — скорость относительно обычной, anim — скорость для анимации (бег трусцой)
+  const GAIT = { normal: { spd: 1 }, hips: { spd: 1 }, brisk: { spd: 1.35 }, stroll: { spd: .7 }, phone: { spd: .75 }, pockets: { spd: .9 }, swagger: { spd: .9 },
+    jog: { spd: 2.7, anim: 112 }, drunk: { spd: .8 }, old: { spd: .5 } };
+  function pedLook(pp) {
+    if (!pp.look) { if (!pp.kind) pp.kind = Math.random() < .45 ? 'michelle' : 'remy'; pp.look = pickR(PEOPLE_BY[pp.kind]); pp.outfit = lookOutfit(pp.look); }
+    return pp.look;
+  }
+  function gaitUndo(h) { const u = h.gaitU; if (!u) return; for (let i = u.length - 3; i >= 0; i -= 3) u[i].rotation[u[i + 1]] -= u[i + 2]; u.length = 0; }
+  function gaitPose(h, L, walking, ph, now) {
+    const u = h.gaitU || (h.gaitU = []), add = (o, ax, v) => { if (!o || !v) return; o.rotation[ax] += v; u.push(o, ax, v); };
+    const lg = h.limbs, ar = [lg[2], lg[3]], legs = [lg[0], lg[1]], el = h.elbows, kn = h.knees, sn = Math.sin(ph), cs = Math.cos(ph), sd = L.gseed;
+    const scaleSwing = k => { for (const a of ar) add(a, 'z', a.rotation.z * (k - 1)); };
+    if (walking && L.gait !== 'jog') scaleSwing(L.armK);
+    switch (L.gait) {
+      case 'hips':                                                      // походка от бедра: таз покачивается, руки ближе к телу
+        if (walking) { add(h.hips, 'x', sn * .07); add(h.body, 'x', -sn * .05); for (const l of legs) add(l, 'x', 0); scaleSwing(.75); add(ar[0], 'x', .06); add(ar[1], 'x', -.06); }
+        break;
+      case 'brisk':                                                     // спешит: руки согнуты и работают сильнее, корпус вперёд
+        if (walking) { scaleSwing(1.35); add(el[0], 'z', .45); add(el[1], 'z', .45); add(h.body, 'z', -.07); add(h.head, 'z', .03); }
+        break;
+      case 'stroll':                                                    // гуляет: не спешит, смотрит по сторонам
+        if (walking) scaleSwing(.6);
+        add(h.head, 'y', Math.sin(now * .45 + sd) * .45 * Math.max(0, Math.sin(now * .21 + sd)));
+        break;
+      case 'phone':                                                     // смотрит в телефон: правая рука перед собой, голова опущена
+        add(ar[1], 'z', .4 - ar[1].rotation.z); add(ar[1], 'x', -.22 - ar[1].rotation.x); add(el[1], 'z', 1.55 - el[1].rotation.z);
+        add(h.head, 'z', -.42); add(h.bones.neck, 'z', -.12); if (walking) scaleSwing(.7);
+        break;
+      case 'pockets':                                                   // руки в карманах
+        for (let i = 0; i < 2; i++) { add(ar[i], 'z', -.12 - ar[i].rotation.z); add(ar[i], 'x', (i ? .1 : -.1) - ar[i].rotation.x); add(el[i], 'z', .55 - el[i].rotation.z); }
+        if (walking) add(h.body, 'y', sn * .06);
+        break;
+      case 'swagger':                                                   // вразвалку: плечи ходят, руки чуть в стороны
+        if (walking) { add(h.body, 'y', -sn * .17); add(h.hips, 'y', sn * .07); add(ar[0], 'x', -.16); add(ar[1], 'x', .16); scaleSwing(1.25); add(h.head, 'y', sn * .06); add(h.body, 'x', sn * .04); }
+        break;
+      case 'jog':                                                       // бег трусцой
+        if (walking) { add(h.body, 'z', -.05); add(h.hips, 'x', sn * .03); }
+        break;
+      case 'drunk': {                                                   // пьяный: шатается, голова болтается, руки висят, ноги заплетаются
+        const sw = Math.sin(now * 1.1 + sd) * .5 + Math.sin(now * 2.7 + sd * 2) * .3;
+        add(h.hips, 'x', sw * .12); add(h.body, 'x', -sw * .2); add(h.head, 'x', Math.sin(now * 1.6 + sd) * .22); add(h.head, 'z', -.22 + Math.sin(now * 2.1) * .1);
+        add(ar[0], 'x', -.18 - sw * .15); add(ar[1], 'x', .18 - sw * .15); add(el[0], 'z', -.1); add(el[1], 'z', -.1);
+        if (walking) { scaleSwing(.55); add(legs[0], 'x', -.06 + cs * .07); add(legs[1], 'x', .06 + cs * .07); add(h.body, 'z', .05 + Math.sin(now * .8) * .08); }
+        break;
+      }
+      case 'old':                                                       // пожилой: сутулится, мелкие шаги, колени согнуты
+        add(h.body, 'z', -.36); add(h.head, 'z', .3); add(h.bones.neck, 'z', .05);
+        if (walking) { for (const l of legs) add(l, 'z', l.rotation.z * -.4); add(kn[0], 'z', -.15); add(kn[1], 'z', -.15); scaleSwing(.45); }
+        for (const a of ar) add(a, 'z', .12); add(el[0], 'z', .3); add(el[1], 'z', .3);
+        break;
+      default:
+        if (walking) add(h.body, 'y', -sn * .05);
+    }
   }
   // ---------- настоящий человек: модель Remy (Mixamo); двигается по невидимому скелету человечка ----------
   // Старый скелет по-прежнему считает все позы (бег, прыжок, оружие, плавание…), а его повороты каждый кадр
@@ -9668,7 +9771,14 @@ vec3 cwarp( vec3 p ) {
     L.phones = !f && !old && ch(.12); L.phonesC = pick(LK.acc);
     L.beard = !f && ch(old ? .45 : .3) ? pick(['full', 'full', 'stubble', 'mustache', 'goatee']) : null;
     const bg = R(); L.bag = bg < .17 ? 'backpack' : bg < .3 ? 'cross' : f && bg < .48 ? 'hand' : null; L.bagC = pick(LK.acc);
-    L.speed = old ? .72 : .9 + R() * .25;
+    L.speed = old ? .72 : .9 + R() * .25; L.old = old;
+    // походка: у каждого своя (спешит, гуляет, бегает трусцой, смотрит в телефон, руки в карманах, вразвалку, пьяный, пожилой)
+    const gr = R(), GT = f ? [['hips', .5], ['brisk', .18], ['stroll', .2], ['jog', .07], ['drunk', .03], ['pockets', .02]]
+      : [['normal', .25], ['brisk', .15], ['stroll', .12], ['pockets', .12], ['phone', .12], ['swagger', .11], ['jog', .07], ['drunk', .06]];
+    let acc = 0; L.gait = GT[GT.length - 1][0]; for (const [g, w] of GT) { acc += w; if (gr < acc) { L.gait = g; break; } }
+    if (old) L.gait = R() < .8 ? 'old' : 'stroll';
+    if (L.gait === 'jog') { L.bag = null; L.phones = !f && R() < .5; L.hat = 'none'; L.top = pick(['#e53935', '#1e88e5', '#fdd835', '#111111', '#f2f2f2', '#43a047', '#ff6d00']); L.bottom = pick(['#141414', '#2e2e2e', '#1f2a44']); L.shoes = pick(['#f5f5f5', '#e0e0e0', '#ff5722']); }
+    L.armK = .8 + R() * .4; L.gseed = R() * 100;
     return L;
   }
   const PEOPLE = Array.from({ length: 150 }, (_, i) => makeLook(i));   // 150 разных горожан
@@ -9785,6 +9895,7 @@ vec3 cwarp( vec3 p ) {
     add(hb, new THREE.BoxGeometry(W * .55, W * .5, W * .28), A.m.bag, 0, -W * .62, 0);
     add(hb, new THREE.TorusGeometry(W * .2, W * .03, 4, 12, Math.PI), A.m.strap, 0, -W * .38, 0);
     A.hand = hb;
+    A.phone = add(X.handA, new THREE.BoxGeometry(.14, 1.15, .6), std('#15171a', .25, .4), .45, -1.05, 0); A.phone.castShadow = false;   // телефон в руке
     A.Rh = Rh; X.acc = A; return A;
   }
   // борода, щетина, усы: тонкий слой поверх кожи лица (те же вершины, что у лица, и та же анимация) с маской-рисунком
@@ -9869,13 +9980,13 @@ vec3 cwarp( vec3 p ) {
     A.glasses.visible = !!L.glasses; for (const l of A.lens) l.material = L.glasses === 'sun' ? A.m.lens : A.m.clear;
     A.phones.visible = !!L.phones && L.hat !== 'cowboy'; A.m.phones.color.set(L.phonesC || '#111');
     beardSet(h, L.beard, L.hairC);
-    A.backpack.visible = L.bag === 'backpack'; A.cross.visible = L.bag === 'cross'; A.hand.visible = L.bag === 'hand' && h.kind === 'michelle'; A.m.bag.color.set(L.bagC || '#333');
+    A.phone.visible = L.gait === 'phone'; A.backpack.visible = L.bag === 'backpack'; A.cross.visible = L.bag === 'cross'; A.hand.visible = L.bag === 'hand' && h.kind === 'michelle'; A.m.bag.color.set(L.bagC || '#333');
   }
   function lookClear(h) {                                                    // без случайной внешности (обычная фигура, без аксессуаров)
     h.look = null; if (!h.remy) return; const X = h.remy;
     X.rg.scale.setScalar(X.s); X.rg.position.y = X.y0 * X.s; X.sy = X.s; for (const n in X.bone) X.bone[n].scale.set(1, 1, 1);
     if (!X.acc) return; const A = X.acc;
-    for (const o of [A.glasses, A.phones, A.backpack, A.cross, A.hand]) o.visible = false; beardSet(h, null);
+    for (const o of [A.glasses, A.phones, A.backpack, A.cross, A.hand, A.phone]) o.visible = false; beardSet(h, null);
   }
   let fightT = 0;                                          // идёт драка — друзья спешат на помощь
   const foot = { ...buildHero(null), vz: 0, ph: 0, hp: 100, ko: 0, punchT: 0, punchCd: 0, sinceHit: 9, turn: 0, yaw: 0, coyote: 0, jumpBuf: 0, prevJump: false, jumpHeld: false, onGround: true, land: 0, roll: 0, runLock: false };
@@ -15915,9 +16026,7 @@ vec3 cwarp( vec3 p ) {
   function gunWanted(n) { if (gun.wantedCd <= 0) { gun.wantedCd = 1.5; addWanted(n); } }
   // человечек получил пулю — отлетает и падает (потом встанет, как после машины)
   function shootPerson(pp, dx, dy, push) {                  // подстрелил или взорвал — больше не встаёт
-    pp.dead = true; pp.mode = 'fly'; pp.fz = 0; pp.fvz = 70 + push * .35;
-    pp.fvx = dx * push; pp.fvy = dy * push;
-    pp.spin = 6 + Math.random() * 4; pp.fallA = 0; pp.dodge = 0; pp.side = 0; pp.yaw = Math.atan2(dy, dx);
+    pp.dead = true; flyStart(pp, dx * push, dy * push, 70 + push * .35, 2 + push / 120 + Math.random() * 1.5);
   }
   function tracer(x0, z0, y0, x1, z1, y1) {
     const tr = tracers[tracerIdx = (tracerIdx + 1) % tracers.length];
