@@ -7878,7 +7878,7 @@ vec3 cwarp( vec3 p ) {
 
 
   // ================== Пешеходы ==================
-  const PCAP = 520;                                        // 290 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
+  const PCAP = 620;                                        // 290 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
   const pGeo = {
     leg: new THREE.BoxGeometry(3.2, 10, 3.4).translate(0, -5, 0),
     body: new THREE.BoxGeometry(4.6, 9, 7.4).translate(0, 14.5, 0),
@@ -8048,11 +8048,13 @@ vec3 cwarp( vec3 p ) {
   // ближайшие к камере прохожие — настоящие люди (модели), остальные — простые человечки
   const PED = { pool: { remy: [], michelle: [] }, t: 0, K: IS_TOUCH ? 12 : 20, R2: 650 * 650 };
   const pedC = new THREE.Color(), pedHex = (m, i) => { if (!m.instanceColor) return pickR(SHIRTS); m.getColorAt(i, pedC); return '#' + pedC.getHexString(); };
-  function pedFree(pp) { const h = pp.rh; h.used = null; h.root.visible = false; pp.rh = null; }
+  function pedFree(pp) { if (pp.ch) return crowdFree(pp); const h = pp.rh; h.used = null; h.root.visible = false; pp.rh = null; }
   function pedTake(pp, i) {
+    if (crowdPick(pp)) return crowdTake(pp);
     if (!pp.kind) pp.kind = Math.random() < .45 ? 'michelle' : 'remy';
     const kind = REAL[pp.kind].src ? pp.kind : 'remy', pool = PED.pool[kind];
     let h = pool.find(q => !q.used);
+    if (PED.pool.remy.filter(q => q.used).length + PED.pool.michelle.filter(q => q.used).length >= PED.K) return;   // всего настоящих людей — не больше K
     if (!h) { if (pool.length >= PED.K) return; h = buildHero(null, true, kind); pool.push(h); }
     if (!h.remy) return;
     pedLook(pp); if (pp.look.kind !== kind) { pp.look = pickR(PEOPLE_BY[kind]); pp.outfit = lookOutfit(pp.look); }   // один из 150 горожан
@@ -8063,13 +8065,100 @@ vec3 cwarp( vec3 p ) {
     const cx = car.x, cy = car.y, cand = [];                       // рядом с тобой (пешком или в машине)
     for (let i = 0; i < n; i++) {
       const pp = people[i];
-      if (pp.inactive) { if (pp.rh) pedFree(pp); continue; }
+      if (pp.inactive) { if (pp.rh || pp.ch) pedFree(pp); continue; }
       const d = (pp.x - cx) ** 2 + (pp.y - cy) ** 2;
-      if (d < PED.R2) cand.push([d, i]); else if (pp.rh) pedFree(pp);
+      if (d < PED.R2) cand.push([d, i]); else if (pp.rh || pp.ch) pedFree(pp);
     }
     cand.sort((a, b) => a[0] - b[0]);
-    for (let j = PED.K; j < cand.length; j++) { const pp = people[cand[j][1]]; if (pp.rh) pedFree(pp); }
-    for (let j = 0; j < Math.min(PED.K, cand.length); j++) { const pp = people[cand[j][1]]; if (!pp.rh) pedTake(pp, cand[j][1]); }
+    const K = PED.K + CROWD.K;                                   // настоящие люди + разные персонажи
+    for (let j = K; j < cand.length; j++) { const pp = people[cand[j][1]]; if (pp.rh || pp.ch) pedFree(pp); }
+    for (let j = 0; j < Math.min(K, cand.length); j++) { const pp = people[cand[j][1]]; if (!pp.rh && !pp.ch) pedTake(pp, cand[j][1]); }
+  }
+  // ещё 72 совсем разных горожанина (готовые CC0-персонажи): мультяшные люди, пилоты, рыцари, маги, пират, робот, космонавт, зомби, скелеты…
+  // рядом с тобой часть прохожих становится ими — каждый со своей анимацией ходьбы, бега, ожидания, приветствия
+  const nn = (pre, n) => Array.from({ length: n }, (_, i) => pre + String(i + 1).padStart(2, '0'));
+  const CROWD = {
+    packs: {
+      cast: { w: .7, ids: ['bento', 'breno', 'caetano', 'cardim', 'cody', 'dito', 'fiona', 'ines', 'lu', 'lucia', 'marta', 'rafa', 'rosa', 'tiao', 'zelia', ...nn('multidao_', 24), ...nn('piloto_h', 8), ...nn('piloto_m', 8)], walk: 18.5, run: 44 },
+      blocky: { w: .15, H: 24, ids: ['blocky_01_hero', 'blocky_03_knight', 'blocky_05_wizard', 'blocky_06_pirate', 'blocky_07_astronaut', 'blocky_08_robot', 'blocky_09_zombie', 'blocky_19_princess'], walk: 22, run: 50 },
+      kay: { w: .1, H: 22, ids: ['knight', 'barbarian', 'mage', 'rogue', 'rogue_hooded'], walk: 20, run: 46 },
+      skel: { w: .05, H: 22.5, ids: ['skeleton_minion', 'skeleton_mage', 'skeleton_rogue', 'skeleton_warrior'], walk: 20, run: 46 },
+    },
+    src: {}, pool: [], K: IS_TOUCH ? 14 : 30, share: .45, M: 13.5,                  // 13.5 единиц игры ≈ 1 м
+  };
+  const crowdHip = o => { let r = null; o.traverse(q => { if (!r && /hips|quadril/i.test(q.name)) r = q; }); return r; };
+  function crowdPick(pp) {                                       // кем будет прохожий — решаем один раз
+    if (pp.cast !== undefined) return pp.cast;
+    if (Math.random() >= CROWD.share) return (pp.cast = null);
+    let r = Math.random(), p = 'cast'; for (const k in CROWD.packs) { r -= CROWD.packs[k].w; if (r < 0) { p = k; break; } }
+    return (pp.cast = { p, id: pickR(CROWD.packs[p].ids), sc: .93 + Math.random() * .14 });
+  }
+  function crowdLoad(url, ok) { try { new GLTFLoader().load(url, ok, undefined, () => {}); } catch (e) {} }
+  function crowdSrc(p, id) {                                     // модель персонажа — загружаем, когда он впервые нужен
+    const P = CROWD.packs[p], key = p + '/' + id;
+    if (!P.clips && !P.loading) { P.loading = true; crowdLoad(`crowd/${p}_anim.glb`, g => { P.clips = g.animations; const hp = crowdHip(g.scene); P.hip = hp ? hp.position.y : 1; }); }
+    let S = CROWD.src[key];
+    if (!S) { S = CROWD.src[key] = { ready: false }; crowdLoad(`crowd/${p}_${id}.glb`, g => {
+      const sc = g.scene; sc.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(sc), hp = crowdHip(sc);
+      const env = scene.userData && scene.userData.env, envL = (typeof NIGHT !== 'undefined' ? (NIGHT.heroMats = NIGHT.heroMats || []) : []);
+      sc.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.frustumCulled = false;
+        for (const m of [].concat(o.material)) { if (env && !m.envMap) { m.envMap = env; m.envMapIntensity = .5; m.userData.env0 = .5; envL.push(m); } } });
+      Object.assign(S, { scene: sc, h: box.max.y - box.min.y, y0: box.min.y, hip: hp ? hp.position.y : 1, ready: true });
+    }); }
+    if (S.ready && P.clips && !S.clips) {                         // у каждого свой рост: смещение таза в анимации — под него
+      const k = S.hip / P.hip;
+      S.clips = {}; for (const c of P.clips) { const cc = c.clone();
+        for (const tr of cc.tracks) if (/\.position$/.test(tr.name) && /hips|quadril/i.test(tr.name) && Math.abs(k - 1) > .01) { tr.values = tr.values.slice(); for (let j = 0; j < tr.values.length; j++) tr.values[j] *= k; }
+        S.clips[c.name] = cc; }
+    }
+    return S.clips ? S : null;
+  }
+  function crowdMake(p, id, S) {
+    const model = cloneSkinned(S.scene), rg = new THREE.Group(), root = new THREE.Group(), P = CROWD.packs[p];
+    const s = P.H ? P.H / S.h : CROWD.M;
+    rg.quaternion.copy(RQ); rg.scale.setScalar(s); rg.position.y = -S.y0 * s; rg.add(model); root.add(rg); scene.add(root);
+    const mixer = new THREE.AnimationMixer(model), act = {};
+    for (const k in S.clips) act[k] = mixer.clipAction(S.clips[k]);
+    return { root, rg, s, mixer, act, cur: null, p, id, used: null };
+  }
+  function crowdPlay(c, name, ts, fade = .25) {
+    const a = c.act[name] || c.act.idle; if (!a) return;
+    a.timeScale = ts;
+    if (c.cur === a) return;
+    a.reset().play(); if (c.cur) c.cur.crossFadeTo(a, fade, false); c.cur = a;
+  }
+  function crowdFree(pp) { const c = pp.ch; c.used = null; c.root.visible = false; pp.ch = null; }
+  function crowdTake(pp) {
+    const C = pp.cast, S = crowdSrc(C.p, C.id); if (!S) return;
+    let c = CROWD.pool.find(q => !q.used && q.p === C.p && q.id === C.id);
+    if (!c) {
+      if (CROWD.pool.filter(q => q.used).length >= CROWD.K) return;
+      if (CROWD.pool.length >= CROWD.K * 2) {                    // много лишних — выкидываем одного свободного
+        const j = CROWD.pool.findIndex(q => !q.used); if (j >= 0) { const o = CROWD.pool[j]; o.mixer.stopAllAction(); scene.remove(o.root); CROWD.pool.splice(j, 1); }
+      }
+      c = crowdMake(C.p, C.id, S); CROWD.pool.push(c);
+    }
+    c.used = pp; pp.ch = c; c.root.visible = true; c.root.scale.setScalar(C.sc); c.cur = null; c.mixer.stopAllAction();
+    c.fun = 3 + Math.random() * 8;
+  }
+  function crowdTick(pp, x, y, yaw, hop, walking, spd, dt, i) {   // каждый кадр: место, поворот и анимация
+    const c = pp.ch, P = CROWD.packs[c.p], r = c.root; r.visible = true;
+    if (pp.tq) { personPose(pp, x, pp.b.z || 0, y); r.position.copy(pV); r.quaternion.copy(pQ); }
+    else { r.position.set(x, hop + (pp.b.z || 0), y); r.rotation.set(0, -yaw, pp.fallA || 0);
+      if (pp.mode === 'walk' && pp.look && pp.look.gait === 'drunk') r.rotation.y += Math.sin(performance.now() / 1000 * 1.3 + pp.look.gseed) * .25; }
+    if (pp.mode === 'fly' || pp.mode === 'down') { if (c.cur) c.cur.timeScale = 0; c.mixer.update(dt); return; }
+    if (walking) {
+      if (spd > 46) crowdPlay(c, 'run', Math.min(1.9, Math.max(.7, spd / (P.run * (P.H ? 1 : pp.cast.sc)))));
+      else crowdPlay(c, 'walk', Math.min(2.4, Math.max(.5, spd / (P.walk * (P.H ? 1 : pp.cast.sc)))));
+    } else if (pp.mode === 'fight' && pp.punchT > 0) crowdPlay(c, c.act.point ? 'point' : 'cheer', 1.6, .1);
+    else {                                                     // стоит: иногда машет, радуется, танцует
+      c.fun -= dt;
+      if (c.fun <= 0) { c.fun = 4 + Math.random() * 9; const opts = ['wave', 'cheer', 'dance', 'point', 'jump'].filter(k => c.act[k]); c.funN = Math.random() < .6 && opts.length ? pickR(opts) : 'idle'; c.funT = 2.5 + Math.random() * 2; }
+      if (c.funT > 0) c.funT -= dt; else c.funN = 'idle';
+      crowdPlay(c, c.funN || 'idle', 1);
+    }
+    c.mixer.update(dt);
   }
   // остальные люди (полицейские, солдаты, бандиты, продавцы, пассажиры…): рядом с тобой — тоже настоящие
   const NPCH = { pool: { remy: [], soldier: [] }, K: IS_TOUCH ? 8 : 12, R2: 650 * 650 }, npcV = new THREE.Vector3();
@@ -8126,7 +8215,7 @@ vec3 cwarp( vec3 p ) {
   }
   function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
   function vigSpawn() {
-    const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && !pp.rh && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 400) < 250);
+    const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && !pp.rh && !pp.ch && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 400) < 250);
     if (!cand.length) return;
     const pp = pickR(cand), s0 = pp.s + (Math.random() < .5 ? 60 : -60), [x, y, hd] = perim(pp.b, s0), z = pp.b.z || 0;
     if (Math.hypot(x - car.x, y - car.y) < 150) return;
@@ -8266,6 +8355,7 @@ vec3 cwarp( vec3 p ) {
         }
       }
       pp.ph += dt * (walking ? spd * .32 : 0);
+      if (pp.ch) { crowdTick(pp, x, y, yaw, hop, walking, spd, dt, i); for (const [k, per] of [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]]) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO); continue; }
       if (pp.rh) {                                          // настоящий человек: та же позиция, походка, удар и падение
         const h = pp.rh; h.root.visible = true;
         if (pp.tq) { personPose(pp, x, pp.b.z || 0, y); h.root.position.copy(pV); h.root.quaternion.copy(pQ); }
@@ -8296,7 +8386,7 @@ vec3 cwarp( vec3 p ) {
     for (const k in pInst) pInst[k].m.instanceMatrix.needsUpdate = true;
     vigTick(dt);
   }
-  spawnPeople(IS_TOUCH ? 190 : 380);                        // больше прохожих на тротуарах
+  spawnPeople(IS_TOUCH ? 230 : 470);                        // больше прохожих на тротуарах
   // запасные человечки — водители, которые выходят из машины после аварии
   for (let j = 0; j < 8; j++) {
     const i = people.length;
@@ -13514,7 +13604,7 @@ vec3 cwarp( vec3 p ) {
       J.handed = true; const slot = people.find(pp => pp.inactive);
       if (slot) { const yaw = Math.atan2(car.y - J.fy, car.x - J.fx), fight = Math.random() < .55;
         Object.assign(slot, { inactive: false, dead: false, mode: 'down', downT: 1.7, fallA: Math.PI / 2, carHit: !fight, x: J.fx, y: J.fy, yaw, angryT: 14, hitCd: 1, punchT: 0, kos: 0, driverOf: { x: J.fx + J.Dx * 400, y: J.fy + J.Dy * 400, halt: true } });
-        slot.kind = 'remy'; slot.outfit = J.outfit; if (slot.rh) pedFree(slot); pedTake(slot, people.indexOf(slot));   // та же одежда — подмены не видно
+        slot.kind = 'remy'; slot.cast = null; slot.outfit = J.outfit; if (slot.rh || slot.ch) pedFree(slot); pedTake(slot, people.indexOf(slot));   // та же одежда — подмены не видно
         if (fight) { fightT = 8; setTimeout(() => showMsg(t('jackAngry'), 2200), 1500); } }
       scene.remove(J.npcFig.root); J.npcFig = null;
     }
