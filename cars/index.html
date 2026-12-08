@@ -6995,7 +6995,8 @@ vec3 cwarp( vec3 p ) {
   }
 
   function solidTallAt(px, py) {
-    if (CHIW) return !!chwObsAt(px, py, 0, o => o.t === 'p' && o.top > 200);
+    if (CHIW) { const rb = window.__roomBox; if (rb && Math.abs(px - rb[0]) < 800 && Math.abs(py - rb[1]) < 700) return false;   // квартира внутри небоскрёба: камера не упирается в его стены
+      return !!chwObsAt(px, py, 0, o => o.t === 'p' && o.top > 200); }
     if (px < 0 || py < 0 || px >= WORLD || py >= WORLD) return false;
     for (const o of grid[((py / CELL) | 0) * GN + ((px / CELL) | 0)])
       if (o.tall && px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h) return true;
@@ -12929,7 +12930,7 @@ vec3 cwarp( vec3 p ) {
   }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   function leaveRoom() {
     const R = ROOM.cur; if (!R) return;
-    R.g.visible = false; window.__roomBox = null; SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0;
+    R.g.visible = false; window.__roomBox = null; window.__CUT?.z.value.set(1e9, -1e9); SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0;
     ROOM.cur = null; ROOM.shop = null; ROOM.cd = 2.5; window.__shopIn = SHOP.in;
     const [bx, by, ba, bz] = ROOM.back; roomTeleport(bx, by, ba, bz);
     if (ROOM.pend > 0) { addWanted(ROOM.pend); ROOM.pend = 0; showMsg(t('rCops'), 3000); } else showMsg(t('rLeave'), 1500);
@@ -12979,12 +12980,14 @@ vec3 cwarp( vec3 p ) {
       case 'drink': buy(10, () => { heal(30); showMsg(t('rBought'), 2000); }); break;
       case 'beer': buy(15, () => { heal(10); showMsg(t('rDrunk'), 2000); }); break;
       case 'dance': ROOM.dance = 3; showMsg(t('rDanced'), 2500); break;
+      default: h.fn?.(h); break;
       case 'slot': if (S.slot > now) break; S.slot = now + 1500; buy(50, () => { const r = Math.random(), w = r < .04 ? 1000 : r < .2 ? 150 : r < .4 ? 60 : 0; if (w) roomPay(w, 'rSlotWin'); else showMsg(t('rSlotLose'), 1500); }); break;
     }
   }
   window.__roomPrompt = () => {
     const k = IS_TOUCH ? '🚪' : 'E';
     if (ROOM.cur) { const h = roomHot(); return h ? [t('rAct', { k: IS_TOUCH ? h.ico : 'E', n: t(h.key) }), h.ico] : null; }
+    { const pp = window.__propPrompt?.(); if (pp) return pp; }                // дверь своего дома, дома на продажу или агентства недвижимости
     const b = bldFront(); if (!b) return null;
     if (Math.hypot(car.x - vstate.x, car.y - vstate.y) < 40) return null;     // рядом своя машина — E садит в неё
     if (roomLocked(b)) return [t('rLockedP', { n: roomName(roomKind(b)) }), '🔒'];
@@ -12992,6 +12995,7 @@ vec3 cwarp( vec3 p ) {
   };
   window.__roomAct = () => {
     if (ROOM.cur) { const h = roomHot(); if (h) { roomAct(h); return true; } return false; }
+    if (window.__propAct?.()) return true;
     const b = bldFront(); if (!b || Math.hypot(car.x - vstate.x, car.y - vstate.y) < 40) return false;
     enterRoom(b); return true;
   };
@@ -13341,8 +13345,8 @@ vec3 cwarp( vec3 p ) {
     ROOM.cd -= dt;
     const R = ROOM.cur; if (!R) return;
     ROOM.t += dt;
-    const lx = car.x - R.x, ly = car.y - R.y;
-    if ((lx > RM_W / 2 - 30 && Math.abs(ly) < 40 && ROOM.t > .8) || Math.abs(lx) > RM_W / 2 + 40 || Math.abs(ly) > RM_D / 2 + 40 || (car.z || 0) < RM_Z - 60 || !car.onFoot) { leaveRoom(); return; }
+    const lx = car.x - R.x, ly = car.y - R.y, RW = R.W || RM_W, RD = R.D || RM_D, RZ = R.z ?? RM_Z;   // у комнат недвижимости — свой размер и высота (квартира на 90-м этаже)
+    if (((R.door ?? true) && lx > RW / 2 - 30 && Math.abs(ly) < 40 && ROOM.t > .8) || Math.abs(lx) > RW / 2 + 40 || Math.abs(ly) > RD / 2 + 40 || (car.z || 0) < RZ - 60 || !car.onFoot) { leaveRoom(); return; }
     for (const f of R.anim) f(ROOM.t);
     for (const h of R.hot) { h.ring.material.opacity = .35 + .25 * Math.sin(ROOM.t * 4); h.sp.position.y = 34 + Math.sin(ROOM.t * 2 + h.x) * 3; }
     for (const N of R.npc) { const L = N.p.limbs, s = Math.sin(ROOM.t * (N.mode === 'dance' ? 8 : N.mode === 'type' ? 14 : 1.5) + N.ph);
@@ -16829,6 +16833,7 @@ vec3 cwarp( vec3 p ) {
 
   let promptTxt = '', exitIco = '';
   function updateShops(time) {
+    window.__propTick?.();
     for (const m of shopMarkers) { m.ico.position.y = 20 + Math.sin(time / 300) * 2; m.ring.material.opacity = .35 + Math.sin(time / 250) * .12; m.blip.position.y = m.base + Math.sin(time / 500 + m.ph) * 3; }
     let txt = '', ico = '🚪';
     if (!menuOpen && !garageOpen && !shopOpen && !mapOpen && !sleepT) {
@@ -22436,6 +22441,10 @@ vec3 cwarp( vec3 p ) {
     });
     const partsMat = new THREE.MeshStandardMaterial({ map: PARTS.map, normalMap: PARTS.nrm, roughnessMap: PARTS.orm, metalnessMap: PARTS.orm, roughness: 1, metalness: 1, envMap: scene.userData.env, emissive: '#ffffff', emissiveMap: PARTS.emi, emissiveIntensity: 0 });
     partsMat.userData.glow = .9; nightFacades.push(partsMat); cityEnvMats.push(partsMat);
+    const CUT = window.__CUT = { b: { value: new THREE.Vector4(0, 0, 0, 0) }, z: { value: new THREE.Vector2(1e9, -1e9) } };   // «вырез» стен небоскрёба вокруг купленной квартиры: изнутри виден город
+    const cutPatch = sh => { sh.uniforms.uCutB = CUT.b; sh.uniforms.uCutZ = CUT.z;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCW;\nuniform vec4 uCutB;\nuniform vec2 uCutZ;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif ( vCW.y > uCutZ.x && vCW.y < uCutZ.y && vCW.x > uCutB.x && vCW.x < uCutB.z && vCW.z > uCutB.y && vCW.z < uCutB.w ) discard;'); };
     function kitMat(K) {
       const m = new THREE.MeshStandardMaterial({ map: K.kit.map, normalMap: K.kit.nrm, roughnessMap: K.kit.orm, metalnessMap: K.kit.orm, roughness: 1, metalness: 1, vertexColors: true,
         envMap: scene.userData.env, envMapIntensity: 1, emissive: '#ffffff', emissiveMap: K.kit.emi, emissiveIntensity: 0 });
@@ -22444,6 +22453,7 @@ vec3 cwarp( vec3 p ) {
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vBH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBH = position.y;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= .15 + 1.1 * fract( ( vColor.r * 13.1 + vColor.g * 31.7 + vColor.b * 71.3 ) * 9.17 );').replace('#include <common>', '#include <common>\nvarying float vBH;').replace('#include <color_fragment>',
           'float tintK = texture2D( roughnessMap, vRoughnessMapUv ).r;\ndiffuseColor.rgb *= mix( vec3( 1.0 ), vColor, tintK ) * ( .8 + .2 * smoothstep( 0.0, 30.0, vBH ) );' + (K.plinth ? '\nif ( vBH < 4.4 ) diffuseColor.rgb = vec3( .34, .33, .31 ) * ( .85 + .3 * texture2D( map, vMapUv * 3.0 ).g );' : ''));
+        cutPatch(sh);
       };
       m.userData.glow = K.glow; nightFacades.push(m); cityEnvMats.push(m); return m;
     }
@@ -22455,7 +22465,8 @@ vec3 cwarp( vec3 p ) {
       const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
     })();
     const FAM = ['res', 'glass', 'ind', null, 'office', 'siding', 'store'];
-    const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, vertexColors: true, roughness: .9, envMap: scene.userData.env }); cityEnvMats.push(roofMat);
+    const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, vertexColors: true, roughness: .9, envMap: scene.userData.env }); cityEnvMats.push(roofMat); roofMat.onBeforeCompile = cutPatch;
+    if (!partsMat.onBeforeCompile || partsMat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) partsMat.onBeforeCompile = cutPatch;
     const MATS = [...FAM.map(f => f ? kitMat(KITS[f]) : roofMat), partsMat, shingleMat];
     const RU = 6 * CU;                                           // повтор текстуры крыши: 6 м
     const SIDING_C = ['#e9e6dc', '#c9d3d6', '#d8cfb8', '#a9b7a3', '#8fa3b5', '#efe9da', '#b9b2a3', '#d9c7a7', '#9aa1a8', '#f1efe8'].map(c => new THREE.Color(c));
@@ -25807,6 +25818,607 @@ vec3 cwarp( vec3 p ) {
       }
     }
     applyLang();
+  }
+  // ---------- НЕДВИЖИМОСТЬ: агентство, квартиры в настоящих небоскрёбах (лобби → лифт → квартира на своём этаже, за стеклом — настоящий город),
+  // дома в разных районах, особняки, дома знаменитостей (игровые версии) и вилла в горах (в Чикаго гор нет — туда летишь на вертолёте) ----------
+  if (CHIW) {
+    const LLx = o => o ? (o[LANG] || (LANG === 'uk' ? o.ru : o.en) || o.ru) : '';
+    Object.entries({
+      ru: { reAg: '🏢 Агентство недвижимости', reAgP: 'Нажми {k} — агентство недвижимости', reIn: 'Нажми {k} — войти: {n}', reSale: '🏷 {n} — {p} · нажми {k}', reTitle: '🏙 Недвижимость Чикаго',
+        reHint: 'Квартиры в настоящих небоскрёбах, дома, особняки и дома знаменитостей. Купил — заходи в свою дверь (E): спи, ешь, отдыхай.', reAll: 'Все', reFlats: 'Квартиры', rePent: 'Пентхаусы', reHouses: 'Дома', reMans: 'Особняки', reCeleb: 'Звёзды', reMine: 'Мои',
+        reBuy: 'Купить', reOwn: '✓ Твоё', reSell: 'Продать: +{p}', reGps: '📍 Маршрут', reTaxi: '🚕 Такси {p}', reHeli: '🚁 Лететь', reNoMoney: 'Не хватает денег', reBought: '🎉 Поздравляем! «{n}» — теперь твоё. Иди к двери и нажми E',
+        reSold: '💼 Продано: +{p}', reSellQ: 'Продать «{n}» за {p}?', reGpsSet: '📍 Маршрут проложен: {n}', reFloor: 'этаж {f}', reLift: 'лифт — на свой этаж', reLiftDn: 'лифт — вниз, в лобби', reLobby: '🛗 Лобби: {n}',
+        reNotYours: '🤵 Консьерж: «Простите, у вас здесь нет квартиры. Квартиры продаёт агентство недвижимости»', reWelcome: '🤵 Консьерж: «С возвращением домой!»', reAgent: 'выбрать дом или квартиру', reAgHi: '👩‍💼 Здравствуйте! Какой дом ищете?',
+        reView: 'посмотреть на город', reViewMsg: '🔭 Вид на Чикаго с высоты {h} м', reSwim: 'поплавать в бассейне', reSwum: '🏊 Освежился — здоровье полное', rePiano: 'сыграть на рояле', rePianoMsg: '🎹 Красиво играешь!',
+        reHoops: 'бросить мяч в кольцо', reSwish: '🏀 Чисто! Прямо в кольцо', reMiss: '🏀 Мимо… ещё разок!', reLook: 'посмотреть награды', reFire: 'посидеть у камина', reFireMsg: '🔥 Тепло и уютно. Здоровье +30',
+        reHeliGo: '🚁 Летим в горы…', reHeliBack: 'вертолёт — назад в Чикаго', reHeliCar: 'Сначала выйди из машины', reWanted: '🚨 За тобой полиция — сначала оторвись', reTaxiGo: '🚕 Такси довезло до двери',
+        reGame: 'игровая версия, не настоящий адрес', reFl: 'эт.', reMount: '⛰ Горы', reTaxiNo: 'Такси не едет: за тобой полиция', reLiftTo: 'Выбери этаж' },
+      en: { reAg: '🏢 Real estate agency', reAgP: 'Press {k} — real estate agency', reIn: 'Press {k} — enter: {n}', reSale: '🏷 {n} — {p} · press {k}', reTitle: '🏙 Chicago real estate',
+        reHint: 'Apartments in real skyscrapers, houses, mansions and celebrity homes. Buy one, then use your door (E): sleep, eat, relax.', reAll: 'All', reFlats: 'Apartments', rePent: 'Penthouses', reHouses: 'Houses', reMans: 'Mansions', reCeleb: 'Stars', reMine: 'Mine',
+        reBuy: 'Buy', reOwn: '✓ Yours', reSell: 'Sell: +{p}', reGps: '📍 Route', reTaxi: '🚕 Taxi {p}', reHeli: '🚁 Fly', reNoMoney: 'Not enough money', reBought: '🎉 Congratulations! “{n}” is yours. Go to the door and press E',
+        reSold: '💼 Sold: +{p}', reSellQ: 'Sell “{n}” for {p}?', reGpsSet: '📍 Route set: {n}', reFloor: 'floor {f}', reLift: 'elevator — to your floor', reLiftDn: 'elevator — down to the lobby', reLobby: '🛗 Lobby: {n}',
+        reNotYours: '🤵 Doorman: “Sorry, you don’t live here. Apartments are sold at the real estate agency”', reWelcome: '🤵 Doorman: “Welcome home!”', reAgent: 'choose a house or apartment', reAgHi: '👩‍💼 Hello! What kind of home are you looking for?',
+        reView: 'look at the city', reViewMsg: '🔭 Chicago from {h} m up', reSwim: 'swim in the pool', reSwum: '🏊 Refreshing — full health', rePiano: 'play the piano', rePianoMsg: '🎹 Beautiful playing!',
+        reHoops: 'shoot a basket', reSwish: '🏀 Swish! Nothing but net', reMiss: '🏀 Missed… try again!', reLook: 'look at the trophies', reFire: 'sit by the fireplace', reFireMsg: '🔥 Warm and cozy. Health +30',
+        reHeliGo: '🚁 Flying to the mountains…', reHeliBack: 'helicopter — back to Chicago', reHeliCar: 'Get out of the car first', reWanted: '🚨 The police are after you — lose them first', reTaxiGo: '🚕 The taxi dropped you at the door',
+        reGame: 'game version, not a real address', reFl: 'fl.', reMount: '⛰ Mountains', reTaxiNo: 'No taxi while the police are after you', reLiftTo: 'Choose a floor' },
+      uk: { reAg: '🏢 Агентство нерухомості', reAgP: 'Натисни {k} — агентство нерухомості', reIn: 'Натисни {k} — увійти: {n}', reSale: '🏷 {n} — {p} · натисни {k}', reTitle: '🏙 Нерухомість Чикаго', reAll: 'Усі', reFlats: 'Квартири', rePent: 'Пентхауси', reHouses: 'Будинки', reMans: 'Особняки', reCeleb: 'Зірки', reMine: 'Мої', reBuy: 'Купити', reOwn: '✓ Твоє', reSell: 'Продати: +{p}', reGps: '📍 Маршрут', reNoMoney: 'Не вистачає грошей' },
+      de: { reAg: '🏢 Immobilienbüro', reAgP: '{k} drücken — Immobilienbüro', reIn: '{k} drücken — betreten: {n}', reSale: '🏷 {n} — {p} · {k} drücken', reTitle: '🏙 Immobilien in Chicago', reAll: 'Alle', reFlats: 'Wohnungen', rePent: 'Penthäuser', reHouses: 'Häuser', reMans: 'Villen', reCeleb: 'Stars', reMine: 'Meine', reBuy: 'Kaufen', reOwn: '✓ Deins', reSell: 'Verkaufen: +{p}', reGps: '📍 Route', reNoMoney: 'Nicht genug Geld' },
+      fr: { reAg: '🏢 Agence immobilière', reAgP: 'Appuie sur {k} — agence immobilière', reIn: 'Appuie sur {k} — entrer : {n}', reSale: '🏷 {n} — {p} · appuie sur {k}', reTitle: '🏙 Immobilier à Chicago', reAll: 'Tout', reFlats: 'Appartements', rePent: 'Penthouses', reHouses: 'Maisons', reMans: 'Manoirs', reCeleb: 'Stars', reMine: 'Les miens', reBuy: 'Acheter', reOwn: '✓ À toi', reSell: 'Vendre : +{p}', reGps: '📍 Itinéraire', reNoMoney: 'Pas assez d’argent' },
+      es: { reAg: '🏢 Inmobiliaria', reAgP: 'Pulsa {k} — inmobiliaria', reIn: 'Pulsa {k} — entrar: {n}', reSale: '🏷 {n} — {p} · pulsa {k}', reTitle: '🏙 Inmuebles en Chicago', reAll: 'Todo', reFlats: 'Pisos', rePent: 'Áticos', reHouses: 'Casas', reMans: 'Mansiones', reCeleb: 'Estrellas', reMine: 'Míos', reBuy: 'Comprar', reOwn: '✓ Tuyo', reSell: 'Vender: +{p}', reGps: '📍 Ruta', reNoMoney: 'No tienes dinero suficiente' }
+    }).forEach(([l, o], _i, A) => Object.assign(I18N[l] || (I18N[l] = {}), /^(de|fr|es)$/.test(l) ? { ...A[1][1], ...o } : o));   // немецкий, французский, испанский: чего нет — по-английски
+
+    // ---- каталог. Небоскрёбы — настоящие (найдены в данных карты по месту и высоте), этаж квартиры — настоящая высота над улицей ----
+    const TW = {   // c — центр башни, top — высота крыши (ед.), fl — этажей, door — вход с улицы
+      aqua: { n: 'Aqua', c: [308556, 180473], top: 2094, fl: 82, door: [308644, 180029], w: 380, d: 300, cm: 520 },
+      park: { n: 'Park Tower', c: [303661, 167208], top: 2056, fl: 67, door: [303838, 167326], w: 300, d: 300 },
+      wtp: { n: 'Water Tower Place', c: [306275, 166199], top: 2088, fl: 74, door: [306275, 166418], w: 380, d: 280, cm: 420 },
+      n900: { n: '900 North Michigan', c: [303787, 164027], top: 2123, fl: 66, door: [303706, 164027], w: 380, d: 320, cm: 420 },
+      hancock: { n: '875 North Michigan', c: [305588, 164998], top: 2696, fl: 100, door: [305614, 164696], w: 380, d: 300, cm: 420 },
+      trump: { n: 'Trump International Tower', c: [302395, 177391], top: 2760, fl: 98, door: [302134, 177283], w: 340, d: 300 },
+      regis: { n: 'St. Regis Chicago', c: [310567, 179301], top: 2792, fl: 101, door: [310567, 179187], w: 290, d: 270 },
+      nema: { n: 'NEMA Chicago', c: [305664, 204387], top: 2218, fl: 76, door: [305874, 204387], w: 300, d: 260 },
+      lpt: { n: 'Lake Point Tower', c: [315606, 174063], top: 1580, fl: 70, door: [315500, 174395], w: 280, d: 260 },
+      mies: { n: '860–880 Lake Shore Drive', c: [310057, 166108], top: 738, fl: 26, door: [309977, 165988], w: 320, d: 260 },
+    };
+    const P = (o) => o;
+    const PROPS = [
+      // квартиры в небоскрёбах: tw — башня, f — этаж
+      P({ id: 'mies12', cat: 'flat', tw: 'mies', f: 12, st: 'flat', ico: '🏢', price: 185000, n: { ru: 'Квартира в 860–880 Lake Shore Drive', en: 'Apartment at 860–880 Lake Shore Drive' }, d: { ru: 'Знаменитые стеклянные башни Миса ван дер Роэ (1951) у самого озера. 12-й этаж', en: 'Mies van der Rohe’s famous glass towers (1951) right by the lake. 12th floor' } }),
+      P({ id: 'aqua21', cat: 'flat', tw: 'aqua', f: 21, st: 'flat', ico: '🌊', price: 240000, n: { ru: 'Квартира в Aqua, 21 этаж', en: 'Aqua apartment, floor 21' }, d: { ru: 'Небоскрёб с «волнами» балконов, 262 м', en: 'The skyscraper with wavy balconies, 262 m' } }),
+      P({ id: 'nema40', cat: 'flat', tw: 'nema', f: 40, st: 'flat', ico: '🏙', price: 320000, n: { ru: 'Квартира в NEMA, 40 этаж', en: 'NEMA apartment, floor 40' }, d: { ru: 'Самый высокий жилой дом Саут-Лупа, вид на Музейный кампус', en: 'South Loop’s tallest apartment tower, view of the Museum Campus' } }),
+      P({ id: 'wtp55', cat: 'flat', tw: 'wtp', f: 55, st: 'flat', ico: '🛍', price: 420000, n: { ru: 'Квартира в Water Tower Place', en: 'Water Tower Place apartment' }, d: { ru: 'Над знаменитым торговым центром на Мичиган-авеню. 55 этаж', en: 'Above the famous mall on Michigan Avenue. Floor 55' } }),
+      P({ id: 'lpt60', cat: 'flat', tw: 'lpt', f: 60, st: 'flat', ico: '🌊', price: 690000, n: { ru: 'Квартира в Lake Point Tower', en: 'Lake Point Tower apartment' }, d: { ru: 'Единственный небоскрёб восточнее Лейк-Шор-драйв — озеро прямо под окнами. 60 этаж', en: 'The only skyscraper east of Lake Shore Drive — the lake right under your windows. Floor 60' } }),
+      P({ id: 'park50', cat: 'flat', tw: 'park', f: 50, st: 'flat', ico: '🏙', price: 560000, n: { ru: 'Квартира в Park Tower, 50 этаж', en: 'Park Tower apartment, floor 50' }, d: { ru: '257 м, рядом Великолепная миля', en: '257 m tall, next to the Magnificent Mile' } }),
+      P({ id: 'aqua78', cat: 'pent', tw: 'aqua', f: 78, st: 'pent', ico: '🌊', price: 1450000, n: { ru: 'Пентхаус в Aqua', en: 'Aqua penthouse' }, d: { ru: '78 этаж, стеклянные стены, бассейн и рояль', en: 'Floor 78, glass walls, pool and a grand piano' } }),
+      P({ id: 'n900', cat: 'pent', tw: 'n900', f: 64, st: 'pent', ico: '💎', price: 2100000, n: { ru: 'Пентхаус 900 North Michigan', en: '900 North Michigan penthouse' }, d: { ru: '64 этаж, над Великолепной милей', en: 'Floor 64, above the Magnificent Mile' } }),
+      P({ id: 'hancock92', cat: 'pent', tw: 'hancock', f: 92, st: 'pent', ico: '🗼', price: 3200000, n: { ru: 'Пентхаус в 875 North Michigan', en: '875 North Michigan penthouse' }, d: { ru: 'Бывший John Hancock Center — 92 этаж, выше только смотровая площадка', en: 'The former John Hancock Center — floor 92, only the observatory is higher' } }),
+      P({ id: 'trump89', cat: 'pent', tw: 'trump', f: 89, st: 'pent', ico: '✨', price: 4800000, n: { ru: 'Пентхаус в Trump International Tower', en: 'Trump International Tower penthouse' }, d: { ru: '89 этаж над рекой Чикаго', en: 'Floor 89 above the Chicago River' } }),
+      P({ id: 'regis99', cat: 'pent', tw: 'regis', f: 99, st: 'pent', ico: '👑', price: 7500000, n: { ru: 'Пентхаус St. Regis', en: 'St. Regis penthouse' }, d: { ru: 'Третий по высоте небоскрёб Чикаго, 99 этаж — самая высокая квартира в игре', en: 'Chicago’s third-tallest skyscraper, floor 99 — the highest home in the game' } }),
+      // дома (вход — у настоящего дома на карте)
+      P({ id: 'poor1', cat: 'house', st: 'poor', ico: '🏚', price: 18000, door: [308443, 411177], n: { ru: 'Старый домик в Роузленде', en: 'Old cottage in Roseland' }, d: { ru: 'Крыша течёт, но это твой дом', en: 'The roof leaks, but it’s your home' } }),
+      P({ id: 'cott1', cat: 'house', st: 'studio', ico: '🏠', price: 46000, door: [282561, 241409], n: { ru: 'Домик в Бриджпорте', en: 'Little house in Bridgeport' }, d: { ru: 'Старый рабочий район южнее центра', en: 'Old working-class neighborhood south of downtown' } }),
+      P({ id: 'pils1', cat: 'house', st: 'house', ico: '🎨', price: 95000, door: [269440, 218093], n: { ru: 'Дом в Пилсене', en: 'House in Pilsen' }, d: { ru: 'Район ярких фресок и мексиканской кухни', en: 'Neighborhood of bright murals and Mexican food' } }),
+      P({ id: 'logan1', cat: 'house', st: 'house', ico: '🏡', price: 210000, door: [226757, 136314], n: { ru: 'Дом в Логан-сквер', en: 'House in Logan Square' }, d: { ru: 'Широкие бульвары и старые особнячки', en: 'Wide boulevards and old homes' } }),
+      P({ id: 'loft1', cat: 'house', st: 'loft', ico: '🧱', price: 390000, door: [292672, 149933], n: { ru: 'Лофт в Олд-Тауне', en: 'Old Town loft' }, d: { ru: 'Кирпичные стены, огромные окна', en: 'Brick walls, huge windows' } }),
+      P({ id: 'bung1', cat: 'house', st: 'studio', ico: '🏠', price: 58000, door: [178418, 94328], n: { ru: 'Бунгало в Портидж-парке', en: 'Bungalow in Portage Park' }, d: { ru: 'Классический чикагский кирпичный бунгало', en: 'A classic Chicago brick bungalow' } }),
+      P({ id: 'uptown1', cat: 'flat', st: 'flat', ico: '🏢', price: 120000, door: [276873, 81905], n: { ru: 'Квартира в Аптауне', en: 'Apartment in Uptown' }, d: { ru: 'Старый кирпичный дом на севере города', en: 'An old brick building on the North Side' } }),
+      P({ id: 'loft2', cat: 'house', st: 'loft', ico: '🧱', price: 470000, door: [278547, 183353], n: { ru: 'Лофт в Вест-Лупе', en: 'West Loop loft' }, d: { ru: 'Бывший склад, теперь — модный лофт', en: 'A former warehouse, now a trendy loft' } }),
+      P({ id: 'linc1', cat: 'house', st: 'house', ico: '🏡', price: 720000, door: [286129, 130735], n: { ru: 'Дом в Линкольн-парке', en: 'House in Lincoln Park' }, d: { ru: 'Тихая улица рядом с парком и зоопарком', en: 'A quiet street near the park and the zoo' } }),
+      P({ id: 'prairie1', cat: 'mans', st: 'mans', ico: '🏛', price: 1900000, door: [307200, 216035], n: { ru: 'Особняк на Прери-авеню', en: 'Prairie Avenue mansion' }, d: { ru: 'Улица, где в XIX веке жили самые богатые семьи Чикаго', en: 'The street where Chicago’s richest families lived in the 1800s' } }),
+      P({ id: 'robie', cat: 'mans', st: 'house', ico: '📐', price: 4500000, door: [330869, 300087], n: { ru: 'Дом Роби (Фрэнк Ллойд Райт)', en: 'Robie House (Frank Lloyd Wright)' }, d: { ru: 'Знаменитый дом в «стиле прерий» 1910 года в Гайд-парке', en: 'The famous 1910 Prairie-style house in Hyde Park' } }),
+      // особняки и дома знаменитостей (игровые версии: настоящие адреса не используем)
+      P({ id: 'gold1', cat: 'mans', st: 'mans', ico: '🏛', price: 2600000, door: [302414, 150542], n: { ru: 'Особняк на Голд-Кост', en: 'Gold Coast mansion' }, d: { ru: 'Самый богатый старый район Чикаго у озера', en: 'Chicago’s richest old neighborhood by the lake' } }),
+      P({ id: 'astor1', cat: 'mans', st: 'mans', ico: '🏛', price: 3400000, door: [301557, 152367], n: { ru: 'Особняк на Астор-стрит', en: 'Astor Street mansion' }, d: { ru: 'Улица старинных особняков', en: 'A street of historic mansions' } }),
+      P({ id: 'mj', cat: 'celeb', st: 'mj', ico: '🏀', price: 14855000, door: [301481, 154338], n: { ru: 'Дом Майкла Джордана', en: 'Michael Jordan’s house' }, d: { ru: 'Баскетбольная площадка, 6 кубков чемпиона НБА с «Чикаго Буллз», номер 23. Цена — как у его настоящего дома в Хайленд-Парке (он за пределами карты)', en: 'Basketball court, 6 NBA championship trophies with the Chicago Bulls, number 23. Same price as his real house in Highland Park (outside the map)' } }),
+      P({ id: 'oprah', cat: 'celeb', st: 'oprah', ico: '📺', price: 9500000, door: [330727, 276705], n: { ru: 'Дом Опры Уинфри', en: 'Oprah Winfrey’s house' }, d: { ru: 'Студия ток-шоу прямо в гостиной. «Шоу Опры Уинфри» снималось в Чикаго с 1986 по 2011 год', en: 'A talk-show studio in the living room. “The Oprah Winfrey Show” was made in Chicago from 1986 to 2011' } }),
+      P({ id: 'pippen', cat: 'celeb', st: 'pippen', ico: '🏀', price: 4200000, door: [259228, 395089], n: { ru: 'Дом Скотти Пиппена', en: 'Scottie Pippen’s house' }, d: { ru: '6 титулов НБА вместе с Джорданом. Своя площадка и зал славы', en: '6 NBA titles alongside Jordan. Own court and hall of fame' } }),
+      P({ id: 'payton', cat: 'celeb', st: 'payton', ico: '🏈', price: 3900000, door: [260128, 404843], n: { ru: 'Дом Уолтера Пэйтона', en: 'Walter Payton’s house' }, d: { ru: 'Легенда «Чикаго Бэрс» по прозвищу Sweetness, Супербоул XX', en: 'Chicago Bears legend nicknamed Sweetness, Super Bowl XX' } }),
+      P({ id: 'rose', cat: 'celeb', st: 'rose', ico: '🏀', price: 2900000, door: [286160, 313358], n: { ru: 'Дом Деррика Роуза', en: 'Derrick Rose’s house' }, d: { ru: 'Парень из Чикаго, самый молодой MVP в истории НБА (2011)', en: 'A Chicago kid, the youngest MVP in NBA history (2011)' } }),
+      P({ id: 'chance', cat: 'celeb', st: 'chance', ico: '🎤', price: 3100000, door: [329455, 279211], n: { ru: 'Дом Chance the Rapper', en: 'Chance the Rapper’s house' }, d: { ru: 'Рэпер из Чикаго. Внутри — студия звукозаписи', en: 'A rapper from Chicago. There’s a recording studio inside' } }),
+      P({ id: 'murray', cat: 'celeb', st: 'murray', ico: '🎬', price: 5200000, door: [174683, 43400], n: { ru: 'Дом Билла Мюррея', en: 'Bill Murray’s house' }, d: { ru: 'Актёр, выросший в пригороде Чикаго. Домашний кинотеатр и поле для гольфа', en: 'An actor who grew up near Chicago. Home cinema and a putting green' } }),
+      P({ id: 'ronaldo', cat: 'celeb', st: 'ronaldo', ico: '⚽', price: 18000000, door: [271326, 51936], n: { ru: 'Дом Криштиану Роналду', en: 'Cristiano Ronaldo’s house' }, d: { ru: '5 «Золотых мячей», спортзал и футбольные ворота в доме', en: '5 Ballon d’Or awards, a gym and a football goal inside' } }),
+      P({ id: 'messi', cat: 'celeb', st: 'messi', ico: '⚽', price: 17500000, door: [141141, 52200], n: { ru: 'Дом Лионеля Месси', en: 'Lionel Messi’s house' }, d: { ru: '8 «Золотых мячей» и Кубок мира 2022', en: '8 Ballon d’Or awards and the 2022 World Cup' } }),
+      P({ id: 'swift', cat: 'celeb', st: 'swift', ico: '🎸', price: 16000000, door: [355824, 334449], n: { ru: 'Дом Тейлор Свифт', en: 'Taylor Swift’s house' }, d: { ru: 'Сцена, гитары, золотые диски и кошки', en: 'A stage, guitars, gold records and cats' } }),
+      P({ id: 'beast', cat: 'celeb', st: 'beast', ico: '🎥', price: 12000000, door: [297417, 223056], n: { ru: 'Дом MrBeast', en: 'MrBeast’s house' }, d: { ru: 'Студия для видео, горы коробок и денег', en: 'A video studio, piles of boxes and money' } }),
+      P({ id: 'musk', cat: 'celeb', st: 'musk', ico: '🚀', price: 25000000, door: [255589, 153645], n: { ru: 'Дом Илона Маска', en: 'Elon Musk’s house' }, d: { ru: 'Модель ракеты в гостиной, глобус Марса и робот', en: 'A rocket model in the living room, a Mars globe and a robot' } }),
+      // вилла в горах: в Чикаго гор нет, туда летят на вертолёте из агентства
+      P({ id: 'mount', cat: 'mans', st: 'mount', ico: '⛰', price: 8800000, door: null, mount: true, n: { ru: 'Вилла на горе', en: 'Mountain villa' }, d: { ru: 'В Чикаго гор нет — вилла далеко за городом, туда летишь на своём вертолёте. Бассейн над обрывом', en: 'Chicago has no mountains — the villa is far away and you fly there by helicopter. Infinity pool over the cliff' } }),
+    ];
+    const PRB = new Map(PROPS.map(p => [p.id, p]));
+    const owned = id => (save.props || []).includes(id);
+
+    // ---- общие детали интерьера: 13 единиц = 1 м (человек ростом ~1,9 м) ----
+    const MC = new Map();
+    const Mt = (c, e = .08, o) => { const k = c + '|' + e + '|' + (o ? JSON.stringify(o) : ''); let m = MC.get(k); if (!m) { m = new THREE.MeshStandardMaterial({ color: c, roughness: .75, emissive: c, emissiveIntensity: e, ...o }); MC.set(k, m); } return m; };
+    const cvT = (w, h, fn, rep) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const q = new THREE.CanvasTexture(c); q.colorSpace = THREE.SRGBColorSpace; q.anisotropy = 4; if (rep) { q.wrapS = q.wrapT = THREE.RepeatWrapping; q.repeat.set(rep[0], rep[1]); } return q; };
+    const FLOORS = {
+      parquet: () => cvT(256, 256, (g, w, h) => { for (let r = 0; r < 16; r++) for (let k = 0; k < 4; k++) { const v = 120 + ((r * 7 + k * 11) % 6) * 9; g.fillStyle = `rgb(${v + 40},${v},${v - 40})`; g.fillRect(k * 64 + (r % 2) * 32 - 32, r * 16, 63, 15); g.fillRect(k * 64 + (r % 2) * 32 + 32, r * 16, 63, 15); } }),
+      marble: () => cvT(256, 256, (g, w, h) => { for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? '#e9e6e1' : '#d8d3cc'; g.fillRect(i * 128, j * 128, 128, 128); } g.strokeStyle = 'rgba(120,110,100,.25)'; g.lineWidth = 1.5; for (let q = 0; q < 14; q++) { g.beginPath(); let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); for (let s = 0; s < 8; s++) { x += (Math.random() - .3) * 40; y += (Math.random() - .5) * 30; g.lineTo(x, y); } g.stroke(); } g.strokeStyle = '#bdb6ad'; g.strokeRect(0, 0, w, h); g.strokeRect(0, 0, 128, 128); g.strokeRect(128, 128, 128, 128); }),
+      tile: () => cvT(128, 128, (g) => { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#cfc6b2' : '#e4dccb'; g.fillRect(i * 32, j * 32, 32, 32); } for (let q = 0; q < 10; q++) { g.fillStyle = `rgba(90,70,40,${.08 + Math.random() * .12})`; g.beginPath(); g.arc(Math.random() * 128, Math.random() * 128, 4 + Math.random() * 14, 0, 7); g.fill(); } }),
+      conc: () => cvT(256, 256, (g, w, h) => { g.fillStyle = '#9a9a96'; g.fillRect(0, 0, w, h); for (let q = 0; q < 4000; q++) { const v = 130 + Math.random() * 50; g.fillStyle = `rgba(${v},${v},${v},.25)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } g.strokeStyle = 'rgba(60,60,60,.4)'; g.strokeRect(0, 0, w, h); }),
+      court: () => cvT(256, 256, (g, w, h) => { for (let r = 0; r < 32; r++) { const v = 190 + (r % 3) * 8; g.fillStyle = `rgb(${v + 30},${v - 10},${v - 90})`; g.fillRect(0, r * 8, w, 7); } }),
+      carpet: () => cvT(64, 64, (g) => { g.fillStyle = '#6d6a75'; g.fillRect(0, 0, 64, 64); for (let q = 0; q < 900; q++) { g.fillStyle = `rgba(255,255,255,${Math.random() * .08})`; g.fillRect(Math.random() * 64, Math.random() * 64, 1, 1); } }),
+      wood: () => cvT(256, 64, (g, w, h) => { for (let r = 0; r < 8; r++) { const v = 150 + (r % 3) * 12; g.fillStyle = `rgb(${v},${v - 50},${v - 100})`; g.fillRect(0, r * 8, w, 7); } }),
+    };
+    const flCache = {};
+    const brickT = cvT(256, 256, (g, w, h) => { g.fillStyle = '#5a3a2c'; g.fillRect(0, 0, w, h); for (let r = 0; r < 16; r++) for (let k = -1; k < 9; k++) { const v = 130 + Math.random() * 50; g.fillStyle = `rgb(${v},${v * .48},${v * .32})`; g.fillRect(k * 32 + (r % 2) * 16 + 1, r * 16 + 1, 30, 14); } });
+    brickT.wrapS = brickT.wrapT = THREE.RepeatWrapping;
+    const VIEW = {};                                                         // что видно за окном дома на окраине (комнаты стоят за краем карты)
+    const viewTex = k => VIEW[k] || (VIEW[k] = cvT(512, 256, (g, w, h) => {
+      const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#6fb1ea'); sky.addColorStop(.7, '#cfe6f7'); g.fillStyle = sky; g.fillRect(0, 0, w, h);
+      for (let q = 0; q < 5; q++) { g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(Math.random() * w, 30 + Math.random() * 50, 40 + Math.random() * 40, 10 + Math.random() * 8, 0, 0, 7); g.fill(); }
+      if (k === 'city') { for (let x = 0; x < w; x += 18 + Math.random() * 20) { const bh = 40 + Math.random() * 120; g.fillStyle = `hsl(210,12%,${45 + Math.random() * 20}%)`; g.fillRect(x, h - 60 - bh, 16 + Math.random() * 14, bh + 60); } }
+      g.fillStyle = '#6a9a4a'; g.fillRect(0, h * .72, w, h); g.fillStyle = '#7fb05a'; g.fillRect(0, h * .78, w, h);
+      for (let x = -20; x < w; x += 30 + Math.random() * 40) { const r = 18 + Math.random() * 22, y = h * .72 - r * .6; g.fillStyle = `hsl(${100 + Math.random() * 30},40%,${26 + Math.random() * 12}%)`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#4e3b2a'; g.fillRect(x - 2, y + r * .6, 4, h * .72 - y); }
+      g.fillStyle = '#efe9dc'; for (let x = 0; x < w; x += 12) g.fillRect(x, h * .8, 4, 16); g.fillRect(0, h * .82, w, 3);
+    }));
+    const glassM = new THREE.MeshStandardMaterial({ color: '#cfe6f5', roughness: .05, metalness: .4, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide, envMap: scene.userData.env });
+    const pick = (s, a) => a[Math.abs(Math.floor(s)) % a.length];
+    let slotN = 0;
+    const slot = () => { const i = slotN++; return [-27000 - (i % 6) * 1700, 16000 + Math.floor(i / 6) * 1700]; };   // комнаты за краем карты, далеко от других
+
+    function kit(R) {                                                        // инструменты для одной комнаты (координаты — от центра комнаты, y — от пола)
+      const g = R.g;
+      const add = (geo, c, x, y, z, e, o) => { const m = new THREE.Mesh(geo, typeof c === 'string' ? Mt(c, e ?? .08, o) : c); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+      const box = (w, h, d, c, x, y, z, e, o) => add(new THREE.BoxGeometry(w, h, d), c, x, y + h / 2, z, e, o);
+      const cyl = (r1, r2, h, c, x, y, z, e, seg = 16, o) => add(new THREE.CylinderGeometry(r1, r2, h, seg), c, x, y + h / 2, z, e, o);
+      const sph = (r, c, x, y, z, e, o) => add(new THREE.SphereGeometry(r, 16, 10), c, x, y, z, e, o);
+      const solid = (x, z, w, d, h = 40) => outerObs.push({ x: R.x + x - w / 2, y: R.y + z - d / 2, w, h: d, top: R.z + h, bot: R.z - 30 });
+      const plane = (w, h, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y + h / 2, z); o.rotation.y = ry; g.add(o); return o; };
+      const label = (txt, w, h, bg, fg, x, y, z, ry = 0, font = 'bold') => { const tx = cvT(512, Math.round(512 * h / w), (q, W, H) => { q.fillStyle = bg; q.fillRect(0, 0, W, H); q.fillStyle = fg; q.font = font + ' ' + Math.round(H * .56) + 'px "Segoe UI", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, W / 2, H / 2 + 2); });
+        return plane(w, h, new THREE.MeshBasicMaterial({ map: tx }), x, y, z, ry); };
+      const hot = (x, z, key, ico, fn) => {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(9, 12, 28), new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .55, side: THREE.DoubleSide, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2; ring.position.set(x, .6, z); g.add(ring); const sp = roomSprite(ico, 16); sp.position.set(x, 34, z); g.add(sp);
+        R.hot.push({ x: x + (R.ox || 0), z: z + (R.oz || 0), key, ico, act: 'fn', fn, ring, sp });
+      };
+      const person = (shirt, pants, x, z, face, mode = 'idle') => { const p = buildPerson(shirt, pickR(['#212121', '#5d4037', '#ffca28', '#1565c0']), pants, pickR(['#f1c27d', '#e0ac69', '#c68642', '#8d5524'])); p.root.visible = true; p.root.position.set(x, 0, z); p.root.rotation.y = face; g.add(p.root); R.npc.push({ p, x, z, mode, ph: Math.random() * 6 }); return p; };
+      // мебель (ry — поворот; «перед» мебели смотрит в +x при ry = 0)
+      const grp = (x, z, ry) => { const q = new THREE.Group(); q.position.set(x, 0, z); q.rotation.y = ry; g.add(q); return q; };
+      const pbox = (q, w, h, d, c, x, y, z, e, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof c === 'string' ? Mt(c, e ?? .08, o) : c); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; q.add(m); return m; };
+      const pcyl = (q, r1, r2, h, c, x, y, z, e, seg = 14, o) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), typeof c === 'string' ? Mt(c, e ?? .08, o) : c); m.position.set(x, y + h / 2, z); m.castShadow = true; q.add(m); return m; };
+      const F = {
+        bed(x, z, ry, c = '#3949ab', big = 1) { const q = grp(x, z, ry), W = 24 * big; pbox(q, 28, 5, W, '#5d4037', 0, 0, 0); pbox(q, 27, 4, W - 1, '#eceff1', 0, 5, 0, .12); pbox(q, 17, 1.5, W, c, 3.5, 8.5, 0, .1); pbox(q, 2, 16, W + 2, '#4e342e', -14, 0, 0);
+          for (const s of big > 1 ? [-1, 1] : [0]) pbox(q, 6, 3, 9, '#ffffff', -10, 9, s * W / 4, .2); pbox(q, 8, 10, 8, '#6d4c41', -9, 0, W / 2 + 6); pcyl(q, 1.5, 3, 5, '#ffe082', -9, 10, W / 2 + 6, .6); solid(x, z, ry ? 36 : 30, ry ? 30 : W + 16, 12); return q; },
+        sofa(x, z, ry, c = '#455a64', L = 36) { const q = grp(x, z, ry); pbox(q, 12, 6, L, c, 0, 0, 0); pbox(q, 4, 13, L, c, -6, 0, 0); for (const s of [-1, 1]) pbox(q, 12, 9, 3, c, 0, 0, s * (L / 2 - 1.5)); for (let k = 0; k < 3; k++) pbox(q, 9, 2, L / 3 - 2, Mt(c, .14), 1, 6, -L / 3 + k * L / 3); const vert = Math.abs(Math.sin(ry)) > .5; solid(x, z, vert ? L : 14, vert ? 14 : L, 12); return q; },
+        table(x, z, w, d, c = '#8d6e63', h = 10) { box(w, 1.4, d, c, x, h - 1.4, z); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(1.4, h - 1.4, 1.4, '#4e342e', x + a * (w / 2 - 2), 0, z + b * (d / 2 - 2)); solid(x, z, w, d, h); },
+        chair(x, z, ry, c = '#5d4037') { const q = grp(x, z, ry); pbox(q, 6, 1, 6, c, 0, 6, 0); pbox(q, 1, 8, 6, c, -2.5, 7, 0); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) pbox(q, .8, 6, .8, '#3e2723', a * 2.5, 0, b * 2.5); },
+        tv(x, z, ry, big = 1) { const q = grp(x, z, ry); pbox(q, 8, 6, 30 * big, '#3e2723', 0, 0, 0); const s = pbox(q, 1, 14 * big, 26 * big, '#1565c0', -1, 7, 0, .9); R.anim.push(t2 => s.material.emissive.setHSL((t2 * .07) % 1, .55, .4)); s.material = s.material.clone(); return q; },
+        kitchen(x, z, L, ry, top = '#cfd8dc', c = '#8d6e63') { const q = grp(x, z, ry); pbox(q, 8, 11, L, c, 0, 0, 0); pbox(q, 9, 1, L + 1, top, 0, 11, 0, .1); pbox(q, 5, 9, L, c, -1.5, 22, 0); pcyl(q, 3, 3, .5, '#b0bec5', 0, 12, -L / 4, .2); pbox(q, 7, .5, 10, '#212121', 0, 12, L / 4); const vert = Math.abs(Math.sin(ry)) > .5; solid(x, z, vert ? L : 9, vert ? 9 : L, 12); return q; },
+        fridge(x, z, ry) { const q = grp(x, z, ry); pbox(q, 9, 25, 10, '#eceff1', 0, 0, 0, .15, { metalness: .5, roughness: .3 }); pbox(q, .6, 6, .6, '#9e9e9e', 4.6, 14, 3); solid(x, z, 11, 11, 25); return q; },
+        plant(x, z, s = 1) { cyl(3 * s, 2.3 * s, 6 * s, '#8d6e63', x, 0, z); const b = add(new THREE.IcosahedronGeometry(6 * s, 0), Mt('#43a047', .12, { flatShading: true }), x, 12 * s, z); b.scale.y = 1.3; },
+        rug(x, z, w, d, c) { box(w, .4, d, c, x, 0, z, .1); },
+        lamp(x, z) { cyl(.6, .6, 20, '#424242', x, 0, z); cyl(3, 4.5, 5, '#fff3c4', x, 19, z, .9); cyl(3, 3, .8, '#424242', x, 0, z); },
+        shelf(x, z, ry, w = 24) { const q = grp(x, z, ry); pbox(q, 5, 28, w, '#5d4037', 0, 0, 0); for (let r = 0; r < 4; r++) for (let k = 0; k < w / 2.2 - 1; k++) pbox(q, 3.5, 4 + Math.random() * 2, 1.6, `hsl(${Math.random() * 360},45%,40%)`, .8, 1.5 + r * 6.6, -w / 2 + 2 + k * 2.2, .12); const vert = Math.abs(Math.sin(ry)) > .5; solid(x, z, vert ? w : 6, vert ? 6 : w, 28); return q; },
+        art(x, y, z, ry, w = 16, h = 11) { const tx = cvT(128, 96, (q2, W, H) => { q2.fillStyle = `hsl(${Math.random() * 360},40%,85%)`; q2.fillRect(0, 0, W, H); for (let k = 0; k < 7; k++) { q2.fillStyle = `hsla(${Math.random() * 360},65%,50%,.8)`; q2.beginPath(); q2.arc(Math.random() * W, Math.random() * H, 8 + Math.random() * 26, 0, 7); q2.fill(); } q2.strokeStyle = '#3e2723'; q2.lineWidth = 8; q2.strokeRect(0, 0, W, H); });
+          plane(w, h, new THREE.MeshStandardMaterial({ map: tx, emissive: '#ffffff', emissiveMap: tx, emissiveIntensity: .25 }), x, y, z, ry); },
+        piano(x, z, ry) { const q = grp(x, z, ry); pbox(q, 18, 6, 14, '#111111', 0, 8, 0, .05, { roughness: .2, metalness: .3 }); const lid = pbox(q, 17, .6, 13, '#111111', 0, 14, 0, .05, { roughness: .2 }); lid.rotation.x = -.5; lid.position.y = 17; lid.position.z = -3;
+          pbox(q, 2, 1, 13, '#fafafa', 9.5, 12, 0, .3); for (const [a, b] of [[-7, -5], [-7, 5], [7, 0]]) pbox(q, 1.2, 8, 1.2, '#111111', a, 0, b); pbox(q, 5, 5, 9, '#212121', 15, 0, 0); solid(x, z, 22, 22, 15); return q; },
+        fire(x, z, ry) { const q = grp(x, z, ry); pbox(q, 7, 26, 34, '#8d8a85', 0, 0, 0); pbox(q, 2, 11, 16, '#1b1b1b', 3, 1, 0, 0); const f = pbox(q, 1.5, 6, 12, '#ff7a1a', 3.6, 1.5, 0, 1.4); pbox(q, 9, 1.5, 38, '#5d4037', 1, 18, 0);
+          R.anim.push(t2 => { f.scale.y = .8 + .3 * Math.abs(Math.sin(t2 * 7.3) + Math.sin(t2 * 11.1) * .5); }); const vert = Math.abs(Math.sin(ry)) > .5; solid(x, z, vert ? 34 : 8, vert ? 8 : 34, 26); return q; },
+        pool(x, z, w, d, hotOk = true) { box(w + 4, 3, d + 4, '#eceff1', x, 0, z, .1); const wm = new THREE.MeshStandardMaterial({ color: '#29b6f6', roughness: .05, metalness: .2, emissive: '#0288d1', emissiveIntensity: .45, transparent: true, opacity: .85 });
+          const wa = box(w, .4, d, wm, x, 2.8, z); R.anim.push(t2 => { wm.emissiveIntensity = .38 + .1 * Math.sin(t2 * 2); }); solid(x, z, w + 4, d + 4, 4); return wa; },
+        chand(x, y, z) { cyl(.3, .3, 10, '#c9a227', x, y - 10, z); cyl(6, 2, 2, '#c9a227', x, y - 12, z, .3, 16, { metalness: .8, roughness: .3 }); for (let k = 0; k < 8; k++) sph(1.1, '#fff6d6', x + Math.cos(k * .785) * 6, y - 11, z + Math.sin(k * .785) * 6, 1.5); },
+        trophy(x, y, z, s = 1, c = '#ffca28') { const gm = Mt(c, .25, { metalness: .9, roughness: .25 }); cyl(1.6 * s, 1.6 * s, 1 * s, '#3e2723', x, y, z); cyl(.4 * s, .6 * s, 2.5 * s, gm, x, y + s, z); cyl(1.9 * s, .7 * s, 3 * s, gm, x, y + 3.5 * s, z); },
+        hoop(x, z, ry) { const q = grp(x, z, ry); pcyl(q, .8, .8, 30, '#455a64', -3, 0, 0); pbox(q, .8, 11, 18, '#ffffff', 0, 27, 0, .3); pbox(q, .9, 4, 6, '#e53935', .1, 29, 0, .4);
+          const rim = new THREE.Mesh(new THREE.TorusGeometry(2.6, .25, 6, 20), Mt('#ff5722', .4)); rim.rotation.x = Math.PI / 2; rim.position.set(3.4, 28.5, 0); q.add(rim);
+          const net = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 1.6, 4, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#ffffff', wireframe: true })); net.position.set(3.4, 26.4, 0); q.add(net); solid(x, z, 6, 6, 30); return q; },
+        goal(x, z, ry) { const q = grp(x, z, ry), wm = Mt('#ffffff', .3); for (const s of [-1, 1]) pcyl(q, .5, .5, 16, wm, 0, 0, s * 18); const bar = pcyl(q, .5, .5, 36, wm, 0, 16, 0); bar.rotation.x = Math.PI / 2; bar.position.y = 16;
+          const net = new THREE.Mesh(new THREE.BoxGeometry(8, 16, 36), new THREE.MeshBasicMaterial({ color: '#ffffff', wireframe: true, transparent: true, opacity: .5 })); net.position.set(-4, 8, 0); q.add(net); return q; },
+        ball(x, y, z, c = '#ff7043', r = 1.6) { return sph(r, c, x, y + r, z, .15); },
+        jersey(x, y, z, ry, num, name, bg = '#c62828', fg = '#ffffff') { const tx = cvT(256, 300, (q2, W, H) => { q2.fillStyle = '#2b2b2b'; q2.fillRect(0, 0, W, H); q2.fillStyle = '#f5f5f5'; q2.fillRect(10, 10, W - 20, H - 20); q2.fillStyle = bg;
+            q2.beginPath(); q2.moveTo(70, 40); q2.lineTo(186, 40); q2.lineTo(236, 90); q2.lineTo(206, 120); q2.lineTo(190, 104); q2.lineTo(190, 270); q2.lineTo(66, 270); q2.lineTo(66, 104); q2.lineTo(50, 120); q2.lineTo(20, 90); q2.closePath(); q2.fill();
+            q2.fillStyle = fg; q2.textAlign = 'center'; q2.font = 'bold 30px sans-serif'; q2.fillText(name, 128, 110); q2.font = 'bold 96px sans-serif'; q2.fillText(num, 128, 210); });
+          plane(16, 19, new THREE.MeshStandardMaterial({ map: tx, emissive: '#ffffff', emissiveMap: tx, emissiveIntensity: .3 }), x, y, z, ry); },
+        stool(x, z) { cyl(2.2, 2.2, 1, '#212121', x, 9, z); cyl(.5, .5, 9, '#9e9e9e', x, 0, z, .1, 8); },
+        cam(x, z, ry) { const q = grp(x, z, ry); for (let k = 0; k < 3; k++) { const l = pcyl(q, .3, .3, 15, '#212121', 0, 0, 0); l.rotation.z = .25; l.rotation.y = k * 2.1; l.position.y = 7; } pbox(q, 7, 5, 4, '#263238', 0, 15, 0); pcyl(q, 1.6, 1.6, 4, '#111111', 5, 15.5, 0).rotation.z = Math.PI / 2; return q; },
+        ringlight(x, z) { cyl(.4, .4, 22, '#212121', x, 0, z); const r = new THREE.Mesh(new THREE.TorusGeometry(5, .8, 8, 24), Mt('#ffffff', 1.6)); r.position.set(x, 26, z); r.rotation.y = Math.PI / 2; g.add(r); },
+        mic(x, z) { cyl(2, 2, .5, '#212121', x, 0, z); cyl(.3, .3, 17, '#9e9e9e', x, 0, z); sph(1.3, '#424242', x, 18, z); },
+        guitar(x, y, z, ry, c = '#d84315') { const q = grp(x, z, ry); q.position.y = y; const b = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 1.4, 16), Mt(c, .15)); b.rotation.x = Math.PI / 2; b.position.set(0, 4, 0); q.add(b); const b2 = b.clone(); b2.scale.set(.75, 1, .75); b2.position.y = 9.5; q.add(b2); pbox(q, 1.2, 12, .8, '#3e2723', 0, 10, 0); return q; },
+        cat(x, z, c = '#9e9e9e') { const q = grp(x, z, Math.random() * 6); pbox(q, 7, 3.5, 3, c, 0, 1.5, 0); pbox(q, 3, 3, 3, c, 4, 4, 0); for (const s of [-1, 1]) pbox(q, .6, 1.2, .6, c, 4.5, 7, s * 1); const tl = pbox(q, .6, .6, 6, c, -4, 5, 0); tl.rotation.x = .6; return q; },
+      };
+      return { add, box, cyl, sph, solid, plane, label, hot, person, F, grp, pbox, pcyl };
+    }
+
+    // ---- коробка комнаты: пол, стены (видны только изнутри — снаружи камера смотрит сквозь них), потолок, окна или стеклянные стены ----
+    function shell(R, o) {
+      const K = kit(R), { W, D } = R, H = o.H || 62;
+      const fk = o.floor || 'parquet', ft = (flCache[fk] ||= FLOORS[fk]()).clone(); ft.needsUpdate = true; ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(W / (fk === 'marble' ? 60 : 40), D / (fk === 'marble' ? 60 : 40));
+      K.box(W, 3, D, new THREE.MeshStandardMaterial({ map: ft, roughness: fk === 'marble' ? .25 : .6, metalness: fk === 'marble' ? .1 : 0, envMap: scene.userData.env, envMapIntensity: .5, emissive: '#ffffff', emissiveMap: ft, emissiveIntensity: .08 }), 0, -3, 0);
+      const wallM = o.brick ? (() => { const t2 = brickT.clone(); t2.needsUpdate = true; t2.repeat.set(4, 1.5); return new THREE.MeshStandardMaterial({ map: t2, roughness: .9, emissive: '#ffffff', emissiveMap: t2, emissiveIntensity: .1 }); })() : Mt(o.wall || '#ece4d6', .14);
+      const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), Mt(o.ceil || '#f4f1ea', .18)); ceil.rotation.x = Math.PI / 2; ceil.position.y = H; R.g.add(ceil);   // потолок смотрит вниз — сверху его не видно
+      const sides = [[0, -D / 2, W, 0, 'n'], [0, D / 2, W, Math.PI, 's'], [-W / 2, 0, D, Math.PI / 2, 'w'], [W / 2, 0, D, -Math.PI / 2, 'e']];
+      for (const [x, z, L, ry, sd] of sides) {
+        const isGlass = (o.glass || '').includes(sd);
+        if (isGlass) {
+          K.plane(L, H, glassM, x, 0, z, ry);
+          const n = Math.max(2, Math.round(L / 34)); for (let k = 0; k <= n; k++) { const f = -L / 2 + k * L / n, px = sd === 'n' || sd === 's' ? f : x, pz = sd === 'n' || sd === 's' ? z : f; K.box(1.4, H, 1.4, '#37474f', px, 0, pz, .05, { metalness: .7, roughness: .35 }); }
+          const hx = sd === 'n' || sd === 's'; K.box(hx ? L : 1.2, 1.2, hx ? 1.2 : L, '#90a4ae', x, 11, z, .1, { metalness: .8, roughness: .3 });   // поручень
+        } else {
+          K.plane(L, H, wallM, x, 0, z, ry);
+          K.plane(L, 3, Mt(o.trim || '#5d4037', .12), x + Math.sin(ry) * .3, 0, z + Math.cos(ry) * .3, ry);   // плинтус
+          if ((o.win || '').includes(sd)) { const n = Math.max(1, Math.round(L / 90)); for (let k = 0; k < n; k++) { const f = -L / 2 + (k + .5) * L / n, wx = sd === 'n' || sd === 's' ? f : x + Math.sin(ry) * .5, wz = sd === 'n' || sd === 's' ? z + Math.cos(ry) * .5 : f;
+            const vt = viewTex(o.view || 'garden'); K.plane(34, 24, new THREE.MeshBasicMaterial({ map: vt }), wx, 16, wz, ry);
+            for (const [a, b, ww, hh] of [[0, 15, 36, 1.6], [0, 40, 36, 1.6]]) K.plane(ww, hh, Mt('#f5f5f5', .3), wx + Math.sin(ry) * .2, b, wz + Math.cos(ry) * .2, ry); } }
+        }
+        const hx = sd === 'n' || sd === 's'; K.solid(hx ? 0 : x + (sd === 'w' ? -4 : 4), hx ? z + (sd === 'n' ? -4 : 4) : 0, hx ? W + 16 : 8, hx ? 8 : D + 16, 200);
+      }
+      if (o.door !== false) { K.plane(22, 34, Mt('#5d4037', .15), W / 2 - .7, 0, 0, -Math.PI / 2); K.plane(1.6, 1.6, Mt('#ffd54f', .6), W / 2 - 1, 16, 7, -Math.PI / 2); const sp = roomSprite('🚪', 18); sp.position.set(W / 2 - 14, 44, 0); R.g.add(sp); }
+      return K;
+    }
+    function mkRoom(id, W, D, x, y, z) { const g = new THREE.Group(); g.position.set(x, z, y); g.visible = false; scene.add(g); return { id, kind: 'prop', x, y, z, W, D, g, hot: [], npc: [], anim: [], door: true }; }
+
+    // ---- обычные действия дома ----
+    const heal = n => { foot.hp = Math.min(100, foot.hp + n); };
+    const homeHots = (K, R, bed, fr, tv) => {
+      if (bed) K.hot(bed[0], bed[1], 'rBed', '💤', () => roomAct({ act: 'bed' }));
+      if (fr) K.hot(fr[0], fr[1], 'rFridge', '🍗', () => roomAct({ act: 'fridge' }));
+      if (tv) K.hot(tv[0], tv[1], 'rTV', '📺', () => roomAct({ act: 'tv' }));
+    };
+    const STY = {
+      poor(R) { const K = shell(R, { floor: 'tile', wall: '#b9ad94', trim: '#4e3b2a', ceil: '#a89f8c', win: 'sn', H: 50 }), { F, box, cyl, sph } = K;
+        box(30, 3, 24, '#8d8d7a', -R.W / 2 + 22, 0, -R.D / 2 + 20, .05); box(28, 2, 22, '#d7ccc8', -R.W / 2 + 22, 3, -R.D / 2 + 20, .1); K.solid(-R.W / 2 + 22, -R.D / 2 + 20, 30, 24, 5);   // матрас на полу
+        F.sofa(-10, R.D / 2 - 16, Math.PI / 2, '#6d5a3a', 30); box(5, .3, 8, '#9e9e9e', -16, 6.2, R.D / 2 - 16, .05);   // старый диван, заклеен скотчем
+        box(10, 8, 9, '#3e3e3e', -10, 0, -8); box(8, 7, 1, '#5d8a6a', -10, 8, -3.6, .6);   // телевизор-ящик
+        F.kitchen(R.W / 2 - 50, -R.D / 2 + 6, 40, -Math.PI / 2, '#a1a1a1', '#7a6a55'); F.fridge(R.W / 2 - 22, -R.D / 2 + 7, Math.PI / 2);
+        cyl(3, 2.6, 4, '#9e9e9e', 20, 0, 10, .05, 12, { metalness: .6 }); const drop = sph(.6, '#4fc3f7', 20, 40, 10, .6); R.anim.push(t2 => { drop.position.y = 40 - ((t2 * 30) % 36); });   // ведро — крыша течёт
+        { const st2 = new THREE.Mesh(new THREE.CircleGeometry(12, 20), Mt('#8a6d4a', .35)); st2.rotation.x = Math.PI / 2; st2.position.set(20, 49.8, 10); R.g.add(st2); }   // мокрое пятно на потолке
+        homeHots(K, R, [-R.W / 2 + 40, -R.D / 2 + 22], [R.W / 2 - 22, -R.D / 2 + 22], [-10, 8]); },
+      studio(R) { const K = shell(R, { floor: 'parquet', wall: '#e8dcc8', win: 'sn', H: 52 }), { F } = K;
+        F.bed(-R.W / 2 + 22, -R.D / 2 + 22, 0, '#5c6bc0'); F.rug(-5, 5, 40, 30, '#7b1fa2'); F.sofa(-5, R.D / 2 - 14, Math.PI / 2, '#546e7a', 32); F.tv(-5, -R.D / 2 + 8, Math.PI / 2, .8);
+        F.kitchen(R.W / 2 - 40, -R.D / 2 + 6, 36, -Math.PI / 2); F.fridge(R.W / 2 - 14, -R.D / 2 + 7, Math.PI / 2); F.table(40, 25, 16, 12); F.chair(30, 25, 0); F.chair(50, 25, Math.PI); F.plant(R.W / 2 - 12, R.D / 2 - 12);
+        homeHots(K, R, [-R.W / 2 + 46, -R.D / 2 + 22], [R.W / 2 - 14, -R.D / 2 + 22], [-5, -R.D / 2 + 26]); },
+      flat(R) { const K = shell(R, { floor: 'parquet', wall: R.tw ? '#f2efe9' : '#e8dcc8', glass: R.tw ? 'nsw' : '', win: R.tw ? '' : 'snw', H: 56, door: !R.tw }), { F } = K;
+        F.bed(-R.W / 2 + 22, -R.D / 2 + 26, 0, '#3949ab', 1.5); F.rug(0, 10, 60, 40, '#8d2f2f'); F.sofa(0, R.D / 2 - 18, Math.PI / 2, '#455a64', 44); F.table(0, 14, 22, 12, '#6d4c41', 6); F.tv(0, -R.D / 2 + 9, Math.PI / 2);
+        F.kitchen(R.W / 2 - 46, -R.D / 2 + 6, 48, -Math.PI / 2); F.fridge(R.W / 2 - 14, -R.D / 2 + 7, Math.PI / 2); F.table(R.W / 2 - 46, 30, 24, 14); for (const s of [-1, 1]) { F.chair(R.W / 2 - 46 + s * 7, 21, Math.PI / 2); F.chair(R.W / 2 - 46 + s * 7, 39, -Math.PI / 2); }
+        F.shelf(-R.W / 2 + 4, R.D / 2 - 26, 0, 26); F.plant(-R.W / 2 + 12, 8); F.lamp(-26, R.D / 2 - 12); F.art(-R.W / 2 + 1, 18, -2, Math.PI / 2, 22, 14);
+        homeHots(K, R, [-R.W / 2 + 46, -R.D / 2 + 26], [R.W / 2 - 14, -R.D / 2 + 24], [0, -R.D / 2 + 28]);
+        if (R.tw) K.hot(-R.W / 2 + 14, 0, 'reView', '🔭', () => showMsg(t('reViewMsg', { h: Math.round(R.z / CU) }), 3000)); },
+      loft(R) { const K = shell(R, { floor: 'conc', brick: true, win: 'snw', view: 'city', H: 70, ceil: '#5f5f5f' }), { F, box } = K;
+        for (let k = -2; k <= 2; k++) box(3, 3, R.D, '#37474f', k * R.W / 5, 66, 0, .05, { metalness: .6 });   // стальные балки
+        F.bed(-R.W / 2 + 24, -R.D / 2 + 26, 0, '#263238', 1.5); F.rug(10, 10, 70, 46, '#bf360c'); F.sofa(10, R.D / 2 - 18, Math.PI / 2, '#3e2723', 50); F.sofa(-25, 14, 0, '#3e2723', 36); F.tv(10, -R.D / 2 + 9, Math.PI / 2, 1.3);
+        F.kitchen(R.W / 2 - 50, -R.D / 2 + 6, 56, -Math.PI / 2, '#212121', '#37474f'); F.fridge(R.W / 2 - 14, -R.D / 2 + 7, Math.PI / 2); for (let k = 0; k < 3; k++) F.stool(R.W / 2 - 64 + k * 10, -R.D / 2 + 22);
+        box(30, 9, 16, '#1b5e20', 60, 0, 40, .1); box(31, 1, 17, '#3e2723', 60, 9, 40); K.solid(60, 40, 30, 16, 10);   // бильярд
+        F.lamp(-R.W / 2 + 12, R.D / 2 - 12); F.plant(R.W / 2 - 12, R.D / 2 - 12, 1.3); F.art(-R.W / 2 + 1, 22, 0, Math.PI / 2, 30, 20);
+        homeHots(K, R, [-R.W / 2 + 48, -R.D / 2 + 26], [R.W / 2 - 14, -R.D / 2 + 24], [10, -R.D / 2 + 30]); },
+      house(R) { const K = shell(R, { floor: 'parquet', wall: '#efe3cf', win: 'snw', H: 56 }), { F, box } = K;
+        box(3, 56, R.D * .45, '#e6d8bf', -R.W * .12, 0, -R.D * .275); K.solid(-R.W * .12, -R.D * .275, 4, R.D * .45, 56);   // перегородка спальни
+        F.bed(-R.W / 2 + 22, -R.D / 2 + 26, 0, '#2e7d32', 1.5); F.shelf(-R.W / 2 + 4, -2, 0, 22);
+        F.rug(20, 25, 60, 40, '#8d2f2f'); F.sofa(20, R.D / 2 - 18, Math.PI / 2, '#5d4037', 44); F.fire(R.W / 2 - 5, 25, Math.PI); F.tv(20, -10, Math.PI / 2); F.table(20, 22, 20, 12, '#6d4c41', 6);
+        F.kitchen(40, -R.D / 2 + 6, 46, -Math.PI / 2); F.fridge(R.W / 2 - 30, -R.D / 2 + 7, Math.PI / 2); F.plant(R.W / 2 - 12, R.D / 2 - 12); F.lamp(-8, R.D / 2 - 12); F.art(0, 20, R.D / 2 - 1, Math.PI, 22, 14);
+        homeHots(K, R, [-R.W / 2 + 46, -R.D / 2 + 26], [R.W / 2 - 30, -R.D / 2 + 24], [20, 6]);
+        K.hot(R.W / 2 - 24, 42, 'reFire', '🔥', () => { heal(30); showMsg(t('reFireMsg'), 2200); }); },
+      pent(R) { const K = shell(R, { floor: 'marble', wall: '#f5f3ef', glass: 'nsw', H: 64, door: false }), { F, box, cyl } = K;
+        F.rug(-20, 10, 80, 54, '#37474f'); F.sofa(-20, 34, Math.PI / 2, '#eceff1', 56); F.sofa(-52, 10, 0, '#eceff1', 40); box(26, 5, 16, '#212121', -20, 0, 10, .05, { roughness: .15 }); K.solid(-20, 10, 26, 16, 6);
+        F.piano(-R.W / 2 + 28, R.D / 2 - 30, -Math.PI / 4); F.bed(-R.W / 2 + 22, -R.D / 2 + 30, 0, '#b0bec5', 1.6); F.tv(-20, -18, Math.PI / 2, 1.3);
+        F.kitchen(R.W / 2 - 60, -R.D / 2 + 6, 60, -Math.PI / 2, '#fafafa', '#263238'); box(40, 11, 10, '#263238', R.W / 2 - 60, 0, -R.D / 2 + 30); box(42, 1, 12, '#fafafa', R.W / 2 - 60, 11, -R.D / 2 + 30, .15); K.solid(R.W / 2 - 60, -R.D / 2 + 30, 40, 10, 12);
+        for (let k = 0; k < 4; k++) F.stool(R.W / 2 - 75 + k * 10, -R.D / 2 + 40); F.fridge(R.W / 2 - 22, -R.D / 2 + 7, Math.PI / 2);
+        F.table(R.W / 2 - 60, 40, 44, 16, '#3e2723'); for (let k = -1; k <= 1; k++) { F.chair(R.W / 2 - 60 + k * 13, 29, Math.PI / 2, '#eceff1'); F.chair(R.W / 2 - 60 + k * 13, 51, -Math.PI / 2, '#eceff1'); }
+        F.pool(40, R.D / 2 - 22, 60, 26); F.chand(R.W / 2 - 60, 64, 40); F.chand(-20, 64, 10); F.plant(R.W / 2 - 12, R.D / 2 - 12, 1.4); F.plant(-R.W / 2 + 12, 0, 1.4);
+        cyl(.6, .6, 14, '#9e9e9e', -R.W / 2 + 12, 0, -10, .1); cyl(1.6, 1.2, 9, '#cfd8dc', -R.W / 2 + 12, 14, -10, .2).rotation.z = .9;   // телескоп
+        homeHots(K, R, [-R.W / 2 + 50, -R.D / 2 + 30], [R.W / 2 - 22, -R.D / 2 + 22], [-20, 0]);
+        K.hot(-R.W / 2 + 14, -26, 'reView', '🔭', () => showMsg(t('reViewMsg', { h: Math.round(R.z / CU) }), 3000));
+        K.hot(40, R.D / 2 - 42, 'reSwim', '🏊', () => { foot.hp = 100; showMsg(t('reSwum'), 2200); });
+        K.hot(-R.W / 2 + 40, R.D / 2 - 30, 'rePiano', '🎹', () => showMsg(t('rePianoMsg'), 2000)); },
+      mans(R, theme) { const K = shell(R, { floor: theme?.floor || 'marble', wall: theme?.wall || '#efe6d8', trim: '#8d6e63', win: 'snw', H: 80, view: 'garden' }), { F, box, cyl } = K;
+        for (const s of [-1, 1]) for (const k of [-1, 1]) cyl(3.5, 3.5, 80, '#f5f0e6', k * R.W * .22, 0, s * R.D * .3, .12, 16);   // колонны
+        for (let k = 0; k < 12; k++) box(16, 4 * (k + 1), 7, '#e6dccb', -R.W / 2 + 10, 0, -R.D / 2 + 12 + k * 7, .1);   // парадная лестница (декорация)
+        box(2, 6, 84, '#8d6e63', -R.W / 2 + 18, 48, -R.D / 2 + 50, .1); K.solid(-R.W / 2 + 10, -R.D / 2 + 50, 18, 86, 50);
+        F.chand(0, 80, 0); F.chand(R.W * .3, 80, R.D * .2);
+        if (!theme?.noLiving) { F.rug(-10, 20, 90, 60, '#7b1f2a'); F.sofa(-10, 46, Math.PI / 2, '#f5f5f5', 50); F.sofa(-48, 20, 0, '#f5f5f5', 36); F.sofa(28, 20, Math.PI, '#f5f5f5', 36); F.table(-10, 20, 26, 14, '#3e2723', 6); F.fire(-10, R.D / 2 - 5, Math.PI / 2); }
+        F.bed(-R.W / 2 + 30, R.D / 2 - 30, 0, '#6a1b9a', 1.7); F.piano(R.W / 2 - 40, R.D / 2 - 30, Math.PI);
+        F.kitchen(R.W / 2 - 50, -R.D / 2 + 6, 60, -Math.PI / 2, '#fafafa', '#5d4037'); F.fridge(R.W / 2 - 14, -R.D / 2 + 7, Math.PI / 2);
+        F.table(R.W / 2 - 60, -R.D / 2 + 44, 60, 16, '#4e342e'); for (let k = -2; k <= 2; k++) { F.chair(R.W / 2 - 60 + k * 11, -R.D / 2 + 33, Math.PI / 2, '#8d6e63'); F.chair(R.W / 2 - 60 + k * 11, -R.D / 2 + 55, -Math.PI / 2, '#8d6e63'); }
+        if (!theme?.noPool) F.pool(30, -10, 70, 34);
+        for (const [x, z] of [[-R.W / 2 + 12, 10], [R.W / 2 - 12, R.D / 2 - 12], [R.W / 2 - 12, 40], [R.W / 2 - 12, -40], [-R.W / 2 + 12, R.D / 2 - 60]]) F.plant(x, z, 1.5);
+        for (let k = 0; k < 3; k++) F.art(-60 + k * 50, 26, -R.D / 2 + 1, 0, 26, 18);
+        homeHots(K, R, [-R.W / 2 + 56, R.D / 2 - 30], [R.W / 2 - 14, -R.D / 2 + 22], theme?.noLiving ? null : [-10, 34]);
+        if (!theme?.noLiving) K.hot(-10, R.D / 2 - 26, 'reFire', '🔥', () => { heal(30); showMsg(t('reFireMsg'), 2200); });
+        if (!theme?.noPool) K.hot(30, 16, 'reSwim', '🏊', () => { foot.hp = 100; showMsg(t('reSwum'), 2200); });
+        K.hot(R.W / 2 - 40, R.D / 2 - 50, 'rePiano', '🎹', () => showMsg(t('rePianoMsg'), 2000));
+        return K; },
+    };
+    const fact = (o) => () => showMsg(LLx(o), 4500);
+    const court = (K, R, x, z, c1, c2) => { const { F, box } = K; const ct = (flCache.court ||= FLOORS.court()).clone(); ct.needsUpdate = true; ct.wrapS = ct.wrapT = THREE.RepeatWrapping; ct.repeat.set(3, 2);
+      box(120, .5, 90, new THREE.MeshStandardMaterial({ map: ct, roughness: .4, emissive: '#ffffff', emissiveMap: ct, emissiveIntensity: .1 }), x, 0, z);
+      box(1, .6, 90, c1, x, 0, z, .4); const key = box(30, .6, 26, c2, x - 45, 0, z, .3); key.material = Mt(c2, .3); const ring = new THREE.Mesh(new THREE.RingGeometry(12, 13, 32), Mt('#ffffff', .5)); ring.rotation.x = -Math.PI / 2; ring.position.set(x, .7, z); R.g.add(ring);
+      F.hoop(x - 64, z, 0); F.ball(x - 30, 0, z + 10); F.ball(x + 10, 0, z - 20, '#ff7043');
+      K.hot(x - 30, z, 'reHoops', '🏀', () => showMsg(t(Math.random() < .62 ? 'reSwish' : 'reMiss'), 1800)); };
+    const CELEB = {
+      mj(R) { const K = STY.mans(R, { noLiving: true, noPool: true, wall: '#f2ece2' }), { F, box, label } = K;
+        court(K, R, 10, 30, '#c62828', '#c62828');
+        box(60, 30, 8, '#3e2723', -10, 0, -R.D / 2 + 6, .05); box(58, 1, 9, '#d7ccc8', -10, 10, -R.D / 2 + 7); box(58, 1, 9, '#d7ccc8', -10, 20, -R.D / 2 + 7); for (let k = 0; k < 6; k++) F.trophy(-35 + k * 10, k < 3 ? 11 : 21, -R.D / 2 + 7, 1.3);   // 6 кубков
+        K.solid(-10, -R.D / 2 + 6, 60, 10, 30);
+        F.jersey(-48, 32, -R.D / 2 + 1, 0, '23', 'JORDAN'); F.jersey(28, 32, -R.D / 2 + 1, 0, '23', 'BULLS', '#111111'); label('🏀 CHICAGO BULLS · 23', 70, 9, '#c62828', '#ffffff', -10, 54, -R.D / 2 + 1);
+        for (let k = 0; k < 8; k++) box(5, 2.5, 2.5, pick(k, ['#c62828', '#ffffff', '#111111']), -R.W / 2 + 4, 6 + (k % 4) * 6, 30 + Math.floor(k / 4) * 8, .2);   // кроссовки на полке
+        K.hot(-10, -R.D / 2 + 24, 'reLook', '🏆', fact({ ru: '🏆 6 кубков чемпиона НБА: «Чикаго Буллз» 1991, 1992, 1993, 1996, 1997, 1998', en: '🏆 6 NBA championships: Chicago Bulls 1991, 1992, 1993, 1996, 1997, 1998' })); },
+      pippen(R) { const K = STY.mans(R, { noLiving: true, noPool: true }), { F, box, label } = K; court(K, R, 10, 30, '#c62828', '#212121');
+        for (let k = 0; k < 6; k++) F.trophy(-35 + k * 10, 10, -R.D / 2 + 7, 1.2); box(60, 10, 8, '#3e2723', -10, 0, -R.D / 2 + 6); K.solid(-10, -R.D / 2 + 6, 60, 10, 12);
+        F.jersey(-30, 30, -R.D / 2 + 1, 0, '33', 'PIPPEN'); label('🏀 PIPPEN · 33', 50, 8, '#212121', '#ff5252', 20, 50, -R.D / 2 + 1);
+        K.hot(-10, -R.D / 2 + 22, 'reLook', '🏆', fact({ ru: '🏆 6 титулов НБА с «Буллз» — вместе с Майклом Джорданом', en: '🏆 6 NBA titles with the Bulls — together with Michael Jordan' })); },
+      rose(R) { const K = STY.mans(R, { noLiving: true, noPool: true }), { F, label } = K; court(K, R, 10, 30, '#c62828', '#c62828');
+        F.jersey(-30, 30, -R.D / 2 + 1, 0, '1', 'ROSE'); F.trophy(0, 12, -R.D / 2 + 8, 1.8, '#cfd8dc'); K.box(14, 12, 10, '#3e2723', 0, 0, -R.D / 2 + 8); K.solid(0, -R.D / 2 + 8, 14, 10, 12);
+        label('🌹 D-ROSE · MVP 2011', 60, 8, '#111111', '#ffffff', 30, 50, -R.D / 2 + 1);
+        K.hot(0, -R.D / 2 + 24, 'reLook', '🏆', fact({ ru: '🏆 Приз MVP 2011 — самый молодой MVP в истории НБА. Вырос в районе Энглвуд', en: '🏆 2011 MVP — the youngest MVP in NBA history. Grew up in Englewood' })); },
+      payton(R) { const K = STY.mans(R, { noPool: true, wall: '#e8eaf0' }), { F, box, label } = K;
+        const ft = cvT(256, 128, (q, W, H) => { q.fillStyle = '#2e7d32'; q.fillRect(0, 0, W, H); q.strokeStyle = '#ffffff'; q.lineWidth = 2; for (let k = 1; k < 10; k++) { q.beginPath(); q.moveTo(k * W / 10, 0); q.lineTo(k * W / 10, H); q.stroke(); } q.fillStyle = '#0b1f3a'; q.fillRect(0, 0, 20, H); q.fillRect(W - 20, 0, 20, H); });
+        box(110, .5, 60, new THREE.MeshStandardMaterial({ map: ft, emissive: '#ffffff', emissiveMap: ft, emissiveIntensity: .1 }), 30, 0, -10);
+        F.trophy(-30, 10, -R.D / 2 + 8, 2.2, '#cfd8dc'); box(16, 10, 10, '#0b1f3a', -30, 0, -R.D / 2 + 8); K.solid(-30, -R.D / 2 + 8, 16, 10, 12);
+        F.jersey(0, 30, -R.D / 2 + 1, 0, '34', 'PAYTON', '#0b1f3a', '#ff6f00'); label('🏈 CHICAGO BEARS · SWEETNESS', 80, 8, '#0b1f3a', '#ff6f00', 30, 52, -R.D / 2 + 1);
+        F.ball(30, 0, -10, '#6d4c41', 2);
+        K.hot(-30, -R.D / 2 + 26, 'reLook', '🏆', fact({ ru: '🏆 Супербоул XX (1986) — «Чикаго Бэрс». Пэйтон носил номер 34', en: '🏆 Super Bowl XX (1986) — Chicago Bears. Payton wore number 34' })); },
+      oprah(R) { const K = STY.mans(R, { noLiving: true, wall: '#f3e5f5' }), { F, box, label } = K;
+        box(90, 4, 50, '#4a148c', -10, 0, 20, .15); K.solid(-10, 20, 90, 50, 4);   // сцена ток-шоу
+        for (const s of [-1, 1]) { const q = K.grp(-10 + s * 16, 24, s > 0 ? Math.PI : 0); K.pbox(q, 12, 6, 12, '#fff3e0', 0, 4, 0); K.pbox(q, 3, 12, 12, '#fff3e0', -5, 4, 0); }
+        label('O', 30, 30, '#4a148c', '#ffd54f', -10, 18, R.D / 2 - 1, Math.PI); for (let k = 0; k < 3; k++) F.cam(-50 + k * 40, -30, Math.PI / 2);
+        for (let r = 0; r < 2; r++) box(100, 5 + r * 4, 8, '#7b1fa2', -10, 0, -R.D / 2 + 50 - r * 10); K.solid(-10, -R.D / 2 + 45, 100, 20, 10);
+        F.shelf(-R.W / 2 + 4, 40, 0, 40);
+        K.hot(-10, 0, 'reLook', '📺', fact({ ru: '📺 «Шоу Опры Уинфри» выходило 25 сезонов (1986–2011) и снималось в Чикаго', en: '📺 “The Oprah Winfrey Show” ran 25 seasons (1986–2011) and was taped in Chicago' })); },
+      chance(R) { const K = STY.mans(R, { noPool: true, wall: '#e3e3e3' }), { F, box, label } = K;
+        box(60, 12, 18, '#263238', 30, 0, -10, .1); box(62, 1, 20, '#37474f', 30, 12, -10, .3); for (let k = 0; k < 24; k++) box(1, 1.5, 1, pick(k, ['#ff5252', '#ffd740', '#69f0ae']), 6 + k * 2, 13, -6, .8);   // пульт
+        K.solid(30, -10, 60, 18, 13); for (const s of [-1, 1]) box(8, 16, 8, '#111111', 30 + s * 36, 12, -16);
+        box(3, 50, 50, glassM, 70, 0, 20); F.mic(85, 20); label('🎤 CHANCE', 40, 10, '#111111', '#ffd740', 30, 44, -R.D / 2 + 1);
+        K.hot(85, 34, 'reLook', '🎤', fact({ ru: '🎤 Chance the Rapper — из Чикаго. Записал хиты в своей студии', en: '🎤 Chance the Rapper is from Chicago. He records hits in his studio' })); },
+      murray(R) { const K = STY.mans(R, { noPool: true }), { F, box, label } = K;
+        const gr = box(90, .5, 40, '#4caf50', 30, 0, -20, .12); const hole = new THREE.Mesh(new THREE.CircleGeometry(2, 16), Mt('#111111', 0)); hole.rotation.x = -Math.PI / 2; hole.position.set(60, .8, -20); R.g.add(hole); K.cyl(.3, .3, 20, '#ffffff', 60, 0, -20); K.box(.2, 6, 8, '#e53935', 60, 14, -16, .4);
+        F.ball(10, 0, -24, '#ffffff', .8);
+        box(1, 30, 60, Mt('#eceff1', .5), -R.W / 2 + 2, 14, 30); for (let r = 0; r < 2; r++) for (let k = 0; k < 2; k++) F.sofa(-R.W / 2 + 40 + r * 22, 14 + k * 30, Math.PI, '#b71c1c', 24);
+        label('🎬 HOME CINEMA', 50, 8, '#111111', '#ffd54f', -R.W / 2 + 1.5, 48, 30, Math.PI / 2);
+        K.hot(15, -20, 'reLook', '⛳', fact({ ru: '⛳ Билл Мюррей вырос в пригороде Чикаго Уилметт и обожает гольф', en: '⛳ Bill Murray grew up in Wilmette near Chicago and loves golf' })); },
+      ronaldo(R) { const K = STY.mans(R, { noLiving: true }), { F, box, label } = K;
+        box(80, .5, 50, '#2e7d32', -30, 0, 30, .1); F.goal(-68, 30, 0); F.ball(-30, 0, 30, '#ffffff', 1.6);
+        for (let k = 0; k < 5; k++) F.trophy(-30 + k * 10, 11, -R.D / 2 + 8, 1.4, '#ffd54f'); box(56, 11, 10, '#3e2723', -10, 0, -R.D / 2 + 8); K.solid(-10, -R.D / 2 + 8, 56, 10, 12);
+        for (let k = 0; k < 3; k++) { box(10, 10, 20, '#212121', 50 + k * 16, 0, 40); } K.solid(66, 40, 50, 20, 10);   // тренажёры
+        F.jersey(-50, 30, -R.D / 2 + 1, 0, '7', 'CR7', '#ffffff', '#c62828'); label('CR7', 30, 12, '#111111', '#ffd54f', 30, 46, -R.D / 2 + 1);
+        K.hot(-10, -R.D / 2 + 26, 'reLook', '🏆', fact({ ru: '🏆 5 «Золотых мячей». Siuuu!', en: '🏆 5 Ballon d’Or awards. Siuuu!' })); },
+      messi(R) { const K = STY.mans(R, { noLiving: true }), { F, box, label } = K;
+        box(80, .5, 50, '#2e7d32', -30, 0, 30, .1); F.goal(-68, 30, 0); F.ball(-30, 0, 30, '#ffffff', 1.6);
+        for (let k = 0; k < 8; k++) K.sph(2, '#ffd54f', -40 + k * 8, 14, -R.D / 2 + 8, .4); box(70, 12, 10, '#3e2723', -10, 0, -R.D / 2 + 8); K.solid(-10, -R.D / 2 + 8, 70, 10, 12);
+        F.trophy(40, 0, -R.D / 2 + 20, 3, '#ffca28'); F.jersey(-50, 30, -R.D / 2 + 1, 0, '10', 'MESSI', '#75aadb', '#ffffff');
+        K.hot(-10, -R.D / 2 + 26, 'reLook', '🏆', fact({ ru: '🏆 8 «Золотых мячей» и Кубок мира 2022 со сборной Аргентины', en: '🏆 8 Ballon d’Or awards and the 2022 World Cup with Argentina' })); },
+      swift(R) { const K = STY.mans(R, { noPool: true, wall: '#fce4ec' }), { F, box, label } = K;
+        box(80, 4, 40, '#ad1457', -10, 0, -R.D / 2 + 30, .2); K.solid(-10, -R.D / 2 + 30, 80, 40, 4); F.mic(-10, -R.D / 2 + 34); for (let k = 0; k < 4; k++) F.guitar(-40 + k * 20, 10, -R.D / 2 + 2, 0, pick(k, ['#d84315', '#f8bbd0', '#5d4037', '#7e57c2']));
+        for (let k = 0; k < 6; k++) { K.cyl(5, 5, .4, '#ffd54f', -60 + k * 24, 34, -R.D / 2 + 1.2, .5).rotation.x = Math.PI / 2; }
+        label('✨ 13 ✨', 40, 10, '#111111', '#f8bbd0', -10, 50, -R.D / 2 + 1); F.cat(20, 10, '#f5f5f5'); F.cat(-40, 30, '#9e9e9e');
+        K.hot(-10, -R.D / 2 + 50, 'reLook', '🎸', fact({ ru: '🎸 Гитары, золотые диски и любимые кошки', en: '🎸 Guitars, gold records and beloved cats' })); },
+      beast(R) { const K = STY.mans(R, { noLiving: true, wall: '#e3f2fd' }), { F, box, label } = K;
+        for (let k = 0; k < 12; k++) box(12, 12, 12, '#a1887f', -40 + (k % 4) * 13, Math.floor(k / 4) * 12, 30, .1); K.solid(-20, 30, 52, 12, 36);
+        for (let k = 0; k < 20; k++) box(6, 1.6, 3, '#43a047', 30 + (k % 5) * 6, Math.floor(k / 5) * 1.6, 20, .3);
+        F.cam(0, 0, 0); F.ringlight(10, -14); F.ringlight(10, 14); label('▶ SUBSCRIBE', 50, 12, '#ff0000', '#ffffff', -10, 46, -R.D / 2 + 1);
+        K.hot(25, 0, 'reLook', '🎥', () => { const S = ROOM.st.get(ROOM.key), now = performance.now(); if (S.work > now) { showMsg(t('rTired'), 2000); return; } S.work = now + 120000; const p = 100 + Math.round(Math.random() * 20) * 10; save.money += p; persist(); popMoney('🎥 +' + fmt(p), '#a5d6a7'); }); },
+      musk(R) { const K = STY.mans(R, { noPool: true, wall: '#eceff1' }), { F, box, cyl, sph } = K;
+        cyl(6, 6, 60, '#eceff1', 40, 0, -20, .2, 20, { metalness: .5 }); cyl(0, 6, 14, '#eceff1', 40, 60, -20, .2, 20); for (let k = 0; k < 3; k++) { const fn = box(.8, 12, 8, '#212121', 40 + Math.cos(k * 2.1) * 6, 0, -20 + Math.sin(k * 2.1) * 6); fn.rotation.y = -k * 2.1; }
+        K.solid(40, -20, 14, 14, 74); sph(10, '#d84315', -40, 22, -40, .2); cyl(1, 1, 12, '#9e9e9e', -40, 0, -40);
+        const dog = K.grp(10, 30, 0); K.pbox(dog, 10, 4, 5, '#cfd8dc', 0, 6, 0); K.pbox(dog, 3, 3, 3, '#212121', 6, 8, 0); for (const [a, b] of [[-4, -2], [-4, 2], [4, -2], [4, 2]]) K.pbox(dog, 1, 6, 1, '#455a64', a, 0, b);
+        R.anim.push(t2 => { dog.position.x = 10 + Math.sin(t2 * .6) * 30; dog.rotation.y = Math.cos(t2 * .6) > 0 ? 0 : Math.PI; });
+        K.hot(40, 0, 'reLook', '🚀', fact({ ru: '🚀 Модель ракеты. Цель — Марс!', en: '🚀 A rocket model. Next stop: Mars!' })); },
+    };
+
+    // ---- лобби небоскрёба и квартиры на высоте ----
+    const LOBBY = {}, APT = {}, HOUSE = {};
+    function lobbyOf(key) {
+      if (LOBBY[key]) return LOBBY[key];
+      const T = TW[key], [x, y] = slot(), R = mkRoom('lobby_' + key, 260, 180, x, y, RM_Z); R.tower = key; LOBBY[key] = R;
+      const K = shell(R, { floor: 'marble', wall: '#d7ccc8', trim: '#3e2723', win: 'sn', view: 'city', H: 70 }), { F, box } = K;
+      box(40, 12, 12, '#3e2723', 30, 0, -40, .1); box(42, 1.5, 14, '#f5f5f5', 30, 12, -40, .2); K.solid(30, -40, 40, 12, 13); K.person('#212121', '#212121', 30, -52, 0);
+      K.label(T.n.toUpperCase(), 80, 10, '#212121', '#ffd54f', 30, 32, -R.D / 2 + 1);
+      F.sofa(20, 50, Math.PI / 2, '#5d4037', 40); F.plant(70, 60, 1.5); F.plant(-20, 60, 1.5); F.rug(20, 30, 60, 30, '#8d6e63'); F.chand(0, 70, 0);
+      for (const s of [-1, 1]) { box(2, 34, 22, '#b0bec5', -R.W / 2 + 1, 0, s * 22, .2, { metalness: .9, roughness: .25 }); box(2.2, 3, 8, '#ff7043', -R.W / 2 + 1.2, 37, s * 22, 1); }   // двери лифтов
+      K.hot(-R.W / 2 + 18, 0, 'reLift', '🛗', () => liftUp(key));
+      return R;
+    }
+    function aptOf(p) {
+      if (APT[p.id]) return APT[p.id];
+      const T = TW[p.tw], z = Math.round(Math.min(T.top - 110, T.top * p.f / T.fl)), R = mkRoom('apt_' + p.id, p.st === 'pent' ? T.w : Math.min(T.w, 300), p.st === 'pent' ? T.d : Math.min(T.d, 230), T.c[0], T.c[1], z);
+      R.door = false; R.tw = p.tw; R.f = p.f; APT[p.id] = R; STY[p.st](R);
+      const K = kit(R); K.plane(22, 34, Mt('#b0bec5', .2, { metalness: .9, roughness: .25 }), R.W / 2 - .8, 0, 0, -Math.PI / 2); K.plane(.8, 34, Mt('#37474f', .1), R.W / 2 - .9, 0, 0, -Math.PI / 2); K.label('🛗 ' + t('reFloor', { f: p.f }), 32, 6, '#212121', '#ffd54f', R.W / 2 - 1.2, 38, 0, -Math.PI / 2);
+      K.hot(R.W / 2 - 16, 0, 'reLiftDn', '🛗', () => liftDown(p));
+      return R;
+    }
+    function houseOf(p) {
+      if (HOUSE[p.id]) return HOUSE[p.id];
+      const [x, y] = slot(), big = p.cat === 'celeb' || p.cat === 'mans', sz = big ? [380, 280] : p.st === 'loft' ? [300, 220] : p.st === 'house' ? [280, 210] : p.st === 'poor' ? [200, 150] : [220, 160];
+      const R = mkRoom('house_' + p.id, sz[0], sz[1], x, y, RM_Z); HOUSE[p.id] = R;
+      (CELEB[p.st] || STY[p.st])(R);
+      return R;
+    }
+
+    // ---- вход, лифт, выход ----
+    function propEnter(R, fromStreet, sp) {
+      if (fromStreet) ROOM.back = [car.x - Math.cos(car.angle) * 12, car.y - Math.sin(car.angle) * 12, car.angle + Math.PI, car.z || 0];
+      if (ROOM.cur && ROOM.cur !== R) ROOM.cur.g.visible = false;
+      ROOM.cur = R; ROOM.key = 'p:' + R.id; if (!ROOM.st.has(ROOM.key)) ROOM.st.set(ROOM.key, { safe: 0, reg: 0, work: 0, slot: 0 });
+      ROOM.pend = 0; ROOM.t = 0; R.g.visible = true; window.__shopIn = true; window.__roomBox = [R.x, R.y, R.z];
+      const C = window.__CUT; if (C) { if (R.tw) { const m = TW[R.tw].cm || 260; C.b.value.set(R.x - R.W / 2 - m, R.y - R.D / 2 - m, R.x + R.W / 2 + m, R.y + R.D / 2 + m); C.z.value.set(R.z - 14, R.z + 90); } else C.z.value.set(1e9, -1e9); }
+      R.g.add(SHOP.light); SHOP.light.position.set(0, 50, 0); SHOP.light.intensity = R.tw ? .8 : 1.1;
+      const [sx, sy, sa] = sp || [R.W / 2 - 40, 0, Math.PI];
+      roomTeleport(R.x + sx, R.y + sy, sa, R.z);
+    }
+    function ride(txt0, n0, n1, after) {
+      sleepT = 1; car.vx = car.vy = 0; const b = fadeEl.querySelector('b'); b.textContent = '🛗 ' + n0; fadeEl.classList.add('on');
+      const t0 = performance.now(), T = 1900; const tick = () => { const k = Math.min(1, (performance.now() - t0) / T); b.textContent = txt0 + ' ' + Math.round(n0 + (n1 - n0) * k * k * (3 - 2 * k)); if (k < 1) requestAnimationFrame(tick); else { after(); setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; }, 350); } };
+      setTimeout(tick, 500);
+    }
+    function fadeDo(txt, fn) { sleepT = 1; car.vx = car.vy = 0; fadeEl.querySelector('b').textContent = txt; fadeEl.classList.add('on'); setTimeout(() => { fn(); setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; }, 600); }, 1300); }
+    function liftUp(key) {
+      const mine = PROPS.filter(p => p.tw === key && owned(p.id));
+      if (!mine.length) { showMsg(t('reNotYours'), 4000); return; }
+      const go = p => ride('🛗', 1, p.f, () => { propEnter(aptOf(p), false, [aptOf(p).W / 2 - 30, 0, Math.PI]); showMsg('🏙 ' + LLx(p.n), 2600); });
+      if (mine.length === 1) go(mine[0]); else pickFloor(mine, go);
+    }
+    function liftDown(p) { ride('🛗', p.f, 1, () => { propEnter(lobbyOf(p.tw), false, [-R0x(lobbyOf(p.tw)) + 30, 0, 0]); }); }
+    const R0x = R => R.W / 2;
+    function pickFloor(list, go) {
+      const el = document.createElement('div'); el.className = 'reLift';
+      el.innerHTML = `<div><h3>🛗 ${esc(t('reLiftTo'))}</h3>${list.map((p, i) => `<button data-i="${i}">${p.f} · ${esc(LLx(p.n))}</button>`).join('')}</div>`;
+      document.body.appendChild(el); shopOpen = true;
+      el.addEventListener('click', e => { const b = e.target.closest('button'); if (b || e.target === el) { el.remove(); shopOpen = false; if (b) go(list[+b.dataset.i]); } });
+    }
+    function enterProp(p) {
+      if (wanted > 0 || chase.active) { showMsg(t('reWanted'), 2500); return; }
+      if (p.tw) { propEnter(lobbyOf(p.tw), true); showMsg(t('reLobby', { n: TW[p.tw].n }), 2500); setTimeout(() => { if (ROOM.cur === LOBBY[p.tw]) showMsg(t(PROPS.some(q => q.tw === p.tw && owned(q.id)) ? 'reWelcome' : 'reNotYours'), 3500); }, 2600); return; }
+      if (p.mount) { flyMount(); return; }
+      propEnter(houseOf(p), true); showMsg('🏠 ' + LLx(p.n), 2500);
+    }
+
+    // ---- вилла на горе: свой горный пейзаж далеко за городом ----
+    let MOUNT = null;
+    function mountOf() {
+      if (MOUNT) return MOUNT;
+      const X = -60000, Y = 90000, Z = 1500, R = mkRoom('mount', 1000, 780, X, Y, Z); R.door = false; MOUNT = R;
+      const K = kit(R), { F, box, cyl } = K, g = R.g;
+      // горы вокруг (одна сетка, цвет по высоте: лес → скалы → снег)
+      const N = 150, S = 26000, geo = new THREE.PlaneGeometry(S, S, N, N); geo.rotateX(-Math.PI / 2);
+      const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), cc = new THREE.Color();
+      const peaks = []; for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283 + Math.random() * .3, r = 2600 + Math.random() * 6000; peaks.push([Math.cos(a) * r, Math.sin(a) * r, 1800 + Math.random() * 2600, 1200 + Math.random() * 1600]); }
+      const hAt = (x, z) => { let h = 120 + Math.sin(x * .0011) * 90 + Math.cos(z * .0013) * 80; for (const [px, pz, ph, pr] of peaks) { const d = Math.hypot(x - px, z - pz) / pr; h = Math.max(h, ph * Math.exp(-d * d * 1.3) * (1 + .12 * Math.sin(x * .004 + z * .003))); }
+        const dc = Math.hypot(x, z), plat = Z - 46; if (dc < 900) h = Math.max(h, plat - Math.max(0, dc - 620) * .9); else h = Math.max(h, (plat - 252) * Math.exp(-(((dc - 900) / 2200) ** 2))); return h; };
+      for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = hAt(x, z) - Z; pos.setY(i, h); const H = h + Z;
+        if (H > 3000) cc.set('#f4f7fa'); else if (H > 2300) cc.set('#8d8f93').lerp(new THREE.Color('#f4f7fa'), (H - 2300) / 700); else if (H > 1300) cc.set('#4f6b3a').lerp(new THREE.Color('#7d7a73'), (H - 1300) / 1000); else cc.set('#5f8a3f').lerp(new THREE.Color('#3f6a33'), Math.min(1, H / 1300));
+        col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b; }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
+      const terr = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, flatShading: true })); terr.receiveShadow = true; g.add(terr);
+      const lake = new THREE.Mesh(new THREE.PlaneGeometry(5000, 3000), new THREE.MeshStandardMaterial({ color: '#2f7fb5', roughness: .1, metalness: .3, envMap: scene.userData.env })); lake.rotation.x = -Math.PI / 2; lake.position.set(-3000, 150 - Z, 5200); g.add(lake);
+      {   // ели на склонах
+        const tg = new THREE.ConeGeometry(60, 200, 7).translate(0, 130, 0), n = 700, im = new THREE.InstancedMesh(tg, Mt('#2e5130', .05, { flatShading: true }), n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p3 = new THREE.Vector3(); let c = 0;
+        for (let k = 0; k < n * 4 && c < n; k++) { const x = (Math.random() - .5) * 16000, z = (Math.random() - .5) * 16000; if (Math.hypot(x, z) < 1100) continue; const h = hAt(x, z); if (h > 2200 || h < 160) continue; const s = .6 + Math.random() * .8; m4.compose(p3.set(x, h - Z - 6, z), q, sc.set(s, s * (.8 + Math.random() * .5), s)); im.setMatrixAt(c++, m4); }
+        im.count = c; im.frustumCulled = false; g.add(im);
+      }
+      // площадка-терраса из камня, дом со стеклом, бассейн над обрывом, вертолётная площадка
+      box(1000, 45.4, 780, '#a39e93', 0, -46, 0, .04); const dk = (flCache.wood ||= FLOORS.wood()).clone(); dk.needsUpdate = true; dk.wrapS = dk.wrapT = THREE.RepeatWrapping; dk.repeat.set(12, 10);
+      box(996, .6, 776, new THREE.MeshStandardMaterial({ map: dk, roughness: .7, emissive: '#ffffff', emissiveMap: dk, emissiveIntensity: .06 }), 0, -.6, 0);
+      for (const [x, z, w, d] of [[0, -394, 1000, 8], [0, 394, 1000, 8], [-504, 0, 8, 780], [504, 0, 8, 780]]) { K.solid(x, z, w, d, 200); const hx = w > d; K.plane(hx ? w : d, 14, glassM, x, 0, z, hx ? 0 : Math.PI / 2); K.box(hx ? w : 1.4, 1.4, hx ? 1.4 : d, '#90a4ae', x, 14, z, .1, { metalness: .8 }); }
+      const HX = -250, HZ = -170, HW = 440, HD = 340;   // дом
+      const hR = { g, hot: R.hot, anim: R.anim, npc: R.npc, x: R.x, y: R.y, z: R.z, W: HW, D: HD };
+      const hg = new THREE.Group(); hg.position.set(HX, 0, HZ); g.add(hg); const RR = { ...hR, g: hg, x: R.x + HX, y: R.y + HZ, ox: HX, oz: HZ };
+      const HK = kit(RR); const { F: HF } = HK;
+      HK.box(HW + 40, 4, HD + 40, '#eceff1', 0, 64, 0, .1); const ceil = new THREE.Mesh(new THREE.PlaneGeometry(HW, HD), Mt('#f4f1ea', .15)); ceil.rotation.x = Math.PI / 2; ceil.position.y = 63.8; hg.add(ceil);
+      HK.box(HW, 64, 8, '#cfc8bb', 0, 0, -HD / 2, .08); HK.solid(0, -HD / 2, HW, 8, 64);   // задняя стена — камень
+      HK.plane(HD, 64, glassM, -HW / 2, 0, 0, Math.PI / 2); HK.solid(-HW / 2, 0, 6, HD, 64); HK.plane(HW, 64, glassM, 0, 0, HD / 2); HK.solid(-50, HD / 2, HW - 100, 6, 64);
+      HK.plane(HD, 64, glassM, HW / 2, 0, -60, -Math.PI / 2); HK.solid(HW / 2, -60, 6, HD - 120, 64);   // вход — у угла справа (в стекле проём)
+      for (const k of [-2, -1, 0, 1, 2]) { HK.box(2, 64, 2, '#37474f', k * HW / 4, 0, HD / 2, .05, { metalness: .7 }); HK.box(2, 64, 2, '#37474f', -HW / 2, 0, k * HD / 4, .05, { metalness: .7 }); }
+      HF.rug(-30, 40, 110, 70, '#8d6e63'); HF.sofa(-30, 80, Math.PI / 2, '#efebe9', 60); HF.sofa(-80, 40, 0, '#efebe9', 44); HF.fire(-30, -HD / 2 + 8, -Math.PI / 2); HF.table(-30, 40, 30, 16, '#4e342e', 6);
+      HF.bed(-HW / 2 + 40, -HD / 2 + 40, 0, '#795548', 1.7); HF.kitchen(HW / 2 - 70, -HD / 2 + 10, 70, -Math.PI / 2, '#fafafa', '#4e342e'); HF.fridge(HW / 2 - 24, -HD / 2 + 11, Math.PI / 2);
+      HF.table(HW / 2 - 70, 30, 50, 18, '#4e342e'); HF.piano(60, 90, Math.PI); HF.plant(HW / 2 - 16, HD / 2 - 16, 1.6); HF.chand(-30, 64, 40); HF.lamp(-HW / 2 + 16, HD / 2 - 16);
+      homeHots(HK, RR, [-HW / 2 + 66, -HD / 2 + 40], [HW / 2 - 24, -HD / 2 + 26], [-30, 66 - 40]);
+      HK.hot(-30, -HD / 2 + 30, 'reFire', '🔥', () => { heal(30); showMsg(t('reFireMsg'), 2200); });
+      F.pool(260, -160, 300, 150); K.hot(260, -60, 'reSwim', '🏊', () => { foot.hp = 100; showMsg(t('reSwum'), 2200); });
+      for (let k = 0; k < 4; k++) { box(26, 4, 10, '#fafafa', 140 + k * 40, 0, 0, .15); } K.solid(200, 0, 160, 10, 5);
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(110, 40), Mt('#455a64', .05)); pad.rotation.x = -Math.PI / 2; pad.position.set(300, .3, 230); g.add(pad);
+      { const hl = K.label('H', 60, 60, '#455a64', '#ffffff', 300, 0, 230); hl.rotation.set(-Math.PI / 2, 0, 0); hl.position.y = .6; }
+      {   // вертолёт
+        const hq = K.grp(300, 230, -.4); K.pbox(hq, 60, 26, 30, '#c62828', 0, 10, 0, .15, { metalness: .4, roughness: .35 }); K.pbox(hq, 20, 18, 26, '#263238', 30, 14, 0, .1, { roughness: .1, metalness: .5 }); K.pbox(hq, 70, 6, 6, '#c62828', -60, 22, 0, .15);
+        K.pbox(hq, 4, 16, 2, '#c62828', -94, 18, 0); for (const s of [-1, 1]) K.pbox(hq, 70, 2, 2, '#212121', 0, 0, s * 18);
+        const rot = K.pbox(hq, 150, 1, 5, '#212121', 0, 38, 0); R.anim.push(t2 => { rot.rotation.y = t2 * .5; }); K.solid(300, 230, 110, 60, 40);
+        K.hot(230, 230, 'reHeliBack', '🚁', () => fadeDo('🚁 → 🏙', () => leaveRoom()));
+      }
+      return R;
+    }
+    function flyMount() {
+      if (!car.onFoot) { showMsg(t('reHeliCar'), 2200); return; }
+      if (wanted > 0 || chase.active) { showMsg(t('reWanted'), 2500); return; }
+      const fromStreet = !ROOM.cur;
+      const b = fadeEl.querySelector('b'); sleepT = 1; b.textContent = t('reHeliGo'); fadeEl.classList.add('on');
+      setTimeout(() => { const R = mountOf(); propEnter(R, fromStreet, [200, 250, Math.PI]); setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg('⛰ ' + LLx(PRB.get('mount').n), 3000); }, 600); }, 1500);
+    }
+
+    // ---- двери на улицах: агентство, башни, дома. У чужого дома — табличка «продаётся» ----
+    const AGENCY = { door: [300983, 184591] };
+    const doors = [];
+    const ringG = new THREE.CylinderGeometry(13, 13, 6, 28, 1, true), discG = new THREE.CircleGeometry(13, 28).rotateX(-Math.PI / 2);
+    const blipC = {}; const blipT = (ico, bg) => blipC[ico + bg] || (blipC[ico + bg] = cvT(128, 128, (q) => { q.fillStyle = bg; q.beginPath(); q.arc(64, 64, 58, 0, 7); q.fill(); q.strokeStyle = '#fff'; q.lineWidth = 8; q.stroke(); q.font = '70px "Segoe UI Emoji", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(ico, 64, 70); }));
+    function addDoor(D) {
+      const g = new THREE.Group(); g.position.set(D.x, 0, D.y); scene.add(g);
+      const rm = new THREE.MeshBasicMaterial({ color: '#4fc3f7', transparent: true, opacity: .45, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+      const ring = new THREE.Mesh(ringG, rm); ring.position.y = 3; g.add(ring); const disc = new THREE.Mesh(discG, new THREE.MeshBasicMaterial({ color: '#4fc3f7', transparent: true, opacity: .3, depthWrite: false })); disc.position.y = .8; g.add(disc);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipT(D.ico, '#0277bd'), depthWrite: false, fog: false })); sp.scale.set(D.tall ? 40 : 26, D.tall ? 40 : 26, 1); sp.position.y = D.tall ? 120 : 46; sp.renderOrder = 4; g.add(sp);
+      Object.assign(D, { g, ring, disc, sp, rm }); doors.push(D); return D;
+    }
+    function doorLook(D) {
+      if (!D.p) return; const own = owned(D.p.id), col = own ? '#66bb6a' : D.p.cat === 'celeb' ? '#ffd54f' : '#4fc3f7';
+      D.rm.color.set(col); D.disc.material.color.set(col); D.sp.material.map = blipT(own ? '🏠' : D.ico, own ? '#2e7d32' : D.p.cat === 'celeb' ? '#f9a825' : '#0277bd'); D.sp.material.needsUpdate = true;
+      if (D.sign) D.sign.visible = !own;
+    }
+    const saleTex = cvT(256, 160, (q, W, H) => { q.fillStyle = '#ffffff'; q.fillRect(0, 0, W, H); q.fillStyle = '#c62828'; q.fillRect(0, 0, W, 56); q.fillStyle = '#ffffff'; q.font = 'bold 44px sans-serif'; q.textAlign = 'center'; q.fillText('FOR SALE', W / 2, 44); q.fillStyle = '#111'; q.font = 'bold 30px sans-serif'; q.fillText('🏙 CHICAGO HOMES', W / 2, 108); q.font = '22px sans-serif'; q.fillText('312-555-0199', W / 2, 142); });
+        for (const p of PROPS) {
+      if (p.mount) continue;
+      const door = p.tw ? TW[p.tw].door : p.door; if (!door) continue;
+      const same = p.tw && doors.find(D => D.tw === p.tw); if (same) { same.list.push(p); continue; }
+      const D = addDoor({ x: door[0], y: door[1], p, tw: p.tw, list: [p], ico: p.tw ? '🏢' : p.ico, tall: !!p.tw });
+      if (!p.tw) { const pole = new THREE.Group(); pole.position.set(D.x + 22, 0, D.y + 6); scene.add(pole); const ps = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 22, 6), Mt('#eeeeee', .1)); ps.position.y = 11; pole.add(ps);
+        const bd = new THREE.Mesh(new THREE.PlaneGeometry(16, 10), new THREE.MeshStandardMaterial({ map: saleTex, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: saleTex, emissiveIntensity: .25 })); bd.position.set(0, 18, 0); pole.add(bd); pole.rotation.y = Math.random() * 6; D.sign = pole; }
+      doorLook(D);
+    }
+    {   // вывеска агентства на стене настоящего дома (вход с запада) и стеклянная дверь
+      const sg = cvT(1024, 192, (q, W, H) => { q.fillStyle = '#0d47a1'; q.fillRect(0, 0, W, H); q.strokeStyle = '#ffd54f'; q.lineWidth = 12; q.strokeRect(6, 6, W - 12, H - 12); q.fillStyle = '#ffffff'; q.font = 'bold 80px "Segoe UI", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🏙 CHICAGO HOMES', W / 2, 78); q.font = 'bold 40px "Segoe UI", sans-serif'; q.fillStyle = '#ffd54f'; q.fillText('REAL ESTATE · APARTMENTS · HOUSES', W / 2, 150); });
+      const sm = new THREE.MeshStandardMaterial({ map: sg, emissive: '#ffffff', emissiveMap: sg, emissiveIntensity: .35 }); sm.userData.glow = 1; nightFacades.push(sm);
+      const wx = AGENCY.door[0] - 14.5, wy = AGENCY.door[1], s1 = new THREE.Mesh(new THREE.PlaneGeometry(80, 15), sm); s1.position.set(wx, 40, wy); s1.rotation.y = Math.PI / 2; scene.add(s1);
+      const dm = new THREE.Mesh(new THREE.PlaneGeometry(22, 30), new THREE.MeshStandardMaterial({ color: '#9fd3ef', roughness: .05, metalness: .4, emissive: '#ffe8b0', emissiveIntensity: .25 })); dm.position.set(wx, 15, wy); dm.rotation.y = Math.PI / 2; scene.add(dm);
+    }
+    const agD = addDoor({ x: AGENCY.door[0], y: AGENCY.door[1], ico: '🏢', tall: true, agency: true }); agD.rm.color.set('#ffd54f'); agD.disc.material.color.set('#ffd54f'); agD.sp.material.map = blipT('🔑', '#f57f17');
+    const refreshDoors = () => { for (const D of doors) if (D.p) { D.p = D.list.find(p => owned(p.id)) || D.list[0]; doorLook(D); D.sp.material.map = blipT(D.list.some(p => owned(p.id)) ? '🏠' : D.ico, D.list.some(p => owned(p.id)) ? '#2e7d32' : D.p.cat === 'celeb' ? '#f9a825' : '#0277bd'); } };
+    refreshDoors();
+    let AGR = null;
+    function agencyRoom() {
+      if (AGR) return AGR; const [x, y] = slot(), R = mkRoom('agency', 300, 210, x, y, RM_Z); AGR = R;
+      const K = shell(R, { floor: 'marble', wall: '#eceff1', win: 'sn', view: 'city', H: 64 }), { F, box, label } = K;
+      box(46, 11, 14, '#37474f', -60, 0, 0, .1); box(48, 1, 16, '#fafafa', -60, 11, 0, .2); K.solid(-60, 0, 46, 14, 12); K.person('#1565c0', '#263238', -76, 0, 0);
+      label('🏙 CHICAGO HOMES · REAL ESTATE', 140, 12, '#0d47a1', '#ffffff', -10, 40, -R.D / 2 + 1);
+      for (let k = 0; k < 6; k++) { const tx = cvT(160, 110, (q, W, H) => { const sky = q.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#81d4fa'); sky.addColorStop(1, '#e1f5fe'); q.fillStyle = sky; q.fillRect(0, 0, W, H);
+          q.fillStyle = '#7cb342'; q.fillRect(0, H * .78, W, H); const kind = k % 3; q.fillStyle = ['#b0bec5', '#d7ccc8', '#ffe0b2'][kind];
+          if (kind === 0) { q.fillRect(60, 10, 40, H * .78 - 10); q.fillStyle = '#4fc3f7'; for (let r = 0; r < 12; r++) q.fillRect(64, 14 + r * 6, 32, 3); } else { q.fillRect(30, 45, 100, H * .78 - 45); q.fillStyle = '#8d6e63'; q.beginPath(); q.moveTo(22, 48); q.lineTo(80, 14); q.lineTo(138, 48); q.fill(); q.fillStyle = '#4fc3f7'; q.fillRect(44, 58, 20, 14); q.fillRect(96, 58, 20, 14); q.fillStyle = '#5d4037'; q.fillRect(72, 60, 16, 26); }
+          q.strokeStyle = '#263238'; q.lineWidth = 6; q.strokeRect(0, 0, W, H); });
+        K.plane(26, 18, new THREE.MeshStandardMaterial({ map: tx, emissive: '#ffffff', emissiveMap: tx, emissiveIntensity: .3 }), -R.W / 2 + 30 + k * 34 + (k > 2 ? 40 : 0), 14, R.D / 2 - 1, Math.PI); }
+      box(40, 6, 40, '#cfd8dc', 50, 0, -40, .1); for (let k = 0; k < 7; k++) box(4 + Math.random() * 3, 10 + Math.random() * 30, 4 + Math.random() * 3, pick(k, ['#90a4ae', '#b0bec5', '#78909c']), 40 + (k % 3) * 9, 6, -50 + Math.floor(k / 3) * 9, .15); K.solid(50, -40, 40, 40, 12);   // макет города
+      F.sofa(40, 60, Math.PI / 2, '#1565c0', 40); F.plant(R.W / 2 - 14, -R.D / 2 + 14, 1.4); F.plant(-R.W / 2 + 14, R.D / 2 - 14, 1.4); F.table(40, 40, 20, 10, '#eceff1', 6);
+      K.hot(-44, 0, 'reAgent', '🔑', () => openRealty());
+      return R;
+    }
+
+    // ---- окно каталога ----
+    const st = document.createElement('style'); st.textContent = `
+      #realty{position:fixed;inset:0;z-index:21;display:none;align-items:center;justify-content:center;background:rgba(5,10,18,.72);backdrop-filter:blur(4px);font-family:"Segoe UI",sans-serif;color:#fff}
+      #realty .box{width:min(1100px,96vw);max-height:92vh;overflow:auto;background:#141b26;border-radius:20px;padding:18px 18px 22px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+      #realty .hd{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap} #realty h2{margin:0;font-size:24px} #realty .money{font-weight:800;color:#a5d6a7;font-size:20px}
+      #realty .x{background:#37474f;border:0;color:#fff;font-size:22px;border-radius:12px;width:44px;height:44px;cursor:pointer} #realty p.h{opacity:.75;margin:6px 0 10px;font-size:14px}
+      #realty .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px} #realty .tabs button{background:#263238;color:#fff;border:0;border-radius:20px;padding:8px 14px;font-size:14px;cursor:pointer} #realty .tabs button.on{background:#1e88e5}
+      #realty .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+      #realty .c{background:#1f2835;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;border:2px solid transparent} #realty .c.own{border-color:#66bb6a} #realty .c.celeb{border-color:#f9a825}
+      #realty .pic{height:86px;display:grid;place-items:center;font-size:48px} #realty .in{padding:10px 12px 12px;display:flex;flex-direction:column;gap:5px;flex:1}
+      #realty .in b{font-size:15px;line-height:1.2} #realty .in small{opacity:.72;font-size:12.5px;line-height:1.3} #realty .in .tag{font-size:11px;opacity:.65;text-transform:uppercase;letter-spacing:.5px}
+      #realty .pr{font-weight:800;font-size:18px;color:#ffd54f;margin-top:auto} #realty .bt{display:flex;gap:6px;flex-wrap:wrap} #realty .bt button{flex:1;border:0;border-radius:10px;padding:9px 8px;font-weight:700;cursor:pointer;color:#fff;background:#1e88e5;font-size:13px;min-width:70px}
+      #realty .bt button.g{background:#43a047} #realty .bt button.s{background:#6d4c41} #realty .bt button.y{background:#f57f17} #realty .bt button:disabled{background:#455a64;opacity:.7;cursor:default}
+      .reLift{position:fixed;inset:0;z-index:31;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5)} .reLift>div{background:#1f2835;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;color:#fff;font-family:"Segoe UI",sans-serif}
+      .reLift h3{margin:0 0 4px} .reLift button{border:0;border-radius:10px;padding:12px 18px;font-size:16px;font-weight:700;background:#1e88e5;color:#fff;cursor:pointer}`;
+    document.head.appendChild(st);
+    const RE = document.createElement('div'); RE.id = 'realty'; RE.innerHTML = '<div class="box"><div class="hd"><h2></h2><span class="money"></span><button class="x">✕</button></div><p class="h"></p><div class="tabs"></div><div class="grid"></div></div>'; document.body.appendChild(RE);
+    let reTab = 'all', reOpen = false, reFocus = null;
+    const CATS = [['all', 'reAll'], ['flat', 'reFlats'], ['pent', 'rePent'], ['house', 'reHouses'], ['mans', 'reMans'], ['celeb', 'reCeleb'], ['mine', 'reMine']];
+    const PIC = { flat: 'linear-gradient(135deg,#1e88e5,#0d47a1)', pent: 'linear-gradient(135deg,#7e57c2,#311b92)', house: 'linear-gradient(135deg,#66bb6a,#1b5e20)', mans: 'linear-gradient(135deg,#8d6e63,#3e2723)', celeb: 'linear-gradient(135deg,#ffca28,#e65100)' };
+    const TAXI = 150;
+    function renderRealty() {
+      RE.querySelector('h2').textContent = t('reTitle'); RE.querySelector('.money').textContent = fmt(save.money); RE.querySelector('p.h').textContent = t('reHint');
+      RE.querySelector('.tabs').innerHTML = CATS.map(([k, key]) => `<button data-tab="${k}" class="${k === reTab ? 'on' : ''}">${esc(t(key))}</button>`).join('');
+      const list = PROPS.filter(p => reFocus ? p === reFocus : reTab === 'all' ? true : reTab === 'mine' ? owned(p.id) : p.cat === reTab).sort((a, b) => a.price - b.price);
+      RE.querySelector('.grid').innerHTML = list.map(p => { const own = owned(p.id), T = p.tw && TW[p.tw];
+        const tag = (T ? T.n + ' · ' + p.f + ' ' + t('reFl') : p.mount ? t('reMount') : '') + (p.cat === 'celeb' ? (T ? ' · ' : '') + t('reGame') : '');
+        const bt = own ? `<button disabled>${esc(t('reOwn'))}</button>` + (p.mount ? `<button class="y" data-a="heli:${p.id}">${esc(t('reHeli'))}</button>` : `<button class="g" data-a="gps:${p.id}">${esc(t('reGps'))}</button><button class="y" data-a="taxi:${p.id}">${esc(t('reTaxi', { p: fmt(TAXI) }))}</button>`) + `<button class="s" data-a="sell:${p.id}">${esc(t('reSell', { p: fmt(Math.round(p.price * .7)) }))}</button>`
+          : `<button data-a="buy:${p.id}"${save.money < p.price ? ' disabled' : ''}>${esc(t('reBuy'))}</button>` + (p.mount ? '' : `<button class="g" data-a="gps:${p.id}">${esc(t('reGps'))}</button>`);
+        return `<div class="c${own ? ' own' : ''}${p.cat === 'celeb' ? ' celeb' : ''}"><div class="pic" style="background:${PIC[p.cat]}">${p.ico}</div><div class="in"><span class="tag">${esc(tag)}</span><b>${esc(LLx(p.n))}</b><small>${esc(LLx(p.d))}</small><div class="pr">${fmt(p.price)}</div><div class="bt">${bt}</div></div></div>`; }).join('');
+    }
+    function openRealty(focus) { reFocus = focus || null; reOpen = true; shopOpen = true; car.vx = car.vy = 0; held.clear(); touchHeld.clear(); refreshKeys(); renderRealty(); RE.style.display = 'flex'; }
+    function closeRealty() { reOpen = false; shopOpen = false; RE.style.display = 'none'; if (!menuOpen) canvas.focus(); }
+    const csh = window.__closeShop; window.__closeShop = () => reOpen ? closeRealty() : csh();
+    RE.querySelector('.x').addEventListener('click', closeRealty);
+    RE.addEventListener('click', e => {
+      const tb = e.target.closest('button[data-tab]'); if (tb) { reTab = tb.dataset.tab; reFocus = null; renderRealty(); return; }
+      const b = e.target.closest('button[data-a]'); if (!b || b.disabled) return;
+      const [a, id] = b.dataset.a.split(':'), p = PRB.get(id); if (!p) return;
+      if (a === 'buy') { if (save.money < p.price) { showMsg(t('reNoMoney'), 2000); return; } save.money -= p.price; (save.props ||= []).push(p.id); persist(); refreshDoors(); renderRealty(); showMsg(t('reBought', { n: LLx(p.n) }), 4500); window.__ledNews?.('НЕДВИЖИМОСТЬ: продан объект «' + LLx(p.n) + '»'); }
+      else if (a === 'sell') { if (!confirm(t('reSellQ', { n: LLx(p.n), p: fmt(Math.round(p.price * .7)) }))) return; save.props = save.props.filter(q => q !== p.id); const v = Math.round(p.price * .7); save.money += v; persist(); refreshDoors(); renderRealty(); showMsg(t('reSold', { p: fmt(v) }), 2500); }
+      else if (a === 'gps') { const d = p.tw ? TW[p.tw].door : p.door; if (!d) return; dest = (() => { const n = chrNear(d[0], d[1], 4000); return n ? [n.x, n.y] : [d[0], d[1]]; })(); closeRealty(); showMsg(t('reGpsSet', { n: LLx(p.n) }), 2500); }
+      else if (a === 'taxi') { if (wanted > 0 || chase.active) { showMsg(t('reTaxiNo'), 2200); return; } if (save.money < TAXI) { showMsg(t('reNoMoney'), 2000); return; } const d = p.tw ? TW[p.tw].door : p.door; if (!d) return;
+        save.money -= TAXI; persist(); closeRealty(); if (ROOM.cur) leaveRoom(); const fe = fadeEl.querySelector('b'); sleepT = 1; fe.textContent = '🚕'; fadeEl.classList.add('on');
+        setTimeout(() => { if (!car.onFoot) { Object.assign(car, { x: d[0], y: d[1], vx: 0, vy: 0, z: 0 }); } else { Object.assign(car, { x: d[0], y: d[1], vx: 0, vy: 0, z: 0 }); } camAng = car.angle; updateCamera(0, true); setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg(t('reTaxiGo'), 2200); }, 700); }, 1100); }
+      else if (a === 'heli') { closeRealty(); flyMount(); }
+    });
+    addEventListener('keydown', e => { if (reOpen && e.key === 'Escape') { e.stopPropagation(); closeRealty(); } }, true);
+
+    // ---- подсказки и E у дверей ----
+    const nearDoor = () => { if (!car.onFoot || ROOM.cur || isFly()) return null; let best = null, bd = 22; for (const D of doors) { const d = Math.hypot(car.x - D.x, car.y - D.y); if (d < bd) { bd = d; best = D; } } return best; };
+    window.__propPrompt = () => { const D = nearDoor(); if (!D) return null; const k = IS_TOUCH ? '🔑' : 'E';
+      if (D.agency) return [t('reAgP', { k }), '🔑'];
+      const own = D.list.find(p => owned(p.id));
+      if (D.tw) return [t('reIn', { k, n: TW[D.tw].n }), '🏢'];
+      return own ? [t('reIn', { k, n: LLx(own.n) }), '🏠'] : [t('reSale', { k, n: LLx(D.p.n), p: fmt(D.p.price) }), '🏷']; };
+    window.__propAct = () => { const D = nearDoor(); if (!D) return false;
+      if (D.agency) { if (wanted > 0 || chase.active) { showMsg(t('reWanted'), 2500); return true; } propEnter(agencyRoom(), true); showMsg(t('reAg'), 2200); setTimeout(() => { if (ROOM.cur === AGR) showMsg(t('reAgHi'), 3500); }, 2400); return true; }
+      if (D.tw) { enterProp(D.list[0]); return true; }
+      const own = D.list.find(p => owned(p.id)); if (own) enterProp(own); else openRealty(D.p); return true; };
+    window.__realty = { PROPS, TW, openRealty, enterProp, flyMount, doors, mountOf, aptOf, lobbyOf, houseOf, agencyRoom, propEnter, liftUp, liftDown };
+    window.__propTick = dt => { if (!ROOM.cur && window.__CUT && window.__CUT.z.value.x < 1e8) window.__CUT.z.value.set(1e9, -1e9);   // вышел не через дверь (например, начал заново) — стены башни снова целые
+      for (const D of doors) { D.sp.position.y = (D.tall ? 120 : 46) + Math.sin(performance.now() / 500 + D.x * .01) * 3; D.rm.opacity = .35 + Math.sin(performance.now() / 260) * .12; } };
   }
   if (IS_TOUCH) {   // телефоны: огромные текстуры (подложка карты, атласы фасадов) уменьшаем вдвое — иначе система выгружает игру из-за памяти
     const done = new WeakSet(), KEYS = ['map', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'alphaMap'];
