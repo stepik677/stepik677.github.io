@@ -10305,7 +10305,7 @@ vec3 cwarp( vec3 p ) {
     if (menuOpen || garageOpen || mapOpen || shopOpen || sleepT > 0) return;
     if (window.__ticketHere?.()) { window.__buyTicket(); return; }          // касса стадиона — купить билет
     { const mk = window.__nearMission?.(); if (mk) { window.__startMission(mk); return; } }   // начать миссию
-    { const sh = shopHere(); if (sh) { openShop(sh.kind); return; } }        // у входа в магазин — заходим
+    { const sh = shopHere(); if (sh) { if (sh.chw && car.onFoot && !(wanted > 0 || chase.active)) enterShopRoom(sh); else openShop(sh.kind); return; } }        // у входа в магазин — заходим (в Чикаго пешком — внутрь, к продавцу)
     if (nearBed()) { goSleep(); return; }                                     // у своей кровати — ложимся спать
     if (window.__roomAct?.()) return;                                         // войти в здание или сделать что-то внутри
     if (!car.onFoot) {
@@ -12544,7 +12544,7 @@ vec3 cwarp( vec3 p ) {
       rNews: ['📺 Otra vez atascos en la circunvalación', '📺 La policía busca a un ladrón de deportivos', '📺 Gran partido esta noche en el estadio', '📺 Se espera lluvia por la tarde', '📺 El bitcoin vuelve a subir'] },
   }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   const ROOM = { cur: null, cd: 0, back: null, rooms: {}, st: new Map(), pend: 0, t: 0 };
-  const ROOM_POS = { flat: [-17500, 19100], office: [-17500, 20500], store: [-17500, 21900], bar: [-17500, 23300], house: [-17500, 24700] };
+  const ROOM_POS = { flat: [-17500, 19100], office: [-17500, 20500], store: [-17500, 21900], bar: [-17500, 23300], house: [-17500, 24700], sh_guns: [-17500, 26100], sh_food: [-17500, 27500], sh_clothes: [-17500, 28900], sh_paint: [-17500, 30300] };
   const RM_W = 480, RM_D = 360, RM_H = 140, RM_Z = 700;
   function roomSprite(txt, s = 22) {                                     // эмодзи над точкой действия
     const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.font = '96px "Segoe UI Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, 64, 70);
@@ -12569,7 +12569,8 @@ vec3 cwarp( vec3 p ) {
     };
     const person = (shirt, pants, px, pz, face, mode = 'idle') => { const p = buildPerson(shirt, pickR(['#212121', '#5d4037', '#ffca28', '#1565c0']), pants, pickR(['#f1c27d', '#e0ac69', '#c68642', '#8d5524'])); p.root.visible = true; p.root.position.set(px, 0, pz); p.root.rotation.y = face; g.add(p.root); R.npc.push({ p, x: px, z: pz, mode, ph: Math.random() * 6 }); return p; };
     const STY = { flat: ['#e8dcc8', floorTex('#a1714a', '#8d5f3b', 8, true), '#6d4c41'], office: ['#eceff1', floorTex('#78909c', '#6f8591', 16, false), '#90a4ae'],
-      store: ['#fafafa', floorTex('#eeeeee', '#cfd8dc', 8, false), '#e53935'], bar: ['#3e2723', floorTex('#262626', '#1c1c1c', 8, false), '#6a1b9a'], house: ['#efe3cf', floorTex('#9c6b43', '#865a36', 8, true), '#5d4037'] }[kind];
+      store: ['#fafafa', floorTex('#eeeeee', '#cfd8dc', 8, false), '#e53935'], sh_guns: ['#5b4a3c', floorTex('#4e342e', '#3e2723', 8, true), '#212121'], sh_food: ['#f5f5f5', floorTex('#eeeeee', '#c8e6c9', 8, false), '#2e7d32'],
+      sh_clothes: ['#fce4ec', floorTex('#d7ccc8', '#bcaaa4', 8, true), '#6a1b9a'], sh_paint: ['#cfd8dc', floorTex('#9e9e9e', '#8d8d8d', 4, false), '#ffc107'], bar: ['#3e2723', floorTex('#262626', '#1c1c1c', 8, false), '#6a1b9a'], house: ['#efe3cf', floorTex('#9c6b43', '#865a36', 8, true), '#5d4037'] }[kind];
     add(W, 4, D, new THREE.MeshStandardMaterial({ map: STY[1], roughness: .6, emissive: '#ffffff', emissiveMap: STY[1], emissiveIntensity: .1 }), 0, -4, 0);
     PLATS.push({ cx: x, cy: y, ux: 1, uy: 0, L: W, Wd: D, h0: z, h1: z, bot: z - 20 });
     const wallM = M(STY[0], kind === 'bar' ? .25 : .12, { side: THREE.BackSide });   // стены и потолок — коробка, видимая только изнутри: камера снаружи смотрит сквозь стену
@@ -12633,6 +12634,95 @@ vec3 cwarp( vec3 p ) {
       person('#c62828', '#212121', 205, -100, -Math.PI / 2);
       hot(130, -140, 'rSnack', '🍔', 'snack'); hot(130, -60, 'rRob', '💰', 'rob');
       pl(140, 20, '#e53935', 0, 105, D / 2 - 1, Math.PI, .9);              // вывеска «24/7»
+    } else if (kind.startsWith('sh_')) {                                  // магазины Чикаго: внутри витрины, товар и продавец за прилавком
+      const sk = kind.slice(3); R.shopKind = sk;
+      const glass = new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: .22, roughness: .05, metalness: .3, depthWrite: false });
+      const box = (w, h, d, m, px, py, pz) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(px, py, pz); g.add(o); return o; };
+      const gun = (rifle, c, px, py, pz, ry, rx = 0) => {                 // пистолет или автомат из простых брусков (длина — вдоль x)
+        const q = new THREE.Group(), m = M(c, .05, { metalness: .6, roughness: .4 }), wood = M(rifle && c !== '#212121' ? '#6d4c41' : '#3e2723', .04);
+        const L = rifle ? 34 : 13, b = new THREE.Mesh(new THREE.BoxGeometry(L * .55, rifle ? 3.4 : 3, 1.6), m); b.position.set(L * .05, 0, 0); q.add(b);
+        const br = new THREE.Mesh(new THREE.BoxGeometry(L * .38, 1.1, 1.1), m); br.position.set(L * .5, rifle ? .5 : .6, 0); q.add(br);
+        const gr = new THREE.Mesh(new THREE.BoxGeometry(2.2, rifle ? 5 : 5.5, 1.5), rifle ? wood : m); gr.position.set(-L * .1, -3.4, 0); gr.rotation.z = -.25; q.add(gr);
+        if (rifle) { const st = new THREE.Mesh(new THREE.BoxGeometry(L * .28, 4.4, 1.5), wood); st.position.set(-L * .36, -.8, 0); q.add(st);
+          const mg = new THREE.Mesh(new THREE.BoxGeometry(2, 6, 1.3), m); mg.position.set(L * .14, -4, 0); mg.rotation.z = .3; q.add(mg); }
+        q.scale.setScalar(rifle ? .55 : .45); q.position.set(px, py, pz); q.rotation.set(rx, ry, 0, 'YXZ'); g.add(q); return q;
+      };
+      const label = (txt, w, h, bg, fg, px, py, pz, ry) => { const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w); const q = c.getContext('2d'); q.fillStyle = bg; q.fillRect(0, 0, c.width, c.height);
+        q.fillStyle = fg; q.font = 'bold ' + Math.round(c.height * .55) + 'px "Segoe UI", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, 256, c.height / 2 + 2);
+        const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tx })); m.position.set(px, py, pz); m.rotation.y = ry; g.add(m); return m; };
+      const back = -W / 2 + .8, HALF = Math.PI / 2;
+      const counter = (px, pz, w, d, c, top) => { add(w, 14, d, c, px, 0, pz); add(w + 2, 1.5, d + 2, top, px, 14, pz, .1); solid(px, pz, w, d, 16); };   // прилавок по пояс человеку
+      let seller;
+      if (sk === 'guns') {                                              // оружейный: стеклянные витрины с пистолетами, на стене — автоматы и ружья
+        pl(D - 20, 62, '#6d5844', back, 6, 0, HALF, .1);                  // деревянная панель на задней стене
+        label('🔫 GUN SHOP', 160, 24, '#1b1b1b', '#ffca28', back + .3, 84, 0, HALF);
+        const RC = ['#212121', '#37474f', '#5d4037', '#455a64', '#263238'];
+        for (let row = 0; row < 3; row++) for (let k = 0; k < 8; k++) gun(true, RC[(k + row) % 5], back + 2, 22 + row * 15, -140 + k * 40, HALF);   // автоматы и ружья висят на стене
+        for (const s of [-1, 1]) { pl(150, 40, '#4e4036', -60, 14, s * (D / 2 - .8), s > 0 ? Math.PI : 0, .08);   // боковые стены: пистолеты на щитах
+          for (let r = 0; r < 3; r++) for (let k = 0; k < 9; k++) gun(false, ['#212121', '#9e9e9e', '#424242', '#bdbdbd'][(k + r) % 4], -124 + k * 16, 22 + r * 11, s * (D / 2 - 2), s > 0 ? Math.PI : 0); }
+        for (const [px, pz, w, d] of [[-120, 0, 30, 200], [-40, -115, 130, 28]]) {   // Г-образная витрина: тумба, на бархате пистолеты, сверху стекло
+          add(w, 10, d, '#3e2723', px, 0, pz); add(w - 3, .6, d - 3, '#7f1d1d', px, 10, pz, .15);
+          box(w, 7, d, glass, px, 13.6, pz); for (const e of [-1, 1]) { add(w + 1, .8, .8, '#b0bec5', px, 17, pz + e * d / 2, .2, { metalness: .8 }); add(.8, .8, d + 1, '#b0bec5', px + e * w / 2, 17, pz, .2, { metalness: .8 }); } solid(px, pz, w, d, 18);
+          const n = Math.floor(Math.max(w, d) / 12);
+          for (let k = 0; k < n; k++) { const f = (k + .5) / n - .5, gx = w > d ? px + f * (w - 10) : px, gz = w > d ? pz : pz + f * (d - 10);
+            gun(false, ['#212121', '#9e9e9e', '#ffd54f', '#424242'][k % 4], gx, 11.5, gz, w > d ? HALF : 0, -HALF); }
+        }
+        for (let k = 0; k < 6; k++) add(8, 5, 6, ['#2e7d32', '#c62828', '#f9a825'][k % 3], -222, 8 + (k % 3) * 9, 100 + (k >> 1) * 12, .1);   // коробки с патронами на стеллаже
+        add(12, 36, 46, '#263238', -232, 0, 112); for (let r = 0; r < 3; r++) add(14, 1, 46, '#455a64', -226, 7 + r * 9, 112); solid(-226, 112, 22, 46, 36);
+        seller = person('#455a64', '#3e2723', -165, 0, HALF);
+        hot(-92, 0, 'rBuyGuns', '🔫', 'buy');
+      } else if (sk === 'food') {                                       // продуктовый: полки, ящики с фруктами, холодильники и касса
+        const prod = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: .6, emissive: '#ffffff', emissiveIntensity: .08 }), 320); let pi = 0; const m4 = new THREE.Matrix4(), cc = new THREE.Color();
+        const PC = ['#e53935', '#fdd835', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#ffffff', '#6d4c41'];
+        for (const pz of [-70, 40]) { add(180, 34, 14, '#b0bec5', 20, 0, pz); solid(20, pz, 180, 14, 34);
+          for (let lv = 0; lv < 4; lv++) for (const sd of [-1, 1]) for (let k = 0; k < 20 && pi < 320; k++) { const h2 = 4 + (k * 5 + lv * 3) % 4; m4.makeScale(6, h2, 4); m4.setPosition(-64 + k * 8.8, 3 + lv * 8 + h2 / 2, pz + sd * 9); prod.setMatrixAt(pi, m4); prod.setColorAt(pi++, cc.set(PC[(k + lv * 3 + sd + 9) % PC.length])); } }
+        prod.count = pi; g.add(prod);
+        for (let k = 0; k < 4; k++) { const fx = -40 + k * 50, fc = ['#e53935', '#ffb300', '#7cb342', '#fb8c00'][k];   // ящики с фруктами у окон
+          add(36, 10, 22, '#8d6e63', fx, 0, 150); for (let i = 0; i < 12; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(2.6, 8, 6), M(fc, .12)); s.position.set(fx - 12 + (i % 4) * 8, 12, 143 + ((i / 4) | 0) * 7); g.add(s); } solid(fx, 150, 36, 22, 13); }
+        for (let k = 0; k < 4; k++) add(30, 38, 16, '#b3e5fc', -60 + k * 34, 0, -D / 2 + 10, .5);   // холодильники с напитками
+        solid(-9, -D / 2 + 10, 140, 16, 38);
+        counter(-130, 0, 22, 90, '#2e7d32', '#eceff1'); add(8, 6, 8, '#37474f', -130, 15.5, -25, .2);   // касса
+        label('🏪 FOOD MARKET', 170, 24, '#2e7d32', '#ffffff', back + .3, 70, 0, HALF);
+        seller = person('#43a047', '#263238', -160, 0, HALF);
+        hot(-104, 0, 'rBuyFood', '🛒', 'buy'); hot(-30, -150, 'rDrink', '🥤', 'drink');
+      } else if (sk === 'clothes') {                                    // одежда: вешалки с рубашками, манекены, зеркало, примерочные
+        const SC = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#8e24aa', '#ff7043', '#ffffff', '#212121', '#26a69a', '#f06292'];
+        for (const [rx, rz] of [[-20, -110], [-20, 110], [90, -110], [90, 110]]) {   // стойки-вешалки с рубашками
+          for (const e of [-26, 26]) add(1.4, 26, 1.4, '#9e9e9e', rx + e, 0, rz, .1, { metalness: .7 }); add(56, 1.2, 1.2, '#bdbdbd', rx, 26, rz, .1, { metalness: .7 });
+          for (let k = 0; k < 10; k++) { const sh = add(4, 13, 10, SC[(k + rx + rz) % SC.length], rx - 22 + k * 4.9, 12, rz, .1); sh.rotation.y = .12 * Math.sin(k * 3); }
+          solid(rx, rz, 58, 12, 27); }
+        for (let k = 0; k < 3; k++) { const mq = person(SC[k * 3], ['#1a237e', '#424242', '#5d4037'][k], 60 + k * 45, 0, Math.PI / 2 + .4); mq.root.position.y = 3; mq.root.scale.setScalar(1.4);   // манекены на подставках
+          cyl(7, 7, 3, '#eceff1', 60 + k * 45, 0, 0, .2); solid(60 + k * 45, 0, 14, 14, 40); }
+        add(3, 40, 30, '#b3e5fc', back + 2, 0, 120, .5, { metalness: .9, roughness: .05 });   // зеркало
+        for (const pz of [-150, -110]) { add(36, 44, 1.5, '#ad1457', -205, 0, pz + 18, .1); add(1.5, 44, 36, '#ad1457', -187, 0, pz, .1); }   // примерочные с шторками
+        counter(-130, 40, 22, 70, '#6a1b9a', '#eceff1');
+        label('👕 FASHION', 150, 24, '#6a1b9a', '#ffffff', back + .3, 70, -20, HALF);
+        seller = person('#ab47bc', '#212121', -160, 40, HALF);
+        hot(-104, 40, 'rBuyClothes', '👕', 'buy');
+      } else {                                                          // мастерская: машина на подъёмнике, краски, шины, инструменты
+        add(66, 2.5, 34, '#ffc107', 0, 14, 0, .15); for (const [lx, lz] of [[-28, -14], [28, -14], [-28, 14], [28, 14]]) add(3, 14, 3, '#ffc107', lx, 0, lz);   // подъёмник
+        add(62, 8, 28, '#e53935', 0, 20, 0, .15, { metalness: .5, roughness: .3 }); add(32, 7, 25, '#b71c1c', -4, 28, 0, .12, { metalness: .5, roughness: .3 }); add(33, 5, 26, '#90caf9', -4, 29, 0, .4);   // машина на подъёмнике
+        for (const [wx, wz] of [[-20, -14], [20, -14], [-20, 14], [20, 14]]) { const w2 = cyl(5, 5, 4, '#212121', wx, 0, wz); w2.rotation.x = Math.PI / 2; w2.position.y = 22; }
+        solid(0, 0, 66, 34, 36);
+        for (let r = 0; r < 4; r++) { add(120, 1.2, 14, '#607d8b', 40, 4 + r * 10, -D / 2 + 8, .1); for (let k = 0; k < 12; k++) cyl(2.6, 2.6, 6, ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#8e24aa', '#ff7043', '#ffffff', '#212121', '#00bcd4'][(k + r * 2) % 9], -12 + k * 9.4, 5.2 + r * 10, -D / 2 + 8, .15); }   // полки с банками краски
+        solid(40, -D / 2 + 8, 120, 14, 44);
+        for (let k = 0; k < 5; k++) { const ti = cyl(8, 8, 5, '#212121', 120, k * 5, 140); ti.material.roughness = .95; }   // шины стопкой
+        solid(120, 140, 18, 18, 26);
+        pl(120, 36, '#9e9e9e', back, 12, -70, HALF, .05);                 // стена с инструментами
+        for (let k = 0; k < 14; k++) add(1.2, 7 + (k % 3) * 2, 2, ['#d32f2f', '#1565c0', '#ffa000', '#424242'][k % 4], back + 1.2, 22 + (k % 2) * 13, -125 + k * 8, .1, { metalness: .6 });
+        counter(-130, 90, 22, 60, '#37474f', '#ffc107');
+        label('🎨 PAINT & TUNING', 180, 24, '#d84315', '#ffffff', back + .3, 70, 60, HALF);
+        seller = person('#1565c0', '#0d47a1', -160, 90, HALF);
+        hot(-104, 90, 'rBuyPaint', '🎨', 'buy');
+      }
+      {   // продавец спрашивает, что ты хочешь (облачко над головой, когда подходишь)
+        const c = document.createElement('canvas'); c.width = 512; c.height = 128; const q = c.getContext('2d'), txt = t('rAsk_' + sk);
+        q.fillStyle = 'rgba(255,255,255,.96)'; q.beginPath(); q.roundRect(4, 4, 504, 96, 30); q.fill(); q.beginPath(); q.moveTo(236, 100); q.lineTo(256, 126); q.lineTo(276, 100); q.fill();
+        q.fillStyle = '#0d1b2a'; let fz = 46; do { q.font = 'bold ' + fz + 'px "Segoe UI", sans-serif'; fz -= 2; } while (q.measureText(txt).width > 480 && fz > 20); q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, 256, 52);
+        const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); sp.scale.set(64, 16, 1); sp.renderOrder = 6;
+        seller.root.scale.setScalar(1.4); sp.position.set(seller.root.position.x, 50, seller.root.position.z); g.add(sp); R.bub = sp; R.seller = seller;
+        R.anim.push(() => { const d = Math.hypot(car.x - R.x - seller.root.position.x, car.y - R.y - seller.root.position.z); sp.visible = d < 260; });
+      }
     } else {
       add(300, 34, 30, '#5d4037', -40, 0, -130); add(304, 3, 34, '#8d6e63', -40, 34, -130, .15); solid(-40, -130, 300, 30, 37);   // барная стойка
       for (let k = 0; k < 14; k++) { const b = cyl(3, 3, 14 + (k % 3) * 4, ['#e53935', '#43a047', '#fdd835', '#29b6f6', '#ab47bc'][k % 5], -180 + k * 20, 50, -D / 2 + 10, .8); }   // бутылки
@@ -12679,7 +12769,7 @@ vec3 cwarp( vec3 p ) {
     if (b.H > 150) return hsh < .7 ? 'office' : 'flat';
     return hsh < .45 ? 'flat' : hsh < .67 ? 'store' : hsh < .82 ? 'bar' : 'office';
   }
-  const roomName = k => t({ flat: 'rFlat', office: 'rOffice', store: 'rStore', bar: 'rBar', house: 'rHouse' }[k]);
+  const roomName = k => t({ flat: 'rFlat', office: 'rOffice', store: 'rStore', bar: 'rBar', house: 'rHouse', sh_guns: 'rShGuns', sh_food: 'rShFood', sh_clothes: 'rShClothes', sh_paint: 'rShPaint' }[k]);
   function roomTeleport(x, y, a, z) { shopTeleport(x, y, a, z); foot.vz = 0; foot.onGround = true; }
   const roomLocked = b => !save.lockpick && /^(house|flat)$/.test(roomKind(b));   // в чужие дома и квартиры — только с отмычкой (миссия «Отмычка»)
   function enterRoom(b, force) {
@@ -12695,11 +12785,21 @@ vec3 cwarp( vec3 p ) {
     R.g.add(SHOP.light); SHOP.light.position.set(0, 120, 0); SHOP.light.intensity = 1.1;
     roomTeleport(R.x + RM_W / 2 - 70, R.y, Math.PI, RM_Z);
     showMsg(roomName(kind), 2500);
+    if (R.shopKind) setTimeout(() => { if (ROOM.cur === R) showMsg('🧔 ' + t('rAsk_' + R.shopKind), 3500); }, 2600);
   }
+  function enterShopRoom(S) { enterRoom({ o: { x: S.mx, y: S.my } }, 'sh_' + S.kind); if (ROOM.cur) ROOM.shop = S; }   // магазин Чикаго: заходишь внутрь, к продавцу
+  Object.entries({
+    ru: { rShGuns: '🔫 Оружейный магазин', rShFood: '🏪 Продуктовый магазин', rShClothes: '👕 Магазин одежды', rShPaint: '🎨 Покраска и тюнинг',
+      rBuyGuns: 'выбрать оружие', rBuyFood: 'купить еду', rBuyClothes: 'выбрать одежду', rBuyPaint: 'покраска, ремонт и тюнинг',
+      rAsk_guns: 'Привет! Что хочешь купить?', rAsk_food: 'Здравствуй! Что тебе дать?', rAsk_clothes: 'Привет! Что хочешь примерить?', rAsk_paint: 'Здорово! Что делаем с машиной?' },
+    en: { rShGuns: '🔫 Gun shop', rShFood: '🏪 Grocery store', rShClothes: '👕 Clothing store', rShPaint: '🎨 Paint & tuning',
+      rBuyGuns: 'choose a weapon', rBuyFood: 'buy food', rBuyClothes: 'choose clothes', rBuyPaint: 'paint, repair & tuning',
+      rAsk_guns: 'Hi! What do you want to buy?', rAsk_food: 'Hello! What can I get you?', rAsk_clothes: 'Hi! What do you want to try on?', rAsk_paint: 'Hey! What are we doing to your car?' }
+  }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   function leaveRoom() {
     const R = ROOM.cur; if (!R) return;
     R.g.visible = false; window.__roomBox = null; SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0;
-    ROOM.cur = null; ROOM.cd = 2.5; window.__shopIn = SHOP.in;
+    ROOM.cur = null; ROOM.shop = null; ROOM.cd = 2.5; window.__shopIn = SHOP.in;
     const [bx, by, ba, bz] = ROOM.back; roomTeleport(bx, by, ba, bz);
     if (ROOM.pend > 0) { addWanted(ROOM.pend); ROOM.pend = 0; showMsg(t('rCops'), 3000); } else showMsg(t('rLeave'), 1500);
   }
@@ -12743,6 +12843,7 @@ vec3 cwarp( vec3 p ) {
         S.reg = now + 180000; ROOM.pend += 5; roomPay(Math.round((400 + Math.random() * 1100) / 10) * 10, 'rRobOk'); window.__ledNews?.('СРОЧНО: ограблен магазин 24/7 — полиция ищет грабителя'); break;
       case 'work': if (S.work > now) { showMsg(t('rTired'), 2000); break; }
         S.work = now + 120000; roomPay(150 + Math.round(Math.random() * 15) * 10, 'rWork', '#a5d6a7'); break;
+      case 'buy': openShop(ROOM.cur.shopKind); break;
       case 'snack': buy(20, () => { foot.hp = 100; showMsg(t('rBought'), 2000); }); break;
       case 'drink': buy(10, () => { heal(30); showMsg(t('rBought'), 2000); }); break;
       case 'beer': buy(15, () => { heal(10); showMsg(t('rDrunk'), 2000); }); break;
@@ -15786,7 +15887,9 @@ vec3 cwarp( vec3 p ) {
   applyOutfit(); applyPaint(); applyTune(player, spec);
   function bedOf(hm) { const b = hm && hm.furn.find(f => f[5] === 'bed'); return b && [b[0] + b[2] / 2, b[1] + b[3] / 2]; }
   function nearBed() { if (!car.onFoot || !HOME) return false; const b = bedOf(HOME); return !!b && Math.hypot(car.x - b[0], car.y - b[1]) < 50 && (car.z || 0) < 20; }
+  const curShop = () => (ROOM.cur && ROOM.shop) || shopHere();      // магазин, в котором стоишь (внутри — тот, в который зашёл)
   function shopHere() {
+    if (ROOM.cur) return null;
     if (!car.onFoot && Math.hypot(car.vx, car.vy) > 45) return null;
     for (const S of SHOPS) if (Math.hypot(car.x - S.mx, car.y - S.my) < (car.onFoot ? 22 : 30)) return S;
     return null;
@@ -15869,7 +15972,7 @@ vec3 cwarp( vec3 p ) {
       } else html += `<h4>🔧 ${esc(t('tnOnlyCars'))}</h4>`;
     }
     {   // как в GTA: можно ограбить кассу — деньги сразу, но приедет полиция (две звезды); в одном магазине — раз в 3 минуты
-      const S = shopHere(), cd = S ? (ROB.get(S) || 0) - performance.now() : 0;
+      const S = curShop(), cd = S ? (ROB.get(S) || 0) - performance.now() : 0;
       if (S) html += `<h4>💰 ${esc(t('robT'))}</h4><div class="sitem"><div class="ic">💰</div><h3>${esc(t(cd > 0 ? 'robEmpty' : 'robHint'))}</h3><div class="price">${cd > 0 ? Math.ceil(cd / 1000) + ' s' : '★★'}</div><button data-act="rob" style="background:linear-gradient(#e53935,#b71c1c)"${cd > 0 ? ' disabled' : ''}>${esc(t('robBtn'))}</button></div>`;
     }
     shopItemsEl.innerHTML = html;
@@ -15889,7 +15992,7 @@ vec3 cwarp( vec3 p ) {
       endChase(); persist(); closeShop(); showMsg(t('sprayDone'), 4000); window.__ledNews?.('Полиция потеряла след преступника — машина бесследно исчезла'); return;
     }
     if (kind === 'rob') {                                      // ограбление кассы
-      const S = shopHere(); if (!S || (ROB.get(S) || 0) > performance.now()) return;
+      const S = curShop(); if (!S || (ROB.get(S) || 0) > performance.now()) return;
       const sum = Math.round((600 + Math.random() * 1900) * (shopKind === 'guns' ? 1.8 : 1) / 10) * 10;
       ROB.set(S, performance.now() + 180000); save.money += sum; persist(); closeShop();
       popMoney(t('robDone', { p: fmt(sum) }), '#ffd54f'); addWanted(5); window.__ledNews?.('СРОЧНО: ограблена касса магазина, похищено ' + fmt(sum) + ' — полиция ищет грабителя'); return;
@@ -17012,13 +17115,14 @@ vec3 cwarp( vec3 p ) {
   }
   function mapOverlay(g, s, full, time) {
     window.__urbMap?.(g, s);                                          // улицы кварталов вокруг тебя
-    if (HOME) {                                            // твой дом на карте — золотая звезда
+    if (HOME && !CHIW) {                                   // (в Чикаго дома из старого города нет — звезду не рисуем)
       const hx = HOME.house.x0 + HOME.house.w / 2, hy = HOME.house.y0 + HOME.house.h / 2, r = Math.max(9, full ? 15 : 10) / s;
       g.save(); g.fillStyle = '#ffd54f'; g.strokeStyle = '#e65100'; g.lineWidth = 2.5 / s; g.beginPath();
       for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; g.lineTo(hx + Math.cos(a) * rr, hy + Math.sin(a) * rr); }
       g.closePath(); g.fill(); g.stroke(); g.restore();
     }
-    if (full) {
+    if (full && CHIW) { for (const pv of parkedVeh) mapLabel(g, s, pv.zone ? (pv.spec.kind === 'heli' ? '🚁' : '✈️') : '🚗', pv.x, pv.y, 14); }   // в Чикаго подписи старого города (районы, порт, остров) не рисуем — они были кучей в углу карты
+    else if (full) {
       // названия улиц вдоль дорог (как на настоящей карте)
       const SH = t('streetsH').split('|'), SV = t('streetsV').split('|'), z = s * WORLD / (bmc.width || 1);
       const fs = Math.min(15, 9 + z * 1.6), step = RCELL * (z < 2.6 ? 3 : z < 4 ? 2 : 1);
@@ -25441,6 +25545,31 @@ vec3 cwarp( vec3 p ) {
     spawnCoins(); resetCar(); scene.fog.far = IS_TOUCH ? 22000 : 34000; scene.fog.near = scene.fog.far * .06; camera.far = scene.fog.far + 3000; camera.updateProjectionMatrix();
     document.getElementById('coins').parentElement.style.display = 'none'; taxiPill.style.display = 'none';   // монет и такси старого города нет
     for (const k in I18N) if (I18N[k].helpExtra) I18N[k].helpExtra = I18N[k].helpExtra.replace(/ · 🚕 T — .*$/, '');
+    {   // магазины Чикаго — по разным районам, а не кучей в углу карты. Места проверены: тротуар у стены настоящего дома, не в доме и не в воде
+      SHOPS.length = 0; shopMarkers.length = 0;
+      const L = [['food', 255257, 151525, 5.498], ['food', 332876, 287898, 4.712], ['food', 244286, 78420, 4.712], ['food', 282452, 183347, 4.712], ['food', 212808, 296050, 0],   // Уикер-парк, Гайд-парк, Линкольн-сквер, Уэст-Луп, Мидуэй
+        ['clothes', 304290, 170383, 3.142], ['clothes', 263514, 64476, 3.142], ['clothes', 271315, 216178, 3.927], ['clothes', 251832, 385431, 1.571],   // Мичиган-авеню, Андерсонвилл, Пилсен, Беверли
+        ['paint', 241592, 122693, 2.356], ['paint', 284291, 244031, 0], ['paint', 173767, 169121, 3.142], ['paint', 372576, 370515, 1.571],   // Логан-сквер, Бриджпорт, Остин, Саут-Чикаго
+        ['guns', 223986, 232241, 5.498], ['guns', 273139, 81829, 2.356], ['guns', 286197, 312217, 3.142], ['guns', 176636, 76864, .785]];   // Литл-Виллидж, Аптаун, Энглвуд, Джефферсон-парк
+      const ringG = new THREE.CylinderGeometry(15, 15, 7, 28, 1, true), discG = new THREE.CircleGeometry(15, 28).rotateX(-Math.PI / 2), poleG = new THREE.CylinderGeometry(1.2, 1.2, 104, 6);
+      const poleM = new THREE.MeshStandardMaterial({ color: '#cfd8dc', metalness: .6, roughness: .4 }), signTx = {};
+      for (const [kind, x, y, a] of L) {
+        const info = SHOP_INFO[kind], S = { kind, x0: x - 30, y0: y - 30, w: 60, h: 60, H: 40, mx: x, my: y, chw: 1 }; SHOPS.push(S);
+        const mk = new THREE.Group(); mk.position.set(x, 0, y); scene.add(mk);
+        const ring = new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .45, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); ring.position.y = 3.5; mk.add(ring);
+        const disc = new THREE.Mesh(discG, new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .35, depthWrite: false })); disc.position.y = .8; mk.add(disc);
+        const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false })); ico.scale.set(16, 16, 1); ico.position.y = 20; mk.add(ico);
+        const tx = signTx[kind] || (signTx[kind] = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 112; const g = c.getContext('2d');
+          g.fillStyle = info.sign; g.fillRect(0, 0, 512, 112); g.strokeStyle = '#fff'; g.lineWidth = 6; g.strokeRect(4, 4, 504, 104);
+          g.fillStyle = '#fff'; g.font = 'bold 54px "Segoe UI", "Apple Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(info.icon + ' ' + t(info.key), 256, 60);
+          const q = new THREE.CanvasTexture(c); q.colorSpace = THREE.SRGBColorSpace; return q; })());
+        const bx = x + Math.cos(a) * 14 - Math.sin(a) * 34, by = y + Math.sin(a) * 14 + Math.cos(a) * 34;   // вывеска — у самой стены, сбоку от входа, лицом на улицу
+        for (const f of [0, Math.PI]) { const sign = new THREE.Mesh(new THREE.PlaneGeometry(60, 13), new THREE.MeshBasicMaterial({ map: tx })); sign.position.set(bx, 46, by); sign.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)) + f; scene.add(sign); }   // с двух сторон — читается откуда ни посмотри
+        const pole = new THREE.Mesh(poleG, poleM); pole.position.set(bx, 52, by); scene.add(pole);
+        const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false, fog: false })); blip.scale.set(34, 34, 1); blip.position.set(bx, 122, by); blip.renderOrder = 4; scene.add(blip);
+        shopMarkers.push({ ico, ring, blip, base: 122, ph: x * .01 });
+      }
+    }
     applyLang();
   }
   if (IS_TOUCH) {   // телефоны: огромные текстуры (подложка карты, атласы фасадов) уменьшаем вдвое — иначе система выгружает игру из-за памяти
@@ -25477,6 +25606,7 @@ vec3 cwarp( vec3 p ) {
   let dryPos = null, wetT = 0;
   function chwWaterFall(dt) {
     if (isBoatSpec(spec) || spec.amphib || (!car.onFoot && isFly())) { dryPos = null; return; }
+    if (window.__shopIn) { wetT = 0; return; }                // внутри здания/магазина (комнаты стоят за краем карты) — это не вода
     const low = car.onFoot ? true : !car.air && (car.z || 0) < 6;
     if (!low) return;
     if (chwMaskAt(car.x, car.y) !== 1) { wetT = 0; dryPos = [car.x, car.y, car.angle]; return; }
