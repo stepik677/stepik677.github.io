@@ -8153,7 +8153,104 @@ vec3 cwarp( vec3 p ) {
     h.used = true; h.root.visible = true; lookApply(h, folkLook(kind));
     return h;
   }
-  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
+  // ---------- убить можно любого: продавца, собеседника, рабочего, пассажира, людей из сценок ----------
+  // (прохожие, полицейские, солдаты и бандиты умирают по-своему; здесь — все остальные)
+  const KILL = { list: [], near: [], t: 0 }, killV = new THREE.Vector3(), killW = new THREE.Vector3();
+  const poolGeo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), poolMat = new THREE.MeshBasicMaterial({ color: '#5a0a0a', transparent: true, opacity: .85, depthWrite: false });
+  const SPLAY = [[-.25, .15], [.25, .15], [-1.1, .5], [1.1, .5]];   // ноги чуть врозь, руки раскинуты
+  function corpsePose(root, limbs, D) {                     // тело падает навзничь (или ничком) и лежит
+    const k = Math.min(1, D.t / .55), e = k * k, s = 1 - (1 - k) * (1 - k);
+    root.rotation.set(0, D.yaw, D.dir * e * Math.PI / 2);
+    root.position.set(D.px + D.sx * s, D.py + 2.4 * e, D.pz + D.sz * s);
+    for (let i = 0; i < 4 && i < limbs.length; i++) limbs[i].rotation.set(SPLAY[i][0] * e, 0, SPLAY[i][1] * e);
+  }
+  function bleed(x, h, y, D) {
+    for (let k = 0; k < 16; k++) emit(x, h + 8 + Math.random() * 6, y, k % 3 ? '#b71c1c' : '#7f0000', 1.4 + Math.random(), .5 + Math.random() * .3, (Math.random() - .5) * 70, 20 + Math.random() * 60, (Math.random() - .5) * 70, 2, 1);
+    const m = new THREE.Mesh(poolGeo, poolMat); m.position.set(x, h + .35, y); m.scale.setScalar(.1); m.renderOrder = 1; scene.add(m); D.pool = m;
+  }
+  function killStar(n) {                                    // в комнате полиция ждёт у двери (звёзды — когда выйдешь)
+    if (ROOM.cur) ROOM.pend += n * 3; else addWanted(n);
+  }
+  function corpseStart(root, ux, uy, push, parentLocal) {   // запоминаем, где и как упал
+    root.getWorldPosition(killV);
+    const ry = root.rotation.y, D = { t: 0, yaw: ry, dir: Math.cos(ry) * ux - Math.sin(ry) * uy < 0 ? 1 : -1, px: root.position.x, py: root.position.y, pz: root.position.z, sx: 0, sz: 0, wx: killV.x, wy: killV.z, wz: killV.y };
+    const s = Math.min(16, 5 + push * .03);
+    if (parentLocal && root.parent) { killW.set(killV.x + ux * s, killV.y, killV.z + uy * s); root.parent.worldToLocal(killW); D.sx = killW.x - D.px; D.sz = killW.z - D.pz; }
+    else { D.sx = ux * s; D.sz = uy * s; }
+    const fx = -D.dir * Math.cos(ry) * 8, fy = D.dir * Math.sin(ry) * 8;   // куда упало туловище
+    bleed(killV.x + ux * s + fx, killV.y, killV.z + uy * s + fy, D);
+    shake = Math.max(shake, 1.2);
+    if (runCd <= 0) { runCd = 1.2; killStar(1); }            // убийство видели — полиция уже едет
+    return D;
+  }
+  function killFig(P, ux, uy, push = 60) {                  // любой человечек из buildPerson
+    if (P.kd) return;
+    P.kd = corpseStart(P.root, ux, uy, push, true); KILL.list.push(P);
+    P.onKill?.();
+  }
+  function killVig(g, h, ux, uy, push = 60) {               // человек из сценки (болтают / пасуют мяч)
+    if (h.kd) return;
+    h.kd = corpseStart(h.root, ux, uy, push, false); g.dead = true;
+    if (g.ball) g.flyT = -1;
+  }
+  function figHit(P, ux, uy) {                              // кулаком: с третьего удара — насмерть
+    P.hp = (P.hp ?? 3) - 1;
+    if (P.hp <= 0) { killFig(P, ux, uy, 40); return; }
+    P.stag = .35; P.stagD = Math.cos(P.root.rotation.y) * ux - Math.sin(P.root.rotation.y) * uy < 0 ? 1 : -1;
+    if (wanted < 1 && Math.random() < .4) killStar(1);
+  }
+  function killOwn() {                                      // у этих своя смерть (полиция, солдаты, бандиты)
+    for (const so of soldiers) so.p.own = 1;
+    for (const c of chase.cops) c.officer.own = 1;
+  }
+  function killNear() {                                     // кто рядом и жив — по ним можно попасть
+    const L = buildPerson.list, N = KILL.near; N.length = 0;
+    killOwn();
+    if (L) for (const P of L) {
+      if (P.kd || P.own || !npcShown(P.root)) continue;
+      P.root.getWorldPosition(killV);
+      if (Math.abs(killV.x - car.x) > 1600 || Math.abs(killV.z - car.y) > 1600) continue;
+      N.push({ P, x: killV.x, y: killV.z, z: killV.y });
+    }
+    for (const g of VIG.list) for (const h of g.h) if (!h.kd) N.push({ g, h, x: h.root.position.x, y: h.root.position.z, z: h.root.position.y });
+  }
+  function killPos(E) {                                     // свежие координаты (человек мог сдвинуться)
+    if (E.P) { E.P.root.getWorldPosition(killV); E.x = killV.x; E.y = killV.z; E.z = killV.y; }
+    else { E.x = E.h.root.position.x; E.y = E.h.root.position.z; E.z = E.h.root.position.y; }
+    return E;
+  }
+  const killAlive = E => E.P ? !E.P.kd && !E.P.own && npcShown(E.P.root) : !E.h.kd && E.g.h && VIG.list.includes(E.g);
+  function killHit(E, ux, uy, push) { if (E.P) killFig(E.P, ux, uy, push); else killVig(E.g, E.h, ux, uy, push); }
+  function killBlast(x, y, z, R) {                          // взрыв
+    let hit = false;
+    for (const E of KILL.near) if (killAlive(E)) {
+      killPos(E); const dx = E.x - x, dy = E.y - y, d = Math.hypot(dx, dy);
+      if (d < R && Math.abs(E.z - z) < 80) { killHit(E, dx / (d || 1), dy / (d || 1), 300); hit = true; }
+    }
+    return hit;
+  }
+  function killTick(dt) {
+    KILL.t -= dt; if (KILL.t <= 0) { KILL.t = .25; killNear(); }
+    const sp = Math.hypot(car.vx, car.vy);
+    if (!car.onFoot && sp > 70) for (const E of KILL.near) {   // сбил машиной
+      if (!killAlive(E)) continue;
+      if (Math.abs(E.x - car.x) > 40 || Math.abs(E.y - car.y) > 40) continue;
+      killPos(E);
+      if (Math.hypot(E.x - car.x, E.y - car.y) < 20 && Math.abs(E.z - (car.z || 0)) < 25) { killHit(E, car.vx / sp, car.vy / sp, sp); car.vx *= .9; car.vy *= .9; shake = Math.max(shake, 1.8); }
+    }
+    for (let i = KILL.list.length - 1; i >= 0; i--) {         // трупы лежат, пока ты рядом; ушёл далеко — человек снова на месте
+      const P = KILL.list[i], D = P.kd; D.t += dt;
+      if (D.pool) D.pool.scale.setScalar(Math.min(9, .1 + D.t * 4));
+      const far = Math.hypot(D.wx - car.x, D.wy - car.y) > 900 || !npcShown(P.root);
+      if (D.t > 25 && far || D.t > 600) {
+        if (D.pool) scene.remove(D.pool);
+        KILL.list.splice(i, 1); P.kd = null; P.hp = 3;
+        if (P.temp) { P.root.parent?.remove(P.root); const L = buildPerson.list, j = L.indexOf(P); if (j >= 0) L.splice(j, 1); }
+      }
+    }
+    for (const E of KILL.near) if (E.P && E.P.stag > 0) E.P.stag -= dt;
+  }
+  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; if (h.kd) { if (h.kd.pool) scene.remove(h.kd.pool); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
   function vigSpawn() {
     const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && !pp.rh && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 400) < 250);
     if (!cand.length) return;
@@ -8176,6 +8273,14 @@ vec3 cwarp( vec3 p ) {
       const g = VIG.list[i];
       if (Math.hypot(g.x - car.x, g.y - car.y) > 1100) { vigFree(g); VIG.list.splice(i, 1); continue; }
       g.t += dt;
+      if (g.dead) {                                          // кого-то из них убили: тело лежит, второй стоит в шоке
+        g.h.forEach((h, k) => {
+          if (h.kd) { h.kd.t += dt; corpsePose(h.root, h.limbs, h.kd); if (h.kd.pool) h.kd.pool.scale.setScalar(Math.min(9, .1 + h.kd.t * 4)); }
+          else { animHero(h, { t: now + k * 3 }, dt); h.limbs[2].rotation.z = h.limbs[3].rotation.z = 2.5 + Math.sin(now * 9) * .15; }
+        });
+        if (g.h.every(h => h.kd) && g.t > 25 && Math.hypot(g.x - car.x, g.y - car.y) > 600) { vigFree(g); VIG.list.splice(i, 1); }
+        continue;
+      }
       if (g.type === 'talk') {                               // по очереди говорят: жестикулируют, кивают; второй слушает
         g.nextT -= dt; if (g.nextT <= 0) { g.turn ^= 1; g.nextT = 2 + Math.random() * 3.5; }
         g.h.forEach((h, k) => {
@@ -8324,6 +8429,7 @@ vec3 cwarp( vec3 p ) {
     }
     for (const k in pInst) pInst[k].m.instanceMatrix.needsUpdate = true;
     vigTick(dt);
+    killTick(dt);
   }
   spawnPeople(IS_TOUCH ? 230 : 470);                        // больше прохожих на тротуарах
   // запасные человечки — водители, которые выходят из машины после аварии
@@ -9009,6 +9115,19 @@ vec3 cwarp( vec3 p ) {
     }
     root.visible = false; scene.add(root);
     const P = { root, limbs, shirt, capM, pants, skin, box, hero: null, mil: pantsC === '#3b4a1a' };   // зелёные штаны — военный
+    const uw0 = root.updateMatrixWorld, sv = { p: new THREE.Vector3(), r: new THREE.Euler(), l: limbs.map(() => new THREE.Euler()) };
+    root.updateMatrixWorld = function (f) {                   // убит (или получил кулаком) — тело лежит, что бы ни делал его «хозяин»
+      if (!P.kd && !(P.stag > 0)) return uw0.call(this, f);
+      sv.p.copy(root.position); sv.r.copy(root.rotation); limbs.forEach((L, i) => sv.l[i].copy(L.rotation));
+      if (P.kd) {
+        corpsePose(root, limbs, P.kd);
+        for (const c of root.children) if (c.isSprite) c.visible = false;
+        if (P.bubSp) P.bubSp.visible = false;
+      } else root.rotation.z += P.stagD * .45 * Math.sin(P.stag / .35 * Math.PI);
+      const h = P.hero; if (h) for (let i = 0; i < 4; i++) h.limbs[i].rotation.copy(limbs[i].rotation);
+      uw0.call(this, f);
+      root.position.copy(sv.p); root.rotation.copy(sv.r); limbs.forEach((L, i) => L.rotation.copy(sv.l[i]));
+    };
     (buildPerson.list = buildPerson.list || []).push(P);     // рядом с тобой вместо него встанет настоящий человек (npcAssign)
     return P;
   }
@@ -10251,6 +10370,18 @@ vec3 cwarp( vec3 p ) {
     for (const c of chase.cops) if (c.mode !== 'drive' && !(c.odown > 0)) {
       const dx = c.ox - car.x, dy = c.oy - car.y, d = Math.hypot(dx, dy);
       if (d < bd && (dx * fx + dy * fy) / (d || 1) > .25) { bd = d; bestCop = c; }
+    }
+    let bestFig = null;
+    for (const E of KILL.near) if (killAlive(E)) {          // любой другой человек: продавец, собеседник, рабочий…
+      killPos(E); const dx = E.x - car.x, dy = E.y - car.y, d = Math.hypot(dx, dy);
+      if (d < bd && Math.abs(E.z - (car.z || 0)) < 20 && (dx * fx + dy * fy) / (d || 1) > .25) { bd = d; bestFig = E; bestCop = null; }
+    }
+    if (bestFig) {
+      const d = bd || 1, ux = (bestFig.x - car.x) / d, uy = (bestFig.y - car.y) / d;
+      for (let k = 0; k < 10; k++) emit(bestFig.x, (bestFig.z || 0) + 20, bestFig.y, '#fff59d', 1.6, .35, (Math.random() - .5) * 120, Math.random() * 80, (Math.random() - .5) * 120, 0, 1);
+      shake = 1.2;
+      if (bestFig.P) figHit(bestFig.P, ux, uy); else killHit(bestFig, ux, uy, 40);
+      return;
     }
     if (bestCop) {                                          // сбил полицейского — ещё звезда
       bestCop.odown = 4; bestCop.ofall = 0; shake = 1.2;
@@ -12474,7 +12605,7 @@ vec3 cwarp( vec3 p ) {
     SHOP.say = say;
     const person = (shirt, cap, pants, px, pz, face, lines) => {
       const p = buildPerson(shirt, cap, pants, pickR(['#f1c27d', '#e0ac69', '#c68642'])); p.root.visible = true; p.root.position.set(px, 0, pz); p.root.rotation.y = face; g.add(p.root);
-      const P = { p, x: px, z: pz, face, lines, bub: bubble(), next: Math.random() * 4, i: 0 }; SHOP.people.push(P); return P;
+      const P = { p, x: px, z: pz, face, lines, bub: bubble(), next: Math.random() * 4, i: 0 }; p.bubSp = P.bub.sp; SHOP.people.push(P); return P;
     };
     person('#ffffff', '#ffffff', '#212121', -80, -D / 2 + 45, Math.PI / 2, ['Γεια σας! Τι θα πάρετε;', 'Γύρο ή σουβλάκι;', 'Με τζατζίκι;', 'Ορίστε! Καλή όρεξη!', 'Πέντε ευρώ, παρακαλώ.']);   // повар
     person('#1565c0', '#ffffff', '#37474f', -60, -D / 2 + 110, -Math.PI / 2, ['Ένα γύρο πίτα, παρακαλώ!', 'Ναι, με όλα!', 'Πόσο κάνει;', 'Ευχαριστώ πολύ!']);
@@ -12952,6 +13083,11 @@ vec3 cwarp( vec3 p ) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); sp.scale.set(64, 10, 1); sp.position.y = 33; sp.renderOrder = 12; sp.visible = false; P.root.add(sp);
     if (K.prop) P.limbs[2].add(encProp(K.prop));
     ENC.cur = { kind, P, bub: { c, t: tx, sp }, ph: 'walk', t: 0, line: 0, say: 0 };
+    P.temp = true; P.onKill = () => {                          // убил собеседника — разговор окончен, тело остаётся лежать
+      const N = ENC.cur; if (!N || N.P !== P) return; ENC.cur = null; encUI().style.display = 'none'; encFx('#000', '', false);
+      if (N.can) scene.remove(N.can);
+      if (N.hidden && car.onFoot) foot.root.visible = true;
+    };
     ENC.last = kind; return ENC.cur;
   }
   // место для встречи: d0…d1 м от тебя, свободное; wall — у стены дома (будто вышел из подъезда); путь к тебе свободен
@@ -16260,7 +16396,7 @@ vec3 cwarp( vec3 p ) {
   window.__fireDown = () => { gun.fire = true; tryShoot(); };
   window.__fireUp = () => { gun.fire = false; };
   updateWpnPill();
-  function gunWanted(n) { if (gun.wantedCd <= 0) { gun.wantedCd = 1.5; addWanted(n); copRadio('shots'); } }
+  function gunWanted(n) { if (gun.wantedCd <= 0) { gun.wantedCd = 1.5; if (ROOM.cur) { ROOM.pend += n * 2; return; } addWanted(n); copRadio('shots'); } }
   // человечек получил пулю — отлетает и падает (потом встанет, как после машины)
   function shootPerson(pp, dx, dy, push) {                  // подстрелил или взорвал — больше не встаёт
     pp.dead = true; flyStart(pp, dx * push, dy * push, 70 + push * .35, 2 + push / 120 + Math.random() * 1.5);
@@ -16283,6 +16419,7 @@ vec3 cwarp( vec3 p ) {
     for (const c of chase.cops) { if (c.mode !== 'drive' && !(c.odown > 0)) consider(c, c.ox, c.oy, 'cop', 14); else if (c.mode === 'drive') consider(c, c.x, c.y, 'copcar', 8); }
     for (const tc of traffic) if (!(tc.crash > 0)) consider(tc, tc.x, tc.y, 'car', 8);
     for (const so of soldiers) if (!(so.down > 0)) consider(so, so.x, so.y, 'soldier', so.ground && !so.tz ? 14 : so.z + 14);
+    for (const E of KILL.near) if (killAlive(E)) { killPos(E); if (Math.abs(E.z - (car.z || 0)) < 60) consider(E, E.x, E.y, 'fig', E.z - (car.z || 0) + 14); }   // все остальные люди
     window.__pvpTargets?.(consider);                          // во время битвы админ-абьюза — другие игроки
     window.__heistTargets?.(consider);                        // верёвки, замки, трос крана на миссии угона
     return out.sort((a, b) => a.score - b.score);
@@ -16293,6 +16430,7 @@ vec3 cwarp( vec3 p ) {
     if (tg.kind === 'peer') { window.__pvpHit?.(tg.o.id, W.dmg * mult); return; }   // попал в другого игрока
     if (tg.kind === 'heist') { tg.o.hit?.(); return; }
     if (tg.kind === 'person') { shootPerson(tg.o, ux, uy, W.push * mult); gunWanted(1); }
+    else if (tg.kind === 'fig') { killHit(tg.o, ux, uy, W.push * mult); gunWanted(1); }
     else if (tg.kind === 'cop') { tg.o.odown = 1e9; tg.o.dead = true; tg.o.ofall = 0; gunWanted(1); }   // застрелен — не встаёт
     else if (tg.kind === 'soldier') { if (tg.o.gang) window.__hitGang?.(tg.o, Math.max(1, Math.round(W.dmg / 9 * mult))); else { tg.o.down = 1e9; tg.o.p.root.rotation.z = 0; gunWanted(1); } }
     else if (tg.kind === 'car') {
@@ -16381,6 +16519,7 @@ vec3 cwarp( vec3 p ) {
     const pd = Math.hypot(car.x - x, car.y - y);
     if (pd < 90) { if (car.onFoot) hurtPlayer(35 * (1 - pd / 90) + 10, x, y); else { hitCar(40 * (1 - pd / 90) + 10, HIT_CAP); car.vx += (car.x - x) / (pd || 1) * 250; car.vy += (car.y - y) / (pd || 1) * 250; } }
     for (const so of soldiers) if (Math.hypot(so.x - x, so.y - y) < R && !(so.down > 0)) { so.down = 1e9; so.p.root.rotation.z = 0; hit = true; }
+    if (killBlast(x, y, z, R)) hit = true;
     if (src !== 'enemy') gunWanted(hit ? 2 : 1);
   }
   // ---------- взрывы машин ----------
@@ -21216,12 +21355,12 @@ vec3 cwarp( vec3 p ) {
   // ================== Работа: бесконечные случайные задания по всему городу и острову ==================
   // Пока нет сюжетной миссии, приходит задание. Сделал — через пару секунд новое: каждое следующее чуть сложнее и дороже.
   Object.entries({
-    ru: { jbTitle: '💼 Работа №{n}', jbNew: '📞 Новая работа: {w}', jbDone: '✅ Работа выполнена! +{m}', jbFail: '❌ Не успел — работа провалена. Сейчас будет новая.', jbSkip: '⏭ Пропустил работу',
+    ru: { jbDead: '☠️ Пассажира больше нет — работа провалена', jbTitle: '💼 Работа №{n}', jbNew: '📞 Новая работа: {w}', jbDone: '✅ Работа выполнена! +{m}', jbFail: '❌ Не успел — работа провалена. Сейчас будет новая.', jbSkip: '⏭ Пропустил работу',
       jbTaxiGo: '🚕 Забери пассажира', jbTaxiTo: '🚕 Отвези пассажира', jbDelGo: '📦 Забери посылку', jbDelTo: '📦 Доставь посылку', jbRace: '🏁 Проедь через кольца: {i}/{n}',
       jbCollect: '🎁 Собери посылки: {i}/{n}', jbEscape: '🚨 Оторвись от полиции или продержись: {s} с', jbAir: '🛫 Пролети в воздухе (трамплины!): {i}/{n} с', jbDrift: '💨 Дрифтуй: {i}/{n} с',
       jbSpeed: '⚡ Разгонись до {n} км/ч (сейчас {i})', jbTour: '📸 Отвези туриста: {w}', jbFind: '🔎 Найди угнанную машину и пригони её к маяку', jbFindBack: '🔎 Пригони машину к маяку',
       jbGift: '🎁 Рядом подарок! Подбери его', jbGiftGot: '🎁 Подарок: +{m}', jbPick: 'Остановись рядом', jbMore: 'Новая — в телефоне 📱 → 💼', jbApp: 'Работа', jbList: '💼 Закажи работу', jbHint: 'Выбери, что хочешь делать', jbRandom: '🎲 Любая работа', jbCancel: '✖ Отменить текущую работу', jbBusy: 'Сначала закончи сюжетную миссию' },
-    en: { jbTitle: '💼 Job #{n}', jbNew: '📞 New job: {w}', jbDone: '✅ Job done! +{m}', jbFail: '❌ Too late — job failed. A new one is coming.', jbSkip: '⏭ Job skipped',
+    en: { jbDead: '☠️ The passenger is dead — job failed', jbTitle: '💼 Job #{n}', jbNew: '📞 New job: {w}', jbDone: '✅ Job done! +{m}', jbFail: '❌ Too late — job failed. A new one is coming.', jbSkip: '⏭ Job skipped',
       jbTaxiGo: '🚕 Pick up the passenger', jbTaxiTo: '🚕 Drive the passenger', jbDelGo: '📦 Pick up the parcel', jbDelTo: '📦 Deliver the parcel', jbRace: '🏁 Drive through the rings: {i}/{n}',
       jbCollect: '🎁 Collect the parcels: {i}/{n}', jbEscape: '🚨 Escape the police or hold out: {s} s', jbAir: '🛫 Stay in the air (ramps!): {i}/{n} s', jbDrift: '💨 Drift: {i}/{n} s',
       jbSpeed: '⚡ Reach {n} km/h (now {i})', jbTour: '📸 Drive the tourist: {w}', jbFind: '🔎 Find the stolen car and bring it to the beacon', jbFindBack: '🔎 Bring the car to the beacon',
@@ -21245,7 +21384,7 @@ vec3 cwarp( vec3 p ) {
   function newJob(force) {
     const type = TYPES.includes(force) ? force : TYPES[Math.floor(Math.random() * TYPES.length)], L = lvl();
     const me = [car.x, car.y], j = { type, stage: 0, time: 0, prog: 0, objs: [] };
-    if (type === 'taxi') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 1800 + L * 120); j.time = 90 + L * 4; j.reward = pay(1500); const p = buildPerson(pickR(SHIRTS), '#212121', pickR(PANTS), pickR(SKIN)); p.root.visible = true; p.root.position.set(j.a[0], 0, j.a[1]); scene.add(p.root); j.person = p; }
+    if (type === 'taxi') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 1800 + L * 120); j.time = 90 + L * 4; j.reward = pay(1500); const p = buildPerson(pickR(SHIRTS), '#212121', pickR(PANTS), pickR(SKIN)); p.root.visible = true; p.root.position.set(j.a[0], 0, j.a[1]); scene.add(p.root); j.person = p; p.temp = true; p.onKill = () => { if (J.cur === j && !j.stage) { j.person = null; endJob(false); showMsg(t('jbDead'), 2500); } }; }
     else if (type === 'deliver') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 2200 + L * 150); j.time = 100 + L * 4; j.reward = pay(1800); const bx = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 16), jM('#ffb300', .6)); bx.position.set(j.a[0], 10, j.a[1]); scene.add(bx); j.objs.push(bx); }
     else if (type === 'race') { const n = 5 + Math.min(5, Math.floor(L / 3)); j.cps = []; let p = me; for (let k = 0; k < n; k++) { p = farCityPt(p, 900); j.cps.push(p); } j.n = n; j.time = 35 + n * 14; j.reward = pay(2200); }
     else if (type === 'collect') { const c = farCityPt(me, 500), n = 5 + Math.min(6, Math.floor(L / 2)); j.items = []; for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, r = 200 + Math.random() * 1100, x = c[0] + Math.cos(a) * r, y = c[1] + Math.sin(a) * r, m = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14), jM('#e040fb', .9)); m.position.set(x, groundAt(x, y) + 12, y); scene.add(m); j.objs.push(m); j.items.push({ x, y, m, got: false }); } j.n = n; j.c = c; j.time = 60 + n * 10; j.reward = pay(2000); }
@@ -21360,6 +21499,7 @@ vec3 cwarp( vec3 p ) {
   const HB = { x: DESERT_C[0] + 650, y: DESERT_C[1] + 105, state: 'idle', cd: 0, ride: null, talkT: 0 };
   {
     const p = buildPerson('#fafafa', '#e53935', '#f5f5f5', '#c68642'); p.root.visible = true;   // белая рубаха до пят и красный платок
+    p.onKill = () => { if (HB.state === 'ask') { hbEl.style.display = 'none'; HB.state = 'idle'; } HB.cd = 30; };
     HB.p = p; HB.z = terrainH(HB.x, HB.y); p.root.position.set(HB.x, HB.z, HB.y); p.root.rotation.y = Math.PI / 2; scene.add(p.root);
     const scarf = new THREE.Mesh(new THREE.BoxGeometry(7, 3, 9), new THREE.MeshStandardMaterial({ color: '#fafafa' })); scarf.position.set(-1, 23, 0); p.root.add(scarf);
     // трамплины из песка вокруг посёлка
@@ -21400,7 +21540,7 @@ vec3 cwarp( vec3 p ) {
   });
   const HB_SAY = ['Yalla! Yalla! 🔥', 'Mashallah, habibi! 😎', 'Wallah, crazy drift! 💨', 'Faster, habibi! ⚡', 'Habibi, jump! 🛫', 'Haha, very nice! 👏'];
   setInterval(() => {                                       // разговор начинается, когда подъехал к магазинчику
-    if (HB.state !== 'idle' || !window.__started || menuOpen) return;
+    if (HB.state !== 'idle' || !window.__started || menuOpen || HB.p.kd) return;
     HB.cd -= .25;
     const d = Math.hypot(car.x - HB.x, car.y - HB.y);
     if (d < 110 && Math.hypot(car.vx, car.vy) < 45 && HB.cd <= 0) hbAsk();
@@ -25476,6 +25616,7 @@ vec3 cwarp( vec3 p ) {
   // Чикаго: у воды нет невидимой стены — съехал с набережной или приземлился в реку/озеро: брызги, и машина (или ты) снова на берегу
   let dryPos = null, wetT = 0;
   function chwWaterFall(dt) {
+    if (window.__shopIn) { wetT = 0; return; }                // в магазине или квартире (они стоят за краем карты) — это не вода
     if (isBoatSpec(spec) || spec.amphib || (!car.onFoot && isFly())) { dryPos = null; return; }
     const low = car.onFoot ? true : !car.air && (car.z || 0) < 6;
     if (!low) return;
