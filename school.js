@@ -8,18 +8,28 @@
   // привязано к этому адресу, откроется оно, иначе — Showbie в браузере.
   var SHOWBIE_URL = 'https://my.showbie.com/';
   var ITEMS = [
-    'Я понимаю, что это школьная игра — в неё играют в школе.',
     'Разрешаю игре открывать приложение Showbie по кнопке «Showbie».',
   ];
 
   function agreed() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function remember() { try { localStorage.setItem(KEY, '1'); } catch (e) {} }
 
+  // Сразу в приложение Showbie: просим систему открыть его по ссылке приложения (showbie://).
+  // Если за 1,5 с телефон не переключился в Showbie — открываем адрес Showbie: на iPhone с установленным
+  // Showbie он тоже открывается в приложении (универсальная ссылка), а если нет — на сайте.
+  var APP_URL = 'showbie://';
   function openShowbie() {
-    var C = window.Capacitor, native = C && C.isNativePlatform && C.isNativePlatform();
-    if (native) { location.href = SHOWBIE_URL; return; }      // в приложении внешний адрес открывает система (iOS/Android)
-    var w = window.open(SHOWBIE_URL, '_blank', 'noopener');  // на сайте — новая вкладка, игра остаётся открытой
-    if (!w) location.href = SHOWBIE_URL;
+    var C = window.Capacitor, native = C && C.isNativePlatform && C.isNativePlatform(), left = false;
+    if (!native) { var w0 = window.open(SHOWBIE_URL, '_blank', 'noopener'); if (!w0) location.href = SHOWBIE_URL; return; }   // на сайте неизвестная ссылка showbie:// ломает страницу — сразу адрес Showbie
+    var onHide = function () { if (document.hidden) left = true; };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onHide);
+    try { location.href = APP_URL; } catch (e) {}
+    setTimeout(function () {
+      document.removeEventListener('visibilitychange', onHide);
+      if (left || document.hidden) return;                    // ушли в приложение Showbie — всё
+      location.href = SHOWBIE_URL;                            // в нашем приложении внешний адрес открывает система телефона
+    }, 1500);
   }
   window.__openShowbie = openShowbie;
 
