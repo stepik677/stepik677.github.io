@@ -1199,6 +1199,7 @@
   import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
   import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
   import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+  import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
   import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
   import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
   window.__gameLoaded = true;
@@ -8050,14 +8051,25 @@ vec3 cwarp( vec3 p ) {
   const pedC = new THREE.Color(), pedHex = (m, i) => { if (!m.instanceColor) return pickR(SHIRTS); m.getColorAt(i, pedC); return '#' + pedC.getHexString(); };
   function pedFree(pp) { const h = pp.rh; h.used = null; h.root.visible = false; pp.rh = null; }
   function pedTake(pp, i) {
-    if (!pp.kind) pp.kind = Math.random() < .45 ? 'michelle' : 'remy';
-    const kind = REAL[pp.kind].src ? pp.kind : 'remy', pool = PED.pool[kind];
+    pedLook(pp);
+    const kind = pp.kind, R = REAL[kind];
+    if (!R.src) { if (R.failed > 2) { pp.kind = pickR(FOLK_KINDS); pp.look = null; } else realLoad(kind); return; }   // ещё грузится — пока простой человечек
+    let used = 0, all = 0; for (const k in PED.pool) for (const q of PED.pool[k]) { all++; if (q.used) used++; }
+    if (used >= PED.K) return;                                  // всего настоящих людей рядом — не больше K
+    const pool = PED.pool[kind] || (PED.pool[kind] = []);
     let h = pool.find(q => !q.used);
-    if (PED.pool.remy.filter(q => q.used).length + PED.pool.michelle.filter(q => q.used).length >= PED.K) return;   // всего настоящих людей — не больше K
-    if (!h) { if (pool.length >= PED.K) return; h = buildHero(null, true, kind); pool.push(h); }
+    if (!h) {
+      if (all >= PED.K + 8) pedDrop();                          // много запасных — выкидываем свободного другого горожанина
+      h = buildHero(null, true, kind); pool.push(h);
+    }
     if (!h.remy) return;
-    pedLook(pp); if (pp.look.kind !== kind) { pp.look = pickR(PEOPLE_BY[kind]); pp.outfit = lookOutfit(pp.look); }   // один из 150 горожан
     h.used = pp; pp.rh = h; h.setOutfit(pp.outfit); lookApply(h, pp.look); h.root.visible = true;
+  }
+  function pedDrop() {
+    for (const k in PED.pool) { const P = PED.pool[k], j = P.findIndex(q => !q.used); if (j < 0) continue;
+      const h = P[j]; P.splice(j, 1); scene.remove(h.root);
+      const L = typeof NIGHT !== 'undefined' && NIGHT.heroMats; if (L && h.remy) for (const m of Object.values(h.remy.mats)) { const e = L.indexOf(m); if (e >= 0) L.splice(e, 1); m.dispose(); }
+      return; }
   }
   function pedAssign(n) {
     if (!REAL.remy.src) return;
@@ -8118,12 +8130,16 @@ vec3 cwarp( vec3 p ) {
     return () => { const m = new THREE.Mesh(new THREE.SphereGeometry(1.5, 20, 14), new THREE.MeshStandardMaterial({ map: tx, roughness: .55 })); m.castShadow = true; scene.add(m); return m; };
   })();
   function vigHero() {
-    let h = VIG.heroes.find(q => !q.used);
-    const kind = Math.random() < .4 && REAL.michelle.src ? 'michelle' : 'remy';
-    if (!h || h.kind !== kind) { const f = VIG.heroes.find(q => !q.used && q.kind === kind); if (f) h = f; else if (VIG.heroes.length < VIG.max * 2 + 2) { h = buildHero(null, true, kind); VIG.heroes.push(h); } }
-    if (!h || h.used || !h.remy) return null;
-    h.used = true; h.root.visible = true;
-    const L = pickR(PEOPLE_BY[h.kind]); h.setOutfit(lookOutfit(L)); lookApply(h, { ...L, gait: 'normal', bag: L.bag === 'hand' ? null : L.bag });
+    const ready = FOLK_KINDS.filter(k => REAL[k].src);          // болтают и играют в мяч тоже разные горожане
+    if (ready.length < 4) { realLoad(pickR(FOLK_KINDS)); return null; }
+    const kind = pickR(ready);
+    let h = VIG.heroes.find(q => !q.used && q.kind === kind);
+    if (!h) {
+      if (VIG.heroes.length >= VIG.max * 2 + 2) { const j = VIG.heroes.findIndex(q => !q.used); if (j < 0) return null; scene.remove(VIG.heroes[j].root); VIG.heroes.splice(j, 1); }
+      h = buildHero(null, true, kind); VIG.heroes.push(h);
+    }
+    if (h.used || !h.remy) return null;
+    h.used = true; h.root.visible = true; lookApply(h, folkLook(kind));
     return h;
   }
   function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
@@ -9761,8 +9777,20 @@ vec3 cwarp( vec3 p ) {
   const GAIT = { normal: { spd: 1 }, hips: { spd: 1 }, brisk: { spd: 1.35 }, stroll: { spd: .7 }, phone: { spd: .75 }, pockets: { spd: .9 }, swagger: { spd: .9 },
     jog: { spd: 2.7, anim: 112 }, drunk: { spd: .8 }, old: { spd: .5 } };
   function pedLook(pp) {
-    if (!pp.look) { if (!pp.kind) pp.kind = Math.random() < .45 ? 'michelle' : 'remy'; pp.look = pickR(PEOPLE_BY[pp.kind]); pp.outfit = lookOutfit(pp.look); }
+    if (!pp.look) {
+      if (!pp.kind) pp.kind = pickR(FOLK_KINDS);
+      if (REAL[pp.kind].folk) { pp.look = folkLook(pp.kind); if (!pp.outfit) pp.outfit = lookOutfit(pickR(PEOPLE)); }
+      else { pp.look = pickR(PEOPLE_BY[pp.kind]); pp.outfit = lookOutfit(pp.look); }
+    }
     return pp.look;
+  }
+  function folkLook(k) {                                       // как ходит горожанин: зависит от пола и возраста
+    const R = REAL[k], r = Math.random(), f = !R.male, old = R.yrs > 66;
+    const GT = f ? [['hips', .45], ['brisk', .2], ['stroll', .22], ['jog', .06], ['drunk', .03], ['pockets', .04]]
+      : [['normal', .3], ['brisk', .17], ['stroll', .14], ['pockets', .14], ['swagger', .12], ['jog', .07], ['drunk', .06]];
+    let acc = 0, gait = GT[GT.length - 1][0]; for (const [g, w] of GT) { acc += w; if (r < acc) { gait = g; break; } }
+    if (old) gait = Math.random() < .7 ? 'old' : 'stroll';
+    return { kind: k, folk: true, gait, gseed: Math.random() * 100, armK: .8 + Math.random() * .5, speed: old ? .72 : .9 + Math.random() * .25, old };
   }
   function gaitUndo(h) { const u = h.gaitU; if (!u) return; for (let i = u.length - 3; i >= 0; i -= 3) u[i].rotation[u[i + 1]] -= u[i + 2]; u.length = 0; }
   function gaitPose(h, L, walking, ph, now) {
@@ -9815,15 +9843,27 @@ vec3 cwarp( vec3 p ) {
   // Старый скелет по-прежнему считает все позы (бег, прыжок, оружие, плавание…), а его повороты каждый кадр
   // переносятся на кости Remy. Пока модель грузится (или если не загрузилась) — виден прежний человечек.
   // remy — твой персонаж (и прохожие-мужчины в разной одежде), michelle — прохожие-девушки
-  const REAL = { remy: { url: 'remy.glb', H: 24.4, src: null, heroes: [] }, michelle: { url: 'michelle.glb', H: 23.3, src: null, heroes: [] },
+  const REAL = { remy: { url: 'remy.glb', H: 24.4, src: null, heroes: [] }, michelle: { url: 'michelle.glb', H: 23.3, src: null, heroes: [], lazy: true },
     soldier: { url: 'soldier.glb', H: 25.2, src: null, heroes: [] } };   // боец в броне (Mixamo) — военные на базе и в городе
+  // 150 совсем разных горожан (сделаны из открытых CC0-данных MakeHuman): своё лицо, фигура, рост, возраст, кожа, волосы, одежда.
+  // [номер, мужчина, возраст, рост в м]; модель скачивается, только когда человек впервые нужен рядом с тобой
+  const FOLK = [[0,0,69,1.662],[1,0,58,1.5],[2,0,23,1.5],[3,1,22,1.695],[4,1,37,1.743],[5,1,59,1.865],[6,1,21,1.6],[7,0,37,1.694],[8,0,30,1.5],[9,1,27,1.686],[10,0,30,1.527],[11,1,79,1.95],[12,1,63,1.715],[13,0,39,1.601],[14,0,26,1.8],[15,1,77,1.619],[16,1,23,1.622],[17,1,42,1.622],[18,1,55,1.915],[19,1,41,1.687],[20,1,44,1.95],[21,0,67,1.586],[22,1,29,1.95],[23,1,55,1.665],[24,0,24,1.8],[25,1,75,1.729],[26,1,72,1.659],[27,1,80,1.626],[28,1,82,1.744],[29,0,72,1.531],[30,0,61,1.712],[31,0,25,1.509],[32,1,41,1.753],[33,0,21,1.628],[34,0,62,1.52],[35,0,57,1.581],[36,1,56,1.6],[37,1,41,1.891],[38,1,69,1.6],[39,0,82,1.738],[40,1,48,1.95],[41,1,23,1.905],[42,1,59,1.607],[43,0,55,1.691],[44,0,22,1.589],[45,0,76,1.578],[46,1,28,1.6],[47,1,34,1.736],[48,1,64,1.845],[49,0,57,1.8],[50,1,25,1.803],[51,1,63,1.663],[52,0,43,1.551],[53,0,48,1.526],[54,1,25,1.772],[55,1,68,1.6],[56,1,41,1.701],[57,0,62,1.564],[58,1,42,1.865],[59,1,60,1.795],[60,1,38,1.948],[61,0,58,1.536],[62,1,56,1.6],[63,1,36,1.95],[64,1,19,1.762],[65,0,19,1.519],[66,0,49,1.5],[67,1,65,1.794],[68,1,20,1.754],[69,0,27,1.502],[70,1,25,1.95],[71,1,28,1.728],[72,0,33,1.5],[73,1,18,1.6],[74,0,29,1.545],[75,1,26,1.776],[76,1,63,1.851],[77,0,62,1.546],[78,1,23,1.95],[79,0,43,1.62],[80,0,43,1.511],[81,1,41,1.622],[82,1,56,1.6],[83,1,61,1.639],[84,0,33,1.546],[85,0,55,1.682],[86,0,38,1.52],[87,1,41,1.737],[88,0,62,1.681],[89,1,24,1.6],[90,1,23,1.748],[91,1,28,1.637],[92,0,43,1.606],[93,1,25,1.735],[94,0,51,1.6],[95,1,72,1.948],[96,0,50,1.585],[97,0,54,1.664],[98,1,84,1.7],[99,1,21,1.6],[100,0,29,1.8],[101,1,32,1.6],[102,0,78,1.5],[103,1,34,1.943],[104,1,29,1.901],[105,0,36,1.707],[106,1,22,1.6],[107,0,75,1.8],[108,1,36,1.83],[109,1,30,1.95],[110,1,64,1.95],[111,1,38,1.6],[112,1,41,1.941],[113,1,20,1.6],[114,0,74,1.526],[115,1,54,1.95],[116,0,39,1.8],[117,1,65,1.693],[118,1,41,1.825],[119,1,56,1.615],[120,0,26,1.8],[121,0,21,1.5],[122,1,44,1.831],[123,1,57,1.6],[124,0,22,1.5],[125,1,44,1.814],[126,1,21,1.664],[127,1,27,1.787],[128,1,59,1.617],[129,0,24,1.686],[130,0,47,1.8],[131,0,29,1.742],[132,0,42,1.5],[133,1,79,1.745],[134,0,30,1.5],[135,0,20,1.69],[136,1,21,1.649],[137,1,82,1.623],[138,1,75,1.641],[139,0,58,1.5],[140,0,52,1.71],[141,1,77,1.717],[142,1,31,1.633],[143,0,77,1.8],[144,0,24,1.8],[145,1,60,1.75],[146,0,67,1.605],[147,0,24,1.608],[148,1,59,1.95],[149,0,65,1.578]];
+  const FOLK_KINDS = [];
+  for (const [i, m, y, hm] of FOLK) { const k = 'f' + i; FOLK_KINDS.push(k); REAL[k] = { url: 'folk/p' + String(i).padStart(3, '0') + '.glb', scale: 13.5, src: null, heroes: [], folk: true, male: !!m, yrs: y, hm, lazy: true }; }
+  const FOLK_TEX = {}, folkTex = n => FOLK_TEX[n] || (FOLK_TEX[n] = (() => { const t = new THREE.TextureLoader().load('folk/tex/' + n); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; })());
+  function realLoad(k) {                                       // загрузка модели (горожан — по требованию)
+    const R = REAL[k]; if (R.src || R.loading) return; R.loading = true;
+    try { new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(R.url, g => {
+      if (k === 'michelle') g.scene.traverse(o => { if (o.isMesh && o.material.map && !MTEX.cls) try { mtexPrep(o.material.map.image, o.geometry); } catch (e) {} });
+      if (R.folk) g.scene.traverse(o => { if (o.isMesh && o.material.name.startsWith('tex:')) { o.material.map = folkTex(o.material.name.slice(4)); o.material.needsUpdate = true; } });
+      R.src = g.scene; for (const h of R.heroes) remyAttach(h); R.heroes.length = 0; }, undefined, () => { R.loading = false; R.failed = (R.failed || 0) + 1; }); } catch (e) {}
+  }
   const RQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), RQi = RQ.clone().invert();   // Remy смотрит в +Z, человечек — в +X
   const RTORSO = { hips: 'Hips', spine: 'Spine', chest: 'Spine2', neck: 'Neck', head: 'Head' };
   // руки и ноги зеркалим (оружие — в правой руке), туловище — нет (наклон в поворот должен остаться в свою сторону)
   const RLIMB = { ua: 'Arm', fa: 'ForeArm', hand: 'Hand', th: 'UpLeg', sh: 'Leg', ft: 'Foot' };
   try {
-    for (const k in REAL) { const R = REAL[k]; new GLTFLoader().load(R.url, g => { R.src = g.scene;
-      if (k === 'michelle') g.scene.traverse(o => { if (o.isMesh && o.material.map && !MTEX.cls) try { mtexPrep(o.material.map.image, o.geometry); } catch (e) {} }); for (const h of R.heroes) remyAttach(h); R.heroes.length = 0; }, undefined, () => {}); }
+    for (const k in REAL) if (!REAL[k].lazy) realLoad(k);
   } catch (e) {}
   function remyAttach(h) {
     if (h.remy) return;
@@ -9832,7 +9872,7 @@ vec3 cwarp( vec3 p ) {
     rg.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model), rootInv = new THREE.Matrix4().copy(h.root.matrixWorld).invert();
     box.applyMatrix4(rootInv);
-    const s = R.H / (box.max.y - box.min.y); rg.scale.setScalar(s); rg.position.y = -box.min.y * s;
+    const s = R.scale || R.H / (box.max.y - box.min.y); rg.scale.setScalar(s); h.folk = !!R.folk; rg.position.y = -box.min.y * s;
     rg.updateMatrixWorld(true);
     const bone = {}; model.traverse(o => { if (o.isBone) bone[o.name.replace('mixamorig', '')] = o; });
     const rgInv = new THREE.Matrix4().copy(rg.matrixWorld).invert(), tmpM = new THREE.Matrix4(), tq = new THREE.Quaternion(), tv = new THREE.Vector3(), ts = new THREE.Vector3();
@@ -9911,12 +9951,13 @@ vec3 cwarp( vec3 p ) {
     if (h.look) lookApply(h, h.look);
   }
   function remyOutfit(h, o) {
-    const O = cleanOutfit(o), M = h.remy.mats, c = new THREE.Color(), d = new THREE.Color();
+    const O = cleanOutfit(o), M = h.folk ? {} : h.remy.mats, c = new THREE.Color(), d = new THREE.Color();
     const rel = (m, col, def, mx = 9) => { if (!m) return; c.set(col); d.set(def); m.color.setRGB(Math.min(mx, c.r / Math.max(.02, d.r)), Math.min(mx, c.g / Math.max(.02, d.g)), Math.min(mx, c.b / Math.max(.02, d.b))); };
     const cloth = (m, col, def, base) => { if (!m) return; if (col === def) m.color.setRGB(...base, THREE.SRGBColorSpace); else m.color.set(col); };   // по умолчанию — как у модели
     cloth(M.Tops, O.shirt, OUTFIT0.shirt, [.259, .256, .263]); cloth(M.Bottoms, O.pants, OUTFIT0.pants, [.459, .45, .42]);
     rel(M.Shoes, O.shoes, OUTFIT0.shoes); rel(M.Body, O.skin, OUTFIT0.skin, 1); rel(M.Hair, O.hairC, OUTFIT0.hairC, 1);   // светлее, чем у модели, не делаем — иначе кожа и волосы «светятся»
     if (M.Hair) M.Hair.visible = O.hair !== 'bald';
+    if (h.folk) for (const k in h.hats) h.hats[k].visible = false;   // у горожан своя причёска и шляпа
     // прежнего человечка не видно (кроме шапки и оружия, они уже на Remy)
     h.bones.hips.traverse(x => { if (x.isMesh) x.visible = false; });
     h.root.children.forEach(x => { if (x.isSkinnedMesh) x.visible = false; });
@@ -10137,7 +10178,7 @@ vec3 cwarp( vec3 p ) {
     }
   }
   function lookApply(h, L) {
-    h.look = L; if (!h.remy) return;
+    h.look = L; if (!h.remy || h.folk) return;                // у горожан своё тело, лицо и одежда — ничего не меняем
     const X = h.remy, B = X.bone;
     // фигура
     X.rg.scale.set(X.s * L.ws, X.s * L.hs, X.s * L.ws); X.rg.position.y = X.y0 * X.s * L.hs; X.sy = X.s * L.hs;
