@@ -8687,6 +8687,7 @@ vec3 cwarp( vec3 p ) {
     const st = sun.target.position, [sdx, sdy, sh] = cityWarp(st.x, st.z);
     sun.position.x += sdx; sun.position.y += sh; sun.position.z += sdy; st.x += sdx; st.y += sh; st.z += sdy; sun.target.updateMatrixWorld();
     sky.position.copy(camera.position);                      // небо всегда вокруг камеры
+    window.__waterRefl?.();
     if (settings.gfx === 'high') getComposer().render();
     else renderer.render(scene, camera);
     sun.position.x -= sdx; sun.position.y -= sh; sun.position.z -= sdy; st.x -= sdx; st.y -= sh; st.z -= sdy; sun.target.updateMatrixWorld();
@@ -21475,7 +21476,16 @@ vec3 cwarp( vec3 p ) {
       return m;
     };
     // ---------- вода: там, где на земле цвет воды, — гладкая поверхность с бегущей рябью и отражением неба ----------
-    const WATER_U = { uWT: { value: 0 }, uWE: { value: 1 }, uWet: { value: 0 } };
+    const WATER_U = { uWT: { value: 0 }, uWE: { value: 1 }, uWet: { value: 0 }, uWN: { value: null }, uRT: { value: null }, uRVP: { value: new THREE.Matrix4() }, uRefOn: { value: 0 } };
+    {                                                           // карта волн: сумма многих синусоид с целыми частотами — бесшовная и без повторяющегося узора
+      const N = 256, d = new Uint8Array(N * N * 4), W = []; let sd = 7; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 48; i++) { const f = 1 + Math.floor(Math.pow(R(), 1.6) * 14), a = R() * Math.PI * 2, fx = Math.round(Math.cos(a) * f), fy = Math.round(Math.sin(a) * f); if (!fx && !fy) continue; W.push([fx, fy, Math.pow(Math.hypot(fx, fy), -1.3) * (.6 + R() * .8), R() * 7]); }
+      let mx = 0; const G = new Float32Array(N * N * 3);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let gx = 0, gy = 0, h = 0; for (const [fx, fy, a, ph] of W) { const t = 2 * Math.PI * (fx * x + fy * y) / N + ph, c = Math.cos(t) * a * 2 * Math.PI; gx += c * fx; gy += c * fy; h += Math.sin(t) * a; } const k = (y * N + x) * 3; G[k] = gx; G[k + 1] = gy; G[k + 2] = h; mx = Math.max(mx, Math.abs(gx), Math.abs(gy)); }
+      let hm = 0; for (let i = 2; i < G.length; i += 3) hm = Math.max(hm, Math.abs(G[i]));
+      for (let i = 0; i < N * N; i++) { d[i * 4] = 128 + G[i * 3] / mx * 127; d[i * 4 + 1] = 128 + G[i * 3 + 1] / mx * 127; d[i * 4 + 2] = 128 + G[i * 3 + 2] / hm * 127; d[i * 4 + 3] = 255; }
+      const t = new THREE.DataTexture(d, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; WATER_U.uWN.value = t;
+    }
     function waterPatch(m) {
       m.envMap = scene.userData.env; m.envMapIntensity = 1;
       const prev = m.onBeforeCompile;
@@ -21483,24 +21493,35 @@ vec3 cwarp( vec3 p ) {
         prev.call(m, sh);                                       // сначала фактура земли, потом вода
         Object.assign(sh.uniforms, WATER_U);
         sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = 'varying vec3 vWP;\nuniform float uWT, uWE, uWet;\n' + sh.fragmentShader
+        sh.fragmentShader = 'varying vec3 vWP;\nuniform float uWT, uWE, uWet, uRefOn;\nuniform sampler2D uWN, uRT;\nuniform mat4 uRVP;\nvec3 nwW = vec3(0.0, 1.0, 0.0);\n' + sh.fragmentShader
           .replace('#include <map_fragment>', `#include <map_fragment>
             float wm = 1.0 - smoothstep(.025, .07, distance(diffuseColor.rgb, vec3(.0497, .1559, .2918)));
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012, .045, .085), wm * .7);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.014, .05, .07), wm * .75);
             float wet = uWet * (1.0 - wm) * (1.0 - smoothstep(.06, .3, dot(diffuseColor.rgb, vec3(.3, .59, .11)))) * (1.0 - smoothstep(.0, .06, diffuseColor.g - diffuseColor.r));   // в дождь тёмный асфальт мокрый (газон и светлый тротуар — почти нет)
             diffuseColor.rgb *= 1.0 - .4 * wet;`)
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, .3, wet), .07, wm);')
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-            if (wm > .01) {
-              vec2 q = vWP.xz * .09; float t = uWT;
-              vec2 gr = vec2(cos(q.x * 1.0 + q.y * .6 + t * 1.3), cos(q.y * 1.1 - q.x * .4 + t * 1.1)) * .5
-                      + vec2(cos(q.x * 2.7 - q.y * 1.9 - t * 1.9), cos(q.y * 2.3 + q.x * 1.7 + t * 1.6)) * .28
-                      + vec2(cos(q.x * 6.1 + q.y * 4.3 + t * 2.7), cos(q.y * 5.7 - q.x * 3.9 - t * 2.4)) * .12;
-              gr *= 1.0 - .85 * smoothstep(300.0, 2600.0, length(vViewPosition));   // вдали рябь мельче глаза — гасим, иначе рябит белым шумом
-              vec3 nw = normalize(vec3(-gr.x * .045, 1.0, -gr.y * .045));
+            if (wm > .01) {                                     // волны: три-четыре слоя бесшовной карты, плывут в разные стороны
+              vec2 p = vWP.xz; float t = uWT, dv = length(vViewPosition);
+              vec2 g1 = texture2D(uWN, p / 560.0 + t * vec2(.0052, .0031)).rg * 2.0 - 1.0;
+              vec2 g2 = texture2D(uWN, mat2(.8, .6, -.6, .8) * p / 205.0 - t * vec2(.0096, -.0071)).rg * 2.0 - 1.0;
+              vec2 g3 = texture2D(uWN, mat2(.28, -.96, .96, .28) * p / 66.0 + t * vec2(-.021, .026)).rg * 2.0 - 1.0;
+              vec2 g4 = texture2D(uWN, p / 21.0 + t * vec2(.05, .037)).rg * 2.0 - 1.0;
+              vec2 gr = g1 * .55 + mat2(.8, -.6, .6, .8) * g2 * .45 + mat2(.28, .96, -.96, .28) * g3 * .4 * (1.0 - smoothstep(250.0, 1400.0, dv)) + g4 * .3 * (1.0 - smoothstep(60.0, 320.0, dv));
+              gr *= (1.0 - .55 * smoothstep(500.0, 4000.0, dv)) * (1.0 + uWet * .7);
+              vec3 nw = normalize(vec3(-gr.x * .22, 1.0, -gr.y * .22)); nwW = nw;
               normal = normalize(mix(normal, normalize((viewMatrix * vec4(nw, 0.0)).xyz), wm));
+              float crest = clamp(.5 + (gr.x + gr.y) * .6, 0.0, 1.0);   // свет, прошедший сквозь гребни волн, — зелёно-бирюзовый
+              totalEmissiveRadiance += wm * uWE * vec3(.006, .03, .032) * (.4 + 1.2 * crest * crest);
             }`)
-          .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance *= wm * uWE * .2; radiance *= max(wm * uWE * .9, wet * (.03 + .14 * uWE));');
+          .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+            iblIrradiance *= wm * uWE * .2; radiance *= max(wm * uWE * .9, wet * (.03 + .14 * uWE));
+            if (uRefOn > .5 && wm > .01 && vWP.y < -4.0) {        // настоящее отражение города (зеркальная камера), искажённое волнами
+              vec4 rc = uRVP * vec4(vWP, 1.0); float rw = max(rc.w, .001); vec2 ruv = rc.xy / rw * .5 + .5 + nwW.xz * vec2(.05, .07) / (1.0 + length(vViewPosition) / 700.0);
+              float ins = step(0.0, ruv.x) * step(ruv.x, 1.0) * step(0.0, ruv.y) * step(ruv.y, 1.0) * step(0.0, rc.w);
+              vec3 rf = texture2D(uRT, clamp(ruv, .001, .999)).rgb; rf = clamp(rf, 0.0, 60.0); if (rf.r != rf.r || rf.g != rf.g || rf.b != rf.b) rf = radiance;
+              radiance = mix(radiance, rf * .92, ins * wm);
+            }`);
       };
       return m;
     }
@@ -21515,11 +21536,65 @@ vec3 cwarp( vec3 p ) {
     }
     const WATERM = waterPatch(new THREE.MeshStandardMaterial({ color: '#3f6e93', roughness: .9 }));
     const QUAYM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: .1, side: THREE.DoubleSide });
+    // пена и мелководье у берега: у пляжей волны набегают полосами, у стенок набережных — плещется узкая кайма
+    const FOAMM = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    FOAMM.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, WATER_U);
+      sh.vertexShader = 'attribute vec3 fd;\nvarying vec3 vFd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFd = fd;');
+      sh.fragmentShader = 'varying vec3 vFd;\nuniform float uWT, uWE;\nuniform sampler2D uWN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float a = vFd.x, d = vFd.y, t = uWT, k = vFd.z;
+        float n1 = texture2D(uWN, vec2(a * .021 + t * .004, d * .03)).b, n2 = texture2D(uWN, vec2(a * .09 - t * .013, d * .11 + t * .02)).b;
+        float foam = 0.0, tint = 0.0;
+        if (k > .5) {
+          float ph = fract(t * .11 + d * .085 + (n1 - .5) * .35);                     // гребни бегут к берегу
+          float band = smoothstep(0.0, .05, ph) * (1.0 - smoothstep(.05, .3 + n2 * .25, ph));
+          foam = band * (1.0 - smoothstep(2.0, 11.0, d)) * smoothstep(.45, .7, n2 + band * .2) * .8;
+          float sw = .9 + .6 * sin(t * .69 + a * .05) + (n1 - .5) * 1.5;               // прибой у самой кромки
+          foam = max(foam, (1.0 - smoothstep(sw * .5, sw * .5 + 1.4, d)) * smoothstep(.3, .55, n2 + .25));
+          tint = (1.0 - smoothstep(0.0, 9.0, d)) * .28;
+        } else {
+          float sw = .35 + .25 * sin(t * 1.1 + a * .3) + n1 * .4;
+          foam = (1.0 - smoothstep(sw * .4, sw + .4, d)) * smoothstep(.35, .6, n2 + .15) * .85;
+          tint = (1.0 - smoothstep(0.0, 2.5, d)) * .18;
+        }
+        vec3 shallow = k > .5 ? vec3(.36, .52, .46) : vec3(.12, .17, .15);
+        diffuseColor.rgb = mix(shallow, vec3(.93, .95, .95), foam) * (.22 + .78 * uWE);
+        diffuseColor.a = clamp(max(tint * (1.0 - foam), foam * .92), 0.0, 1.0);`);
+    };
+    // отражения в воде: каждый кадр рисуем город из «зеркальной» камеры (только на компьютере, на высокой графике и когда вода рядом)
+    const WREF = { rt: null, cam: new THREE.PerspectiveCamera(), v: new THREE.Vector3(), t: new THREE.Vector3(), la: new THREE.Vector3(), rm: new THREE.Matrix4(), pl: new THREE.Plane(), cp: new THREE.Vector4(), q: new THREE.Vector4(), sz: new THREE.Vector2(), fr: new THREE.Frustum(), pm: new THREE.Matrix4(), bx: new THREE.Box3() };
+    window.__waterRefl = () => {
+      WATER_U.uRefOn.value = 0;
+      if (settings.gfx !== 'high' || IS_TOUCH || window.__noRefl) return;
+      const Y = -WL, cp = camera.position; if (cp.y < Y + 1) return;
+      WREF.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); WREF.fr.setFromProjectionMatrix(WREF.pm);
+      let near = false; const hide = [];
+      for (const T of CHT.values()) { if (T.wp) { hide.push(T.wp); if (!near && T.wp.visible && Math.hypot(T.wp.position.x - cp.x, T.wp.position.z - cp.z) < CTS * 1.3) { WREF.bx.setFromCenterAndSize(T.wp.position, WREF.v.set(CTS, 2, CTS)); near = WREF.fr.intersectsBox(WREF.bx); } } if (T.qf) hide.push(T.qf); }
+      if (!near) return;
+      for (const m of window.__waterHide || []) hide.push(m);
+      renderer.getDrawingBufferSize(WREF.sz); const w = Math.max(64, WREF.sz.x >> 1), h = Math.max(64, WREF.sz.y >> 1);
+      if (!WREF.rt || WREF.rt.width !== w || WREF.rt.height !== h) { WREF.rt?.dispose(); WREF.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType }); WATER_U.uRT.value = WREF.rt.texture; }
+      const C = WREF.cam, rm = WREF.rm.extractRotation(camera.matrixWorld);
+      C.position.set(cp.x, 2 * Y - cp.y, cp.z);
+      WREF.la.set(0, 0, -1).applyMatrix4(rm).add(cp); WREF.t.set(WREF.la.x, 2 * Y - WREF.la.y, WREF.la.z);
+      C.up.set(0, 1, 0).applyMatrix4(rm); C.up.y = -C.up.y; C.lookAt(WREF.t);
+      C.near = camera.near; C.far = camera.far; C.updateMatrixWorld(); C.projectionMatrix.copy(camera.projectionMatrix);
+      WATER_U.uRVP.value.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse);
+      WREF.pl.set(WREF.v.set(0, 1, 0), -Y - .5).applyMatrix4(C.matrixWorldInverse);   // косая ближняя плоскость: всё, что под водой, не рисуется
+      const P = C.projectionMatrix.elements, c = WREF.cp.set(WREF.pl.normal.x, WREF.pl.normal.y, WREF.pl.normal.z, WREF.pl.constant);
+      WREF.q.set((Math.sign(c.x) + P[8]) / P[0], (Math.sign(c.y) + P[9]) / P[5], -1, (1 + P[10]) / P[14]); const dq = c.dot(WREF.q); if (!(Math.abs(dq) > 1e-9)) return; c.multiplyScalar(2 / dq);
+      P[2] = c.x; P[6] = c.y; P[10] = c.z + 1; P[14] = c.w;
+      const vis = hide.map(m => m.visible); for (const m of hide) m.visible = false;
+      const sp = sky.position.clone(), au = renderer.shadowMap.autoUpdate, rt0 = renderer.getRenderTarget(); sky.position.copy(C.position); renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(WREF.rt); renderer.clear(); renderer.render(scene, C); renderer.setRenderTarget(rt0);
+      renderer.shadowMap.autoUpdate = au; sky.position.copy(sp); hide.forEach((m, i) => m.visible = vis[i]);
+      WATER_U.uRefOn.value = 1;
+    };
     function buildQuay(T) {                                   // набережные вдоль воды, балки мостов над водой, откос на границе города
       const D = T.d, ox = T.i * CTS, oy = T.j * CTS, pos = [], col = [];
       const quad = (ax, ay, bx, by, y0, y1, c) => { pos.push(ax, y1, ay, bx, y1, by, bx, y0, by, ax, y1, ay, bx, y0, by, ax, y0, ay); for (let k = 0; k < 6; k++) col.push(c[0], c[1], c[2]); };
       const W = (x, y) => chwMaskAt(x + ox, y + oy) === 1, ST = [.47, .45, .41], SB = [.29, .33, .35], EA = [.36, .33, .27];
-      const edge = v => v < 1 || v > CTS - 1, beach = []; for (const a of D.A) if (a.k === 4) for (const r of a.R) beach.push(r);
+      const edge = v => v < 1 || v > CTS - 1, beach = [], fo = []; for (const a of D.A) if (a.k === 4) for (const r of a.R) beach.push(r);
       for (const a of D.A) if (isCut(a)) for (const r of a.R) for (let k = 0; k + 1 < r.length; k += 2) {
         const ax = r[k], ay = r[k + 1], k2 = k + 2 < r.length ? k + 2 : 0, bx = r[k2], by = r[k2 + 1], L = Math.hypot(bx - ax, by - ay); if (L < 2) continue;
         if ((edge(ax) && edge(bx) && Math.abs(ax - bx) < 1) || (edge(ay) && edge(by) && Math.abs(ay - by) < 1)) continue;   // край квадрата — вода продолжается
@@ -21527,11 +21602,12 @@ vec3 cwarp( vec3 p ) {
         const wa = W(mx + nx, my + ny); if (wa === W(mx - nx, my - ny)) continue;   // с обеих сторон вода (или суша) — стенки нет
         const sx = wa ? -nx : nx, sy = wa ? -ny : ny;            // сторона суши
         if (beach.some(r => chwPip(r, mx + sx, my + sy))) {      // пляж: песок полого уходит под воду (12 м), без стенки
-          const k = 12 / 3.5, wx = -sx * k, wy = -sy * k, y1 = -WL - 3, SA = [.66, .6, .46];
-          pos.push(ax, 0, ay, bx, 0, by, bx + wx, y1, by + wy, ax, 0, ay, bx + wx, y1, by + wy, ax + wx, y1, ay + wy); for (let q = 0; q < 6; q++) col.push(SA[0], SA[1], SA[2]);
+          const k = 12 / 3.5, wx = -sx * k, wy = -sy * k, y1 = -WL - 3, SA = [.66, .6, .46], SW = [.4, .34, .24];   // к воде песок темнеет — мокрый
+          pos.push(ax, 0, ay, bx, 0, by, bx + wx, y1, by + wy, ax, 0, ay, bx + wx, y1, by + wy, ax + wx, y1, ay + wy); for (const c of [SA, SA, SW, SA, SW, SW]) col.push(c[0], c[1], c[2]);
+          const f = WL / (WL + 3); fo.push(ax + wx * f, ay + wy * f, bx + wx * f, by + wy * f, -sx, -sy, 1);
           continue;
         }
-        quad(ax, ay, bx, by, -WL - 4, 0, ST); quad(ax, ay, bx, by, -WL - 4, -WL + 2, [.2, .24, .22]);
+        quad(ax, ay, bx, by, -WL - 4, 0, ST); quad(ax, ay, bx, by, -WL - 4, -WL + 2, [.2, .24, .22]); fo.push(ax, ay, bx, by, -sx, -sy, 0);
       }
       const inCut = (x, y) => { let c = false; for (const a of D.A) if (isCut(a)) for (const r of a.R) if (chwPip(r, x, y)) c = !c; return c; };
       for (const a of D.A) if (!isCut(a) && a.k !== 1 && a.k !== 7 && a.k !== 11 && a.k !== 16) for (const r of a.R) for (let k = 0; k + 1 < r.length; k += 2) {   // пирсы, волноломы, острова поверх воды — борт до воды
@@ -21556,6 +21632,15 @@ vec3 cwarp( vec3 p ) {
         if (!ISL.wet(ox + (x0 + x1) / 2 + ix * 2 * CU, oy + (y0 + y1) / 2 + iy * 2 * CU)) quad(x0, y0, x1, y1, -WL - 4, 0, ST); } };
       if (nb(-1, 0)) nbW(0, 0, 0, CTS, 1, 0); if (nb(1, 0)) nbW(CTS, 0, CTS, CTS, -1, 0);
       if (nb(0, -1)) nbW(0, 0, CTS, 0, 0, 1); if (nb(0, 1)) nbW(0, CTS, CTS, CTS, 0, -1);
+      if (fo.length) {                                           // полосы пены/мелководья на воде вдоль берега
+        const P = [], F = [];
+        for (let i = 0; i < fo.length; i += 7) { const [ax, ay, bx, by, nx0, ny0, k] = fo.slice(i, i + 7), nl = Math.hypot(nx0, ny0) || 1, nx = nx0 / nl, ny = ny0 / nl, Wd = (k ? 18 : 3.5) * CU, L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L, e = .6 * CU;
+          const A = [ax - ux * e, ay - uy * e], B = [bx + ux * e, by + uy * e], al = p => ((p[0] + ox) * -ny + (p[1] + oy) * nx) / CU;
+          const V = [[A, 0], [B, 0], [[B[0] + nx * Wd, B[1] + ny * Wd], Wd / CU], [[A[0] + nx * Wd, A[1] + ny * Wd], Wd / CU]];
+          for (const j of [0, 1, 2, 0, 2, 3]) { const [p, d] = V[j]; P.push(p[0], -WL + .12, p[1]); F.push(al(p), d, k); } }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('fd', new THREE.Float32BufferAttribute(F, 3)); g.computeBoundingSphere();
+        T.qf = new THREE.Mesh(g, FOAMM); T.qf.position.set(ox, 0, oy); T.qf.renderOrder = 2; scene.add(T.qf);
+      }
       if (!pos.length) return null;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
       const m = new THREE.Mesh(g, QUAYM); m.position.set(ox, 0, oy); m.receiveShadow = true; scene.add(m); return m;
@@ -23802,7 +23887,7 @@ vec3 cwarp( vec3 p ) {
     function dropParked(T) { if (T.pm) { scene.remove(T.pm); for (const im of T.pm.children) im.dispose(); } T.pm = undefined; }
     function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry)) && !(STF.ped && (STF.ped.box === m.geometry || STF.ped.face.includes(m.geometry)))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose(); } }
     function unload(T, keepData) {
-      if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; }
+      if (T.gm) { T.gm.material.map.dispose(); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; dropMesh(T.qf); T.qf = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
       if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null;
       dropParked(T);
@@ -23830,7 +23915,7 @@ vec3 cwarp( vec3 p ) {
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
       const sea = new THREE.Mesh(g, waterPatch(new THREE.MeshStandardMaterial({ color: '#3f6e93', roughness: .9 })));
-      sea.position.y = -WL + .5; sea.renderOrder = -1; sea.material.depthWrite = false; scene.add(sea);
+      sea.position.y = -WL + .5; sea.renderOrder = -1; sea.material.depthWrite = false; scene.add(sea); window.__waterHide = [far, farMap, sea];
     }   // рисуются первыми, всё остальное — поверх
     // ---------- небоскрёбы всего города: видны издалека, пока их квадрат не подгружен ----------
     const TALL = new Map();
@@ -24819,7 +24904,7 @@ vec3 cwarp( vec3 p ) {
         }
       }
     });
-    lmTicks.push(t => { WATER_U.uWT.value = t / 1000 % 1000; WATER_U.uWE.value = 1 - .85 * Math.max(0, NIGHT.k); WATER_U.uWet.value = WEATHER.k; });
+    lmTicks.push(t => { WATER_U.uWT.value = t / 1000 % 20000; WATER_U.uWE.value = 1 - .85 * Math.max(0, NIGHT.k); WATER_U.uWet.value = WEATHER.k; });
     function ready(x, y) {                                     // вокруг точки уже построены земля и дома (после телепорта)
       const ci = Math.floor(x / CTS), cj = Math.floor(y / CTS);
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
