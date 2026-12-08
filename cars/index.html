@@ -658,7 +658,7 @@
       padRun: 'бег', padBrake: 'ручник', padDown: 'тормоз', padUp: 'газ', selected: '✔ Выбрана', choose: 'Выбрать', buyFor: 'Купить за {p}', needMore: 'Нужно ещё {p}', free: 'Бесплатно',
       speed: 'Скорость', accel: 'Разгон', handling: 'Управление', upTo: 'до {v} км/ч', kmh: 'км/ч', newCar: '🎉 Новая машина: {n}!',
       allCoins: '🏁 Все монеты собраны!<br><small>Бонус +1 000 € · появились новые монеты</small>',
-      flip: 'Сальто', backflip: 'Сальто назад', roll: 'Бочка', jump: 'Прыжок', bad: 'Ой! Неудачная посадка', crashBig: '💥 Авария на скорости!',
+      flip: 'Сальто', backflip: 'Сальто назад', roll: 'Бочка', jump: 'Прыжок', bad: 'Ой! Неудачная посадка', crashBig: '💥 Авария на скорости!', ejectUp: '🤕 Встал… Байк лежит рядом — подними его (E)',
       startMsg: 'Собери все монеты!<br><small>Найди ТРЮК-МОСТ с дыркой и прыгни на крышу дома!</small>', sign: 'ТРЮК-МОСТ',
       cars: {} },
     en: { label: 'English', locale: 'en-US', appName: 'Little Cars', title: 'Little Cars — City Ride',
@@ -671,7 +671,7 @@
       padRun: 'run', padBrake: 'handbrake', padDown: 'brake', padUp: 'gas', selected: '✔ Selected', choose: 'Select', buyFor: 'Buy for {p}', needMore: 'Need {p} more', free: 'Free',
       speed: 'Speed', accel: 'Acceleration', handling: 'Handling', upTo: 'up to {v} km/h', kmh: 'km/h', newCar: '🎉 New vehicle: {n}!',
       allCoins: '🏁 All coins collected!<br><small>Bonus +1,000 € · new coins appeared</small>',
-      flip: 'Flip', backflip: 'Backflip', roll: 'Barrel roll', jump: 'Jump', bad: 'Oops! Bad landing', crashBig: '💥 High-speed crash!',
+      flip: 'Flip', backflip: 'Backflip', roll: 'Barrel roll', jump: 'Jump', bad: 'Oops! Bad landing', crashBig: '💥 High-speed crash!', ejectUp: '🤕 Back on your feet… Your bike is right here — pick it up (E)',
       startMsg: 'Collect all the coins!<br><small>Find the STUNT BRIDGE with a hole and jump onto the house roof!</small>', sign: 'STUNT BRIDGE',
       cars: { zhuk: ['Bugsy', 'Small and friendly. Everyone starts with it.'], sedan: ['Comfort Sedan', 'A calm family car.'],
         pchelka: ['Bee Moped', 'Light and nimble, slips through anywhere.'], bizon: ['Bison Muscle Car', 'American character and a roaring engine.'],
@@ -7026,6 +7026,52 @@ vec3 cwarp( vec3 p ) {
     Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 });
     prevAirKeys = { ...keys };   // зажатый газ не должен сразу запускать сальто
   }
+  // авария на мотоцикле, велосипеде, скейте: гонщик вылетает из седла через руль, кувыркается, катится по асфальту, лежит и встаёт; байк падает на бок и скользит
+  function ejectRider(J) {
+    const sp = Math.hypot(car.vx, car.vy) || 1, ux = car.vx / sp, uy = car.vy / sp;
+    Object.assign(vstate, { x: car.x, y: car.y, z: car.z, angle: car.angle });
+    if (player.driver) player.driver.visible = false;
+    car.onFoot = true; curFwd = 0;
+    foot.root.visible = true; footBlob.visible = true; setOnFootClass();
+    Object.assign(foot, { turn: 0, yaw: car.angle, coyote: 0, jumpBuf: 0, prevJump: true, jumpHeld: false, onGround: false, land: 0, roll: 0, swim: false, ko: 0 });
+    const keep = .55 + Math.min(.2, sp / 3000);
+    car.vx = ux * sp * keep; car.vy = uy * sp * keep; car.z = (car.z || 0) + 6;
+    foot.vz = Math.min(170, 75 + (J - 270) * .2);
+    foot.eject = { t: 0, rz: 0, spin: 7 + Math.random() * 4, lie: 0, bounce: 0, bvx: ux * sp * .45, bvy: uy * sp * .45, side: Math.random() < .5 ? -1 : 1 };
+    player.downA = 0;
+    foot.hp = Math.max(15, foot.hp - Math.min(55, 15 + (J - 270) * .08)); foot.sinceHit = 0;
+    hitCar(Math.min(40, (J - 200) * .08), HIT_CAP, ux, uy);
+    shake = 9; drift.t = drift.score = 0; showMsg(t('crashBig'), 1800);
+    for (let i = 0; i < 12; i++) emit(vstate.x + ux * 8, (vstate.z || 0) + 4, vstate.y + uy * 8, '#ffd27a', .9, .35, (Math.random() - .5) * 220 + car.vx * .3, Math.random() * 120, (Math.random() - .5) * 220 + car.vy * .3, 120, 1);
+  }
+  function ejectUpdate(dt) {
+    const E = foot.eject; E.t += dt; foot.punchT -= dt; foot.punchCd -= dt;
+    if (E.bvx || E.bvy) {                                                    // байк скользит на боку и останавливается
+      const nx = vstate.x + E.bvx * dt, ny = vstate.y + E.bvy * dt;
+      if (!collides(nx, ny, vstate.angle)) { vstate.x = nx; vstate.y = ny; } else E.bvx = E.bvy = 0;
+      const k = Math.pow(.25, dt); E.bvx *= k; E.bvy *= k; if (Math.hypot(E.bvx, E.bvy) < 4) E.bvx = E.bvy = 0;
+      if (Math.random() < dt * 30) emit(vstate.x, 2, vstate.y, '#ffd27a', 1.2, .3, (Math.random() - .5) * 80, Math.random() * 40, (Math.random() - .5) * 80, 0, 1);
+    }
+    player.downA += (E.side * 1.35 - player.downA) * Math.min(1, dt * 7);
+    const g = groundHeight(car.x, car.y, car.z), hit = (x, y) => solidAtZ(x, y, car.z + 4);
+    const nx = car.x + car.vx * dt, ny = car.y + car.vy * dt;
+    if (!hit(nx, ny)) { car.x = nx; car.y = ny; } else { car.vx *= -.2; car.vy *= -.2; shake = Math.max(shake, 3); }
+    if (!foot.onGround) {                                                    // летит, кувыркаясь
+      foot.vz -= G * dt; car.z += foot.vz * dt; E.rz += E.spin * dt;
+      if (car.z <= g) {
+        car.z = g;
+        if (E.bounce < 1 && foot.vz < -90) { E.bounce++; foot.vz = -foot.vz * .3; car.vx *= .6; car.vy *= .6; shake = Math.max(shake, 4); }
+        else { foot.vz = 0; foot.onGround = true; shake = Math.max(shake, 3); }
+        for (let i = 0; i < 8; i++) emit(car.x, g + 2, car.y, '#9e9e9e', 2.5, .6, (Math.random() - .5) * 80, 20 + Math.random() * 30, (Math.random() - .5) * 80, 40, .6);
+      }
+      return;
+    }
+    car.z = g;                                                               // катится по асфальту, потом лежит
+    const k = Math.pow(.12, dt); car.vx *= k; car.vy *= k;
+    const tgt = Math.round(E.rz / (Math.PI * 2)) * Math.PI * 2 + Math.PI / 2; E.rz += (tgt - E.rz) * Math.min(1, dt * 8);
+    if (Math.hypot(car.vx, car.vy) < 15) { car.vx = car.vy = 0; E.lie += dt; }
+    if (E.lie > 1.4) { foot.eject = null; footReset(); showMsg(t('ejectUp'), 2200); }   // встал, отряхнулся — байк лежит рядом
+  }
   function crashFly(J, nx, ny) {
     const sp = Math.hypot(car.vx, car.vy) || 1, ux = car.vx / sp, uy = car.vy / sp;
     let lx = nx - (nx * ux + ny * uy) * ux, ly = ny - (nx * ux + ny * uy) * uy, ll = Math.hypot(lx, ly);   // вбок — в сторону от того, во что врезался
@@ -8642,7 +8688,7 @@ vec3 cwarp( vec3 p ) {
         } else { car.vx -= 1.5 * vn * nx; car.vy -= 1.5 * vn * ny; o.v *= .3; }
         if (!car.onFoot && vn < -150) hitCar((-vn - 150) * .035, HIT_CAP, -nx, -ny);   // своя машина тоже мнётся, но от ударов не горит
         if (!car.onFoot && !car.air && !(car.stun > 0) && vn < -270 && sp0 > 230 && !spec.flipper && !spec.tank) {   // лобовой удар на скорости: машину подбрасывает и кувыркает, её уводит вбок — с автострады вылетаешь вниз
-          car.vx = vx0; car.vy = vy0; crashFly(-vn, nx, ny);
+          car.vx = vx0; car.vy = vy0; if (spec.kind === 'moto') ejectRider(-vn); else crashFly(-vn, nx, ny);
           if (traffic.includes(o)) { o.kvz = Math.max(o.kvz || 0, 140 + -vn * .25); o.rollV = (Math.random() < .5 ? -1 : 1) * (5 + Math.random() * 4); }   // и ту машину переворачивает
         }
         if (vn < -110) {
@@ -10092,11 +10138,11 @@ vec3 cwarp( vec3 p ) {
       }
       exitCar();
     } else {
-      if (window.__jackOn?.()) return;
+      if (window.__jackOn?.() || foot.eject) return;
       { const st = nearStealable(); if (st && st.d < Math.hypot(car.x - vstate.x, car.y - vstate.y)) { doSteal(st); return; } }   // угон
       if (Math.hypot(car.x - vstate.x, car.y - vstate.y) > Math.max(60, (spec.colL || 0) / 2 + 20)) return;
       if (player.wreck) { showMsg(t('carWreck'), 2600); return; }               // в сгоревшую машину не сесть
-      car.onFoot = false;
+      car.onFoot = false; player.downA = 0;
       Object.assign(car, { x: vstate.x, y: vstate.y, z: vstate.z, angle: vstate.angle, vx: 0, vy: 0, steer: 0 });
       foot.root.visible = false; footBlob.visible = false; setOnFootClass();
       if (player.driver) player.driver.visible = true;
@@ -10111,6 +10157,7 @@ vec3 cwarp( vec3 p ) {
     if (window.__sit && window.__sit.t > 0) { car.vx = car.vy = 0; return; }   // сидим на диване
     foot.punchT -= dt; foot.punchCd -= dt; foot.sinceHit += dt;
     if (foot.sinceHit > 4) foot.hp = Math.min(100, foot.hp + 8 * dt);      // здоровье понемногу восстанавливается
+    if (foot.eject) { ejectUpdate(dt); return; }                           // вылетел из седла
     if (foot.ko > 0) {                                                     // нокаут: лежим, потом очнёмся у машины
       foot.ko -= dt; car.vx = car.vy = 0;
       if (foot.ko <= 0) goHome();                                        // очнулся дома, машина в гараже
@@ -13333,7 +13380,7 @@ vec3 cwarp( vec3 p ) {
   function takeVehicle(newSpec, model, x, y, z, angle) {
     if (player.driver) player.driver.visible = false;
     parkedVeh.push({ spec, x: vstate.x, y: vstate.y, z: vstate.z, angle: vstate.angle, model: player, zone: null });
-    spec = newSpec; player = model; if (player.driver) player.driver.visible = true;
+    spec = newSpec; player = model; player.downA = 0; if (player.driver) player.driver.visible = true;
     Object.assign(vstate, { x, y, z, angle });
     car.onFoot = false;
     Object.assign(car, { x, y, z, angle, vx: 0, vy: 0, steer: 0, air: false, ramp: null, stun: 0 });
@@ -13403,7 +13450,7 @@ vec3 cwarp( vec3 p ) {
   }
   // ---- угон как в GTA: подходишь к водительской двери, открываешь, вытаскиваешь водителя, садишься и закрываешь дверь ----
   const jack = { on: false };
-  window.__jackOn = () => jack.on; window.__jackDbg = { near: () => nearStealable(), steal: st => doSteal(st), traffic, car, jack, peds: () => people, parked: () => parkedVeh, trick };
+  window.__jackOn = () => jack.on; window.__jackDbg = { near: () => nearStealable(), steal: st => doSteal(st), traffic, car, jack, peds: () => people, parked: () => parkedVeh, trick, foot, pl: () => player, vs: () => vstate };
   function startJack(o) {
     const m = o.m, moto = o.sp.kind === 'moto', ca = Math.cos(o.a), sa = Math.sin(o.a), Dx = sa, Dy = -ca;   // D — в сторону водительской двери (левый борт)
     m.root.position.set(o.x, o.z, o.y); m.root.rotation.y = -o.a; m.root.updateMatrixWorld(true);
@@ -17302,11 +17349,11 @@ vec3 cwarp( vec3 p ) {
       foot.yaw += angDiff(car.angle, foot.yaw) * Math.min(1, dt * 16);   // тело поворачивается плавно
       foot.root.position.set(car.x, car.z, car.y); foot.root.rotation.y = -foot.yaw;
       const sitting = !!(window.__sit && window.__sit.t > 0);
-      animHero(foot, { spd: Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim, vz: foot.vz, swim: foot.swim, sit: sitting, ko: foot.ko > 0,
+      animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim, vz: foot.vz, swim: foot.swim, sit: sitting, ko: foot.ko > 0,
         roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0 }, dt);
       poseWeapon();
       if (sitting) foot.root.position.y = window.__sit.z;
-      foot.root.rotation.z = foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
+      foot.root.rotation.z = foot.eject ? foot.eject.rz : foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
       hpFill.style.width = Math.round(foot.hp) + '%';
       const fg = groundHeight(car.x, car.y, car.z);
       footBlob.position.set(car.x, fg + .5, car.y); footBlob.material.opacity = Math.max(0, .9 - (car.z - fg) / 60);
@@ -17319,6 +17366,7 @@ vec3 cwarp( vec3 p ) {
     } else slopePitch += (0 - slopePitch) * Math.min(1, 1.5 * dt);
     player.tg.rotation.z = slopePitch + trick.pitch;
     player.tg.rotation.x = trick.roll + (spec.kind === 'moto' ? lean : 0);   // мотоцикл наклоняется в поворот
+    if (car.onFoot && player.downA) player.tg.rotation.x = player.downA;   // после аварии байк лежит на боку
     if (isBoatSpec(spec) && car.boat && !car.onFoot) { player.tg.rotation.z = car.boat.pitch; player.tg.rotation.x = car.boat.roll; }   // лодку качает на волнах
     if (isFly() && car.fly) {                                                // вертолёт / самолёт: наклоны и винты
       player.tg.rotation.z = car.fly.pitch; player.tg.rotation.x = car.fly.bank;
