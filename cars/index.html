@@ -8509,11 +8509,11 @@ vec3 cwarp( vec3 p ) {
     chase.farT = 0;
     if (!chase.active) {
       chase.active = true;
-      showMsg(t('chaseStart'), 2500);
+      showMsg(t('chaseStart'), 2500); copRadio('start');
       if (!window.__sprayTip && !CHIW) { window.__sprayTip = 1; setTimeout(() => { if (chase.active) showMsg(t('sprayTip'), 4500); }, 3200); }   // один раз за игру: подсказка про покрасочную
       wantedEl.classList.add('on'); sirenEl.classList.add('on');
       document.documentElement.classList.add('wantedOn');
-    } else if (wanted > before) showMsg(t('moreCops'), 1800);
+    } else if (wanted > before) { showMsg(t('moreCops'), 1800); copRadio('more'); }
     let tries = 0;
     while (chase.cops.length < COPS_BY_STAR[wanted] && tries++ < 10) spawnCopFar();
     drawStars(false);
@@ -8528,11 +8528,142 @@ vec3 cwarp( vec3 p ) {
   }
   function endChase() {
     for (const c of chase.cops) { scene.remove(c.m.root); scene.remove(c.officer.root); }
-    chase.cops = []; chase.active = false; chase.cool = 0; chase.hard = false; wanted = 0; heat = 0;
+    chase.cops = []; chase.active = false; chase.cool = 0; chase.hard = false; wanted = 0; heat = 0; copRadio('stop');
     wantedEl.classList.remove('on'); sirenEl.classList.remove('on');
     document.documentElement.classList.remove('wantedOn');
     drawStars(false);
   }
+  // ---------- полицейская рация: во время погони диспетчер и экипажи переговариваются (если звук включён) ----------
+  // Голос — заранее записанные фразы (cars/chi/radio, озвучка piper), из них склеивается сообщение: кто ты, на чём едешь, куда и по какой улице.
+  const copRadio = (() => {
+    const RU = { open1: 'Диспетчер — всем постам.', open2: 'Всем постам, внимание.', open3: 'Внимание всем постам.', susp1: 'Машина подозреваемого —', susp2: 'Машина подозреваемого —', susp3: 'Машина подозреваемого —',
+      hdgN: 'едет на север по', hdgS: 'едет на юг по', hdgE: 'едет на восток по', hdgW: 'едет на запад по', near: 'последний раз видели у', now: 'Подозреваемый сейчас', upd: 'Новые данные о подозреваемом.',
+      fleeing: 'Подозреваемый уходит на большой скорости.', backup: 'Нужно подкрепление.', allunits: 'Всем свободным экипажам — на перехват.', danger: 'Подозреваемый вооружён и опасен.', caution: 'Будьте осторожны.',
+      switched: 'Подозреваемый сменил машину, теперь это', lost: 'Всем постам: подозреваемый скрылся. Возвращайтесь к патрулированию.', custody: 'Подозреваемый задержан. Отличная работа.', foot: 'Подозреваемый теперь пешком.',
+      u1: 'Принял, преследую.', u2: 'Понял, вижу его.', u3: 'Принял, выезжаю.', u4: 'Понял, иду на перехват.', u5: 'Он уходит!', u7: 'Потерял его из виду.', u8: 'Стрельба! Стрельба!', u9: 'Принял.' };
+    const EN = { open1: 'Dispatch to all units.', open2: 'All units, be advised.', open3: 'Attention all units.', susp1: 'Suspect vehicle is', susp2: 'Be on the lookout for', susp3: 'We have a report of',
+      hdgN: 'heading northbound on', hdgS: 'heading southbound on', hdgE: 'heading eastbound on', hdgW: 'heading westbound on', near: 'last seen near', now: 'Suspect is now', upd: 'Update on the suspect.',
+      fleeing: 'Suspect is fleeing at high speed.', backup: 'Requesting backup.', allunits: 'All available units, respond.', danger: 'Suspect is considered armed and dangerous.', caution: 'Proceed with caution.',
+      switched: 'Suspect has switched vehicles. Now driving', lost: 'All units, suspect has evaded pursuit. Resume patrol.', custody: 'Suspect is in custody. Good work, everyone.', foot: 'Suspect is now on foot.',
+      u1: 'Ten-four, in pursuit.', u2: 'Copy that, I have a visual.', u3: 'Ten-four, en route.', u4: 'Copy, moving to intercept.', u5: 'Suspect is getting away!', u7: 'I lost visual on the suspect.', u8: 'Shots fired! Shots fired!', u9: 'Ten-four.' };
+    const COL = { black: ['чёрный', 'чёрная'], white: ['белый', 'белая'], silver: ['серебристый', 'серебристая'], gray: ['серый', 'серая'], red: ['красный', 'красная'], blue: ['синий', 'синяя'], green: ['зелёный', 'зелёная'],
+      yellow: ['жёлтый', 'жёлтая'], orange: ['оранжевый', 'оранжевая'], purple: ['фиолетовый', 'фиолетовая'], pink: ['розовый', 'розовая'], brown: ['коричневый', 'коричневая'], gold: ['золотистый', 'золотистая'],
+      darkblue: ['тёмно-синий', 'тёмно-синяя'], lightblue: ['голубой', 'голубая'] };
+    const TYP = { compactcar: ['малолитражка', 1, 'compact car'], sedan: ['седан', 0], musclecar: ['маслкар', 0, 'muscle car'], sportscar: ['спорткар', 0, 'sports car'], supercar: ['суперкар', 0], racecar: ['гоночный болид', 0, 'race car'],
+      motorcycle: ['мотоцикл', 0], bicycle: ['велосипед', 0], pickuptruck: ['пикап', 0, 'pickup truck'], truck: ['грузовик', 0], tank: ['танк', 0], flyingcar: ['летающая машина', 1, 'flying car'], vehicle: ['машина', 1],
+      policecruiser: ['полицейская машина', 1, 'police cruiser'], bus: ['автобус', 0], quadbike: ['квадроцикл', 0, 'quad bike'], scooter: ['самокат', 0] };
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+    let ctx = null, inp = null, noiseB = null, streets = null, busy = false, last = 0, nextUpd = 0, vid = null, shotT = 0;
+    const bufs = new Map();
+    const load = key => { let p = bufs.get(key); if (!p) { p = fetch('chi/radio/' + key + '.mp3').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))).catch(() => null); bufs.set(key, p); } return p; };
+    function chain() {                                        // звук рации: узкая полоса частот, лёгкий перегруз, шипение
+      if (inp && inp.context === ctx) return;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 380;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3100;
+      const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 1700; pk.gain.value = 5;
+      const ws = ctx.createWaveShaper(), c = new Float32Array(512); for (let i = 0; i < 512; i++) { const x = i / 256 - 1; c[i] = Math.tanh(x * 2.2) / Math.tanh(2.2); } ws.curve = c;
+      const out = ctx.createGain(); out.gain.value = .95; inp = ctx.createGain(); inp.gain.value = 1.3;
+      inp.connect(hp); hp.connect(pk); pk.connect(lp); lp.connect(ws); ws.connect(out); out.connect(ctx.destination);
+      noiseB = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noiseB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    function noise(t, dur, g0) { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = noiseB; s.loop = true; g.gain.setValueAtTime(g0, t); g.gain.setValueAtTime(g0, t + dur * .8); g.gain.linearRampToValueAtTime(0, t + dur); s.connect(g); g.connect(inp); s.start(t); s.stop(t + dur + .02); }
+    function beep(t, f) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(.08, t); g.gain.setValueAtTime(0, t + .06); o.connect(g); g.connect(inp); o.start(t); o.stop(t + .08); }
+    let subEl = null, subT = 0;
+    function sub(txt, ms) {
+      if (!subEl) { subEl = document.createElement('div'); subEl.style.cssText = 'position:fixed;left:50%;bottom:24%;transform:translateX(-50%);max-width:min(560px,86vw);padding:6px 12px;border-radius:10px;background:rgba(10,20,40,.72);color:#cfe3ff;font:600 13px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;z-index:6;opacity:0;transition:opacity .25s'; document.body.appendChild(subEl); }
+      subEl.textContent = '📻 ' + txt; subEl.style.opacity = 1; clearTimeout(subT); subT = setTimeout(() => { subEl.style.opacity = 0; }, ms);
+    }
+    function text(keys) {                                     // субтитры на языке игры (улицы — как на табличках)
+      const ru = LANG === 'ru' || LANG === 'uk'; let g = 0; const out = [];
+      for (let i = keys.length - 1; i >= 0; i--) { const k = keys[i]; if (k.startsWith('t_')) g = (TYP[k.slice(2)] || [])[1] || 0; }
+      keys.forEach((k, i) => { const end = i === keys.length - 1 ? '.' : ',';
+        if (k.startsWith('s/')) out.push(k.nm + (end === '.' ? '.' : ''));
+        else if (k.startsWith('c_')) { const c = k.slice(2); out.push(ru ? COL[c][g] : (c === 'orange' ? 'an orange' : 'a ' + c.replace('darkblue', 'dark blue').replace('lightblue', 'light blue'))); }
+        else if (k.startsWith('t_')) { const T = TYP[k.slice(2)]; out.push((ru ? T[0] : (T[2] || k.slice(2))) + end); }
+        else out.push((ru ? RU : EN)[k] || '');
+      });
+      return out.join(' ').replace(/ \./g, '.');
+    }
+    async function say(parts) {                               // parts: [[голос 'd'|'u', [ключи фраз]], ...] — передачи по очереди
+      ctx = window.__sndCtx?.(); if (!ctx || busy) return false;
+      chain(); busy = true; last = performance.now();
+      try {
+        const L = await Promise.all(parts.map(([, ks]) => Promise.all(ks.map(k => load(String(k))))));
+        if (ctx.state !== 'running') { busy = false; return false; }
+        let t = ctx.currentTime + .05; const t0 = t, subs = [];
+        parts.forEach(([v, ks], pi) => {
+          const bs = L[pi].filter(Boolean); if (!bs.length) return;
+          if (t > t0) t += .5;
+          noise(t, .09, .16); beep(t + .02, v === 'd' ? 1250 : 1500); t += .14;
+          const st = t;
+          for (const b of bs) { const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = v === 'u' ? 1.04 : 1; s.connect(inp); s.start(t); t += b.duration / s.playbackRate.value + .03; }
+          const bed = ctx.createBufferSource(), bg = ctx.createGain(); bed.buffer = noiseB; bed.loop = true; bg.gain.value = .022; bed.connect(bg); bg.connect(inp); bed.start(st); bed.stop(t);   // шипение эфира под голосом
+          noise(t, .16, .2); t += .2;
+          subs.push([(st - t0) * 1000, (t - st) * 1000 + 600, text(ks)]);
+        });
+        window.__musicDuck?.(.35);
+        for (const [at, ms, s] of subs) setTimeout(() => sub(s, ms), at);
+        setTimeout(() => { window.__musicDuck?.(1); busy = false; }, (t - t0) * 1000 + 300);
+        return true;
+      } catch (e) { busy = false; return false; }
+    }
+    function colorKey(hex) {
+      const c = new THREE.Color(hex || '#888'), h = {}; c.getHSL(h); const H = h.h * 360, S = h.s, L = h.l;
+      if (L < .14) return 'black'; if (L > .86 && S < .3) return 'white'; if (S < .16) return L > .62 ? 'silver' : 'gray';
+      if (S < .45 && H > 15 && H < 50 && L < .5) return 'brown';
+      if (H < 12 || H >= 340) return L > .7 ? 'pink' : 'red'; if (H < 38) return L < .38 ? 'brown' : 'orange'; if (H < 50) return 'gold'; if (H < 68) return 'yellow';
+      if (H < 165) return 'green'; if (H < 200) return 'lightblue'; if (H < 250) return L < .35 ? 'darkblue' : 'blue'; if (H < 290) return 'purple'; return 'pink';
+    }
+    function vehKeys() {                                       // цвет и тип машины игрока
+      if (car.onFoot) return null;
+      const id = spec.id || '';
+      const ty = spec.bicycle ? 'bicycle' : spec.skate ? 'scooter' : spec.kind === 'moto' ? 'motorcycle' : spec.tank ? 'tank' : spec.flycar ? 'flyingcar' : spec === policeSpec ? 'policecruiser'
+        : /^f1/.test(id) ? 'racecar' : /texas|pickup/i.test(id) ? 'pickuptruck' : /bus/i.test(id) ? 'bus' : /quad|atv/i.test(id) ? 'quadbike' : id === 'zhuk' ? 'compactcar' : id === 'bizon' ? 'musclecar' : id === 'sedan' ? 'sedan'
+        : (spec.max || 0) >= 700 ? 'supercar' : (spec.max || 0) >= 480 ? 'sportscar' : spec.max ? 'sedan' : 'vehicle';
+      return ['c_' + colorKey((save.paint && save.paint[id]) || spec.color), 't_' + ty];
+    }
+    const base = n => n.replace(/^(North|South|East|West) /, '').replace(/ \((Local|Express)\)$/, '');
+    const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
+    function where() {                                         // улица, по которой едешь (если про неё есть запись), иначе — ближайшая большая
+      if (!CHIW || !streets) return null;
+      const T0 = chwTileAt(car.x, car.y); if (!T0) return null;
+      let on = null, od = 1e9, nr = null, nd = 3200;
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const T = CHT.get((T0.j + dj) * CHW.nx + T0.i + di); if (!T || !T.rd) continue;
+        for (const r of T.rd.R) { if (!r.nm) continue; const p = r.p, b = base(r.nm), has = streets[b] !== undefined;
+          if (!has && r.k > 7) continue;
+          for (let k = 0; k + 3 < p.length; k += 2) { const ax = p[k], ay = p[k + 1], dx = p[k + 2] - ax, dy = p[k + 3] - ay, L2 = dx * dx + dy * dy || 1, f = Math.max(0, Math.min(1, ((car.x - ax) * dx + (car.y - ay) * dy) / L2)), d = Math.hypot(ax + dx * f - car.x, ay + dy * f - car.y);
+            if (has && d < (r.w || 60) / 2 + 15 && d < od) { od = d; on = b; } if (has && d < nd) { nd = d; nr = b; } } }
+      }
+      const sp = Math.hypot(car.vx, car.vy), mk = b => { const k = new String('s/' + streets[b]); k.nm = b; return k; };
+      if (on && sp > 40) { const dir = Math.abs(car.vx) > Math.abs(car.vy) ? (car.vx > 0 ? 'E' : 'W') : (car.vy < 0 ? 'N' : 'S'); return ['hdg' + dir, mk(on)]; }
+      return nr ? ['near', mk(nr)] : null;
+    }
+    function loadStreets() { if (!streets && CHIW) { streets = {}; fetch('chi/radio/streets.json').then(r => r.json()).then(j => { streets = j; }).catch(() => {}); } }
+    function update() {                                         // по ходу погони — новые данные о подозреваемом
+      if (!chase.active || busy) return;
+      const v = vehKeys(), vk = car.onFoot ? 'foot' : spec.id;
+      if (vid && vk !== vid) { vid = vk; say(v ? [['d', ['switched', ...v]]] : [['d', ['foot']]]); return; }
+      const w = where(), sp = Math.hypot(car.vx, car.vy), r = Math.random();
+      if (w && r < .6) say([['d', [w[0] === 'near' ? 'upd' : 'now', ...w]], ...(Math.random() < .5 ? [['u', [pick(['u9', 'u4', 'u2'])]]] : [])]);
+      else if (sp > 330 && r < .85) say([['u', ['u5']], ['d', ['fleeing']]]);
+      else if (chase.cops.length) say([['u', [pick(['u2', 'u4', 'u3'])]]]);
+    }
+    setTimeout(loadStreets, 4000);
+    setInterval(() => { if (chase.active && performance.now() > nextUpd) { nextUpd = performance.now() + 15000 + Math.random() * 10000; update(); } }, 1000);
+    return ev => {
+      loadStreets();
+      if (ev === 'stop') { vid = null; return; }
+      if (ev === 'start') { vid = car.onFoot ? 'foot' : spec.id; nextUpd = performance.now() + 16000;
+        setTimeout(() => { if (!chase.active) return; const v = vehKeys(), w = where();
+          const first = v ? [pick(['open1', 'open2', 'open3']), pick(['susp1', 'susp2', 'susp3']), ...v, ...(w || [])] : [pick(['open1', 'open2', 'open3']), 'foot', ...(w || [])];
+          say([['d', first], ['u', [pick(['u1', 'u2', 'u3', 'u4'])]]]); }, 1300); return; }
+      if (ev === 'more') { setTimeout(() => { if (chase.active) say(wanted >= 3 ? [['d', ['allunits', 'danger']], ['u', ['u3']]] : [['d', ['backup']], ['u', [pick(['u3', 'u9'])]]]); }, 900); return; }
+      if (ev === 'shots') { if (!chase.active || performance.now() - shotT < 30000) return; shotT = performance.now(); setTimeout(() => say([['u', ['u8']], ['d', ['danger']]]), 400); return; }
+      if (ev === 'lost') { setTimeout(() => say([['u', ['u7']], ['d', ['lost']]]), 600); return; }
+      if (ev === 'custody') { setTimeout(() => say([['d', ['custody']]]), 1500); return; }
+    };
+  })();
   // здоровье кончилось — арест
   function busted() {
     const fine = Math.min(save.money, 250 * Math.max(1, wanted));
@@ -8544,7 +8675,7 @@ vec3 cwarp( vec3 p ) {
     clearTimeout(busted.wt); busted.wt = setTimeout(() => { wEl.classList.remove('on'); document.documentElement.classList.remove('isWasted'); }, 3200);
     clearTimeout(busted.ht); busted.ht = setTimeout(goHome, 1300);                  // пока на экране WASTED — переносим домой
     foot.hp = 100; foot.ko = 0; foot.sinceHit = 9;
-    endChase();
+    const wasChase = chase.active; endChase(); if (wasChase) copRadio('custody');
     if (!save.owned.includes(spec.id)) setTimeout(() => { if (!save.owned.includes(spec.id)) setCar(save.current); }, 1400);   // угнанное забирают — дома ждёт своя машина
   }
   // проиграл — просыпаешься дома, а машина стоит в гараже
@@ -8739,7 +8870,7 @@ vec3 cwarp( vec3 p ) {
       const reward = 150 * wanted;
       save.money += reward; persist();
       popMoney(t('escapedStars', { p: fmt(reward) }), '#7CFFB2');
-      endChase();
+      endChase(); copRadio('lost');
     }
   }
 
@@ -16160,7 +16291,7 @@ vec3 cwarp( vec3 p ) {
   window.__fireDown = () => { gun.fire = true; tryShoot(); };
   window.__fireUp = () => { gun.fire = false; };
   updateWpnPill();
-  function gunWanted(n) { if (gun.wantedCd <= 0) { gun.wantedCd = 1.5; addWanted(n); } }
+  function gunWanted(n) { if (gun.wantedCd <= 0) { gun.wantedCd = 1.5; addWanted(n); copRadio('shots'); } }
   // человечек получил пулю — отлетает и падает (потом встанет, как после машины)
   function shootPerson(pp, dx, dy, push) {                  // подстрелил или взорвал — больше не встаёт
     pp.dead = true; flyStart(pp, dx * push, dy * push, 70 + push * .35, 2 + push / 120 + Math.random() * 1.5);
@@ -25142,6 +25273,8 @@ vec3 cwarp( vec3 p ) {
       if (!timer) { nextT = ctx.currentTime + .1; step = 0; bar = 0; timer = setInterval(schedule, 25); }
     }
     function stop() { if (timer) { clearInterval(timer); timer = null; } }
+    window.__sndCtx = () => (on && init()) ? ctx : null;                 // звук включён — через этот же звук говорит полицейская рация
+    window.__musicDuck = v => { if (master) master.gain.setTargetAtTime(.32 * v, ctx.currentTime, .12); };
     const save = () => { try { localStorage.setItem('mashinki_music', on ? 'on' : 'off'); localStorage.setItem('mashinki_track', ti); } catch (e) {} };
     nameEl.addEventListener('click', e => { e.stopPropagation(); ti = (ti + 1) % TRACKS.length; on = true; save(); render(); stop(); start(); });   // следующий трек
     muteEl.addEventListener('click', e => { e.stopPropagation(); on = !on; save(); render(); if (on) start(); else stop(); });
