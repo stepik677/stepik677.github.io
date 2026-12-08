@@ -3416,6 +3416,13 @@ vec3 cwarp( vec3 p ) {
 
   // ================== Рендерер ==================
   const renderer = new THREE.WebGLRenderer({ antialias: true });
+  {                                                              // телефону не хватило видеопамяти — ОС отбирает WebGL. Ждём возврата, иначе сохраняемся и перезапускаем страницу
+    let lostT = 0;
+    renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); clearTimeout(lostT);
+      try { const L = JSON.parse(localStorage.getItem('mashinki_errlog') || '[]'); L.push([new Date().toISOString(), 'webglcontextlost']); localStorage.setItem('mashinki_errlog', JSON.stringify(L.slice(-30))); } catch (_) {}
+      lostT = setTimeout(() => { try { window.__persist?.(); } catch (_) {} location.reload(); }, 4000); });
+    renderer.domElement.addEventListener('webglcontextrestored', () => clearTimeout(lostT));
+  }
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_TOUCH ? 1.5 : 2));   // на телефонах — полегче
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
@@ -6089,6 +6096,7 @@ vec3 cwarp( vec3 p ) {
   let save = { money: 0, owned: ['zhuk'], current: 'zhuk', friends: { names: ['Армин', 'Кинан'], on: true } };
   try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}); } catch (e) {}
   const persist = () => { if (window.__saveLocked) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
+  window.__persist = persist;
   let spec = CARS.find(c => c.id === save.current) || CARS[0];
   let player = null;
   function compactVeh(P) {                                     // машина игрока: неподвижные детали кузова и каждого колеса склеиваются по материалу — вместо ~200 вызовов отрисовки несколько десятков
@@ -24302,7 +24310,7 @@ vec3 cwarp( vec3 p ) {
         if (labels && s * CTS < 900) drawHoods(g, x0, y0, x1, y1, s);
         return;
       }
-      const im = farTex.image; if (im && im.complete && im.naturalWidth) g.drawImage(im, 0, 0, CWX, CWY);
+      const im = farTex.image; if (im && (im.naturalWidth || im instanceof HTMLCanvasElement && im.width)) g.drawImage(im, 0, 0, CWX, CWY);   // на телефоне картинку подменяют уменьшенным холстом
       g.fillStyle = AC[16]; g.fill(ISLP);
       if (s * CTS < 120) return;
       for (const T of CHT.values()) {
@@ -25393,7 +25401,21 @@ vec3 cwarp( vec3 p ) {
   setTimeout(() => document.getElementById('help').style.opacity = .35, 12000);
 
   let last = performance.now();
+  // ошибка в одном кадре не должна навсегда останавливать игру: следующий кадр заказываем сразу, ошибки — в журнал
+  const ERRLOG = []; let errN = 0;
+  window.__errLog = () => { try { return JSON.parse(localStorage.getItem('mashinki_errlog') || '[]'); } catch (e) { return []; } };
+  function logErr(e) {
+    errN++; if (errN > 20 && errN % 600) return;                   // одинаковая ошибка каждый кадр — не засоряем журнал
+    const m = String(e && e.stack || e).slice(0, 400); console.error(e);
+    try { const L = window.__errLog(); L.push([new Date().toISOString(), m]); localStorage.setItem('mashinki_errlog', JSON.stringify(L.slice(-30))); } catch (_) {}
+  }
+  window.addEventListener('error', ev => logErr(ev.error || ev.message));
+  window.addEventListener('unhandledrejection', ev => logErr(ev.reason));
   function loop(t) {
+    requestAnimationFrame(loop);
+    try { loopBody(t); } catch (e) { logErr(e); last = t; }
+  }
+  function loopBody(t) {
     const dt = Math.max(0, Math.min(.033, (t - last) / 1000)) * (window.__usjSlow || 1);   // время назад не идёт   // уникальный трюк — замедление
     last = t;
     const subs = dt > .018 ? 2 : 1;                       // когда игра подтормаживает — считаем движение мелкими шагами, чтобы не пролетать сквозь стены
@@ -25427,7 +25449,6 @@ vec3 cwarp( vec3 p ) {
     { const j = (save.coinsTotal || 0) % 150; if (jackpotEl.dataset.v !== '' + j) { jackpotEl.dataset.v = '' + j; jackpotEl.textContent = '🏆 ' + j + '/150'; } }   // до приза 500 000 €
     moneyEl.textContent = fmt(save.money);
     drawSpeedo();
-    requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
 </script>
