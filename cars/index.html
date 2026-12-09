@@ -2031,6 +2031,18 @@
       if (slab) b.cnp = 1;                                     // тонкая крыша рисуется своей геометрией (не дом с окнами)
       T.rof.push({ b, slab, th, top, pts }); }
     T.cells = cells;
+    {   // дом на границе квадратов: его часть в соседнем квадрате тоже твёрдая (раньше сквозь неё проходили) и в неё можно войти
+      const key = T.j * CHW.nx + T.i;
+      for (const L of CHOVF.values()) for (let k = L.length - 1; k >= 0; k--) if (L[k].k0 === key) L.splice(k, 1);
+      for (const b of D.B) { const o = b.o; if (!o || (o.x0 >= ox && o.y0 >= oy && o.x1 <= ox + CTS && o.y1 <= oy + CTS)) continue;
+        for (let j = Math.floor(o.y0 / CTS); j <= Math.floor(o.y1 / CTS); j++) for (let i = Math.floor(o.x0 / CTS); i <= Math.floor(o.x1 / CTS); i++) { if (i === T.i && j === T.j) continue;
+          const nk = j * CHW.nx + i; let L = CHOVF.get(nk); if (!L) CHOVF.set(nk, L = []); L.push({ k0: key, T, b, o }); } } }
+  }
+  const CHOVF = new Map();                                     // квадрат → чужие дома, заходящие на него
+  function chwOvf(px, py, fn) {                                // дома соседних квадратов, заходящие в эту точку
+    const L = CHOVF.get(Math.floor(py / CTS) * CHW.nx + Math.floor(px / CTS)); if (!L) return null;
+    for (const e of L) { const o = e.o; if (px < o.x0 || px > o.x1 || py < o.y0 || py > o.y1 || CHT.get(e.k0) !== e.T || !e.T.bm || !chwPip(o.P, px, py)) continue; const r = fn(e); if (r) return r; }
+    return null;
   }
   function chwTileAt(x, y) { const i = Math.floor(x / CTS), j = Math.floor(y / CTS); const T = CHT.get(j * CHW.nx + i); return T && T.cells ? T : null; }
   function chwMaskAt(x, y) {                                   // 0 — суша, 1 — вода, 2 — за городом, 3 — газон/парк
@@ -2082,7 +2094,7 @@
       if (px < o.x0 || px > o.x1 || py < o.y0 || py > o.y1) continue;
       if (chwPip(o.P, px, py) && fn(o)) return o;
     }
-    return null;
+    return chwOvf(px, py, e => fn(e.o) ? e.o : null);
   }
   function chwSolid(px, py, z) {                               // вода и земля за чертой города — не стены: над ними летаешь, в воду можно упасть (см. chwWaterFall)
     return !!chwObsAt(px, py, z, o => !o.gone && !(z >= o.top || z + 18 <= o.bot));
@@ -6168,6 +6180,7 @@ vec3 cwarp( vec3 p ) {
   try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}); } catch (e) {}
   const persist = () => { if (window.__saveLocked) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
   window.__persist = persist;
+  if (!save.allCars1) { save.allCars1 = 1; if (!Array.isArray(save.owned)) save.owned = ['zhuk']; for (const c of CARS) if ((!c.hidden || c.secret) && !save.owned.includes(c.id)) save.owned.push(c.id); persist(); }   // подарок: все машины гаража (один раз)
   let spec = CARS.find(c => c.id === save.current) || CARS[0];
   let player = null;
   function compactVeh(P) {                                     // машина игрока: неподвижные детали кузова и каждого колеса склеиваются по материалу — вместо ~200 вызовов отрисовки несколько десятков
@@ -13248,8 +13261,12 @@ vec3 cwarp( vec3 p ) {
     const z = car.z || 0;
     for (const d of [14, 22]) {
       const px = car.x + Math.cos(car.angle) * d, py = car.y + Math.sin(car.angle) * d;
-      if (CHIW) { const T = chwTileAt(px, py); if (T && z < 20) for (const b of T.d.B) { const o = b.o; if (!o || b.mh > 0 || b.k === 8 || b.k === 9 || b.k === 10 || b.h < 3 * CU || px < o.x0 || px > o.x1 || py < o.y0 || py > o.y1 || !chwPip(o.P, px, py)) continue;   // здание Чикаго (OSM)
-        return { o: { x: o.x0, y: o.y0 }, H: b.h, k: b.k, chw: 1, P: o.P }; } continue; }
+      if (CHIW) { const T = chwTileAt(px, py); if (!T || z >= 20) continue;   // здание Чикаго (OSM): в любое, кроме навесов и частей, висящих над землёй
+        const ok = b => { const o = b.o; return o && !(b.mh > 3 * CU) && !b.cnp && b.k !== 8 && b.h >= 2 * CU && px >= o.x0 && px <= o.x1 && py >= o.y0 && py <= o.y1 && chwPip(o.P, px, py); };
+        let hit = null; for (const b of T.d.B) if (ok(b)) { hit = b; break; }
+        if (!hit) hit = chwOvf(px, py, e => ok(e.b) ? e.b : null);
+        if (hit) return { o: { x: hit.o.x0, y: hit.o.y0 }, H: hit.h, k: hit.k, chw: 1, P: hit.o.P };
+        continue; }
       if (inCity(px, py)) {
         for (const o of grid[((py / CELL) | 0) * GN + ((px / CELL) | 0)] || []) if (o.t === 'r' && o.tall && o.H > 20 && o.w >= 30 && o.h >= 30 && px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < 20) return { o, H: o.H };
         continue;
@@ -13362,6 +13379,7 @@ vec3 cwarp( vec3 p ) {
       case 'slot': if (S.slot > now) break; S.slot = now + 1500; buy(50, () => { const r = Math.random(), w = r < .04 ? 1000 : r < .2 ? 150 : r < .4 ? 60 : 0; if (w) roomPay(w, 'rSlotWin'); else showMsg(t('rSlotLose'), 1500); }); break;
     }
   }
+  const carAhead = () => { const dx = vstate.x - car.x, dy = vstate.y - car.y, d = Math.hypot(dx, dy); return d < 40 && (dx * Math.cos(car.angle) + dy * Math.sin(car.angle)) > d * .5; };   // своя машина рядом и ты смотришь на неё (а не на стену дома)
   window.__roomPrompt = () => {
     { const ap = window.__arenaPrompt?.() || window.__secPrompt?.(); if (ap) return ap; }
     const k = IS_TOUCH ? '🚪' : 'E';
@@ -13369,7 +13387,7 @@ vec3 cwarp( vec3 p ) {
     { const pp = window.__propPrompt?.(); if (pp) return pp; }                // дверь своего дома, дома на продажу или агентства недвижимости
     const b = bldFront(); if (!b) return null;
     { const oh = window.__ownHome?.(b); if (oh) return oh.prompt; }          // свой купленный дом: входишь с любой стены, отмычка не нужна
-    if (Math.hypot(car.x - vstate.x, car.y - vstate.y) < 40) return null;     // рядом своя машина — E садит в неё
+    if (carAhead()) return null;     // своя машина прямо перед тобой — E садит в неё
     if (roomLocked(b)) return [t('rLockedP', { n: roomName(roomKind(b)) }), '🔒'];
     return [t(/^(house|flat)$/.test(roomKind(b)) ? 'rPick' : 'rEnter', { k, n: roomName(roomKind(b)) }), /^(house|flat)$/.test(roomKind(b)) ? '🗝️' : '🚪'];
   };
@@ -13378,7 +13396,7 @@ vec3 cwarp( vec3 p ) {
     if (window.__propAct?.()) return true;
     const b = bldFront(); if (!b) return false;
     { const oh = window.__ownHome?.(b); if (oh) { oh.enter(); return true; } }
-    if (Math.hypot(car.x - vstate.x, car.y - vstate.y) < 40) return false;
+    if (carAhead()) return false;
     enterRoom(b); return true;
   };
   window.__roomIn = () => ROOM.cur ? ROOM.cur.kind : null;
