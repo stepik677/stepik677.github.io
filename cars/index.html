@@ -257,6 +257,7 @@
   #bigmap { position: fixed; inset: 0; z-index: 22; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
     background: rgba(5,10,18,.82); backdrop-filter: blur(4px); padding: calc(10px + var(--st)) 10px calc(10px + var(--sb)); box-sizing: border-box; }
   #bigmap.on { display: flex; }
+  html.mapOn .pad { z-index: 23; opacity: .9; }   /* на карте стрелки, газ и тормоз листают места */
   #navTurn { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 5; display: none; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 14px;
     background: rgba(18,21,26,.86); color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.35); pointer-events: none; font-family: system-ui, sans-serif; max-width: 80vw; }
   #navTurn.on { display: flex; }
@@ -3522,6 +3523,7 @@ vec3 cwarp( vec3 p ) {
     if (a === 'weapon') { if (!e.repeat && !menuOpen && !garageOpen && !window.__isMapOpen?.() && !window.__shopOpen?.()) window.__toggleWheel?.(); return; }
     if (window.__wheelOpen?.() && a !== 'map') { if (!e.repeat) window.__wheelKey?.(a); return; }   // меню оружия
     if (window.__phoneOpen?.() && a !== 'map') { if (!e.repeat) window.__phoneKey?.(a); return; }   // телефон в руках: 1/2 — выбор, 3 — звонок
+    if (window.__isMapOpen?.() && ['up', 'down', 'left', 'right', 'exit', 'play'].includes(a)) { if (!e.repeat) window.__mapKey?.(a); return; }   // на карте: ▲▼ — список мест, ◀▶ — другое такое место, E — поехать
     if (a === 'play') { if (menuOpen && window.__gameReady) hideStart(); return; }
     if (a === 'map') { if (!e.repeat && !menuOpen && !garageOpen) window.__toggleMap?.(); return; }
     if (menuOpen || garageOpen || window.__isMapOpen?.() || window.__shopOpen?.() || window.__wheelOpen?.() || window.__bankOpen?.()) return;   // в меню машина не едет
@@ -3543,7 +3545,7 @@ vec3 cwarp( vec3 p ) {
   const actBtns = [...document.querySelectorAll('[data-act]')];
   actBtns.forEach(btn => {
     const act = btn.dataset.act;
-    const on = e => { if (e.pointerType === 'touch') return; e.preventDefault(); btn.setPointerCapture?.(e.pointerId); touchHeld.add(act); btn.classList.add('on'); refreshKeys(); };
+    const on = e => { if (e.pointerType === 'touch') return; e.preventDefault(); btn.setPointerCapture?.(e.pointerId); if (!touchHeld.has(act) && window.__isMapOpen?.()) window.__mapKey?.(act); touchHeld.add(act); btn.classList.add('on'); refreshKeys(); };
     const off = e => { if (e.pointerType === 'touch') return; touchHeld.delete(act); btn.classList.remove('on'); refreshKeys(); };
     btn.addEventListener('pointerdown', on);
     btn.addEventListener('pointerup', off);
@@ -3557,6 +3559,7 @@ vec3 cwarp( vec3 p ) {
       const el = document.elementFromPoint(tch.clientX, tch.clientY), b = el && el.closest && el.closest('[data-act]');
       if (b) acts.add(b.dataset.act);
     }
+    if (window.__isMapOpen?.()) for (const a of acts) if (!touchHeld.has(a)) window.__mapKey?.(a);   // на карте кнопки листают места
     touchHeld.clear(); acts.forEach(a => touchHeld.add(a));
     for (const b of actBtns) b.classList.toggle('on', acts.has(b.dataset.act));
     refreshKeys();
@@ -10797,7 +10800,7 @@ vec3 cwarp( vec3 p ) {
     }
   }
   window.__toggleVehicle = toggleVehicle;
-  document.getElementById('exitBtn').addEventListener('pointerdown', e => { e.preventDefault(); toggleVehicle(); });
+  document.getElementById('exitBtn').addEventListener('pointerdown', e => { e.preventDefault(); if (window.__isMapOpen?.()) { window.__mapKey?.('exit'); return; } toggleVehicle(); });
 
   function walkUpdate(dt) {
     if (sleepT > 0) { car.vx = car.vy = 0; return; }                  // спим
@@ -17875,7 +17878,7 @@ vec3 cwarp( vec3 p ) {
     mapOpen = force ?? !mapOpen;
     if (mapOpen) chrLoad();                                    // граф улиц Чикаго для навигатора — заранее
     if (mapOpen && !was) { bmView.zoom = 1.2; centerOnMe(); if (typeof bmGoEl !== 'undefined') bmGoEl.style.display = 'none'; }            // открываем карту там, где ты
-    bmEl.classList.toggle('on', mapOpen); if (mapOpen) renderLegend();
+    bmEl.classList.toggle('on', mapOpen); document.documentElement.classList.toggle('mapOn', mapOpen); if (mapOpen) { navReset(); renderLegend(); }
     held.clear(); touchHeld.clear(); refreshKeys();
     if (!mapOpen && !menuOpen) canvas.focus();
   }
@@ -17905,9 +17908,9 @@ vec3 cwarp( vec3 p ) {
   ];
   // ---------- значки важных мест (как в GTA): кружки на карте и список справа; нажми строку — метка к ближайшему такому месту ----------
   Object.entries({
-    ru: { bAgency: 'Агентство недвижимости — купить дом', bHome: 'Мой дом', bSale: 'Дома и квартиры на продажу', bBase: 'Военная база', bAirport: 'Аэропорт О’Хара', bAir: 'Вертолёты и самолёты', bMission: 'Задания', bTap: 'Нажми на строку — поставлю метку к ближайшему месту', bBaseS: 'Военная база', bAptS: 'Аэропорт', bAgS: 'Агентство недвижимости' },
-    en: { bAgency: 'Real estate agency — buy a home', bHome: 'My home', bSale: 'Houses and flats for sale', bBase: 'Military base', bAirport: 'O’Hare Airport', bAir: 'Helicopters and planes', bMission: 'Missions', bTap: 'Tap a row — I’ll mark the nearest place', bBaseS: 'Military base', bAptS: 'Airport', bAgS: 'Real estate agency' },
-    uk: { bAgency: 'Агентство нерухомості — купити дім', bHome: 'Мій дім', bSale: 'Будинки й квартири на продаж', bBase: 'Військова база', bAirport: 'Аеропорт О’Хара', bAir: 'Гелікоптери й літаки', bMission: 'Завдання', bTap: 'Натисни рядок — поставлю мітку до найближчого місця', bBaseS: 'Військова база', bAptS: 'Аеропорт', bAgS: 'Агентство нерухомості' }
+    ru: { bAgency: 'Агентство недвижимости — купить дом', bHome: 'Мой дом', bSale: 'Дома и квартиры на продажу', bBase: 'Военная база', bAirport: 'Аэропорт О’Хара', bAir: 'Вертолёты и самолёты', bMission: 'Задания', bTap: 'Нажми на строку или листай: ▲▼ — список, ◀▶ — другое такое место, 🚪 — поехать', bBaseS: 'Военная база', bAptS: 'Аэропорт', bAgS: 'Агентство недвижимости' },
+    en: { bAgency: 'Real estate agency — buy a home', bHome: 'My home', bSale: 'Houses and flats for sale', bBase: 'Military base', bAirport: 'O’Hare Airport', bAir: 'Helicopters and planes', bMission: 'Missions', bTap: 'Tap a row or browse: ▲▼ — list, ◀▶ — next place of this kind, 🚪 — go', bBaseS: 'Military base', bAptS: 'Airport', bAgS: 'Real estate agency' },
+    uk: { bAgency: 'Агентство нерухомості — купити дім', bHome: 'Мій дім', bSale: 'Будинки й квартири на продаж', bBase: 'Військова база', bAirport: 'Аеропорт О’Хара', bAir: 'Гелікоптери й літаки', bMission: 'Завдання', bTap: 'Натисни рядок або гортай: ▲▼ — список, ◀▶ — інше таке місце, 🚪 — поїхати', bBaseS: 'Військова база', bAptS: 'Аеропорт', bAgS: 'Агентство нерухомості' }
   }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   const shopsOf = k => SHOPS.filter(S => S.kind === k).map(S => [S.x0 + S.w / 2, S.y0 + S.h / 2, S.mx, S.my]);
   const BLIPS = [   // [ключ подписи, значок, цвет, где (список [x, y, вход x, вход y]), рисуем здесь (остальные уже рисуются своим кодом), короткая подпись на карте]
@@ -17931,8 +17934,34 @@ vec3 cwarp( vec3 p ) {
         g.fillStyle = col; g.beginPath(); g.arc(p[0], p[1], r, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2 / s; g.stroke();
         g.save(); g.translate(p[0], p[1]); g.rotate(mapRotInv); g.font = `${r * 1.15}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ico, 0, r * .08); g.restore();
         if (full && short) mapLabel(g, s, t(short), p[0], p[1] + r + 11 / s, 13, col === '#f9a825' ? '#ffd54f' : '#e3f2fd'); } }
+    if (full && navP) { const b = Math.sin(performance.now() / 160) * 4 / s, y = navP[1] - 20 / s + b, w = 13 / s;   // оранжевая стрелка над выбранным местом
+      g.fillStyle = '#ff9800'; g.strokeStyle = '#fff'; g.lineWidth = 2.5 / s; g.beginPath(); g.moveTo(navP[0], y); g.lineTo(navP[0] - w, y - w * 1.5); g.lineTo(navP[0] + w, y - w * 1.5); g.closePath(); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(255,152,0,.9)'; g.lineWidth = 3 / s; g.beginPath(); g.arc(navP[0], navP[1], 20 / s, 0, 7); g.stroke(); }
   }
+  // листание кнопками: ▲▼ (газ/тормоз) — по списку, ◀▶ — по местам этого вида от ближайшего к дальним, 🚪/E — поехать
+  let navSel = -1, navIdx = 0, navP = null;
+  function navReset() { navSel = -1; navIdx = 0; navP = null; }
+  const navRows = () => BLIPS.filter(b => b[3]().length);
+  function navApply() {
+    const rows = navRows(), B = rows[navSel]; if (!B) return;
+    const list = B[3]().slice().sort((a, b) => Math.hypot(a[0] - car.x, a[1] - car.y) - Math.hypot(b[0] - car.x, b[1] - car.y));
+    navIdx = (navIdx % list.length + list.length) % list.length; const best = list[navIdx]; navP = best;
+    const tx = best[2] ?? best[0], ty = best[3] ?? best[1], n = chrNear(tx, ty, 4000); dest = n ? [n.x, n.y] : [tx, ty];
+    bmView.cx = best[0]; bmView.cy = best[1]; bmView.zoom = B[0] === 'bBase' || B[0] === 'bAirport' ? 1.2 : Math.max(2.2, Math.min(bmView.zoom, 5)); clampView();
+    const km = fmtDist(Math.hypot(best[0] - car.x, best[1] - car.y));
+    showMsg(B[1] + ' ' + t(B[0]).replace(/^\p{Extended_Pictographic}\S*\s/u, '') + (list.length > 1 ? ' · ' + (navIdx + 1) + '/' + list.length : '') + ' · ' + km, 2500);
+    bmGoEl.style.display = ''; bmGoEl.textContent = t('mapGo');
+    document.querySelectorAll('#legend [data-blip]').forEach(r => { const on = r.dataset.blip === B[0]; r.style.background = on ? 'rgba(255,152,0,.4)' : ''; r.style.outline = on ? '2px solid #ff9800' : ''; if (on) r.scrollIntoView({ block: 'nearest' }); });
+  }
+  window.__mapKey = a => {
+    const n = navRows().length; if (!n) return;
+    if (a === 'down') { navSel = (navSel + 1) % n; navIdx = 0; navApply(); }
+    else if (a === 'up') { navSel = navSel < 0 ? n - 1 : (navSel + n - 1) % n; navIdx = 0; navApply(); }
+    else if (a === 'right' || a === 'left') { if (navSel < 0) navSel = 0; else navIdx += a === 'right' ? 1 : -1; navApply(); }
+    else if ((a === 'exit' || a === 'play') && dest) bmGoEl.click();
+  };
   function blipGo(k) {                                              // строка списка нажата: ближайшее такое место — метка и карта туда
+    const i = navRows().findIndex(b => b[0] === k); if (i >= 0) { navSel = i; navIdx = 0; navApply(); return; }
     const B = BLIPS.find(b => b[0] === k); if (!B) return;
     let best = null, bd = Infinity; for (const p of B[3]()) { const d = Math.hypot(p[0] - car.x, p[1] - car.y); if (d < bd) { bd = d; best = p; } }
     if (!best) return;
