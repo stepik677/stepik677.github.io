@@ -8141,7 +8141,7 @@ vec3 cwarp( vec3 p ) {
       P.uw = P.root.updateMatrixWorld;
       P.root.updateMatrixWorld = function (f) {
         const h = P.hero;
-        if (h) { for (let i = 0; i < 4; i++) h.limbs[i].rotation.copy(P.limbs[i].rotation); for (let i = 0; i < 2; i++) { h.knees[i].rotation.z = -.06 - .3 * Math.max(0, P.limbs[i].rotation.z); h.elbows[i].rotation.z = .15 + .2 * Math.abs(P.limbs[i + 2].rotation.z); } }
+        if (h) npcAnim(P, h);
         return P.uw.call(this, f);
       };
     }
@@ -8151,6 +8151,44 @@ vec3 cwarp( vec3 p ) {
     h.setOutfit({ shirt: npcHex(P.shirt), pants: npcHex(P.pants), skin: P.keepSkin ? npcHex(P.skin) : P.look.skin, cap: npcHex(P.capM), hairC: P.look.hairC, shoes: P.shoeC || '#212121', hat: kind === 'soldier' || P.noHat ? 'none' : 'cap', hair: P.look.bald ? 'bald' : 'short' });
     lookApply(h, P.look);   // форма та же, а люди под ней — разные
     for (const o of P.box) o.visible = false; for (const o of P.xtra || []) o.visible = false;
+  }
+  // живые движения настоящего человека на месте фигурки: походка и дыхание — как у тебя (animHero), скорость — по тому, как он сдвинулся;
+  // особые позы фигурки (прицелился, танцует, сидит) сохраняются; P.an — подробное состояние от хозяина (баскетбол)
+  const npcW = new THREE.Vector3();
+  function npcAnim(P, h) {
+    const now = performance.now() / 1000, dt = Math.max(0, Math.min(.1, now - (P.at || now))); P.at = now;
+    if (dt <= 0) return;
+    P.root.getWorldPosition(npcW);
+    const dx = npcW.x - (P.wx ?? npcW.x), dz = npcW.z - (P.wz ?? npcW.z); P.wx = npcW.x; P.wz = npcW.z;
+    const v = Math.hypot(dx, dz) / dt; P.spd = (P.spd || 0) + ((v > 400 ? 0 : v) - (P.spd || 0)) * Math.min(1, dt * 6);
+    const S = P.an || NPC_S; S.t = now;
+    if (!P.an) { S.spd = P.spd; S.sit = Math.abs(P.limbs[0].rotation.z) > 1.1 && Math.abs(P.limbs[1].rotation.z) > 1.1; }
+    else S.spd = S.sit ? 0 : P.spd;   // скорость — по реальному смещению в мире
+    P.ph = ((P.ph || Math.random() * 6) + dt * (S.spd > 4 ? 3 + S.spd * .1 : 0)) % (Math.PI * 200); S.ph = P.ph;
+    h.lookT = P.lookT; animHero(h, S, dt); P.lookT = h.lookT;
+    if (P.an) { npcPose(P, h, S, now); return; }
+    for (let i = 0; i < 2; i++) {                                    // особая поза рук фигурки (держит оружие, танцует, печатает) — как у фигурки
+      const r = P.limbs[i + 2].rotation; if (Math.abs(r.z) > .9 || Math.abs(r.x) > .9) { h.limbs[i + 2].rotation.copy(r); h.elbows[i].rotation.z = .3; }
+    }
+  }
+  const NPC_S = {};
+  function npcPose(P, h, S, now) {                                  // поверх походки: баскетбол, разминка, разговор
+    const L = h.limbs, E = h.elbows, Kn = h.knees, a = S.act, q = now * (S.rate || 1) + (S.seed || 0);
+    if (a === 'dribble') { const b = Math.abs(Math.sin(q * 8)); L[3].rotation.z = .55 + b * .35; L[3].rotation.x = -.15; E[1].rotation.z = .6 + b * .6; }
+    else if (a === 'shoot') { L[2].rotation.z = L[3].rotation.z = 2.75; L[2].rotation.x = -.25; L[3].rotation.x = .25; E[0].rotation.z = E[1].rotation.z = .35; }
+    else if (a === 'defend') { for (let i = 0; i < 2; i++) { L[i].rotation.z += .32; Kn[i].rotation.z = Math.min(Kn[i].rotation.z, -.75); L[i + 2].rotation.x = i ? 1.05 : -1.05; L[i + 2].rotation.z = .35; E[i].rotation.z = .35; } h.hips.position.y = h.hipH - 2.2; h.body.rotation.z = -.3; }
+    else if (a === 'talk') { const w = Math.sin(q * 3.1), w2 = Math.sin(q * 2.3 + 1.7), on = Math.sin(q * .7) > 0;   // по очереди говорят и слушают
+      if (on) { L[3].rotation.z = .35 + .25 * w; L[3].rotation.x = -.25; E[1].rotation.z = 1.2 + .3 * w2; h.head.rotation.x = .06 * w2; } else { L[2].rotation.x = -.15; L[3].rotation.x = .15; h.head.rotation.z = -.05 + .04 * Math.sin(q * 1.3); } }
+    else if (a === 'sitTalk') { if (Math.sin(q * .5) > .3) { L[3].rotation.z = .6 + .2 * Math.sin(q * 3); E[1].rotation.z = 1.4; } h.head.rotation.y = .5 * Math.sin(q * .3); }
+    else if (a === 'clap') { const c = Math.abs(Math.sin(q * 9)); L[2].rotation.z = L[3].rotation.z = 1.1; L[2].rotation.x = -.45 - c * .3; L[3].rotation.x = .45 + c * .3; E[0].rotation.z = E[1].rotation.z = 1.2; }
+    else if (a === 'coach') { if (S.gest > 0) { L[2].rotation.z = 1.5 + Math.sin(q * 9) * .4; E[0].rotation.z = .4; L[3].rotation.z = 1.1; L[3].rotation.x = .5; E[1].rotation.z = 1.4; } else { L[2].rotation.x = -.35; L[3].rotation.x = .35; E[0].rotation.z = E[1].rotation.z = 1.5; } }   // машет или стоит, скрестив руки
+    else if (a === 'whistle') { L[3].rotation.z = 1.9; E[1].rotation.z = 2.2; }
+    else if (a === 'stretch') { const k = S.kind || 0, s = Math.sin(q * 1.2);
+      if (k === 0) { L[2].rotation.z = 2.9; L[3].rotation.z = 2.9; L[2].rotation.x = -.3; L[3].rotation.x = .3; E[0].rotation.z = E[1].rotation.z = .2; h.body.rotation.x = .35 * s; }   // руки вверх, наклоны в стороны
+      else if (k === 1) { L[0].rotation.z = .9; Kn[0].rotation.z = -.5; L[1].rotation.z = -.55; Kn[1].rotation.z = -.2 - .25 * (1 + s); h.hips.position.y = h.hipH - 3 - 1.5 * (1 + s); h.body.rotation.z = -.1; L[2].rotation.z = L[3].rotation.z = .1; }   // выпады
+      else if (k === 2) { L[1].rotation.z = -.35; Kn[1].rotation.z = -2.2; L[3].rotation.z = -.55; E[1].rotation.z = 1.2; }   // тянет квадрицепс: пятка к ягодице
+      else { const r = q * 4; L[2].rotation.z = r % 6.283; L[3].rotation.z = (r + 3.14) % 6.283; E[0].rotation.z = E[1].rotation.z = .1; } }   // круги руками
+    else if (a === 'formShot') { const k = (q * .8) % 1; if (k < .55) { const u = k / .55; L[3].rotation.z = .6 + u * 2.1; E[1].rotation.z = 1.6 - u * 1.3; L[2].rotation.z = .7 + u * 1.5; E[0].rotation.z = 1.2 - u * .5; Kn[0].rotation.z = Kn[1].rotation.z = -.5 * (1 - u); } else { L[3].rotation.z = 2.7; E[1].rotation.z = .3; h.limbs[3].rotation.x = -.1; } }   // отрабатывает бросок: из приседа — руки вверх, кисть «в корзину»
   }
   function npcAssign() {
     const L = buildPerson.list; if (!L || !REAL.remy.src) return;
@@ -9904,8 +9942,8 @@ vec3 cwarp( vec3 p ) {
     } else {                                                          // стоим: дышим, смотрим по сторонам
       breath = Math.sin(now * 2.3);
       ar = [.05 + breath * .02, -.05 - breath * .02]; arX = [-.04, .04]; hipY = H0 - .06 * breath;
-      h.look -= dt; if (h.look < -6) h.look = 2 + Math.random() * 4;
-      headY = h.look < 0 ? Math.sin(-h.look * Math.PI / 6) * Math.sin(now * .5 + 1) * .5 : 0;
+      h.lookT = (h.lookT || 0) - dt; if (h.lookT < -6) h.lookT = 2 + Math.random() * 4;   // (h.look — это внешность, таймер взгляда отдельно)
+      headY = h.lookT < 0 ? Math.sin(-h.lookT * Math.PI / 6) * Math.sin(now * .5 + 1) * .5 : 0;
     }
     if (s.land > 0 && !s.air && !(s.roll > 0)) {                     // присели после приземления
       const q = s.land; hipY -= 3.3 * q; kn = kn.map(v => v - 1.3 * q); lg = lg.map(v => v + .6 * q); lean -= .35 * q; ar = ar.map(v => v + .4 * q);
@@ -26570,17 +26608,21 @@ vec3 cwarp( vec3 p ) {
       function proDraw(dt) {
         const S = PRO.S, B = S.ball; A.ballM.position.set(B.x, B.h, B.y); A.ballM.rotation.x += dt * 9; A.ballM.rotation.z += dt * 5;
         const pose = (Q, sit) => { const r = Q.p.root, L = Q.p.limbs;
-          if (sit) { r.position.set(Q.x, -2, Q.y); r.rotation.y = Math.PI / 2; L[0].rotation.z = L[1].rotation.z = 1.45; L[2].rotation.z = L[3].rotation.z = .35; return; }
+          if (sit) { r.position.set(Q.x, -2, Q.y); r.rotation.y = Math.PI / 2; L[0].rotation.z = L[1].rotation.z = 1.45; L[2].rotation.z = L[3].rotation.z = .35; anSet(Q, true, Math.sin(S.t * .2 + Q.ph * 3) > .2 ? 'sitTalk' : A.cheer > 0 && Q.tm === 0 ? 'clap' : null); return; }
           Q.jt = Math.max(0, (Q.jt || 0) - dt); Q.sh = Math.max(0, (Q.sh || 0) - dt); const jy = Q.jt > 0 ? Q.jh * Math.sin(Math.PI * (1 - Q.jt / (Q.jh > 8 ? .6 : .5))) : 0;
           r.position.set(Q.x, Math.max(0, jy), Q.y); r.rotation.y = -Q.a;
           const sw = Math.min(1, (Q.run || 0) / 75) * Math.sin(S.t * 11 + Q.ph) * .8;
           L[0].rotation.z = sw; L[1].rotation.z = -sw;
           if (Q.sh > 0) { L[2].rotation.z = L[3].rotation.z = 2.8; } else if (B.holder === Q) { L[2].rotation.z = -sw * .6; L[3].rotation.z = .9 + Math.abs(Math.sin(S.t * 8 + Q.ph)) * .5; }
-          else { const df = S.ph === 'live' && Q.tm !== S.poss && Q.on; L[2].rotation.z = df ? 1.2 : -sw * .8; L[3].rotation.z = df ? 1.2 : sw * .8; } };
+          else { const df = S.ph === 'live' && Q.tm !== S.poss && Q.on; L[2].rotation.z = df ? 1.2 : -sw * .8; L[3].rotation.z = df ? 1.2 : sw * .8; }
+          anSet(Q, false, Q.sh > 0 ? 'shoot' : B.holder === Q ? 'dribble' : S.ph === 'live' && Q.tm !== S.poss && Q.on && (Q.run || 0) < 70 ? 'defend' : Q.warm || null, jy); };
+        const anSet = (Q, sit, act, jy = 0) => { const an = Q.p.an || (Q.p.an = { seed: Math.random() * 9, rate: .85 + Math.random() * .3 });   // для настоящей модели: скорость, прыжок, действие
+          an.sit = sit; an.air = jy > .5; an.vz = Q.jt > (Q.jh > 8 ? .3 : .25) ? 1 : -1; an.act = act; an.kind = Q.wk || 0; an.gest = Q.gest || 0; };
         for (const tm of [0, 1]) for (const Q of PRO.team[tm]) pose(Q, !Q.on && Q.mode === 'bench');
-        PRO.refs.forEach(R => pose(R, false));
+        PRO.refs.forEach(R => { pose(R, false); if (R.p.an) R.p.an.act = S.ph === 'pre' ? 'talk' : S.ph === 'dead' || S.ph === 'inb' ? 'whistle' : null; });
         PRO.coach.forEach(C => { const r = C.p.root, L = C.p.limbs;
-          if (C.sit) { const [x, y] = slotPos(C.tm, C.slot); r.position.set(x, -2, y); r.rotation.y = Math.PI / 2; L[0].rotation.z = L[1].rotation.z = 1.45; L[2].rotation.z = L[3].rotation.z = .3; return; }
+          if (C.sit) { const [x, y] = slotPos(C.tm, C.slot); r.position.set(x, -2, y); r.rotation.y = Math.PI / 2; L[0].rotation.z = L[1].rotation.z = 1.45; L[2].rotation.z = L[3].rotation.z = .3; anSet(C, true, Math.sin(S.t * .15 + C.tm) > .4 ? 'sitTalk' : null); return; }
+          anSet(C, false, 'coach');
           r.position.set(C.cx, 0, C.cy); r.rotation.y = Math.PI / 2; const sw = Math.sin(S.t * 5 + C.ph) * .35 * Math.min(1, C.run / 4);
           L[0].rotation.z = sw; L[1].rotation.z = -sw; const gs = C.gest > 0 ? 1.6 + Math.sin(S.t * 9) * .5 : 0; L[2].rotation.z = gs || .1; L[3].rotation.z = C.gest > 0 ? 1.2 : .1; });
         if (PRO.ring.visible) { PRO.ringM.opacity = .35 + Math.sin(S.t * 4) * .15; PRO.ringIco.position.y = 26 + Math.sin(S.t * 3) * 2; }
@@ -26618,9 +26660,14 @@ vec3 cwarp( vec3 p ) {
           if (S.pt <= 0 && I) { if (Math.hypot(I.x + s * (CL + 5), I.y - 14) > 16 && S.pt > -2) {} else { S.ph = 'live'; S.st = 'bring'; passTo(I, PRO.court[S.poss][0]); S.passes = 0; } } }
         else if (S.ph === 'break') { if (S.pt <= 0) nextQuarter(); }
         if (S.ph === 'live') { S.clock -= dt * CLK; if (!(S.ball.fl && S.ball.fl.kind === 'shot')) S.shot -= dt * CLK; if (S.clock <= 0) { S.clock = 0; if (!(S.ball.fl && S.ball.fl.kind === 'shot')) quarterEnd(); } }
-        if (S.ph === 'pre') { for (const tm of [0, 1]) PRO.court[tm].forEach((Q, i) => { const s = hoopX(tm) > 0 ? 1 : -1; steer2(Q, s * (HX - 30 - (i % 3) * 30) + Math.sin(S.t * .8 + i) * 20, -50 + i * 25 + Math.cos(S.t + i) * 14, 55, dt); });
+        if (S.ph === 'pre') { for (const tm of [0, 1]) PRO.court[tm].forEach((Q, i) => { const s = hoopX(tm) > 0 ? 1 : -1;   // разминка: бегают, тянутся, отрабатывают бросок, болтают парами (каждые 12 с — другое)
+            const w = (i + tm * 2 + Math.floor(S.t / 12)) % 5;
+            if (w === 0 || w === 4) { Q.warm = null; steer2(Q, s * (HX - 30 - (i % 3) * 30) + Math.sin(S.t * .8 + i) * 20, -50 + i * 25 + Math.cos(S.t + i) * 14, w ? 95 : 55, dt); return; }
+            const px = s * (HX - 70 - (i % 2) * 34), py = -60 + i * 28; steer2(Q, w === 2 ? s * (HX - 26 - i * 4) : px, w === 2 ? -30 + i * 15 : py, 50, dt);
+            if (Q.run < 12) { const M = PRO.court[tm][i ^ 1] || Q; Q.a = w === 2 ? Math.atan2(-Q.y, s * HX - Q.x) : w === 3 ? Math.atan2(M.y - Q.y, M.x - Q.x) : Math.atan2(-Q.y, -Q.x); }
+            Q.warm = w === 1 ? 'stretch' : w === 2 ? 'formShot' : 'talk'; Q.wk = (i + tm) % 4; });
           const B = S.ball; B.holder = null; B.x = 0; B.y = 0; B.h = 24; }
-        else if (S.ph === 'tip') { for (const tm of [0, 1]) PRO.court[tm].forEach((Q, i) => { const s = hoopX(tm) > 0 ? -1 : 1, sp = [[30, -40], [34, 40], [44, -10], [20, 26], [5, 0]][i]; steer2(Q, s * sp[0], sp[1], 70, dt, i !== 4); }); }
+        else if (S.ph === 'tip') { for (const tm of [0, 1]) for (const Q of PRO.team[tm]) Q.warm = null; for (const tm of [0, 1]) PRO.court[tm].forEach((Q, i) => { const s = hoopX(tm) > 0 ? -1 : 1, sp = [[30, -40], [34, 40], [44, -10], [20, 26], [5, 0]][i]; steer2(Q, s * sp[0], sp[1], 70, dt, i !== 4); }); }
         else if (S.ph === 'break' || S.ph === 'final') { for (const tm of [0, 1]) PRO.court[tm].forEach((Q, i) => steer2(Q, S.ph === 'final' ? (tm ? 12 : -12) : BX(tm) + (i - 2) * 9, S.ph === 'final' ? -40 + i * 18 : WY - 32 - (i % 2) * 8, 55, dt)); }
         else teamAI(dt);
         ballPhys(dt); others(dt); proDraw(dt);
