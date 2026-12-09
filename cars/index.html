@@ -13249,7 +13249,7 @@ vec3 cwarp( vec3 p ) {
     for (const d of [14, 22]) {
       const px = car.x + Math.cos(car.angle) * d, py = car.y + Math.sin(car.angle) * d;
       if (CHIW) { const T = chwTileAt(px, py); if (T && z < 20) for (const b of T.d.B) { const o = b.o; if (!o || b.mh > 0 || b.k === 8 || b.k === 9 || b.k === 10 || b.h < 3 * CU || px < o.x0 || px > o.x1 || py < o.y0 || py > o.y1 || !chwPip(o.P, px, py)) continue;   // здание Чикаго (OSM)
-        return { o: { x: o.x0, y: o.y0 }, H: b.h, k: b.k, chw: 1 }; } continue; }
+        return { o: { x: o.x0, y: o.y0 }, H: b.h, k: b.k, chw: 1, P: o.P }; } continue; }
       if (inCity(px, py)) {
         for (const o of grid[((py / CELL) | 0) * GN + ((px / CELL) | 0)] || []) if (o.t === 'r' && o.tall && o.H > 20 && o.w >= 30 && o.h >= 30 && px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < 20) return { o, H: o.H };
         continue;
@@ -13368,6 +13368,7 @@ vec3 cwarp( vec3 p ) {
     if (ROOM.cur) { const rp = ROOM.cur.prompt?.(); if (rp) return rp; const h = roomHot(); return h ? [t('rAct', { k: IS_TOUCH ? h.ico : 'E', n: t(h.key) }), h.ico] : null; }
     { const pp = window.__propPrompt?.(); if (pp) return pp; }                // дверь своего дома, дома на продажу или агентства недвижимости
     const b = bldFront(); if (!b) return null;
+    { const oh = window.__ownHome?.(b); if (oh) return oh.prompt; }          // свой купленный дом: входишь с любой стены, отмычка не нужна
     if (Math.hypot(car.x - vstate.x, car.y - vstate.y) < 40) return null;     // рядом своя машина — E садит в неё
     if (roomLocked(b)) return [t('rLockedP', { n: roomName(roomKind(b)) }), '🔒'];
     return [t(/^(house|flat)$/.test(roomKind(b)) ? 'rPick' : 'rEnter', { k, n: roomName(roomKind(b)) }), /^(house|flat)$/.test(roomKind(b)) ? '🗝️' : '🚪'];
@@ -13375,7 +13376,9 @@ vec3 cwarp( vec3 p ) {
   window.__roomAct = () => {
     if (ROOM.cur) { if (ROOM.cur.act?.()) return true; const h = roomHot(); if (h) { roomAct(h); return true; } return false; }
     if (window.__propAct?.()) return true;
-    const b = bldFront(); if (!b || Math.hypot(car.x - vstate.x, car.y - vstate.y) < 40) return false;
+    const b = bldFront(); if (!b) return false;
+    { const oh = window.__ownHome?.(b); if (oh) { oh.enter(); return true; } }
+    if (Math.hypot(car.x - vstate.x, car.y - vstate.y) < 40) return false;
     enterRoom(b); return true;
   };
   window.__roomIn = () => ROOM.cur ? ROOM.cur.kind : null;
@@ -28994,6 +28997,12 @@ vec3 cwarp( vec3 p ) {
       if (D.agency) { if (wanted > 0 || chase.active) { showMsg(t('reWanted'), 2500); return true; } propEnter(agencyRoom(), true); showMsg(t('reAg'), 2200); setTimeout(() => { if (ROOM.cur === AGR) showMsg(t('reAgHi'), 3500); }, 2400); return true; }
       if (D.tw) { enterProp(D.list[0]); return true; }
       const own = D.list.find(p => owned(p.id)); if (own) enterProp(own); else openRealty(D.p); return true; };
+    window.__ownHome = b => {   // стена здания, у которого стоит дверь твоего купленного дома (не башня) — заходишь домой без отмычки
+      const P = b && b.P; if (!P) return null;
+      for (const D of doors) { if (D.tw || D.agency) continue; const p = D.list.find(q => owned(q.id)); if (!p) continue;
+        let dm = 1e9; for (let k = 0; k < P.length; k += 2) { const ax = P[k], ay = P[k + 1], bx = P[(k + 2) % P.length], by = P[(k + 3) % P.length], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy || 1, u = Math.max(0, Math.min(1, ((D.x - ax) * dx + (D.y - ay) * dy) / l)); dm = Math.min(dm, Math.hypot(ax + dx * u - D.x, ay + dy * u - D.y)); }
+        if (dm < 30) return { prompt: [t('reIn', { k: IS_TOUCH ? '🔑' : 'E', n: LLx(p.n) }), '🏠'], enter: () => enterProp(p) }; }
+      return null; };
     window.__realty = { PROPS, TW, openRealty, enterProp, flyMount, doors, mountOf, aptOf, lobbyOf, houseOf, agencyRoom, propEnter, liftUp, liftDown, gymOf, enterGym };
     window.__roomH = (x, y, z) => { const R = ROOM.cur; if (!R?.surf) return; const h = R.surf(x - R.x, y - R.y); return R.z + (h <= z - R.z + 14 ? h : 0); };   // ступени и галереи особняка
     window.__propTick = dt => { if (MTR && MTR.style.display !== 'none' && ROOM.cur?.ballG?.st !== 'aim') MTR.style.display = 'none';  if (!ROOM.cur && window.__CUT && window.__CUT.z.value.x < 1e8) window.__CUT.z.value.set(1e9, -1e9);   // вышел не через дверь (например, начал заново) — стены башни снова целые
