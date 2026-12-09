@@ -1995,6 +1995,18 @@
       for (const n of CHW.lsn || []) { const d = Math.hypot(n[1] - st.wx, n[2] - st.wy); if (d < bd) { bd = d; [st.nm, st.ln] = n[5].split('|'); } }
       T.lst.push(st);
     }
+    T.rof = [];                                                // навесы, козырьки и этажи над проездом (OSM: низ на 3–8 м), под которыми в данных нет опоры — ставим столбы, иначе они висят над дорогой
+    for (const b of D.B) { const o = b.o; if (!o || !(b.mh > 0) || b.cnp || b.mh > 8 * CU) continue;
+      const P = o.P, n = P.length / 2; let cx = 0, cy = 0; for (let k = 0; k < n; k++) { cx += P[k * 2] / n; cy += P[k * 2 + 1] / n; }
+      if (D.B.some(q => q !== b && q.o && q.mh < b.mh && q.h >= b.mh - 1.5 * CU && cx >= q.o.x0 && cx <= q.o.x1 && cy >= q.o.y0 && cy <= q.o.y1 && chwPip(q.o.P, cx, cy))) continue;   // стоит на другой части здания
+      const slab = b.k === 8 || b.h - b.mh <= 3 * CU, th = slab ? Math.min(b.h - b.mh, .6 * CU) : 0, top = slab ? b.h - th : b.mh, pts = [], gap = 7 * CU * CHS, ins = .5 * CU;
+      const pushP = (x, y) => { for (let k = 0; k < pts.length; k += 2) if (Math.hypot(pts[k] - x, pts[k + 1] - y) < 2.5 * CU) return; pts.push(x, y); };
+      for (let k = 0; k < n; k++) { const k2 = (k + 1) % n, ax = P[k * 2], ay = P[k * 2 + 1], dx = P[k2 * 2] - ax, dy = P[k2 * 2 + 1] - ay, L = Math.hypot(dx, dy); if (L < .01) continue;
+        const m = Math.max(1, Math.round(L / gap)); for (let e = 0; e < m; e++) { let x = ax + dx * e / m, y = ay + dy * e / m; const vx = cx - x, vy = cy - y, vl = Math.hypot(vx, vy) || 1; if (vl > ins * 2) { x += vx / vl * ins; y += vy / vl * ins; } pushP(x, y); } }
+      if (o.x1 - o.x0 > 2.2 * gap && o.y1 - o.y0 > 2.2 * gap) for (let y = o.y0 + gap; y < o.y1 - gap * .6; y += gap) for (let x = o.x0 + gap; x < o.x1 - gap * .6; x += gap) if (chwPip(P, x, y)) pushP(x, y);   // большой навес — ещё ряды столбов внутри
+      for (let k = 0; k < pts.length; k += 2) { const x = pts[k], y = pts[k + 1], o2 = { t: 'c', x, y, r: .3 * CU, top, bot: 0 }; put(o2, x - o2.r, y - o2.r, x + o2.r, y + o2.r); pts[k] -= ox; pts[k + 1] -= oy; }
+      if (slab) b.cnp = 1;                                     // тонкая крыша рисуется своей геометрией (не дом с окнами)
+      T.rof.push({ b, slab, th, top, pts }); }
     T.cells = cells;
   }
   function chwTileAt(x, y) { const i = Math.floor(x / CTS), j = Math.floor(y / CTS); const T = CHT.get(j * CHW.nx + i); return T && T.cells ? T : null; }
@@ -4557,8 +4569,8 @@ vec3 cwarp( vec3 p ) {
     { id: 'klin', secret: true, hidden: true, flipper: true, name: 'Кибер-грузовик «Клин»', desc: 'Стальной угловатый грузовик. Врежься в машину — и она перевернётся!', price: 0,
       color: '#b0bec5', max: 545, accel: 330, turn: 1.7, grip: 13, width: 25, wheelR: 6, wheelX: 16,
       body: [[-26, 4], [26, 4], [26.5, 10], [3, 20], [-26, 15.5]], cabin: [[-15, 15.2], [1, 19.3], [-1, 19.5], [-15, 16.4]], head: 9, tail: 13 },
-    { id: 'raketa', secret: true, hidden: true, rocketBoost: true, name: 'Ракетомобиль «Ракета-Х»', desc: 'Нажми 👊 (Q / 4) — включится ракетный ускоритель!', price: 0,
-      color: '#ff6f00', stripes: '#212121', max: 1091, accel: 430, turn: 1.9, grip: 13, width: 23, wheelR: 5, wheelX: 14.5,
+    { id: 'raketa', secret: true, hidden: true, rocketBoost: true, name: 'Ракетомобиль «Ракета-Х»', desc: 'На ходу нажми 🚀 (кнопка двери, E или Q) — включится ракетный ускоритель!', price: 0,
+      color: '#ff6f00', stripes: '#212121', max: 909, accel: 430, turn: 1.9, grip: 13, width: 23, wheelR: 5, wheelX: 14.5,
       body: [[-23, 3.5], [23, 3.5], [23.5, 11], [21, 13.5], [-22, 13.5], [-23.5, 11]], cabin: [[-12, 13.5], [6, 13.5], [1, 20], [-9, 20]], head: 11, tail: 11.5, scoop: true, wing: true },
     { id: 'begemot', secret: true, hidden: true, amphib: true, name: 'Амфибия «Бегемот»', desc: 'Едет по дороге и плывёт по воде — прямо до островов!', price: 0,
       color: '#00897b', max: 364, accel: 300, turn: 1.8, grip: 12, width: 24, wheelR: 6.2, wheelX: 15, colL: 46, colW: 24,
@@ -4580,7 +4592,7 @@ vec3 cwarp( vec3 p ) {
     { id: 'zoloto', secret: true, hidden: true, name: 'Золотой суперкар «Слиток»', desc: 'Весь из золота! Найден в тайном гараже за пустыней.', price: 0,
       color: '#d4af37', max: 1061, accel: 470, turn: 2.0, grip: 14, width: 23, wheelR: 4.8, wheelX: 14.5,
       body: [[-23, 3], [23, 3], [23.8, 5.5], [10, 9.5], [-18, 10.5], [-23, 9.5]], cabin: [[-12, 10], [10, 9.2], [-2, 15.5], [-10, 15]], head: 6, tail: 8.5, spoiler: true },
-    { id: 'vulkan', secret: true, hidden: true, rocketBoost: true, name: 'Маслкар «Вулкан»', desc: 'Огненный маслкар с ракетным ускорителем: нажми 👊 (Q / 4)!', price: 0,
+    { id: 'vulkan', secret: true, hidden: true, rocketBoost: true, name: 'Маслкар «Вулкан»', desc: 'Огненный маслкар с ракетным ускорителем: на ходу нажми 🚀 (кнопка двери, E или Q)!', price: 0,
       color: '#d84315', stripes: '#ffeb3b', max: 848, accel: 450, turn: 1.9, grip: 13, width: 23, wheelR: 5, wheelX: 14.5,
       body: [[-23, 3.5], [23, 3.5], [23.5, 11], [21, 13.5], [-22, 13.5], [-23.5, 11]], cabin: [[-12, 13.5], [6, 13.5], [1, 20], [-9, 20]], head: 11, tail: 11.5, scoop: true, wing: true },
     { id: 'feniks', secret: true, hidden: true, flycar: true, name: 'Летающий «Феникс»', desc: 'Вторая летающая машина! На скорости зажми ✋ (ручник) — и она взлетит.', price: 0,
@@ -10604,6 +10616,7 @@ vec3 cwarp( vec3 p ) {
     if (nearBed()) { goSleep(); return; }                                     // у своей кровати — ложимся спать
     if (window.__roomAct?.()) return;                                         // войти в здание или сделать что-то внутри
     if (!car.onFoot) {
+      if (spec.rocketBoost && !car.air && !car.loop && Math.hypot(car.vx, car.vy) > 45) { window.__boost?.(); return; }   // машина с ракетой: на ходу кнопка двери — ракетный ускоритель
       if (car.air || car.loop || Math.hypot(car.vx, car.vy) > 45) return;          // на ходу не выпрыгнешь
       if (isFly() && car.z > groundHeight(car.x, car.y, car.z) + 3) { showMsg(t('flyLand'), 1800); return; }   // в воздухе не выпрыгнешь
       if (isBoatSpec(spec)) {                                                    // с лодки — только на берег
@@ -17041,6 +17054,7 @@ vec3 cwarp( vec3 p ) {
       else if (nearBed()) { txt = t('shPromptSleep', { k: IS_TOUCH ? '💤' : 'E' }); ico = '💤'; }
       else { const st = nearStealable(); if (st && st.d < Math.hypot(car.x - vstate.x, car.y - vstate.y)) { txt = t('stealPrompt', { k: IS_TOUCH ? '🔑' : 'E', n: stealName(st) }); ico = '🔑'; } }
     }
+    if (!txt && !car.onFoot && spec.rocketBoost && !car.air && Math.hypot(car.vx, car.vy) > 45) ico = '🚀';   // на ходу кнопка двери включает ракету
     if (txt !== promptTxt) { promptTxt = txt; actPromptEl.textContent = txt; actPromptEl.classList.toggle('on', !!txt); }
     if (ico !== exitIco) { exitIco = ico; exitBtnEl.textContent = ico; }
   }
@@ -18160,7 +18174,7 @@ vec3 cwarp( vec3 p ) {
   Object.assign(I18N.en.cars || {}, {"re_kemri": ["Sedan Toyoto “Kemri” 🇯🇵", "A reliable Japanese sedan — almost every taxi driver has one."], "re_vesta": ["Sedan Lado “Vesta” 🇷🇺", "A simple Russian car: cheap and tough."], "re_911": ["Coupe Porsho “911” 🇩🇪", "A famous German sports coupe with the engine in the back."], "re_model3": ["Electric sedan Teslo “Model 3” 🇺🇸", "A quiet electric car: shoots off the line without engine noise."], "re_kruzer": ["SUV Toyoto “Land Cruzer” 🇯🇵", "A big Japanese 4x4 that goes anywhere."], "re_golfik": ["Hatchback Folzwagen “Golfik” 🇩🇪", "The most popular German hatchback."], "re_f150": ["Pickup Fort “F-150” 🇺🇸", "The best-selling American pickup."], "re_gelik": ["SUV Merso “Gelik” 🇩🇪", "A boxy German 4x4 — every blogger's dream."], "re_m5": ["Sedan BMZh “M5” 🇩🇪", "A German sedan with a supercar engine."]});
   Object.assign(I18N.en.cars || {}, { f1red: ['F1 car “Red Arrow”', 'A real racing car: 300 km/h and corners like it is on rails.'], f1silver: ['F1 car “Silver Bullet”', 'The champions’ silver car: 300 km/h, best acceleration.'], f1blue: ['F1 car “Blue Lightning”', 'Blue racing car: 300 km/h and the sharpest steering.'] });
   Object.assign(I18N.en.cars || {}, { prizrak: ['“Phantom” stealth hypercar', 'Black as night and the fastest on the island. Hidden in a secret garage.'], zoloto: ['“Bullion” golden supercar', 'Made of gold! Found in a secret garage past the desert.'],
-    vulkan: ['“Volcano” muscle car', 'A fiery muscle car with a rocket booster: press 👊 (Q / 4)!'], feniks: ['Flying “Phoenix”', 'The second flying car! At speed hold ✋ (handbrake) to take off.'] });
+    vulkan: ['“Volcano” muscle car', 'A fiery muscle car with a rocket booster: while driving press 🚀 (door button, E or Q)!'], feniks: ['Flying “Phoenix”', 'The second flying car! At speed hold ✋ (handbrake) to take off.'] });
 
   // ---- районы города в 3D: гаражные боксы, бочки с огнём, бандиты; надпись при въезде в район ----
   {
@@ -23889,6 +23903,14 @@ vec3 cwarp( vec3 p ) {
             L.push([new THREE.ExtrudeGeometry(s2, { depth: hh, bevelEnabled: false }).rotateX(-Math.PI / 2), new THREE.Matrix4().setPosition(0, y, 0)]); y += hh; }
           L.push([new THREE.ConeGeometry(1.2 * CU, 10 * CU, 8), new THREE.Matrix4().setPosition(cx, y + 5 * CU, cy)]);
           const gm = new THREE.Mesh(mergeGeos(L), GOLDM); gm.position.set(T.i * CTS, 0, T.j * CTS); gm.castShadow = true; scene.add(gm); T.tm.push(gm); } }
+      if (T.rof && T.rof.length) {   // навесы на столбах: тонкая плита крыши и стальные столбы до земли
+        const L = [], PG = new THREE.CylinderGeometry(.2 * CU, .24 * CU, 1, 10);
+        for (const r of T.rof) { const b = r.b;
+          if (r.slab) { const P = b.p, sh = new THREE.Shape(); for (let k = 0; k < P.length; k += 2) k ? sh.lineTo(P[k], -P[k + 1]) : sh.moveTo(P[k], -P[k + 1]);
+            L.push([new THREE.ExtrudeGeometry(sh, { depth: r.th, bevelEnabled: false }).rotateX(-Math.PI / 2), new THREE.Matrix4().setPosition(0, r.top, 0)]); }
+          for (let k = 0; k < r.pts.length; k += 2) L.push([PG, new THREE.Matrix4().makeScale(1, r.top, 1).setPosition(r.pts[k], r.top / 2, r.pts[k + 1])]); }
+        const m = new THREE.Mesh(mergeGeos(L), ROFM); PG.dispose(); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); (T.tm ||= []).push(m);
+      }
       { const ms = T.d.B.filter(b => b.mst); if (ms.length) {   // шпили и антенны на небоскрёбах: сужающаяся мачта с площадками
         const L = [], ox = T.i * CTS, oy = T.j * CTS;
         for (const b of ms) { const o = b.o, x = (o.x0 + o.x1) / 2 - ox, y = (o.y0 + o.y1) / 2 - oy, r = Math.max(.6 * CU, Math.min(2.2 * CU, (o.x1 - o.x0 + o.y1 - o.y0) / 4)), H = b.h - b.mb;
@@ -24365,6 +24387,7 @@ vec3 cwarp( vec3 p ) {
     }
     const BOWLM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide });
     const MASTM = new THREE.MeshStandardMaterial({ color: "#c3c7cb", roughness: .45, metalness: .5 });
+    const ROFM = new THREE.MeshStandardMaterial({ color: '#8d9093', roughness: .55, metalness: .45 });   // навесы на столбах
     const WHTM = (() => { const c = document.createElement('canvas'); c.width = 32; c.height = 32; const g = c.getContext('2d'); g.fillStyle = '#f5f2ea'; g.fillRect(0, 0, 32, 32); g.fillStyle = '#e6e1d4'; g.fillRect(0, 0, 3, 32); g.fillRect(29, 0, 3, 32);
       g.fillStyle = '#3d4248'; g.fillRect(9, 8, 14, 17); g.fillStyle = '#5b636b'; g.fillRect(9, 8, 14, 3);
       const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / (3 * CU), 1 / (3.8 * CU)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
@@ -28229,6 +28252,7 @@ vec3 cwarp( vec3 p ) {
       netUpdate(dt, t); updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
       if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
       updateVisuals(dt, t); updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock();
+      { const ic = !car.onFoot && spec.rocketBoost && !car.air && Math.hypot(car.vx, car.vy) > 45 ? '🚀' : '🚪'; if (ic !== exitIco) { exitIco = ic; exitBtnEl.textContent = ic; } }   // машина с ракетой: на ходу кнопка двери — 🚀
     } else {
     if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
     if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); updateCopHeli(dt); collideVehicles(); updateBoard(dt); updateJack(dt); window.__tankTick(dt); updateFriends(dt); updateWeapons(dt); updateOuter(dt); updateIsles(dt); updateAirTraffic(dt); }
