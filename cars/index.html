@@ -17685,7 +17685,7 @@ vec3 cwarp( vec3 p ) {
     chwPoiXY ||= CHW_POI.map(q => chwLL(q[4], q[5]));
     const zl = s * 5600, lvMax = zl < 110 ? 1 : zl < 300 ? 2 : 3, L = [];     // 5600 — размер квадрата карты
     CHW_POI.forEach((q, i) => { if (q[0] <= lvMax) L.push([chwPoiXY[i][0], chwPoiXY[i][1], q[1] + ' ' + (LANG === 'ru' || LANG === 'uk' ? q[2] : q[3]), q[0], q[6]]); });
-    for (const q of window.__realtyPOI?.() || []) if (q[3] <= lvMax) L.push(q);
+    for (const q of window.__realtyPOI?.() || []) if (q[3] <= lvMax && q[2] !== t('reAg')) L.push([q[0], q[1] + 20 / s, q[2], q[3], q[4], 1]);   // агентство подписано у своего значка
     if (lvMax >= 3) for (const S of SHOPS) if (S.chw) { const k = { food: 'shFood', clothes: 'shClothes', paint: 'shPaint', guns: 'shGuns' }[S.kind]; if (k) L.push([S.x0 + S.w / 2, S.y0 + S.h / 2 + 22 / s, t(k).replace(/^\S+\s/, ''), 3, '#ffffff', 1]); }
     L.sort((a, b) => a[3] - b[3]);
     const placed = [], [vx0, vy0, vx1, vy1] = window.__bmBox || [-1e9, -1e9, 1e9, 1e9];
@@ -17707,6 +17707,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; g.lineTo(hx + Math.cos(a) * rr, hy + Math.sin(a) * rr); }
       g.closePath(); g.fill(); g.stroke(); g.restore();
     }
+    if (CHIW) blipsDraw(g, s, full);
     if (full && CHIW) { poiLabels(g, s); for (const pv of parkedVeh) mapLabel(g, s, pv.zone ? (pv.spec.kind === 'heli' ? '🚁' : '✈️') : '🚗', pv.x, pv.y, 14); }   // в Чикаго подписи старого города (районы, порт, остров) не рисуем — они были кучей в углу карты
     else if (full) {
       // названия улиц вдоль дорог (как на настоящей карте)
@@ -17874,7 +17875,7 @@ vec3 cwarp( vec3 p ) {
     mapOpen = force ?? !mapOpen;
     if (mapOpen) chrLoad();                                    // граф улиц Чикаго для навигатора — заранее
     if (mapOpen && !was) { bmView.zoom = 1.2; centerOnMe(); if (typeof bmGoEl !== 'undefined') bmGoEl.style.display = 'none'; }            // открываем карту там, где ты
-    bmEl.classList.toggle('on', mapOpen);
+    bmEl.classList.toggle('on', mapOpen); if (mapOpen) renderLegend();
     held.clear(); touchHeld.clear(); refreshKeys();
     if (!mapOpen && !menuOpen) canvas.focus();
   }
@@ -17902,9 +17903,54 @@ vec3 cwarp( vec3 p ) {
     ['lgSecret', '?', 'background:#ffb300;border-radius:50%;color:#3e2723;font-weight:700;text-align:center;line-height:16px'],
     ['lgSecret0', '✓', 'background:#5a5a5a;border-radius:50%;color:#ddd;font-weight:700;text-align:center;line-height:16px'],
   ];
+  // ---------- значки важных мест (как в GTA): кружки на карте и список справа; нажми строку — метка к ближайшему такому месту ----------
+  Object.entries({
+    ru: { bAgency: 'Агентство недвижимости — купить дом', bHome: 'Мой дом', bSale: 'Дома и квартиры на продажу', bBase: 'Военная база', bAirport: 'Аэропорт О’Хара', bAir: 'Вертолёты и самолёты', bMission: 'Задания', bTap: 'Нажми на строку — поставлю метку к ближайшему месту', bBaseS: 'Военная база', bAptS: 'Аэропорт', bAgS: 'Агентство недвижимости' },
+    en: { bAgency: 'Real estate agency — buy a home', bHome: 'My home', bSale: 'Houses and flats for sale', bBase: 'Military base', bAirport: 'O’Hare Airport', bAir: 'Helicopters and planes', bMission: 'Missions', bTap: 'Tap a row — I’ll mark the nearest place', bBaseS: 'Military base', bAptS: 'Airport', bAgS: 'Real estate agency' },
+    uk: { bAgency: 'Агентство нерухомості — купити дім', bHome: 'Мій дім', bSale: 'Будинки й квартири на продаж', bBase: 'Військова база', bAirport: 'Аеропорт О’Хара', bAir: 'Гелікоптери й літаки', bMission: 'Завдання', bTap: 'Натисни рядок — поставлю мітку до найближчого місця', bBaseS: 'Військова база', bAptS: 'Аеропорт', bAgS: 'Агентство нерухомості' }
+  }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
+  const shopsOf = k => SHOPS.filter(S => S.kind === k).map(S => [S.x0 + S.w / 2, S.y0 + S.h / 2, S.mx, S.my]);
+  const BLIPS = [   // [ключ подписи, значок, цвет, где (список [x, y, вход x, вход y]), рисуем здесь (остальные уже рисуются своим кодом), короткая подпись на карте]
+    ['bAgency', '🔑', '#f9a825', () => window.__realtyBlips?.().agency || [], 1, 'bAgS'],
+    ['bHome', '🏠', '#2e7d32', () => window.__realtyBlips?.().home || [], 1],
+    ['bSale', '🏡', '#0277bd', () => window.__realtyBlips?.().sale || [], 1],
+    ['shFood', '🏪', SHOP_INFO.food.sign, () => shopsOf('food')], ['shClothes', '👕', SHOP_INFO.clothes.sign, () => shopsOf('clothes')],
+    ['shPaint', '🔧', SHOP_INFO.paint.sign, () => shopsOf('paint')], ['shGuns', '🔫', SHOP_INFO.guns.sign, () => shopsOf('guns')],
+    ['lgArena', '🏀', '#e65100', () => { const e = window.__ucPos?.(); return e ? [e] : []; }],
+    ['bBase', '🪖', '#558b2f', () => WM_BASES.filter(b => b.chi && !b.apt).map(b => [b.x, b.y]), 1, 'bBaseS'],
+    ['bAirport', '✈️', '#1565c0', () => WM_BASES.filter(b => b.chi && b.apt).map(b => [b.x, b.y]), 1, 'bAptS'],
+    ['bAir', '🚁', '#00838f', () => parkedVeh.filter(p => p.zone && p.zone !== 'military').map(p => [p.x, p.y])],
+    ['bMission', '⭐', '#ffd54f', () => (window.__missionList?.() || []).filter(m => !m.done && m.at).map(m => m.at)],
+  ];
+  function blipsDraw(g, s, full) {
+    if (!CHIW) return;
+    for (const [k, ico, col, get, own, short] of BLIPS) { if (!own) continue;
+      const big = k === 'bBase' || k === 'bAirport', r = (k === 'bSale' ? (full ? 9 : 7) : big ? (full ? 15 : 12) : (full ? 12 : 10)) / s;
+      for (const p of get()) { if (!full && Math.hypot(p[0] - car.x, p[1] - car.y) > (big ? 9000 : 2600)) continue;
+        g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(p[0] + 1.5 / s, p[1] + 1.5 / s, r, 0, 7); g.fill();
+        g.fillStyle = col; g.beginPath(); g.arc(p[0], p[1], r, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2 / s; g.stroke();
+        g.save(); g.translate(p[0], p[1]); g.rotate(mapRotInv); g.font = `${r * 1.15}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ico, 0, r * .08); g.restore();
+        if (full && short) mapLabel(g, s, t(short), p[0], p[1] + r + 11 / s, 13, col === '#f9a825' ? '#ffd54f' : '#e3f2fd'); } }
+  }
+  function blipGo(k) {                                              // строка списка нажата: ближайшее такое место — метка и карта туда
+    const B = BLIPS.find(b => b[0] === k); if (!B) return;
+    let best = null, bd = Infinity; for (const p of B[3]()) { const d = Math.hypot(p[0] - car.x, p[1] - car.y); if (d < bd) { bd = d; best = p; } }
+    if (!best) return;
+    const tx = best[2] ?? best[0], ty = best[3] ?? best[1], n = chrNear(tx, ty, 4000); dest = n ? [n.x, n.y] : [tx, ty];
+    bmView.cx = best[0]; bmView.cy = best[1]; bmView.zoom = Math.max(bmView.zoom, B[0] === 'bBase' || B[0] === 'bAirport' ? 1.2 : 2.5); clampView();
+    showMsg(t('destSet'), 2200); bmGoEl.style.display = ''; bmGoEl.textContent = t('mapGo');
+  }
+  document.getElementById('legend').addEventListener('click', e => { const r = e.target.closest('[data-blip]'); if (r) blipGo(r.dataset.blip); });
   function renderLegend() {
-    document.getElementById('legend').innerHTML = '<h4>' + t('lgTitle') + '</h4>' +
-      LEGEND.filter(([k]) => CHIW ? ['lgYou', 'lgCar', 'lgDest', 'lgPark', 'lgLake', 'lgParking', 'shFood', 'shClothes', 'shPaint', 'shGuns', 'lgArena'].includes(k) : !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
+    const el = document.getElementById('legend');
+    if (CHIW) {
+      el.innerHTML = '<h4>' + t('lgTitle') + '</h4>' + LEGEND.filter(([k]) => ['lgYou', 'lgCar', 'lgDest'].includes(k)).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('') +
+        BLIPS.filter(b => b[3]().length).map(([k, ico, col, get]) => `<div class="lg" data-blip="${k}" style="cursor:pointer;border-radius:8px"><span class="sw" style="background:${col};border-radius:50%;width:20px;height:20px;border:2px solid #fff;font-size:12px">${ico}</span>${esc(t(k).replace(/^\S+\s(?=\S)/u, m => /\p{Extended_Pictographic}/u.test(m) ? '' : m))} <small style="opacity:.6">${get().length > 1 ? '· ' + get().length : ''}</small></div>`).join('') +
+        `<div style="font-size:11px;opacity:.65;white-space:normal;grid-column:1/-1">${esc(t('bTap'))}</div>`;
+      return;
+    }
+    el.innerHTML = '<h4>' + t('lgTitle') + '</h4>' +
+      LEGEND.filter(([k]) => !(CHI && (k === 'lgBridge' || k === 'lgTunnel'))).map(([k, ic, st]) => `<div class="lg"><span class="sw" style="${st}">${ic}</span>${t(k)}</div>`).join('');
   }
   renderLegend(); langHooks.push(renderLegend);
   function drawBigMap(time) {
@@ -17918,7 +17964,7 @@ vec3 cwarp( vec3 p ) {
     bctx.setTransform(1, 0, 0, 1, 0, 0); bctx.fillStyle = CHIW && bmStyle !== 'sat' ? '#1c2126' : bmStyle === 'sat' ? '#1d6a99' : '#1f3d57'; bctx.fillRect(0, 0, px, px);
     bctx.setTransform(s, 0, 0, s, px / 2 - bmView.cx * s, px / 2 - bmView.cy * s);
     bctx.imageSmoothingQuality = 'high';
-    if (CHIW) { const hw = px / 2 / s; window.__bmBox = [bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw]; CHR.drawMap(bctx, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw, s, true, bmStyle !== 'sat'); for (const B of WM_BASES) if (B.chi) mapLabel(bctx, s, B.apt ? '✈️ ' + t('aptName') : '🪖 ' + t('wbName'), B.x, B.y, 13, B.apt ? '#90caf9' : '#ef9a9a'); }   // весь Чикаго
+    if (CHIW) { const hw = px / 2 / s; window.__bmBox = [bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw]; CHR.drawMap(bctx, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw, s, true, bmStyle !== 'sat'); }   // весь Чикаго
     else {
     bctx.drawImage(worldCanvas(bmStyle === 'sat'), GX0, GY0, GX1 - GX0, GY1 - GY0);   // весь мир
     { const hw = px / 2 / s; window.__wmDetail?.(bctx, s, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw); }   // улицы и дома стран при приближении
@@ -28759,6 +28805,7 @@ vec3 cwarp( vec3 p ) {
     const agD = addDoor({ x: AGENCY.door[0], y: AGENCY.door[1], ico: '🏢', tall: true, agency: true }); agD.rm.color.set('#ffd54f'); agD.disc.material.color.set('#ffd54f'); agD.sp.material.map = blipT('🔑', '#f57f17');
     const refreshDoors = () => { for (const D of doors) if (D.p) { D.p = D.list.find(p => owned(p.id)) || D.list[0]; doorLook(D); D.sp.material.map = blipT(D.list.some(p => owned(p.id)) ? '🏠' : D.ico, D.list.some(p => owned(p.id)) ? '#2e7d32' : D.p.cat === 'celeb' ? '#f9a825' : '#0277bd'); } };
     refreshDoors();
+    window.__realtyBlips = () => { const o = { agency: [], home: [], sale: [] }; for (const D of doors) { if (D.agency) o.agency.push([D.x, D.y]); else (D.list.some(p => owned(p.id)) ? o.home : o.sale).push([D.x, D.y]); } return o; };   // значки на карте
     window.__realtyPOI = () => doors.map(D => { if (D.agency) return [D.x, D.y, t('reAg'), 0, '#ffd54f'];   // подписи на большой карте: агентство, твои дома, дома на продажу
       const own = D.list.some(p => owned(p.id)), nm = D.tw ? '🏢 ' + TW[D.tw].n : (D.p.ico || '🏡') + ' ' + LLx(D.p.n); return [D.x, D.y, own ? '🏠 ' + nm.replace(/^\S+\s/, '') : nm, own ? 0 : 3, own ? '#a5d6a7' : '#b3e5fc']; });
     let AGR = null;
