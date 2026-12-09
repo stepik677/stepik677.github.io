@@ -8876,6 +8876,41 @@ vec3 cwarp( vec3 p ) {
   }
   function startChase() { addWanted(1); }
   function addCop() { addWanted(1); }
+  // полицейский выходит из машины и садится обратно: дверь, сиденье, встаёт/садится — как ты
+  function copDoorPts(p) {
+    if (!p.rig) { p.rig = doorRig(p.m, p.mil ? milSpec : policeSpec, p.x, p.z || 0, p.y, p.h, false); if (p.rig.door) p.rig.door.piv.visible = p.rig.door.hole.visible = false;
+      const R = p.rig; p.sZ = Math.max(R.bx.min.y - 7, Math.min(R.bx.min.y + 2, R.dTop - 20.6));
+      p.sRecl = R.roofY ? Math.min(.95, Math.acos(Math.max(0, Math.min(1, (R.roofY - 1.5 - (p.sZ + 10)) / 16)))) : 0; }
+    const R = p.rig, ca = Math.cos(p.h), sa = Math.sin(p.h), Dx = sa, Dy = -ca;
+    p.seat = [p.x + ca * R.sx - Dx * R.sz, p.y + sa * R.sx - Dy * R.sz]; p.dpt = [p.x + ca * (R.sx - 3) + Dx * (R.W + 6), p.y + sa * (R.sx - 3) + Dy * (R.W + 6)]; p.outA = Math.atan2(Dy, Dx);
+  }
+  function copDoorAnim(p, dt) {
+    const R = p.rig, O = p.officer; if (!R || !R.door || p.dead) return false;
+    const E = k => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); }, setDoor = k => { R.door.piv.rotation.y = -1.2 * k; R.door.piv.visible = R.door.hole.visible = k > .01; };
+    copDoorPts(p);
+    const pose = (k, sitK, lean) => {                       // k — насколько вылез наружу, sitK — насколько сидит
+      p.ox = p.seat[0] + (p.dpt[0] - p.seat[0]) * k; p.oy = p.seat[1] + (p.dpt[1] - p.seat[1]) * k; p.oz = (p.z || 0) + p.sZ * sitK;
+      const th = p.sRecl * sitK * sitK - lean, so = Math.sin(th) * 10, co = 10 - Math.cos(th) * 10;   // сидя откинулся (голова под крышей), вылезая — пригнулся; поворот вокруг таза
+      O.root.position.set(p.ox + Math.cos(p.oh) * so, p.oz + co, p.oy + Math.sin(p.oh) * so); O.root.rotation.set(0, -p.oh, th);
+      O.limbs[0].rotation.z = 1.45 * sitK; O.limbs[1].rotation.z = 1.45 * sitK * (1 - .5 * k); O.limbs[2].rotation.z = .5 + .6 * sitK; O.limbs[3].rotation.z = .3 + .9 * Math.sin(k * Math.PI);
+    };
+    if (p.exT != null && p.exT < 1) {                        // открыл дверь, вылез и встал
+      p.exT = Math.min(1, p.exT + dt / .95); const t = p.exT, k = E((t - .2) / .55), up = E((t - .4) / .45);
+      setDoor(E(t / .3)); p.oh = p.h + angDiff(p.outA, p.h) * E((t - .1) / .4);
+      if (t > .8) p.oh += angDiff(Math.atan2(car.y - p.oy, car.x - p.ox), p.oh) * E((t - .8) / .2);   // повернулся к тебе
+      pose(k, 1 - up, .35 * Math.sin(k * Math.PI));
+      return true;
+    }
+    if (p.enT != null) {                                     // подбежал к двери, сел, захлопнул
+      p.enT = Math.min(1, p.enT + dt / .95); const t = p.enT, k = 1 - E(t / .55), down = E((t - .08) / .42), cl = Math.max(0, Math.min(1, (t - .62) / .3));
+      p.oh = p.outA + angDiff(p.h, p.outA) * E((t - .2) / .4);
+      pose(k, down, .35 * Math.sin((1 - k) * Math.PI)); setDoor(1 - cl * cl);
+      if (t >= 1) { p.enT = null; p.exT = null; p.mode = 'drive'; O.root.visible = false; O.root.rotation.z = 0; setDoor(0); }
+      return true;
+    }
+    setDoor(1);                                              // пока он снаружи — дверь открыта
+    return false;
+  }
   function spawnCop(x, y, mil = false) {
     const m = buildCar(mil ? milSpec : policeSpec); scene.add(m.root);
     const officer = mil ? buildPerson('#556b2f', '#3b4a1a', '#3b4a1a', pickR(['#f1c27d', '#e0ac69', '#c68642', '#ffdbac'])) : buildPerson('#1d4389', '#0d2147', '#0d2147', pickR(['#f1c27d', '#e0ac69', '#c68642', '#ffdbac']));
@@ -9125,12 +9160,11 @@ vec3 cwarp( vec3 p ) {
       minD = Math.min(minD, d);
       // --- полицейский вышел из машины ---
       if (p.mode === 'drive' && d < 190 && (pSpeed < 150 || d < 90) && Math.abs(p.v) < 260) {
-        p.mode = 'out'; p.v = 0;
-        const lx = Math.sin(p.h), ly = -Math.cos(p.h);
-        p.ox = p.x + lx * 22; p.oy = p.y + ly * 22; p.oz = p.z; p.oh = Math.atan2(car.y - p.oy, car.x - p.ox);
-        p.shootCd = .9; p.officer.root.visible = true;
+        p.mode = 'out'; p.v = 0; p.exT = 0; p.enT = null; p.shootCd = 1.3; p.officer.root.visible = true;   // открывает дверь и выбирается — не телепорт
+        copDoorPts(p); p.ox = p.seat[0]; p.oy = p.seat[1]; p.oz = p.z || 0; p.oh = p.h;
       }
-      if (p.mode !== 'drive') {
+      if (p.mode !== 'drive' && copDoorAnim(p, dt)) { p.v *= Math.pow(.01, dt); minD = Math.min(minD, Math.hypot(car.x - p.ox, car.y - p.oy)); }   // выходит или садится в машину
+      else if (p.mode !== 'drive') {
         p.v *= Math.pow(.01, dt);
         const O = p.officer, od = Math.hypot(car.x - p.ox, car.y - p.oy);
         minD = Math.min(minD, od);
@@ -9140,8 +9174,8 @@ vec3 cwarp( vec3 p ) {
           if (p.odown <= 0) p.ofall = 0;
         } else if (p.mode === 'back' || od > 430) {                // бежит обратно к машине
           p.mode = 'back';
-          const bx = p.x - p.ox, by = p.y - p.oy, bd = Math.hypot(bx, by);
-          if (bd < 14) { p.mode = 'drive'; O.root.visible = false; }
+          copDoorPts(p); const bx = p.dpt[0] - p.ox, by = p.dpt[1] - p.oy, bd = Math.hypot(bx, by);   // бежит к своей двери
+          if (bd < 5) { p.enT = 0; }
           else { const st = Math.min(bd, 170 * dt); p.ox += bx / bd * st; p.oy += by / bd * st; p.oh = Math.atan2(by, bx); moving = true; }
         } else {
           p.oh = Math.atan2(car.y - p.oy, car.x - p.ox);
@@ -14246,6 +14280,7 @@ vec3 cwarp( vec3 p ) {
     }
     if (st.kind === 'cop') {
       const c = st.obj, k = chase.cops.indexOf(c); if (k >= 0) chase.cops.splice(k, 1);
+      if (c.rig && c.rig.door) { c.rig.door.piv.parent?.remove(c.rig.door.piv); c.rig.door.hole.parent?.remove(c.rig.door.hole); }   // своя дверь полицейской машины — убираем, будет дверь угона
       scene.remove(c.officer.root);
       const sp = { ...(c.mil ? milSpec : policeSpec), id: c.mil ? 'stolen-army' : 'stolen-police', hidden: true, name: t('stolenPolice'), desc: '' };
       startJack({ m: c.m, sp, x: c.x, y: c.y, z: c.z || 0, a: c.h, npc: false, done: () => { takeVehicle(sp, c.m, c.x, c.y, c.z || 0, c.h);
@@ -14265,9 +14300,9 @@ vec3 cwarp( vec3 p ) {
   // ---- угон как в GTA: подходишь к водительской двери, открываешь, вытаскиваешь водителя, садишься и закрываешь дверь ----
   const jack = { on: false };
   window.__jackOn = () => jack.on; window.__jackDbg = { near: () => nearStealable(), steal: st => doSteal(st), traffic, car, jack, peds: () => people, parked: () => parkedVeh, trick, foot, pl: () => player, vs: () => vstate };
-  function startJack(o) {
-    const m = o.m, moto = o.sp.kind === 'moto', ca = Math.cos(o.a), sa = Math.sin(o.a), Dx = sa, Dy = -ca;   // D — в сторону водительской двери (левый борт)
-    m.root.position.set(o.x, o.z, o.y); m.root.rotation.y = -o.a; m.root.updateMatrixWorld(true);
+  // дверь водителя у любой машины: где сиденье, где борт и крыша; панель на петлях спереди + тёмный проём
+  function doorRig(m, sp, x, z, y, a, moto) {
+    m.root.position.set(x, z, y); m.root.rotation.y = -a; m.root.updateMatrixWorld(true);
     const inv = m.root.matrixWorld.clone().invert(), bx = new THREE.Box3(), tmp = new THREE.Box3();
     m.root.traverse(q => { if (!q.isMesh || !q.visible || q.material.transparent || q.geometry.type === 'PlaneGeometry') return; if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); tmp.copy(q.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld)); bx.union(tmp); });
     if (bx.isEmpty()) bx.set(new THREE.Vector3(-20, 0, -9), new THREE.Vector3(20, 14, 9));
@@ -14279,17 +14314,29 @@ vec3 cwarp( vec3 p ) {
       const rc = new THREE.Raycaster(new THREE.Vector3(sx, bx.min.y + H * .42, -200).applyMatrix4(m.root.matrixWorld), new THREE.Vector3(0, 0, 1).transformDirection(m.root.matrixWorld)), hits = rc.intersectObject(m.root, true).filter(h => h.object.isMesh && !h.object.material.transparent);
       if (hits.length) W = Math.max(3, -hits[0].point.clone().applyMatrix4(inv).z);
     }
-    let door = null;
+    let door = null, roofY = 0;
+    if (!moto) {                                                             // где крыша над сиденьем — лучом сверху (водителя не считаем)
+      const isDrv = q => { for (; q; q = q.parent) if (q === m.driver) return true; return false; };
+      const rc = new THREE.Raycaster(new THREE.Vector3(sx, bx.max.y + 5, sz).applyMatrix4(m.root.matrixWorld), new THREE.Vector3(0, -1, 0).transformDirection(m.root.matrixWorld)), hs = rc.intersectObject(m.root, true).filter(h => h.object.isMesh && !isDrv(h.object));
+      if (hs.length) roofY = hs[0].point.clone().applyMatrix4(inv).y;
+    }
     if (!moto) {                                                             // дверь: панель цвета кузова на петлях спереди + тёмный проём за ней
-      const L = Math.min(15, len * .3), y0 = bx.min.y + H * .2, y1 = bx.min.y + H * .58, y2 = bx.min.y + H * .8, hx = sx + L * .5;
-      const pm = m.paint || new THREE.MeshStandardMaterial({ color: o.sp.color || '#888', roughness: .4 }), dm = new THREE.MeshStandardMaterial({ color: '#141518', roughness: .9 });
+      const L = Math.min(15, len * .3), y0 = bx.min.y + H * .2, y1 = bx.min.y + H * .58, hx = sx + L * .5;
+      let y2 = bx.min.y + H * .8;                                            // верх проёма — не выше настоящей крыши над сиденьем
+      if (roofY) y2 = Math.max(y1 + 1.5, Math.min(y2, roofY - .7));
+      const pm = m.paint || new THREE.MeshStandardMaterial({ color: sp.color || '#888', roughness: .4 }), dm = new THREE.MeshStandardMaterial({ color: '#141518', roughness: .9 });
       const piv = new THREE.Group(); piv.position.set(hx, 0, -W - .25); m.root.add(piv);
       const pnl = new THREE.Mesh(new THREE.BoxGeometry(L, y1 - y0, .45), pm); pnl.position.set(-L / 2, (y0 + y1) / 2, 0); pnl.castShadow = true; piv.add(pnl);
       const fr = new THREE.Mesh(new THREE.BoxGeometry(L * .92, y2 - y1, .3), new THREE.MeshStandardMaterial({ color: '#33434f', metalness: .5, roughness: .1, transparent: true, opacity: .55 })); fr.position.set(-L * .52, (y1 + y2) / 2, 0); piv.add(fr);
-      const hole = new THREE.Mesh(new THREE.BoxGeometry(L * .96, y2 - y0 - .4, .2), dm); hole.position.set(hx - L / 2, (y0 + y2) / 2, -W + .02); hole.visible = false; m.root.add(hole);
-      door = { piv, hole };
+      const hole = new THREE.Mesh(new THREE.BoxGeometry(L * .96, y1 - y0 - .2, .2), dm); hole.position.set(hx - L / 2, (y0 + y1) / 2, -W + .02);   // тёмный проём — только до линии окна, стекло над ним не закрываем hole.visible = false; m.root.add(hole);
+      door = { piv, hole, L, hx, yH: (y0 + y1) / 2 };
     }
-    const ws = (W + (moto ? 9 : 7)), dX = o.x + Dx * ws + ca * (sx - (moto ? 2 : 6)), dY = o.y + Dy * ws + sa * (sx - (moto ? 2 : 6));   // точка у двери
+    return { inv, bx, H, len, sx, sz, dTop, W, door, roofY };
+  }
+  function startJack(o) {
+    const m = o.m, moto = o.sp.kind === 'moto', ca = Math.cos(o.a), sa = Math.sin(o.a), Dx = sa, Dy = -ca;   // D — в сторону водительской двери (левый борт)
+    const { inv, bx, H, len, sx, sz, dTop, W, door, roofY } = doorRig(m, o.sp, o.x, o.z, o.y, o.a, moto), tmp = new THREE.Box3();
+    const ws = (W + (moto ? 9 : 5)), du = moto ? sx - 2 : door.hx - door.L - 4.5, dX = o.x + Dx * ws + ca * du, dY = o.y + Dy * ws + sa * du;   // точка у двери: за её задней кромкой — открытая дверь не проходит сквозь человека
     const seatX = o.x + Dx * -sz + ca * sx, seatY = o.y + Dy * -sz + sa * sx;
     let npcFig = null;
     let outfit = null;
@@ -14309,9 +14356,10 @@ vec3 cwarp( vec3 p ) {
     }
     path = path.map(q => toXY(q[0], q[1]));
     let dist = 0; for (let i = 1; i < path.length; i++) dist += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
-    const seatZ = moto ? Math.max(0, bx.min.y + H * .62 - 10) : Math.max(bx.min.y - 9, Math.min(bx.min.y + 1, dTop - 20.3));   // на какой высоте сидит: макушка — под крышей, ноги — под панелью
-    Object.assign(jack, { on: true, o, m, moto, door, npcFig, outfit, handed: false, t: 0, ph: 'walk', x0: car.x, y0: car.y, dX, dY, seatX, seatY, Dx, Dy, ca, sa, W, sx, sz, path, dist, seatZ, dTop, by0: bx.min.y, bH: H, pose: null,
-      tw: Math.max(.2, Math.min(3.2, dist / 140)), to: moto ? 0 : .45, tp: o.npc ? (moto ? .55 : .8) : 0, te: moto ? .7 : 1.6, tc: moto ? 0 : .45, ts: .15, punched: false });
+    const seatZ = moto ? Math.max(0, bx.min.y + H * .62 - 10) : Math.max(bx.min.y - 7, Math.min(bx.min.y + 2, dTop - 20.6));
+    const recl = moto || !roofY ? 0 : Math.min(.75, Math.acos(Math.max(0, Math.min(1, (roofY - 3.2 - (seatZ + 10)) / 8.3))));   // в низкой машине откидывается на спинку — голова под крышей   // на какой высоте сидит: макушка — под крышей, ноги — под панелью
+    Object.assign(jack, { on: true, o, m, moto, door, recl, roofY, npcFig, outfit, handed: false, t: 0, ph: 'walk', x0: car.x, y0: car.y, dX, dY, seatX, seatY, Dx, Dy, ca, sa, W, sx, sz, path, dist, seatZ, dTop, by0: bx.min.y, bH: H, pose: null,
+      tw: Math.max(.15, Math.min(2.4, dist / 170)), to: moto ? 0 : .5, tp: o.npc ? (moto ? .5 : .7) : 0, te: moto ? .6 : .9, tc: moto ? 0 : .28, ts: .05, punched: false, slam: false });
   }
   function updateJack(dt) {
     if (!jack.on) return;
@@ -14330,17 +14378,32 @@ vec3 cwarp( vec3 p ) {
       return;
     }
     car.x = J.dX; car.y = J.dY; car.angle = faceCar;
-    if (J.t < T2) { doorA((J.t - T1) / J.to); return; }                      // открываем дверь
+    if (J.t < T2) {                                                          // берётся за ручку и тянет дверь на себя
+      const q = (J.t - T1) / J.to, dq = Math.max(0, (q - .32) / .68); doorA(dq);
+      const D = J.door, th = 1.2 * ease(Math.min(1, dq)), r = D.L - 1.5, hu = D.hx - r * Math.cos(th), hv = J.W + r * Math.sin(th);   // где сейчас ручка
+      const hx = o.x + J.ca * hu + J.Dx * hv, hy = o.y + J.sa * hu + J.Dy * hv, f = ease(Math.min(1, dq));
+      const su = (J.dX - o.x) * J.ca + (J.dY - o.y) * J.sa, sv = (J.dX - o.x) * J.Dx + (J.dY - o.y) * J.Dy;   // идёт за ручкой: дверь открывается — он отходит вместе с ней
+      const pu = su + (hu - (D.hx - D.L + 1.5)) * f, pv = sv + (hv - J.W) * f * .85;
+      car.x = o.x + J.ca * pu + J.Dx * pv; car.y = o.y + J.sa * pu + J.Dy * pv;
+      car.angle = Math.atan2(hy - car.y, hx - car.x); foot.yaw = car.angle;
+      J.pose = { open: 1, reach: ease(Math.min(1, q / .3)) * (1 - ease(Math.max(0, (q - .9) / .1))), pull: ease(dq), back: dq };
+      return;
+    }
     doorA(1);
     if (J.t < T3) {                                                          // вытаскиваем водителя и швыряем на асфальт
       const k = (J.t - T2) / J.tp, F = J.npcFig;
-      if (!J.punched) { J.punched = true; foot.punchT = .3; if (J.m.driver) J.m.driver.visible = false; if (F) F.root.visible = true; shake = Math.max(shake, .6); }
+      if (!J.punched) { J.punched = true; if (J.m.driver) J.m.driver.visible = false; if (F) F.root.visible = true; shake = Math.max(shake, .6); }
+      J.pose = { open: 1, reach: k < .4 ? 1 : 1 - ease((k - .4) / .6), pull: k < .4 ? ease(k / .4) : 1, back: 0, two: 1, yank: Math.sin(Math.min(1, k / .55) * Math.PI) };   // двумя руками хватает и выдёргивает
       if (F) {                                                               // сначала выдёргивает из проёма, потом швыряет назад на асфальт
         const P = (out, fw) => [o.x + J.Dx * out + J.ca * (J.sx + fw), o.y + J.Dy * out + J.sa * (J.sx + fw)], s0 = [J.seatX, J.seatY], s1 = P(J.W + 5, J.moto ? 0 : 3), s2 = P(J.W + (J.moto ? 18 : 24), J.moto ? -10 : -13);
-        let px, py, h, fall;
-        if (k < .4) { const e = ease(k / .4); px = s0[0] + (s1[0] - s0[0]) * e; py = s0[1] + (s1[1] - s0[1]) * e; h = (1 - e) * 3; fall = 0; }
-        else { const e = ease((k - .4) / .6); px = s1[0] + (s2[0] - s1[0]) * e; py = s1[1] + (s2[1] - s1[1]) * e; h = Math.sin(e * Math.PI) * 4; fall = e * Math.PI / 2; }
-        F.root.position.set(px, o.z + h, py); F.root.rotation.set(0, -Math.atan2(J.Dy, J.Dx) + Math.PI * .75, fall); J.fx = s2[0]; J.fy = s2[1]; }
+        let px, py, h, fall, yaw = o.a;
+        if (k < .3) { px = s0[0]; py = s0[1]; h = J.seatZ; fall = 0; }                       // ещё сидит за рулём — его хватают
+        else if (k < .62) { const q = (k - .3) / .32, e = ease(Math.min(1, q * 1.4)), up = ease(Math.max(0, (q - .45) / .55)); px = s0[0] + (s1[0] - s0[0]) * e; py = s0[1] + (s1[1] - s0[1]) * e;   // выдёргивают вбок из проёма, выпрямляется уже снаружи
+          h = J.seatZ * (1 - up) + Math.sin(up * Math.PI) * 1.5; fall = 0; yaw = o.a + angDiff(Math.atan2(J.Dy, J.Dx) + Math.PI, o.a) * e; }
+        else { const e = ease((k - .62) / .38); px = s1[0] + (s2[0] - s1[0]) * e; py = s1[1] + (s2[1] - s1[1]) * e; h = Math.sin(e * Math.PI) * 3; fall = e * Math.PI / 2; yaw = Math.atan2(J.Dy, J.Dx) + Math.PI; }   // швыряют на асфальт — падает навзничь
+        F.root.position.set(px, o.z + h, py); F.root.rotation.set(0, -yaw, fall); J.fx = s2[0]; J.fy = s2[1];
+        animHero(F, { sit: k < .3 || J.moto && k < .45, flail: k >= .3, t: J.t, seed: 3, spd: 0 }, dt);      // руки-ноги живые: сидит, потом барахтается
+        if (k < .3) F.body.rotation.z = .25 * Math.sin(k / .3 * Math.PI); }   // дёргается, когда хватают
       return;
     }
     if (J.npcFig && !J.handed) {                                             // водитель лежит: дальше это обычный прохожий — встанет и полезет драться или уйдёт
@@ -14352,7 +14415,8 @@ vec3 cwarp( vec3 p ) {
       scene.remove(J.npcFig.root); J.npcFig = null;
     }
     if (J.t < T4) { jackEnter(J, (J.t - T3) / J.te, 0); return; }        // наклоняется, ставит ногу внутрь, садится
-    if (J.t < T5) { const k = (J.t - T4) / J.tc; jackEnter(J, 1, k); doorA(1 - k); return; }   // тянет дверь на себя и захлопывает
+    if (J.t < T5) { const k = (J.t - T4) / J.tc; jackEnter(J, 1, k); doorA(1 - k * k); return; }   // тянет дверь на себя и захлопывает — с разгона
+    if (!J.slam && J.door) { J.slam = true; shake = Math.max(shake, .35); doorThud(); }
     jackEnter(J, 1, 1); doorA(0);
     if (J.t < T5 + J.ts) return;
     foot.root.visible = false; if (J.m.driver) J.m.driver.visible = true;
@@ -14362,20 +14426,27 @@ vec3 cwarp( vec3 p ) {
   function jackEnter(J, k, close) {
     const o = J.o, sm = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); }, lerp = (a, b, q) => a + (b - a) * q;
     const at = (u, v) => [o.x + J.ca * u + J.Dx * v, o.y + J.sa * u + J.Dy * v], faceCar = Math.atan2(-J.Dy, -J.Dx);
-    const P0 = [(J.dX - o.x) * J.ca + (J.dY - o.y) * J.sa, J.W + (J.moto ? 9 : 7)], P1 = [J.sx - (J.moto ? 1 : 3), J.W + (J.moto ? 3.5 : 2)], P2 = [J.sx, -J.sz];
+    if (!J.e0) J.e0 = [car.x, car.y, car.angle];                     // откуда начал садиться
+    const P0 = [(J.e0[0] - o.x) * J.ca + (J.e0[1] - o.y) * J.sa, (J.e0[0] - o.x) * J.Dx + (J.e0[1] - o.y) * J.Dy], P1 = [J.sx - (J.moto ? 1 : 2.5), J.W + (J.moto ? 3.5 : 3)], P2 = [J.sx, -J.sz];
     let u, v, z = 0, yaw, P;
     if (J.moto) {                                            // мотоцикл: подходит вплотную и перекидывает ногу через седло
-      const a = sm(k / .45), b = sm((k - .35) / .65);
+      const a = sm(k / .35), b = sm((k - .3) / .55), sw = sm((k - .18) / .5);      // подходит, берётся за руль, заносит ногу назад-вверх через седло и садится
       u = lerp(lerp(P0[0], P1[0], a), P2[0], b); v = lerp(lerp(P0[1], P1[1], a), P2[1], b); z = J.seatZ * b;
-      yaw = faceCar + angDiff(o.a, faceCar) * sm(k / .4);
-      P = { sit: b > .6, lean: .25 * Math.sin(Math.min(1, k * 1.4) * Math.PI), drop: 0, swing: Math.sin(sm((k - .3) / .5) * Math.PI), moto: true, wheel: sm((k - .8) / .2) };
+      yaw = faceCar + angDiff(o.a, faceCar) * sm(k / .3);
+      P = { sit: b > .42, lean: .45 * Math.sin(Math.min(1, k / .75) * Math.PI) + .15 * sm((k - .7) / .3), drop: 0, swing: Math.sin(sw * Math.PI), over: sw, moto: true, wheel: sm((k - .1) / .3) };
     } else {
-      const a = sm(k / .28), b = sm((k - .24) / .4), c = sm((k - .58) / .27), d = sm((k - .82) / .18);
-      u = lerp(lerp(P0[0], P1[0], a), P2[0], b); v = lerp(lerp(P0[1], P1[1], a), P2[1], b); z = J.seatZ * b;
-      yaw = faceCar + angDiff(o.a, faceCar) * sm(k / .35);  // разворачивается лицом вперёд, спиной к сиденью не садится — боком
-      const bend = Math.sin(Math.min(1, k / .62) * Math.PI);   // самый глубокий наклон — когда пролезает в проём
-      P = { sit: b > .45, lean: .55 * bend * (1 - c) + .06 * (1 - d) * c, drop: 3.2 * Math.sin(Math.min(1, k / .3) * Math.PI / 2) * (1 - b), duck: .35 * bend,
-        inLeg: sm((k - .12) / .25) * (1 - c), outLeg: c, wheel: d * (1 - Math.sin(close * Math.PI) * .9), reach: Math.sin(close * Math.PI) };
+      // как садятся по-настоящему: шаг в проём, разворот спиной к сиденью, присел на край (ноги ещё снаружи на земле),
+      // разворот на сиденье к рулю — колени поднимаются и ноги переносятся через порог, руки на руль
+      const a = sm(k / .26), b = sm((k - .18) / .34), c = sm((k - .5) / .3), d = sm((k - .78) / .22);
+      const Pe = [J.sx - 1, J.W - 3.2];                        // край сиденья у проёма
+      u = lerp(lerp(lerp(P0[0], P1[0], a), Pe[0], b), P2[0], c); v = lerp(lerp(lerp(P0[1], P1[1], a), Pe[1], b), P2[1], c);
+      if (!J.legL) J.legL = [foot.knees[0].position.length(), foot.bones.ftL ? foot.bones.ftL.position.length() : foot.hipH / 2];   // длина бедра и голени
+      const zf = q => J.legL[0] * Math.cos(1.45 * q) + J.legL[1] - (foot.hipH + (10 - foot.hipH) * q);   // приседает так, что ступни остаются на земле
+      z = zf(b) + (J.seatZ - zf(1)) * b;
+      const y0 = J.e0[2], out = Math.atan2(J.Dy, J.Dx), y1 = y0 + angDiff(out, y0) * a;
+      yaw = y1 + angDiff(o.a, y1) * c;                        // лицом наружу (спиной к сиденью), потом разворот к рулю
+      P = { car: 1, squat: b, sw: c, pedal: d, recl: J.recl * c, wheel: d * (1 - Math.sin(close * Math.PI) * .9), reach: Math.sin(close * Math.PI),
+        lean: .35 * Math.sin(b * Math.PI) + .12 * Math.sin(c * Math.PI), duck: .4 * Math.sin(Math.min(1, b * 1.2) * Math.PI * .5) * (1 - d * .8) };
     }
     [car.x, car.y] = at(u, v); car.z = (o.z || 0) + z; car.angle = yaw; foot.yaw = yaw; car.vx = car.vy = 0;
     J.pose = P;
@@ -14383,21 +14454,53 @@ vec3 cwarp( vec3 p ) {
   window.__jackPose = () => jack.on ? jack.pose : null;
   window.__jackPoseApply = (h, P) => {                       // поверх animHero (sit уже передан)
     const inner = h.limbs[0].position.z > 0 ? 0 : 1, outer = 1 - inner;   // ближняя к середине машины нога / рука
+    if (P.open) {                                            // у двери: тянется к ручке, тянет на себя, откидывается назад; водителя — двумя руками
+      const r = P.reach, pl = P.pull, y = P.yank || 0;
+      for (const i of P.two ? [0, 1] : [1]) { const a = h.limbs[i + 2]; a.rotation.z = .2 + .45 * r + .2 * pl * r + .15 * y; a.rotation.x = (i ? -1 : 1) * .15 * r; h.elbows[i].rotation.z = .2 + .75 * pl * r; }
+      h.body.rotation.z = -(.22 * r * (1 - pl) - .14 * pl * r - .3 * y);   // наклон к ручке, потом откидывается назад, рывок
+      h.head.rotation.z = -.12 * r;
+      const st = P.back > 0 && P.back < 1 ? Math.sin(P.back * Math.PI) : 0, cr = Math.min(1, r + y);   // шаг назад; чуть приседает, упирается ногами
+      h.limbs[0].rotation.z = .12 * cr - .28 * st; h.limbs[1].rotation.z = .05 * cr + .12 * st; h.limbs[0].rotation.x = h.limbs[1].rotation.x = 0;
+      h.knees[0].rotation.z = -.1 - .28 * cr - .22 * st; h.knees[1].rotation.z = -.1 - .28 * cr;
+      h.hips.position.y = h.hipH - .55 * cr - .3 * st;
+      return;
+    }
     h.body.rotation.z = -P.lean; h.head.rotation.z = -(P.duck || 0); h.hips.position.y = (P.sit ? 10 : h.hipH) - (P.drop || 0);
     if (P.moto) {
-      if (!P.sit) { h.limbs[outer].rotation.z = 1.7 * P.swing; h.limbs[outer].rotation.x = (outer ? 1 : -1) * .6 * P.swing; h.knees[outer].rotation.z = -1.2 * P.swing; }
+      if (!P.sit) {                                          // нога — назад и вверх, над задним сиденьем; опорная чуть согнута
+        h.limbs[outer].rotation.z = -.7 * P.swing + 1.1 * P.over * (1 - P.swing); h.limbs[outer].rotation.x = (outer ? 1 : -1) * (1.5 * P.swing + .3 * P.over); h.knees[outer].rotation.z = -1.3 * P.swing - .9 * P.over * (1 - P.swing);
+        h.knees[inner].rotation.z = -.35 * P.swing - .4 * P.over; h.limbs[inner].rotation.z = .2 * P.over;
+        h.hips.position.y = h.hipH - 1.2 * P.over; }
       else for (let i = 0; i < 2; i++) { h.limbs[i].rotation.z = 1.1; h.knees[i].rotation.z = -1.3; h.limbs[i].rotation.x = (i ? 1 : -1) * .25; }
+    } else if (P.car) {                                       // посадка в машину
+      const b = P.squat, c = P.sw, lift = Math.sin(c * Math.PI);
+      h.hips.position.y = h.hipH + (10 - h.hipH) * b;
+      for (let i = 0; i < 2; i++) {                           // присел: бёдра вперёд, голени вниз — ступни на земле; на развороте колени вверх; потом ноги к педалям
+        h.limbs[i].rotation.z = 1.45 * b + .3 * lift + .3 * c; h.limbs[i].rotation.x = 0;
+        h.knees[i].rotation.z = -1.45 * b + .9 * c;   // на развороте ноги вытягиваются вперёд — через порог к педалям
+      }
+      h.body.rotation.z += P.recl || 0;                         // откинулся на спинку
+      h.limbs[outer + 2].rotation.z = .3 + .5 * b * (1 - c); h.elbows[outer].rotation.z = .4 + .5 * b * (1 - c); h.limbs[outer + 2].rotation.x = (outer ? 1 : -1) * .5 * b * (1 - c);   // рукой — за раму двери
+      h.limbs[inner + 2].rotation.z = .2 + .5 * b * (1 - c); h.elbows[inner].rotation.z = .3 + .4 * b * (1 - c);                                                 // другой — опирается на сиденье
     } else if (!P.sit) {
       const q = P.inLeg; h.limbs[inner].rotation.z = 1.25 * q; h.knees[inner].rotation.z = -1.3 * q; h.limbs[inner].rotation.x = (inner ? 1 : -1) * .35 * q;   // ногу — в машину
       h.knees[outer].rotation.z = Math.min(h.knees[outer].rotation.z, -.45 * q); h.limbs[outer].rotation.z = .25 * q;
       h.limbs[outer + 2].rotation.z = .5 + .4 * q; h.elbows[outer].rotation.z = .9;   // рукой держится за дверь
       h.limbs[inner + 2].rotation.z = .7 * q; h.elbows[inner].rotation.z = .6;          // другой — за крышу/сиденье
     } else {
-      const q = P.outLeg; h.limbs[outer].rotation.z = .6 + .85 * q; h.knees[outer].rotation.z = -.6 - .85 * q; h.limbs[outer].rotation.x = (outer ? 1 : -1) * .3 * (1 - q);   // вторая нога заходит внутрь
+      const q = P.outLeg, lift = Math.sin(Math.min(1, q) * Math.PI); h.limbs[outer].rotation.z = .6 + .85 * Math.min(1, q * 1.6); h.knees[outer].rotation.z = -.6 - .15 * q - .9 * lift;   // колено поднимается — нога переносится через порог, а не сквозь пол h.limbs[outer].rotation.x = (outer ? 1 : -1) * .95 * (1 - q);   // вторая нога: сначала стоит на земле снаружи, потом заходит внутрь
+      h.limbs[inner].rotation.z = 1.45; h.knees[inner].rotation.z = -.75; h.limbs[inner].rotation.x = 0;   // ноги — вперёд к педалям, как у водителя
     }
-    if (P.wheel > 0) for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.z = .95 * P.wheel + h.limbs[i + 2].rotation.z * (1 - P.wheel); h.elbows[i].rotation.z = .55; h.limbs[i + 2].rotation.x = (i ? -1 : 1) * .12 * P.wheel; }   // руки на руль
-    if (P.reach > 0) { const i = outer + 2; h.limbs[i].rotation.z = .9 + .4 * P.reach; h.limbs[i].rotation.x = (outer ? 1 : -1) * 1.1 * P.reach; h.elbows[outer].rotation.z = .5 + .9 * (1 - P.reach); }   // тянет дверь
+    if (P.wheel > 0) for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.z = (.95 - (P.recl || 0)) * P.wheel + h.limbs[i + 2].rotation.z * (1 - P.wheel); h.elbows[i].rotation.z = .55; h.limbs[i + 2].rotation.x = (i ? -1 : 1) * .12 * P.wheel; }   // руки на руль
+    if (P.reach > 0) { const i = outer + 2; h.limbs[i].rotation.z = .55 + .25 * P.reach - (P.recl || 0); h.limbs[i].rotation.x = (outer ? 1 : -1) * 1.0 * P.reach; h.elbows[outer].rotation.z = .35 + .9 * (1 - P.reach); }   // тянет дверь — рука в сторону, не вверх
   };
+  function doorThud() {                                      // хлопок двери: глухой удар
+    const ctx = window.__sndCtx?.(); if (!ctx) return;
+    try { const t0 = ctx.currentTime, n = Math.floor(ctx.sampleRate * .16), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) { const e = Math.exp(-i / (ctx.sampleRate * .025)); d[i] = (Math.random() * 2 - 1) * e * .7 + Math.sin(i / ctx.sampleRate * 2 * Math.PI * 85) * e; }
+      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); src.buffer = buf; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = .5;
+      src.connect(f); f.connect(g); g.connect(ctx.destination); src.start(t0); } catch (e) {}
+  }
   function endJack(ok) {
     const J = jack; if (!J.on) return; J.on = false;
     if (J.door) { J.door.piv.parent?.remove(J.door.piv); J.door.hole.parent?.remove(J.door.hole); }
@@ -18396,6 +18499,11 @@ vec3 cwarp( vec3 p ) {
         roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0 }, dt);
       poseWeapon();
       if (jp) window.__jackPoseApply(foot, jp);                 // садится в машину
+      if (jp && jp.car && foot.bones.ftL) {                     // ступни не проваливаются под асфальт: тело приподнимается
+        foot.root.updateMatrixWorld(true); const v = window.__ftV || (window.__ftV = new THREE.Vector3()); let lo = 1e9;
+        for (const n of ['ftL', 'ftR']) { foot.bones[n].getWorldPosition(v); lo = Math.min(lo, v.y); }
+        const g = groundHeight(car.x, car.y, car.z) + .3; if (lo < g) foot.root.position.y += Math.min(2.5, g - lo);
+      }
       if (sitting) foot.root.position.y = window.__sit.z;
       foot.root.rotation.z = foot.eject ? foot.eject.rz : foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
       hpFill.style.width = Math.round(foot.hp) + '%';
