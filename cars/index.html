@@ -8733,6 +8733,14 @@ vec3 cwarp( vec3 p ) {
         if (G && !pp.tq && pp.look.gait === 'drunk') h.root.rotation.y += Math.sin(now * 1.3 + pp.look.gseed) * .25;
         animHero(h, { spd: walking ? (G && G.anim ? G.anim : spd) : 0, ph: pp.ph, t: now, punch: pp.punchT > 0 ? pp.punchT : 0, ko: pp.mode === 'down' || pp.mode === 'fly', flail: pp.mode === 'fly' && pp.flail || pp.mode === 'stag', seed: i }, dt);
         if (G) gaitPose(h, pp.look, walking, pp.ph, now);
+        {   // ты рядом пешком — прохожий поворачивает голову и провожает взглядом (пока может тебя видеть)
+          const dx = car.x - x, dy = car.y - y, d2 = dx * dx + dy * dy, can = car.onFoot && d2 < 70 * 70 && d2 > 16 && !pp.tq && pp.mode !== 'down' && pp.mode !== 'fly' && pp.mode !== 'stag' && Math.abs(car.z - (pp.b.z || 0)) < 30;
+          const rel = can ? angDiff(Math.atan2(dy, dx), yaw) : 0, see = can && Math.abs(rel) < 1.9;
+          pp.lookW = Math.max(0, Math.min(1, (pp.lookW || 0) + (see ? 2.2 : -2.5) * dt));
+          if (pp.lookW > 0) { pp.lookA = see ? Math.max(-1.05, Math.min(1.05, rel)) : (pp.lookA || 0); const w = pp.lookW * pp.lookW * (3 - 2 * pp.lookW);
+            h.head.rotation.y += (-pp.lookA - h.head.rotation.y) * w; if (see && Math.abs(rel) > .8) h.body.rotation.y = -.25 * Math.sign(rel) * w; else h.body.rotation.y *= 1 - w; }
+          else if (h.body.rotation.y) h.body.rotation.y *= .8;
+        }
         for (const [k, per] of [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]]) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);
         continue;
       }
@@ -10211,11 +10219,26 @@ vec3 cwarp( vec3 p ) {
       ar = [.05 + breath * .02, -.05 - breath * .02]; arX = [-.04, .04]; hipY = H0 - .06 * breath;
       h.lookT = (h.lookT || 0) - dt; if (h.lookT < -6) h.lookT = 2 + Math.random() * 4;   // (h.look — это внешность, таймер взгляда отдельно)
       headY = h.lookT < 0 ? Math.sin(-h.lookT * Math.PI / 6) * Math.sin(now * .5 + 1) * .5 : 0;
+      if (s.wall > 0) {                                              // упёрся в стену: ладони на стене, корпус чуть вперёд
+        const q = s.wall; ar = [1.35 * q, 1.35 * q]; el = [.45 * q + .15, .45 * q + .15]; arX = [-.12 * q, .12 * q]; lean = -.08 * q; headY = 0;
+      } else if (s.idle && s.idle.k > 0) {                           // заскучал: смотрит на часы, потягивается, разминает шею, руки на груди
+        const q = s.idle.k, w = s.idle.w;
+        if (w === 0) { ar[0] = .05 + .95 * q; el[0] = .15 + 1.75 * q; arX[0] = -.04 + .5 * q; headZ = -.35 * q; headY = .25 * q; }
+        else if (w === 1) { const r = Math.sin(now * 1.3) * .1; ar = [.05 + 2.95 * q, -.05 + 3.05 * q]; el = [.2, .2]; arX = [-.25 * q + r, .25 * q - r]; lean = .12 * q; headZ = .3 * q; breath *= 1 - q; }
+        else if (w === 2) { headZ = Math.sin(now * 2.2) * .25 * q; headY = Math.cos(now * 2.2) * .45 * q; el = [.6 * q, .6 * q]; arX = [-.25 * q, .25 * q]; }
+        else { const r = Math.sin(now * 1.1); hipY -= .6 * q; lean = .04 * q; lg = [.06 * q * r, -.06 * q * r]; kn = [-.06 - .3 * q * Math.max(0, r), -.06 - .3 * q * Math.max(0, -r)]; ar = [.05 + .75 * q, .05 + .7 * q]; el = [2.1 * q, 2.0 * q]; arX = [.3 * q, -.3 * q]; }   // руки на груди, переминается
+      }
+    }
+    if (s.limp > 0 && spd > 4 && !s.air && !s.swim && !(s.roll > 0)) {   // ранен: хромает — правая нога не гнётся, на неё больно наступать, рука держится за бок
+      const q = s.limp, sn = Math.sin(ph);
+      lg[1] *= 1 - .45 * q; kn[1] *= 1 - .7 * q; hipY -= 1.4 * q * Math.max(0, -sn); lean -= .1 * q; headZ += .08 * q;
+      ar[0] = .25 * q + ar[0] * (1 - q); el[0] = 1.5 * q + el[0] * (1 - q); arX[0] = .35 * q;
     }
     if (s.land > 0 && !s.air && !(s.roll > 0)) {                     // присели после приземления
       const q = s.land; hipY -= 3.3 * q; kn = kn.map(v => v - 1.3 * q); lg = lg.map(v => v + .6 * q); lean -= .35 * q; ar = ar.map(v => v + .4 * q);
     }
     bank = Math.max(-.3, Math.min(.3, (s.turn || 0) * spd * .0011)); // наклон в поворот
+    if (s.limp > 0 && spd > 4 && !s.air) bank += .07 * s.limp * Math.sin(ph);   // переваливается с ноги на ногу
     if (s.punch > 0) { const q = Math.sin((.3 - s.punch) / .3 * Math.PI); ar[1] = q * 1.7; el[1] = (1 - q) * 1.5; arX[1] = 0; }
     for (let i = 0; i < 2; i++) {
       L(h.limbs[i], lg[i]); L(h.knees[i], kn[i]);
@@ -10796,7 +10819,13 @@ vec3 cwarp( vec3 p ) {
         if (player.driver) player.driver.visible = false;
         return;
       }
+      const wasSp = spec, anim = !isAirSpec(spec) && !spec.tank && !player.downA && !player.wreck;
       exitCar();
+      if (anim) {                                                                // открывает дверь изнутри, вылезает, встаёт и захлопывает дверь
+        const ca = Math.cos(vstate.angle), sa = Math.sin(vstate.angle), hb = vehHalf(player, wasSp) || [21, 10, 14], dx = vstate.x + sa * (hb[1] + 9), dy = vstate.y - ca * (hb[1] + 9);
+        const free = [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]].every(([ox, oy]) => !solidAtZ(dx + ox, dy + oy, vstate.z || 0));
+        if (free) startJack({ m: player, sp: wasSp, x: vstate.x, y: vstate.y, z: vstate.z || 0, a: vstate.angle, npc: false, exit: true, done: () => {} });
+      }
     } else {
       if (window.__jackOn?.() || foot.eject) return;
       { const st = nearStealable(); if (st && st.d < Math.hypot(car.x - vstate.x, car.y - vstate.y)) { doSteal(st); return; } }   // угон
@@ -10967,7 +10996,15 @@ vec3 cwarp( vec3 p ) {
     foot.turn += (turnWant - foot.turn) * Math.min(1, dt * 14);
     car.angle += foot.turn * dt;
     // скорость не появляется сразу: разгон и торможение; в прыжке летишь по инерции и почти не рулишь
-    let sp = (up ? (run ? 150 : 80) : down ? -45 : 0) * (swim ? .5 : wade ? .7 : 1);
+    const limp = Math.max(0, Math.min(1, (40 - foot.hp) / 25));             // ранен — хромает, быстро не побежишь
+    let sp = (up ? (run ? 150 - 55 * limp : 80 - 22 * limp) : down ? -45 : 0) * (swim ? .5 : wade ? .7 : 1);
+    {   // стоит без дела — через несколько секунд начинает скучать: часы, потягивается, шея, руки на груди
+      const busy = up || down || left || right || brake || foot.punchT > 0 || !foot.onGround || fightT > 0;
+      foot.idleT = busy ? 0 : (foot.idleT || 0) + dt; const A = foot.idleA || (foot.idleA = { k: 0, w: 0, t: 0 });
+      if (busy) A.t = 0; else if (foot.idleT > 7 && A.t <= 0 && A.k <= 0) { A.t = 2.6 + Math.random() * 1.6; A.w = (A.w + 1 + (Math.random() * 3 | 0)) % 4; }
+      A.t -= dt; A.k = Math.max(0, Math.min(1, A.k + (A.t > 0 ? 2.5 : -3.5) * dt));
+      if (A.t < -5) foot.idleT = 5;                                       // постоял ещё пару секунд — снова что-нибудь
+    }
     if (foot.roll > 0) sp = Math.max(sp, 110);                             // в кувырке катимся вперёд
     else if (foot.land > .35) sp *= .45;                                   // жёстко приземлился — пару мгновений не разбежишься
     const tvx = Math.cos(car.angle) * sp, tvy = Math.sin(car.angle) * sp;
@@ -10987,6 +11024,7 @@ vec3 cwarp( vec3 p ) {
     else if (!hit(nx, car.y)) { car.x = nx; car.vy = 0; }
     else if (!hit(car.x, ny)) { car.y = ny; car.vx = 0; }
     else car.vx = car.vy = 0;
+    foot.wallK = Math.max(0, Math.min(1, (foot.wallK || 0) + (blocked && up && foot.onGround && Math.hypot(car.vx, car.vy) < 30 ? 5 : -6) * dt));   // упёрся в стену — руки на стену
     const hs = Math.hypot(car.vx, car.vy);
     const jumpPress = brake && !foot.prevJump; foot.prevJump = brake;
     if (swim) {                                                            // плаваем: пробел — нырнуть, отпустил — всплываем
@@ -14449,7 +14487,7 @@ vec3 cwarp( vec3 p ) {
     let dist = 0; for (let i = 1; i < path.length; i++) dist += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
     const seatZ = moto ? Math.max(0, bx.min.y + H * .62 - 10) : Math.max(bx.min.y - 9, Math.min(bx.min.y + 1, dTop - 20.3));   // на какой высоте сидит: макушка — под крышей, ноги — под панелью
     Object.assign(jack, { on: true, o, m, moto, door, npcFig, outfit, handed: false, t: 0, ph: 'walk', x0: car.x, y0: car.y, dX, dY, seatX, seatY, Dx, Dy, ca, sa, W, sx, sz, path, dist, seatZ, dTop, by0: bx.min.y, bH: H, pose: null,
-      tw: Math.max(.2, Math.min(3.2, dist / 140)), to: moto ? 0 : .45, tp: o.npc ? (moto ? .55 : .8) : 0, te: moto ? .7 : 1.6, tc: moto ? 0 : .45, ts: .15, punched: false });
+      rev: !!o.exit, tw: Math.max(.2, Math.min(3.2, dist / 140)), to: moto ? 0 : .45, tp: o.npc ? (moto ? .55 : .8) : 0, te: moto ? .7 : 1.6, tc: moto ? 0 : .45, ts: .15, punched: false });
   }
   function updateJack(dt) {
     if (!jack.on) return;
@@ -14459,6 +14497,14 @@ vec3 cwarp( vec3 p ) {
     const T1 = J.tw, T2 = T1 + J.to, T3 = T2 + J.tp, T4 = T3 + J.te, T5 = T4 + J.tc;
     const doorA = k => { if (J.door) { J.door.piv.rotation.y = -1.2 * ease(Math.max(0, Math.min(1, k))); J.door.hole.visible = k > .05; } };
     J.pose = null;
+    if (J.rev) {                                                             // выходим: дверь изнутри, ноги наружу, встаёт, захлопывает
+      const E1 = J.tc || .001, E2 = E1 + J.te * .72, E3 = E2 + (J.moto ? .05 : .42), E4 = E3 + .1;
+      if (J.t < E1) { const k = J.t / E1; jackEnter(J, 1, 1 - k); doorA(k); }
+      else if (J.t < E2) { jackEnter(J, 1 - (J.t - E1) / (E2 - E1), 0); doorA(1); }
+      else if (J.t < E3 && !(keys.up || keys.down || keys.left || keys.right)) { const k = (J.t - E2) / (E3 - E2); jackEnter(J, 0, 0); doorA(1 - k); J.pose.reach = Math.sin(Math.min(1, k * 1.3) * Math.PI); }   // торопится — убегает, не закрывая
+      else { jackEnter(J, 0, 0); doorA(0); J.pose = null; if (J.t >= E4 || J.t < E3) endJack(true); }
+      return;
+    }
     if (J.t < T1) {                                                          // идём к двери — вокруг машины
       let s = J.t / T1 * J.dist, i = 1;
       while (i < J.path.length - 1 && s > Math.hypot(J.path[i][0] - J.path[i - 1][0], J.path[i][1] - J.path[i - 1][1])) { s -= Math.hypot(J.path[i][0] - J.path[i - 1][0], J.path[i][1] - J.path[i - 1][1]); i++; }
@@ -18531,7 +18577,8 @@ vec3 cwarp( vec3 p ) {
       foot.root.position.set(car.x, car.z, car.y); foot.root.rotation.y = -foot.yaw;
       const sitting = !!(window.__sit && window.__sit.t > 0), jp = window.__jackPose?.(), vp = foot.vault;
       if (!vp) animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim && !jp, vz: foot.vz, swim: foot.swim, sit: sitting || !!(jp && jp.sit), ko: foot.ko > 0,
-        roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0 }, dt);
+        roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0,
+        limp: foot.ko > 0 ? 0 : Math.max(0, Math.min(1, (40 - foot.hp) / 25)), wall: curW() ? 0 : foot.wallK || 0, idle: curW() ? null : foot.idleA }, dt);
       if (vp) window.__vaultPoseApply(foot, vp, dt);            // перелезает через забор
       else poseWeapon();
       if (!vp && !jp && foot.vaultCd > 0) for (let i = 0; i < 2; i++) foot.limbs[i].rotation.x *= 1 - Math.min(1, dt * 12);   // ноги возвращаются из «перемаха вбок»
