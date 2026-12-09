@@ -10772,6 +10772,7 @@ vec3 cwarp( vec3 p ) {
     if (player.driver) player.driver.visible = false;
   }
   function toggleVehicle() {
+    if (foot.vault) return;                                                  // на заборе в машину не сядешь
     if (menuOpen || garageOpen || mapOpen || shopOpen || sleepT > 0) return;
     if (window.__arenaAct?.()) return;                                       // United Center: войти на матч, бросок, отбор, выход
     if (window.__secAct?.()) return;                                         // тайники: залезть внутрь, сейф с кодом, карта на стене
@@ -10838,6 +10839,110 @@ vec3 cwarp( vec3 p ) {
     for (const c of chase.cops) { if (Math.abs(c.x - px) > 70 || Math.abs(c.y - py) > 70) continue; const H = vehHalf(c.m) || [21, 10, 15]; if (inVeh(px, py, pz, c.x, c.y, c.z, c.h, H[0], H[1], H[2])) return true; }
     return false;
   }
+  // ---------- перелезть через забор / низкую стену (прыжок + вперёд у препятствия) ----------
+  // низкое (до ~1.5 м) — перемахиваем, опёршись руками; выше (до ~4.5 м) — подтягиваемся и спрыгиваем с той стороны
+  function vaultScan(maxD, x = car.x, y = car.y, z = car.z) {
+    const c = Math.cos(car.angle), s = Math.sin(car.angle);
+    const S = (px, py, pz) => solidAtZ(px, py, pz) || carSolid(px, py, pz);
+    let dw = -1;
+    for (let d = 6; d <= maxD; d += 1.5) if (S(x + c * d, y + s * d, z + 1)) { dw = d; break; }
+    if (dw < 0) return null;
+    // за препятствием должно быть свободно не дальше ~4 м — иначе это дом, а не забор; поверх — место для тела
+    let top = 0, db = -1;
+    for (let d = dw; d <= dw + 28; d += 1.5) {
+      let tz = 0; for (const o of [0, -3, 3]) {                    // по ширине плеч: столб/дерево сбоку не пустит
+        const px = x + c * d - s * o, py = y + s * d + c * o;
+        let h = 1; while (h <= 40 && S(px, py, z + h)) h += 1;
+        if (h > 40) return null; tz = Math.max(tz, h);
+      }
+      if (!S(x + c * d, y + s * d, z + 1) && d > dw) { db = d; break; }
+      top = Math.max(top, tz);
+    }
+    if (db < 0 || top < 3 || top > 36) return null;
+    const A = z + top + 1, lx = x + c * (db + 8), ly = y + s * (db + 8), gz = groundHeight(lx, ly, A);
+    if (gz > A) return null;
+    for (const zz of [A, (A + gz) / 2, gz + 1]) for (const [ox, oy] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7], [5, 5], [5, -5], [-5, 5], [-5, -5]]) if (S(lx + ox, ly + oy, zz)) return null;   // спрыгнуть есть куда
+    return { k: top <= 12 ? 'v' : 'c', c, s, x0: x, y0: y, z0: z, dw, db, A, top, t: 0, side: Math.random() < .5 ? 1 : -1, d: 0, z: z };
+  }
+  function vaultThud(k) {                                       // глухой звук: руки на забор, ботинки об землю
+    const ctx = window.__sndCtx?.(); if (!ctx) return;
+    const n = ctx.createBufferSource(), b = ctx.createBuffer(1, ctx.sampleRate * .12 | 0, ctx.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260 + 300 * k; const g = ctx.createGain(); g.gain.value = .35 * k;
+    n.buffer = b; n.connect(f); f.connect(g); g.connect(ctx.destination); n.start();
+  }
+  function vaultStart(V, air) {
+    foot.vault = V; foot.roll = 0; foot.land = 0; foot.vz = 0; car.vx = car.vy = 0; foot.jumpBuf = 0; foot.coyote = 0;
+    // фазы: подход/прыжок к забору, подтягивание (только высокий), перелезание поверху, дальше — обычное падение
+    const near = Math.max(0, V.dw - (V.k === 'v' ? 7 : 6.5));
+    V.dA = near; V.zA = V.k === 'v' ? V.A - 3 : Math.max(V.z0, V.A - 15);   // перемах: таз над забором, ноги поджаты — ступни чуть выше верха
+    V.T1 = V.k === 'v' ? .2 + near / 160 : (air ? .14 : .26) + near / 200;
+    V.T2 = V.k === 'v' ? 0 : .32 + V.top * .009;
+    const run3 = V.db + 8 - near - (V.k === 'v' ? 0 : 2.5); V.T3 = V.k === 'v' ? .12 + run3 / 150 : .16 + run3 / 110;   // поверху — с обычной скоростью шага
+    V.air = air; V.thud = 0;
+  }
+  function vaultFromTop(V, dNow) {                             // падаем прямо на забор с зажатым «вперёд» — опираемся и перелезаем дальше
+    vaultStart(V, true);
+    const pre = V.k === 'v' ? 0 : 2.5; V.dA = dNow - pre; V.zFrom = car.z;
+    V.T1 = .001; V.T2 = V.k === 'v' ? 0 : .001; V.t = V.T1 + V.T2;
+    V.T3 = .14 + Math.max(0, V.db + 8 - dNow) / 130; V.thud = 1; vaultThud(.6);
+  }
+  function vaultUpdate(dt) {
+    const V = foot.vault; V.t += dt;
+    const e = u => u * u * (3 - 2 * u), T1 = V.T1, T2 = T1 + V.T2, T3 = T2 + V.T3;
+    let d, z;
+    if (V.t < T1) { const u = V.t / T1; d = V.dA * e(u); z = V.z0 + (V.zA - V.z0) * Math.sin(u * Math.PI / 2); }
+    else if (V.t < T2) { const u = (V.t - T1) / V.T2; d = V.dA + 2.5 * e(u); z = V.zA + (V.A - V.zA) * e(u); }
+    else { const u = Math.min(1, (V.t - T2) / V.T3); d = V.dA + (V.k === 'v' ? 0 : 2.5) + (V.db + 8 - V.dA - (V.k === 'v' ? 0 : 2.5)) * (V.k === 'v' ? u : e(u)); z = V.k === 'v' ? V.A - 3 + 4 * Math.sin(u * Math.PI) : V.A; if (V.zFrom != null) z += (V.zFrom - z) * Math.max(0, 1 - u * 3); }
+    if (!V.thud && V.t >= T1 * .85) { V.thud = 1; vaultThud(.7); }   // ладони легли на верх
+    V.p = V.t < T1 ? 0 : V.t < T2 ? 1 : 2; V.u = V.t < T1 ? V.t / T1 : V.t < T2 ? (V.t - T1) / V.T2 : Math.min(1, (V.t - T2) / V.T3);
+    car.x = V.x0 + V.c * d; car.y = V.y0 + V.s * d; car.z = z; car.vx = car.vy = 0;
+    foot.ph += dt * 2;
+    if (V.t >= T3) {                                              // отпустились: дальше падаем сами, приседаем при приземлении
+      const sp = V.k === 'v' ? 85 : 35;
+      car.vx = V.c * sp; car.vy = V.s * sp; foot.vz = V.k === 'v' ? 15 : 0; foot.onGround = false; foot.coyote = 0; foot.jumpBuf = 0; foot.vault = null;
+      foot.vaultCd = .25;
+    }
+    curFwd = 0;
+  }
+  window.__vaultPose = () => foot.vault;
+  window.__vaultPoseApply = (h, V, dt) => {                    // поверх animHero
+    const k = Math.min(1, dt * 18), R = (o, ax, v) => { o.rotation[ax] += (v - o.rotation[ax]) * k; }, H0 = h.hipH, sd = V.side;
+    const u = V.u || 0, sm = u * u * (3 - 2 * u);
+    let lg = [0, 0], kn = [-.1, -.1], lx = [0, 0], ar = [0, 0], el = [.2, .2], ax = [0, 0], lean = 0, bank = 0, hipY = H0, head = 0;
+    if (V.k === 'v') {
+      if (V.p === 0) {                                          // толчок: корпус вперёд, руки тянутся к верху забора, ноги поджимаются
+        lean = -.55 * sm; ar = [1.1 * sm, 1.1 * sm]; el = [.2, .2]; lg = [.7 * sm, .3 * sm]; kn = [-1.1 * sm, -.6 * sm]; head = .35 * sm; hipY = H0 - 1.5 * sm;
+      } else {                                                  // перемах боком: одна рука упёрта, ноги поджаты и уходят вбок
+        const q = Math.sin(u * Math.PI);
+        lean = -.55 + .45 * u; head = .35 * (1 - u); bank = -.4 * sd * q;
+        lg = [1.35 - .9 * u, 1.2 - .9 * u]; kn = [-1.7 + 1.2 * u, -1.5 + 1.1 * u]; lx = [.5 * sd * q, .5 * sd * q];
+        const pl = sd > 0 ? 0 : 1;                              // опорная рука — со стороны, противоположной ногам
+        ar[pl] = .5 + .4 * (1 - u); el[pl] = .05; ar[1 - pl] = .9 + .6 * u; el[1 - pl] = .5; ax[1 - pl] = (pl ? -1 : 1) * .9 * q;
+        hipY = H0 - 2.5 * q;
+      }
+    } else {
+      if (V.p === 0) {                                          // прыжок к стене: руки вверх, хватается за край
+        ar = [2.2 + .7 * sm, 2.2 + .7 * sm]; el = [.5 - .3 * sm, .5 - .3 * sm]; ax = [-.15, .15]; lg = [.6 * (1 - sm) + .2, .3 * (1 - sm)]; kn = [-.9 + .5 * sm, -.4]; head = .45 * sm; lean = .05;
+      } else if (V.p === 1) {                                   // подтягивается: руки уходят вниз, локти сгибаются, нога закидывается на верх
+        const q = Math.sin(u * Math.PI);
+        ar = [2.9 - 2.5 * sm, 2.9 - 2.5 * sm]; el = [.2 + 1.6 * q, .2 + 1.6 * q]; ax = [-.15 - .3 * q, .15 + .3 * q];
+        lg = [.2 + 1.4 * sm, -.1 + .5 * q]; kn = [-.4 - 1.7 * sm, -.3 - .6 * q]; lean = -.1 - .45 * sm; head = .45 - .2 * sm; hipY = H0 - 2 * sm;
+        lx = [-.15 * sm, 0];
+      } else {                                                  // перелезает поверху на корточках, перекидывает ноги и спрыгивает
+        const q = Math.sin(u * Math.PI);
+        lean = -.55 + .5 * sm; ar = [.4 + .4 * q, .4 + .4 * q]; el = [.3, .3]; head = .25 * (1 - u);
+        lg = [1.6 - 1.1 * sm, .4 + 1.1 * q - .2 * sm]; kn = [-2.1 + 1.5 * sm, -.9 - 1.1 * q + .6 * sm]; lx = [.35 * sd * q, .35 * sd * q]; bank = -.25 * sd * q;
+        hipY = H0 - 4 * q - 1.5 * (1 - u);
+      }
+    }
+    for (let i = 0; i < 2; i++) {
+      R(h.limbs[i], 'z', lg[i]); R(h.knees[i], 'z', kn[i]); R(h.limbs[i], 'x', lx[i]);
+      R(h.limbs[i + 2], 'z', ar[i]); R(h.elbows[i], 'z', el[i]); R(h.limbs[i + 2], 'x', ax[i]);
+    }
+    R(h.body, 'z', lean); R(h.body, 'x', bank); R(h.head, 'z', head);
+    h.hips.position.y += (hipY - h.hips.position.y) * k;
+  };
   function walkUpdate(dt) {
     if (sleepT > 0) { car.vx = car.vy = 0; return; }                  // спим
     if (window.__sit && window.__sit.t > 0) { car.vx = car.vy = 0; return; }   // сидим на диване
@@ -10845,10 +10950,12 @@ vec3 cwarp( vec3 p ) {
     if (foot.sinceHit > 4) foot.hp = Math.min(100, foot.hp + 8 * dt);      // здоровье понемногу восстанавливается
     if (foot.eject) { ejectUpdate(dt); return; }                           // вылетел из седла
     if (foot.ko > 0) {                                                     // нокаут: лежим, потом очнёмся у машины
-      foot.ko -= dt; car.vx = car.vy = 0;
+      foot.vault = null; foot.ko -= dt; car.vx = car.vy = 0;
       if (foot.ko <= 0) goHome();                                        // очнулся дома, машина в гараже
       return;
     }
+    foot.vaultCd = Math.max(0, (foot.vaultCd || 0) - dt);
+    if (foot.vault) { foot.prevJump = keys.brake; vaultUpdate(dt); return; }   // перелезаем через забор
     const { up, down, left, right, brake } = keys, run = keys.run || foot.runLock;
     const wtr = inCity(car.x, car.y) ? 0 : terrainH(car.x, car.y);
     const swim = wtr < SEA - 10 && car.z < SEA + 4;                       // глубоко — плывём
@@ -10873,7 +10980,10 @@ vec3 cwarp( vec3 p ) {
     const hit = (x, y) => hitZ(x, y, car.z);
     if (hit(car.x, car.y)) unstick(hitZ);                                  // застрял в стене — выходим наружу
     const nx = car.x + car.vx * dt, ny = car.y + car.vy * dt;
-    if (!hit(nx, ny)) { car.x = nx; car.y = ny; }
+    const blocked = hit(nx, ny);
+    // в прыжке врезался в забор с зажатым «вперёд» — цепляемся руками и лезем
+    if (blocked && up && !foot.onGround && !swim && foot.roll <= 0 && !foot.vaultCd) { const V = vaultScan(12); if (V && V.A - car.z <= 22) { vaultStart(V, true); return; } }
+    if (!blocked) { car.x = nx; car.y = ny; }
     else if (!hit(nx, car.y)) { car.x = nx; car.vy = 0; }
     else if (!hit(car.x, ny)) { car.y = ny; car.vx = 0; }
     else car.vx = car.vy = 0;
@@ -10891,11 +11001,18 @@ vec3 cwarp( vec3 p ) {
     // прыжок: можно нажать чуть раньше приземления и чуть позже, чем сошёл с края; отпустил рано — прыжок ниже
     if (jumpPress) foot.jumpBuf = .14; else foot.jumpBuf -= dt;
     if (foot.onGround) foot.coyote = .12; else foot.coyote -= dt;
+    // прыжок с «вперёд» прямо у забора или низкой стены — перелезаем, как в жизни, а не прыгаем в лоб
+    if (jumpPress && up && foot.onGround && foot.roll <= 0 && !foot.vaultCd && !wade) { const V = vaultScan(run ? 22 : 17); if (V) { vaultStart(V, false); return; } }
     if (foot.jumpBuf > 0 && foot.coyote > 0 && foot.vz <= 0 && foot.roll <= 0) {
       foot.vz = 135; foot.jumpBuf = 0; foot.coyote = 0; foot.jumpHeld = true; foot.onGround = false; foot.land = 0;
     }
     if (foot.jumpHeld && foot.vz > 0 && !brake) { foot.vz *= .45; foot.jumpHeld = false; }
     if (foot.vz <= 0) foot.jumpHeld = false;
+    // падаем сверху на забор с зажатым «вперёд» — не застреваем в нём, а опираемся и перебираемся
+    if (up && !foot.onGround && foot.vz < 0 && !foot.vaultCd && hitZ(car.x, car.y, car.z + foot.vz * dt - 1)) {
+      const bx = car.x - Math.cos(car.angle) * 16, by = car.y - Math.sin(car.angle) * 16, V = vaultScan(30, bx, by, groundHeight(bx, by, car.z));
+      if (V && V.A <= car.z + 3 && V.dw < 16) { vaultFromTop(V, 16); return; }
+    }
     const gh = groundHeight(car.x, car.y, car.z), was = foot.onGround;
     foot.vz -= G * dt; car.z += foot.vz * dt;
     if (car.z <= gh) {
@@ -18412,10 +18529,12 @@ vec3 cwarp( vec3 p ) {
     if (car.onFoot) {
       foot.yaw += angDiff(car.angle, foot.yaw) * Math.min(1, dt * 16);   // тело поворачивается плавно
       foot.root.position.set(car.x, car.z, car.y); foot.root.rotation.y = -foot.yaw;
-      const sitting = !!(window.__sit && window.__sit.t > 0), jp = window.__jackPose?.();
-      animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim && !jp, vz: foot.vz, swim: foot.swim, sit: sitting || !!(jp && jp.sit), ko: foot.ko > 0,
+      const sitting = !!(window.__sit && window.__sit.t > 0), jp = window.__jackPose?.(), vp = foot.vault;
+      if (!vp) animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim && !jp, vz: foot.vz, swim: foot.swim, sit: sitting || !!(jp && jp.sit), ko: foot.ko > 0,
         roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0 }, dt);
-      poseWeapon();
+      if (vp) window.__vaultPoseApply(foot, vp, dt);            // перелезает через забор
+      else poseWeapon();
+      if (!vp && !jp && foot.vaultCd > 0) for (let i = 0; i < 2; i++) foot.limbs[i].rotation.x *= 1 - Math.min(1, dt * 12);   // ноги возвращаются из «перемаха вбок»
       if (jp) window.__jackPoseApply(foot, jp);                 // садится в машину
       if (sitting) foot.root.position.y = window.__sit.z;
       foot.root.rotation.z = foot.eject ? foot.eject.rz : foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
