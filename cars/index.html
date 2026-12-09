@@ -17466,6 +17466,47 @@ vec3 cwarp( vec3 p ) {
     g.lineWidth = 4 / s; g.strokeStyle = 'rgba(10,15,20,.85)'; g.lineJoin = 'round';
     g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
   }
+  // ---------- большая карта Чикаго: подписи интересных и важных мест (уровень 1 — видно всегда, 2 — если приблизить, 3 — ещё ближе) ----------
+  const CHW_POI = [
+    [1, '🏙', 'Willis Tower', 'Willis Tower', 41.8789, -87.6359, '#fff3c4'], [1, '🎡', 'Нейви-Пир', 'Navy Pier', 41.8917, -87.6086, '#fff3c4'],
+    [1, '⚾', 'Ригли-Филд', 'Wrigley Field', 41.9484, -87.6553, '#ffcc80'], [1, '🏈', 'Солджер-Филд', 'Soldier Field', 41.8623, -87.6167, '#ffcc80'],
+    [1, '⚾', 'Guaranteed Rate Field', 'Guaranteed Rate Field', 41.8299, -87.6338, '#ffcc80'], [1, '🌳', 'Миллениум-парк', 'Millennium Park', 41.8826, -87.6226, '#c5e1a5'],
+    [1, '🦁', 'Зоопарк Линкольн-парк', 'Lincoln Park Zoo', 41.9211, -87.6340, '#c5e1a5'], [1, '🔬', 'Музей науки и промышленности', 'Museum of Science and Industry', 41.7906, -87.5831, '#fff3c4'],
+    [1, '✈️', 'Аэропорт Мидуэй', 'Midway Airport', 41.7868, -87.7522, '#90caf9'], [1, '🌳', 'Грант-парк', 'Grant Park', 41.8710, -87.6205, '#c5e1a5'],
+    [2, '🫘', 'Боб (Cloud Gate)', 'Cloud Gate (“The Bean”)', 41.8827, -87.6233, '#fff3c4'], [2, '⛲', 'Фонтан Букингема', 'Buckingham Fountain', 41.8758, -87.6190, '#b3e5fc'],
+    [2, '🏛', 'Чикагский институт искусств', 'Art Institute of Chicago', 41.8796, -87.6237, '#fff3c4'], [2, '🦖', 'Музей Филда', 'Field Museum', 41.8663, -87.6170, '#fff3c4'],
+    [2, '🐠', 'Океанариум Шедда', 'Shedd Aquarium', 41.8676, -87.6140, '#b3e5fc'], [2, '🔭', 'Планетарий Адлера', 'Adler Planetarium', 41.8663, -87.6068, '#fff3c4'],
+    [2, '🎭', 'Chicago Theatre', 'Chicago Theatre', 41.8855, -87.6274, '#fff3c4'], [2, '🏰', 'Водонапорная башня', 'Water Tower', 41.8972, -87.6245, '#fff3c4'],
+    [2, '🌽', 'Марина-Сити', 'Marina City', 41.8885, -87.6288, '#fff3c4'], [2, '🕰', 'Wrigley Building', 'Wrigley Building', 41.8894, -87.6249, '#fff3c4'],
+    [2, '📈', 'Чикагская товарная биржа', 'Chicago Board of Trade', 41.8781, -87.6323, '#fff3c4'], [2, '🏢', '875 North Michigan', '875 North Michigan', 41.8988, -87.6229, '#fff3c4'],
+    [2, '🚉', 'Юнион-Стейшн', 'Union Station', 41.8787, -87.6403, '#fff3c4'], [2, '🌺', 'Оранжерея Гарфилд-парка', 'Garfield Park Conservatory', 41.8863, -87.7173, '#c5e1a5'],
+    [2, '🛍', 'Великолепная миля', 'Magnificent Mile', 41.8950, -87.6244, '#ffe0b2'], [2, '🏖', 'Пляж Норт-Авеню', 'North Avenue Beach', 41.9142, -87.6237, '#b3e5fc'],
+    [2, '🏮', 'Чайна-таун', 'Chinatown', 41.8525, -87.6320, '#ffcdd2'], [2, '🎓', 'Чикагский университет', 'University of Chicago', 41.7886, -87.5987, '#fff3c4'],
+    [3, '🗿', 'Пикассо', 'The Picasso', 41.8838, -87.6302, '#fff3c4'], [3, '🛣', 'Начало Route 66', 'Route 66 start', 41.8793, -87.6245, '#fff3c4'],
+    [3, '🌉', 'Мост Дюсейбл', 'DuSable Bridge', 41.8885, -87.6245, '#fff3c4'], [3, '🗼', 'Маяк', 'Harbor Lighthouse', 41.8892, -87.5911, '#fff3c4'],
+    [3, '🎵', 'Павильон Прицкера', 'Pritzker Pavilion', 41.8827, -87.6218, '#fff3c4'], [3, '🏖', 'Пляж Ок-стрит', 'Oak Street Beach', 41.9028, -87.6243, '#b3e5fc'],
+    [3, '🎓', 'Университет Иллинойса', 'UIC', 41.8708, -87.6505, '#fff3c4'],
+  ];
+  let chwPoiXY = null;
+  function poiLabels(g, s) {
+    if (!CHIW) return;
+    chwPoiXY ||= CHW_POI.map(q => chwLL(q[4], q[5]));
+    const zl = s * 5600, lvMax = zl < 110 ? 1 : zl < 300 ? 2 : 3, L = [];     // 5600 — размер квадрата карты
+    CHW_POI.forEach((q, i) => { if (q[0] <= lvMax) L.push([chwPoiXY[i][0], chwPoiXY[i][1], q[1] + ' ' + (LANG === 'ru' || LANG === 'uk' ? q[2] : q[3]), q[0], q[6]]); });
+    for (const q of window.__realtyPOI?.() || []) if (q[3] <= lvMax) L.push(q);
+    if (lvMax >= 3) for (const S of SHOPS) if (S.chw) { const k = { food: 'shFood', clothes: 'shClothes', paint: 'shPaint', guns: 'shGuns' }[S.kind]; if (k) L.push([S.x0 + S.w / 2, S.y0 + S.h / 2 + 22 / s, t(k).replace(/^\S+\s/, ''), 3, '#ffffff', 1]); }
+    L.sort((a, b) => a[3] - b[3]);
+    const placed = [], [vx0, vy0, vx1, vy1] = window.__bmBox || [-1e9, -1e9, 1e9, 1e9];
+    for (const [x, y, txt, lv, col, noDot] of L) {
+      if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
+      const fs = (lv <= 1 ? 14 : lv === 2 ? 12.5 : 11) / s; g.font = `800 ${fs}px "Segoe UI", sans-serif`;
+      const w = g.measureText(txt).width, ly = noDot ? y : y - 13 / s;
+      if (placed.some(([px, py, pw]) => Math.abs(px - x) < (w + pw) / 2 + 4 / s && Math.abs(py - ly) < fs * 1.25)) continue;
+      placed.push([x, ly, w]);
+      if (!noDot) { g.fillStyle = col; g.strokeStyle = 'rgba(10,15,20,.9)'; g.lineWidth = 2 / s; g.beginPath(); g.arc(x, y, 4 / s, 0, 7); g.fill(); g.stroke(); }
+      mapLabel(g, s, txt, x, ly, fs * s, col);
+    }
+  }
   function mapOverlay(g, s, full, time) {
     window.__urbMap?.(g, s);                                          // улицы кварталов вокруг тебя
     if (HOME && !CHIW) {                                   // (в Чикаго дома из старого города нет — звезду не рисуем)
@@ -17474,7 +17515,7 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; g.lineTo(hx + Math.cos(a) * rr, hy + Math.sin(a) * rr); }
       g.closePath(); g.fill(); g.stroke(); g.restore();
     }
-    if (full && CHIW) { for (const pv of parkedVeh) mapLabel(g, s, pv.zone ? (pv.spec.kind === 'heli' ? '🚁' : '✈️') : '🚗', pv.x, pv.y, 14); }   // в Чикаго подписи старого города (районы, порт, остров) не рисуем — они были кучей в углу карты
+    if (full && CHIW) { poiLabels(g, s); for (const pv of parkedVeh) mapLabel(g, s, pv.zone ? (pv.spec.kind === 'heli' ? '🚁' : '✈️') : '🚗', pv.x, pv.y, 14); }   // в Чикаго подписи старого города (районы, порт, остров) не рисуем — они были кучей в углу карты
     else if (full) {
       // названия улиц вдоль дорог (как на настоящей карте)
       const SH = t('streetsH').split('|'), SV = t('streetsV').split('|'), z = s * WORLD / (bmc.width || 1);
@@ -17685,7 +17726,7 @@ vec3 cwarp( vec3 p ) {
     bctx.setTransform(1, 0, 0, 1, 0, 0); bctx.fillStyle = CHIW && bmStyle !== 'sat' ? '#1c2126' : bmStyle === 'sat' ? '#1d6a99' : '#1f3d57'; bctx.fillRect(0, 0, px, px);
     bctx.setTransform(s, 0, 0, s, px / 2 - bmView.cx * s, px / 2 - bmView.cy * s);
     bctx.imageSmoothingQuality = 'high';
-    if (CHIW) { const hw = px / 2 / s; CHR.drawMap(bctx, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw, s, true, bmStyle !== 'sat'); for (const B of WM_BASES) if (B.chi) mapLabel(bctx, s, B.apt ? '✈️ ' + t('aptName') : '🪖 ' + t('wbName'), B.x, B.y, 13, B.apt ? '#90caf9' : '#ef9a9a'); }   // весь Чикаго
+    if (CHIW) { const hw = px / 2 / s; window.__bmBox = [bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw]; CHR.drawMap(bctx, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw, s, true, bmStyle !== 'sat'); for (const B of WM_BASES) if (B.chi) mapLabel(bctx, s, B.apt ? '✈️ ' + t('aptName') : '🪖 ' + t('wbName'), B.x, B.y, 13, B.apt ? '#90caf9' : '#ef9a9a'); }   // весь Чикаго
     else {
     bctx.drawImage(worldCanvas(bmStyle === 'sat'), GX0, GY0, GX1 - GX0, GY1 - GY0);   // весь мир
     { const hw = px / 2 / s; window.__wmDetail?.(bctx, s, bmView.cx - hw, bmView.cy - hw, bmView.cx + hw, bmView.cy + hw); }   // улицы и дома стран при приближении
@@ -28524,6 +28565,8 @@ vec3 cwarp( vec3 p ) {
     const agD = addDoor({ x: AGENCY.door[0], y: AGENCY.door[1], ico: '🏢', tall: true, agency: true }); agD.rm.color.set('#ffd54f'); agD.disc.material.color.set('#ffd54f'); agD.sp.material.map = blipT('🔑', '#f57f17');
     const refreshDoors = () => { for (const D of doors) if (D.p) { D.p = D.list.find(p => owned(p.id)) || D.list[0]; doorLook(D); D.sp.material.map = blipT(D.list.some(p => owned(p.id)) ? '🏠' : D.ico, D.list.some(p => owned(p.id)) ? '#2e7d32' : D.p.cat === 'celeb' ? '#f9a825' : '#0277bd'); } };
     refreshDoors();
+    window.__realtyPOI = () => doors.map(D => { if (D.agency) return [D.x, D.y, t('reAg'), 0, '#ffd54f'];   // подписи на большой карте: агентство, твои дома, дома на продажу
+      const own = D.list.some(p => owned(p.id)), nm = D.tw ? '🏢 ' + TW[D.tw].n : (D.p.ico || '🏡') + ' ' + LLx(D.p.n); return [D.x, D.y, own ? '🏠 ' + nm.replace(/^\S+\s/, '') : nm, own ? 0 : 3, own ? '#a5d6a7' : '#b3e5fc']; });
     let AGR = null;
     function agencyRoom() {
       if (AGR) return AGR; const [x, y] = slot(), R = mkRoom('agency', 300, 210, x, y, RM_Z); AGR = R;
