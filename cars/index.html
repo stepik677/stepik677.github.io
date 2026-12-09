@@ -26516,7 +26516,7 @@ vec3 cwarp( vec3 p ) {
           if (S.ph !== 'live') { B.vx *= .97; B.vy *= .97; return; }
           if (Math.abs(B.x) > CL + 3 || Math.abs(B.y) > CW + 3) {                // аут: мяч у тех, кто его не касался последним
             sfx('whistle'); S.ph = 'dead'; S.pt = 1; S.next = 1 - B.last; B.loose = false; B.vx = B.vy = 0; B.x = Math.max(-CL, Math.min(CL, B.x)); B.y = Math.max(-CW, Math.min(CW, B.y)); return; }
-          for (const Q of [...PRO.court[0], ...PRO.court[1]]) { const def = Q.tm !== S.poss; if (Q.cd <= 0 && B.h < 26 && Math.hypot(Q.x - B.x, Q.y - B.y) < (def ? 8 : 6)) {
+          for (const Q of [...PRO.court[0], ...PRO.court[1]]) { const def = Q.tm !== S.poss; if (!Q.p.kd && Q.cd <= 0 && B.h < 26 && Math.hypot(Q.x - B.x, Q.y - B.y) < (def ? 8 : 6)) {
             giveP(Q); if (def) changePoss(Q.tm, Q); else { S.st = 'set'; S.shot = Math.max(S.shot, 14); S.passes = 0; S.hold = .5 + Math.random();
               if (Math.hypot(hoopX(Q.tm) - Q.x, Q.y) < 26 && Math.random() < .45) shootP(Q, true); }
             return; } } }
@@ -26524,7 +26524,7 @@ vec3 cwarp( vec3 p ) {
       function teamAI(dt) {
         const S = PRO.S, o = S.poss, d = 1 - o, hx = hoopX(o), s = Math.sign(hx), B = S.ball, H = B.holder;
         const live = S.ph === 'live', reb = live && B.loose, chasers = new Set();
-        if (reb) for (const tm of [0, 1]) [...PRO.court[tm]].sort((a, b) => Math.hypot(a.x - B.x, a.y - B.y) - Math.hypot(b.x - B.x, b.y - B.y)).slice(0, 2).forEach(Q => chasers.add(Q));
+        if (reb) for (const tm of [0, 1]) PRO.court[tm].filter(Q => !Q.p.kd).sort((a, b) => Math.hypot(a.x - B.x, a.y - B.y) - Math.hypot(b.x - B.x, b.y - B.y)).slice(0, 2).forEach(Q => chasers.add(Q));
         for (const Q of PRO.court[o]) {
           Q.cd -= dt;
           if (chasers.has(Q)) { steer2(Q, B.x, B.y, 88, dt); continue; }
@@ -26595,9 +26595,11 @@ vec3 cwarp( vec3 p ) {
       }
       function proDead() {                                                       // убитый игрок лежит, его меняют со скамейки; мяч выпадает
         const S = PRO.S, B = S.ball;
+        if (B.fl && B.fl.kind === 'pass' && B.fl.to && B.fl.to.p.kd) { const F = B.fl; B.fl = null; B.loose = true; B.vx = (B.x - F.x0) * 2; B.vy = (B.y - F.y0) * 2; B.vh = 0; }   // пас убитому — мяч летит мимо
         for (const tm of [0, 1]) for (const Q of PRO.team[tm]) { Q.p.pri = Q.on ? .25 : .5;
-          if (!Q.p.kd || Q.mode === 'dead') continue;
-          if (B.holder === Q) { B.holder = null; B.fl = null; B.loose = true; B.vx = B.vy = 0; B.vh = 20; }
+          if (!Q.p.kd) continue;
+          if (B.holder === Q) { B.holder = null; B.fl = null; B.loose = true; B.vx = B.vy = 0; B.vh = 20; }   // мяч у лежащего не задерживается
+          if (Q.mode === 'dead') continue;
           const was = Q.on; Q.mode = 'dead';
           if (!was) continue;
           const I = PRO.team[tm].filter(R => !R.on && !R.p.kd && R.mode !== 'dead').sort((a, b) => (a.role !== Q.role) - (b.role !== Q.role) || a.fat - b.fat)[0];
