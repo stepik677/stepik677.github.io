@@ -10219,7 +10219,14 @@ vec3 cwarp( vec3 p ) {
       ar = [.05 + breath * .02, -.05 - breath * .02]; arX = [-.04, .04]; hipY = H0 - .06 * breath;
       h.lookT = (h.lookT || 0) - dt; if (h.lookT < -6) h.lookT = 2 + Math.random() * 4;   // (h.look — это внешность, таймер взгляда отдельно)
       headY = h.lookT < 0 ? Math.sin(-h.lookT * Math.PI / 6) * Math.sin(now * .5 + 1) * .5 : 0;
-      if (s.wall > 0) {                                              // упёрся в стену: ладони на стене, корпус чуть вперёд
+      if (s.puff > .35 && !(s.wall > 0)) {                         // запыхался: руки на колени, спина согнута, часто дышит
+        const q = Math.min(1, (s.puff - .35) / .3), b2 = Math.sin(now * 7);
+        lean = -.55 * q - .04 * b2 * q; ar = [.55 * q, .55 * q]; el = [.25 * q, .25 * q]; arX = [-.18 * q, .18 * q]; lg = [.25 * q, .25 * q]; kn = [-.55 * q, -.55 * q]; hipY = H0 - 1.6 * q; headZ = .5 * q; headY = 0;
+        breath = b2 * (1 + 1.5 * q);
+      } else if (Math.abs(s.turn || 0) > .7 && !(s.wall > 0)) {      // поворачивается на месте — переступает ногами
+        const w = Math.sin(now * 11) * Math.min(1, (Math.abs(s.turn) - .7) * 2);
+        lg = [.22 * w, -.22 * w]; kn = [-.1 - .35 * Math.max(0, w), -.1 - .35 * Math.max(0, -w)]; hipY = H0 - .3 * Math.abs(w);
+      } else if (s.wall > 0) {                                              // упёрся в стену: ладони на стене, корпус чуть вперёд
         const q = s.wall; ar = [1.35 * q, 1.35 * q]; el = [.45 * q + .15, .45 * q + .15]; arX = [-.12 * q, .12 * q]; lean = -.08 * q; headY = 0;
       } else if (s.idle && s.idle.k > 0) {                           // заскучал: смотрит на часы, потягивается, разминает шею, руки на груди
         const q = s.idle.k, w = s.idle.w;
@@ -10900,6 +10907,14 @@ vec3 cwarp( vec3 p ) {
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260 + 300 * k; const g = ctx.createGain(); g.gain.value = .35 * k;
     n.buffer = b; n.connect(f); f.connect(g); g.connect(ctx.destination); n.start();
   }
+  let stepBuf = null;
+  function stepSnd(k) {                                         // шаг: короткий глухой шорох подошвы, у каждого шага чуть свой
+    const ctx = window.__sndCtx?.(); if (!ctx) return;
+    if (!stepBuf) { stepBuf = ctx.createBuffer(1, ctx.sampleRate * .06 | 0, ctx.sampleRate); const d = stepBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4); }
+    const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    n.buffer = stepBuf; n.playbackRate.value = .8 + Math.random() * .4; f.type = 'lowpass'; f.frequency.value = 700 + 500 * k + Math.random() * 300; g.gain.value = .05 + .07 * k;
+    n.connect(f); f.connect(g); g.connect(ctx.destination); n.start();
+  }
   function vaultStart(V, air) {
     foot.vault = V; foot.roll = 0; foot.land = 0; foot.vz = 0; car.vx = car.vy = 0; foot.jumpBuf = 0; foot.coyote = 0;
     // фазы: подход/прыжок к забору, подтягивание (только высокий), перелезание поверху, дальше — обычное падение
@@ -11059,13 +11074,16 @@ vec3 cwarp( vec3 p ) {
     } else if (was && foot.vz <= 0 && car.z - gh < 7) { car.z = gh; foot.vz = 0; }   // по ступенькам и склону вниз — не взлетаем
     else foot.onGround = false;
     if (foot.onGround) foot.ph += hs * dt * .13;                          // ноги шагают только по земле
+    { const st = Math.floor(foot.ph / Math.PI + .5); if (st !== foot.stepI) { foot.stepI = st; if (foot.onGround && hs > 12) stepSnd(Math.min(1, hs / 150)); } }   // шаг — тихий звук подошвы
+    // долго бежал — запыхался: остановился — упирается руками в колени и тяжело дышит
+    foot.puff = Math.max(0, Math.min(1, (foot.puff || 0) + (run && up && hs > 110 ? dt / 9 : -dt * (hs > 20 ? .05 : .22))));
     curFwd = 0;
     collectCoins();
   }
   // приземление: присесть; с большой высоты на бегу — кувырок; очень высоко — больно
   function footLand(v, hs) {
     if (v < 70) return;
-    foot.land = Math.min(1, v / 320);
+    foot.land = Math.min(1, v / 320); vaultThud(Math.min(1, v / 260));
     if (v > 230 && hs > 60 && foot.ko <= 0) foot.roll = .55;
     const safe = foot.roll > 0 ? 420 : 300;
     if (v > 200) { shake = Math.min(2.5, v / 220); for (let i = 0; i < 10; i++) emit(car.x, car.z + 1, car.y, '#d7ccc8', 2.2, .5, (Math.random() - .5) * 90, 15 + Math.random() * 25, (Math.random() - .5) * 90, 10, .8); }
@@ -18578,8 +18596,19 @@ vec3 cwarp( vec3 p ) {
       const sitting = !!(window.__sit && window.__sit.t > 0), jp = window.__jackPose?.(), vp = foot.vault;
       if (!vp) animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim && !jp, vz: foot.vz, swim: foot.swim, sit: sitting || !!(jp && jp.sit), ko: foot.ko > 0,
         roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0,
-        limp: foot.ko > 0 ? 0 : Math.max(0, Math.min(1, (40 - foot.hp) / 25)), wall: curW() ? 0 : foot.wallK || 0, idle: curW() ? null : foot.idleA }, dt);
+        limp: foot.ko > 0 ? 0 : Math.max(0, Math.min(1, (40 - foot.hp) / 25)), puff: curW() || foot.swim ? 0 : foot.puff || 0, wall: curW() ? 0 : foot.wallK || 0, idle: curW() ? null : foot.idleA }, dt);
       if (vp) window.__vaultPoseApply(foot, vp, dt);            // перелезает через забор
+      if (!vp && !jp && !sitting && foot.ko <= 0 && !foot.swim) {   // рядом прохожий — герой поглядывает на него
+        foot.lookCd = (foot.lookCd || 0) - dt;
+        if (foot.lookCd <= 0) { foot.lookCd = .35; let best = null, bd = 55 * 55;
+          for (const pp of people) { if (pp.inactive || !pp.rh || pp.dead) continue; const r0 = pp.rh.root.position, dx = r0.x - car.x, dy = r0.z - car.y, d2 = dx * dx + dy * dy;
+            if (d2 < bd && d2 > 9 && Math.abs(angDiff(Math.atan2(dy, dx), foot.yaw)) < 1.5) { bd = d2; best = pp; } }
+          foot.lookP = best; }
+        const P = foot.lookP, ok = P && !P.inactive && P.rh;
+        const tg = ok ? Math.max(-1, Math.min(1, angDiff(Math.atan2(P.rh.root.position.z - car.y, P.rh.root.position.x - car.x), foot.yaw))) : 0;
+        foot.lookW = Math.max(0, Math.min(1, (foot.lookW || 0) + (ok ? 2 : -2.5) * dt));
+        if (foot.lookW > 0) foot.head.rotation.y += (-tg - foot.head.rotation.y) * foot.lookW;
+      }
       else poseWeapon();
       if (!vp && !jp && foot.vaultCd > 0) for (let i = 0; i < 2; i++) foot.limbs[i].rotation.x *= 1 - Math.min(1, dt * 12);   // ноги возвращаются из «перемаха вбок»
       if (jp) window.__jackPoseApply(foot, jp);                 // садится в машину
