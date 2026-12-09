@@ -10763,6 +10763,29 @@ vec3 cwarp( vec3 p ) {
   window.__toggleVehicle = toggleVehicle;
   document.getElementById('exitBtn').addEventListener('pointerdown', e => { e.preventDefault(); toggleVehicle(); });
 
+  // ---------- пешком сквозь машины не пройти: своя, на стоянке, на дороге, полицейская ----------
+  const vbbTmp = new THREE.Box3();
+  function vehHalf(m, sp) {                                 // половина длины и ширины кузова — по модели, один раз
+    if (!m || !m.root) return null; const u = m.root.userData;
+    if (!u.hb) { const r = m.root, p0 = r.position.clone(), q0 = r.quaternion.clone(); r.position.set(0, 0, 0); r.quaternion.identity(); r.updateMatrixWorld(true);
+      const b = new THREE.Box3(); r.traverse(q => { if (!q.isMesh || !q.visible || q.isSkinnedMesh) return; if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); vbbTmp.copy(q.geometry.boundingBox).applyMatrix4(q.matrixWorld); b.union(vbbTmp); });
+      r.position.copy(p0); r.quaternion.copy(q0); r.updateMatrixWorld(true);
+      u.hb = b.isEmpty() ? [21, 10, 14] : [Math.max(-b.min.x, b.max.x) * .94, Math.max(-b.min.z, b.max.z) * .92, b.max.y]; }
+    return u.hb;
+  }
+  function inVeh(px, py, pz, x, y, z, a, hl, hw, ht) {
+    if (pz > (z || 0) + ht - 3 || pz < (z || 0) - 12) return false;   // на крыше стоять можно
+    const dx = px - x, dy = py - y; if (Math.abs(dx) > hl + hw || Math.abs(dy) > hl + hw) return false;
+    const c = Math.cos(a), s = Math.sin(a); return Math.abs(dx * c + dy * s) < hl && Math.abs(-dx * s + dy * c) < hw;
+  }
+  function carSolid(px, py, pz) {
+    const big = sp => sp && (isAirSpec(sp) || isBoatSpec(sp));
+    if (car.onFoot && player && !big(spec)) { const H = vehHalf(player, spec); if (H && inVeh(px, py, pz, vstate.x, vstate.y, vstate.z, vstate.angle, H[0], H[1], H[2])) return true; }
+    for (const pv of parkedVeh) { if (Math.abs(pv.x - px) > 70 || Math.abs(pv.y - py) > 70 || big(pv.spec)) continue; const H = vehHalf(pv.model, pv.spec); if (H && inVeh(px, py, pz, pv.x, pv.y, pv.z, pv.angle, H[0], H[1], H[2])) return true; }
+    for (const tc of traffic) { if (Math.abs(tc.x - px) > 70 || Math.abs(tc.y - py) > 70 || tc.crash > 0 && tc.dead > 0) continue; if (inVeh(px, py, pz, tc.x, tc.y, tc.z, tc.h, tc.hl || (tc.van ? 23 : 20), tc.bus ? 13 : 10.5, tc.bus ? 30 : 15)) return true; }
+    for (const c of chase.cops) { if (Math.abs(c.x - px) > 70 || Math.abs(c.y - py) > 70) continue; const H = vehHalf(c.m) || [21, 10, 15]; if (inVeh(px, py, pz, c.x, c.y, c.z, c.h, H[0], H[1], H[2])) return true; }
+    return false;
+  }
   function walkUpdate(dt) {
     if (sleepT > 0) { car.vx = car.vy = 0; return; }                  // спим
     if (window.__sit && window.__sit.t > 0) { car.vx = car.vy = 0; return; }   // сидим на диване
@@ -10794,7 +10817,7 @@ vec3 cwarp( vec3 p ) {
     { const dvx = tvx - car.vx, dvy = tvy - car.vy, dl = Math.hypot(dvx, dvy), st = acc * dt;
       if (dl <= st) { car.vx = tvx; car.vy = tvy; } else { car.vx += dvx / dl * st; car.vy += dvy / dl * st; } }
     // столкновения: 8 точек по кругу — углы стен тоже не пропускают
-    const hitZ = (x, y, z) => [[7, 0], [-7, 0], [0, 7], [0, -7], [5, 5], [5, -5], [-5, 5], [-5, -5]].some(([ox, oy]) => solidAtZ(x + ox, y + oy, z));
+    const hitZ = (x, y, z) => [[7, 0], [-7, 0], [0, 7], [0, -7], [5, 5], [5, -5], [-5, 5], [-5, -5]].some(([ox, oy]) => solidAtZ(x + ox, y + oy, z) || carSolid(x + ox, y + oy, z));   // и машины тоже
     const hit = (x, y) => hitZ(x, y, car.z);
     if (hit(car.x, car.y)) unstick(hitZ);                                  // застрял в стене — выходим наружу
     const nx = car.x + car.vx * dt, ny = car.y + car.vy * dt;
@@ -14207,8 +14230,8 @@ vec3 cwarp( vec3 p ) {
     m.root.traverse(q => { if (!q.isMesh || !q.visible || q.material.transparent || q.geometry.type === 'PlaneGeometry') return; if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); tmp.copy(q.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld)); bx.union(tmp); });
     if (bx.isEmpty()) bx.set(new THREE.Vector3(-20, 0, -9), new THREE.Vector3(20, 14, 9));
     const H = bx.max.y - bx.min.y, len = bx.max.x - bx.min.x;
-    let sx = (bx.min.x + bx.max.x) / 2 + len * .05, sz = -3.6;                // где сидит водитель
-    if (m.driver && m.driver.children.length) { const db = new THREE.Box3(); m.driver.traverse(q => { if (q.isMesh) { if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); tmp.copy(q.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld)); db.union(tmp); } }); if (!db.isEmpty()) { sx = (db.min.x + db.max.x) / 2; sz = Math.min(-.5, (db.min.z + db.max.z) / 2); } }
+    let sx = (bx.min.x + bx.max.x) / 2 + len * .05, sz = -3.6, dTop = bx.min.y + H * .8;   // где сидит водитель (и где у него макушка)
+    if (m.driver && m.driver.children.length) { const db = new THREE.Box3(); m.driver.traverse(q => { if (q.isMesh) { if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); tmp.copy(q.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld)); db.union(tmp); } }); if (!db.isEmpty()) { sx = (db.min.x + db.max.x) / 2; sz = Math.min(-.5, (db.min.z + db.max.z) / 2); dTop = db.max.y; } }
     let W = moto ? 3 : Math.max(-bx.min.z, bx.max.z) * .88;
     if (!moto) {                                                             // где на самом деле борт на высоте двери — лучом снаружи
       const rc = new THREE.Raycaster(new THREE.Vector3(sx, bx.min.y + H * .42, -200).applyMatrix4(m.root.matrixWorld), new THREE.Vector3(0, 0, 1).transformDirection(m.root.matrixWorld)), hits = rc.intersectObject(m.root, true).filter(h => h.object.isMesh && !h.object.material.transparent);
@@ -14229,9 +14252,24 @@ vec3 cwarp( vec3 p ) {
     let npcFig = null;
     let outfit = null;
     if (o.npc) { npcFig = buildHero(outfit = { shirt: pickR(['#1565c0', '#2e7d32', '#6d4c41', '#37474f', '#ad1457', '#f9a825', '#eceff1']), pants: pickR(['#1a237e', '#263238', '#3e2723', '#4e5b31']), skin: pickR(['#f1c27d', '#e0ac69', '#c68642', '#ffdbac', '#8d5524']), hairC: pickR(['#2b1d14', '#4e342e', '#d7b56d', '#111111']), shoes: '#212121', hat: 'none', hair: 'short' }); npcFig.root.visible = false; }
-    const dist = Math.hypot(dX - car.x, dY - car.y);
-    Object.assign(jack, { on: true, o, m, moto, door, npcFig, outfit, handed: false, t: 0, ph: 'walk', x0: car.x, y0: car.y, dX, dY, seatX, seatY, Dx, Dy, ca, sa, W, sx,
-      tw: Math.max(.2, Math.min(1.3, dist / 150)), to: moto ? 0 : .4, tp: o.npc ? (moto ? .55 : .8) : 0, te: moto ? .35 : .5, tc: moto ? 0 : .3, punched: false });
+    // путь к двери — вокруг машины, а не сквозь неё (в координатах машины: u — вперёд, v — в сторону водителя)
+    const toUV = (x, y) => [(x - o.x) * ca + (y - o.y) * sa, (x - o.x) * Dx + (y - o.y) * Dy], toXY = (u, v) => [o.x + ca * u + Dx * v, o.y + sa * u + Dy * v];
+    const mg = moto ? 4 : 6, U0 = bx.min.x - mg, U1 = bx.max.x + mg, V0 = -bx.max.z - mg, V1 = (moto ? W : -bx.min.z) + mg;
+    const cross = (a, b) => { let t0 = 0, t1 = 1; const d = [b[0] - a[0], b[1] - a[1]];   // отрезок задевает кузов (с запасом)?
+      for (const [p, q] of [[-d[0], a[0] - U0 - .5], [d[0], U1 - .5 - a[0]], [-d[1], a[1] - V0 - .5], [d[1], V1 - .5 - a[1]]]) { if (Math.abs(p) < 1e-9) { if (q < 0) return false; continue; } const r = q / p; if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r); if (t0 > t1) return false; }
+      return true; };
+    const S = toUV(car.x, car.y), Dp = toUV(dX, dY);
+    let path = [S, Dp];
+    if (cross(S, Dp)) {                                     // обходим спереди или сзади — что короче
+      const len2 = P => P.reduce((s, q, i) => i ? s + Math.hypot(q[0] - P[i - 1][0], q[1] - P[i - 1][1]) : 0, 0), best = [];
+      for (const ue of [U1, U0]) { const P = [S]; if (cross(S, [ue, V1])) P.push([ue, V0]); P.push([ue, V1], Dp); if (!P.some((q, i) => i && cross(P[i - 1], q))) best.push(P); }
+      if (best.length) path = best.sort((a, b) => len2(a) - len2(b))[0];
+    }
+    path = path.map(q => toXY(q[0], q[1]));
+    let dist = 0; for (let i = 1; i < path.length; i++) dist += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    const seatZ = moto ? Math.max(0, bx.min.y + H * .62 - 10) : Math.max(bx.min.y - 9, Math.min(bx.min.y + 1, dTop - 20.3));   // на какой высоте сидит: макушка — под крышей, ноги — под панелью
+    Object.assign(jack, { on: true, o, m, moto, door, npcFig, outfit, handed: false, t: 0, ph: 'walk', x0: car.x, y0: car.y, dX, dY, seatX, seatY, Dx, Dy, ca, sa, W, sx, sz, path, dist, seatZ, dTop, by0: bx.min.y, bH: H, pose: null,
+      tw: Math.max(.2, Math.min(3.2, dist / 140)), to: moto ? 0 : .45, tp: o.npc ? (moto ? .55 : .8) : 0, te: moto ? .7 : 1.6, tc: moto ? 0 : .45, ts: .15, punched: false });
   }
   function updateJack(dt) {
     if (!jack.on) return;
@@ -14240,9 +14278,13 @@ vec3 cwarp( vec3 p ) {
     car.vx = car.vy = 0;
     const T1 = J.tw, T2 = T1 + J.to, T3 = T2 + J.tp, T4 = T3 + J.te, T5 = T4 + J.tc;
     const doorA = k => { if (J.door) { J.door.piv.rotation.y = -1.2 * ease(Math.max(0, Math.min(1, k))); J.door.hole.visible = k > .05; } };
-    if (J.t < T1) {                                                          // идём к двери
-      const k = J.t / T1; car.x = J.x0 + (J.dX - J.x0) * k; car.y = J.y0 + (J.dY - J.y0) * k;
-      const sp = Math.hypot(J.dX - J.x0, J.dY - J.y0) / T1; if (sp > 5) { car.angle = Math.atan2(J.dY - J.y0, J.dX - J.x0); car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp; }
+    J.pose = null;
+    if (J.t < T1) {                                                          // идём к двери — вокруг машины
+      let s = J.t / T1 * J.dist, i = 1;
+      while (i < J.path.length - 1 && s > Math.hypot(J.path[i][0] - J.path[i - 1][0], J.path[i][1] - J.path[i - 1][1])) { s -= Math.hypot(J.path[i][0] - J.path[i - 1][0], J.path[i][1] - J.path[i - 1][1]); i++; }
+      const A = J.path[i - 1], B = J.path[i], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, k = Math.min(1, s / L);
+      car.x = A[0] + (B[0] - A[0]) * k; car.y = A[1] + (B[1] - A[1]) * k;
+      const sp = J.dist / T1; if (sp > 5 && L > .5) { car.angle = Math.atan2(B[1] - A[1], B[0] - A[0]); car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp; }
       return;
     }
     car.x = J.dX; car.y = J.dY; car.angle = faceCar;
@@ -14267,16 +14309,53 @@ vec3 cwarp( vec3 p ) {
         if (fight) { fightT = 8; setTimeout(() => showMsg(t('jackAngry'), 2200), 1500); } }
       scene.remove(J.npcFig.root); J.npcFig = null;
     }
-    if (J.t < T4) {                                                          // садимся за руль
-      const k = ease((J.t - T3) / J.te); car.x = J.dX + (J.seatX - J.dX) * k; car.y = J.dY + (J.seatY - J.dY) * k;
-      car.angle = faceCar + angDiff(o.a, faceCar) * k; foot.yaw = car.angle;
-      if (k > .7 && J.m.driver) J.m.driver.visible = true;
-      return;
-    }
-    foot.root.visible = false;
-    if (J.t < T5) { doorA(1 - (J.t - T4) / J.tc); return; }                // захлопываем дверь
+    if (J.t < T4) { jackEnter(J, (J.t - T3) / J.te, 0); return; }        // наклоняется, ставит ногу внутрь, садится
+    if (J.t < T5) { const k = (J.t - T4) / J.tc; jackEnter(J, 1, k); doorA(1 - k); return; }   // тянет дверь на себя и захлопывает
+    jackEnter(J, 1, 1); doorA(0);
+    if (J.t < T5 + J.ts) return;
+    foot.root.visible = false; if (J.m.driver) J.m.driver.visible = true;
     endJack(true);
   }
+  // посадка: шаг к проёму, разворот лицом вперёд, наклон и голова вниз, ближняя нога внутрь, опускается на сиденье, вторая нога, руки на руль
+  function jackEnter(J, k, close) {
+    const o = J.o, sm = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); }, lerp = (a, b, q) => a + (b - a) * q;
+    const at = (u, v) => [o.x + J.ca * u + J.Dx * v, o.y + J.sa * u + J.Dy * v], faceCar = Math.atan2(-J.Dy, -J.Dx);
+    const P0 = [(J.dX - o.x) * J.ca + (J.dY - o.y) * J.sa, J.W + (J.moto ? 9 : 7)], P1 = [J.sx - (J.moto ? 1 : 3), J.W + (J.moto ? 3.5 : 2)], P2 = [J.sx, -J.sz];
+    let u, v, z = 0, yaw, P;
+    if (J.moto) {                                            // мотоцикл: подходит вплотную и перекидывает ногу через седло
+      const a = sm(k / .45), b = sm((k - .35) / .65);
+      u = lerp(lerp(P0[0], P1[0], a), P2[0], b); v = lerp(lerp(P0[1], P1[1], a), P2[1], b); z = J.seatZ * b;
+      yaw = faceCar + angDiff(o.a, faceCar) * sm(k / .4);
+      P = { sit: b > .6, lean: .25 * Math.sin(Math.min(1, k * 1.4) * Math.PI), drop: 0, swing: Math.sin(sm((k - .3) / .5) * Math.PI), moto: true, wheel: sm((k - .8) / .2) };
+    } else {
+      const a = sm(k / .28), b = sm((k - .24) / .4), c = sm((k - .58) / .27), d = sm((k - .82) / .18);
+      u = lerp(lerp(P0[0], P1[0], a), P2[0], b); v = lerp(lerp(P0[1], P1[1], a), P2[1], b); z = J.seatZ * b;
+      yaw = faceCar + angDiff(o.a, faceCar) * sm(k / .35);  // разворачивается лицом вперёд, спиной к сиденью не садится — боком
+      const bend = Math.sin(Math.min(1, k / .62) * Math.PI);   // самый глубокий наклон — когда пролезает в проём
+      P = { sit: b > .45, lean: .55 * bend * (1 - c) + .06 * (1 - d) * c, drop: 3.2 * Math.sin(Math.min(1, k / .3) * Math.PI / 2) * (1 - b), duck: .35 * bend,
+        inLeg: sm((k - .12) / .25) * (1 - c), outLeg: c, wheel: d * (1 - Math.sin(close * Math.PI) * .9), reach: Math.sin(close * Math.PI) };
+    }
+    [car.x, car.y] = at(u, v); car.z = (o.z || 0) + z; car.angle = yaw; foot.yaw = yaw; car.vx = car.vy = 0;
+    J.pose = P;
+  }
+  window.__jackPose = () => jack.on ? jack.pose : null;
+  window.__jackPoseApply = (h, P) => {                       // поверх animHero (sit уже передан)
+    const inner = h.limbs[0].position.z > 0 ? 0 : 1, outer = 1 - inner;   // ближняя к середине машины нога / рука
+    h.body.rotation.z = -P.lean; h.head.rotation.z = -(P.duck || 0); h.hips.position.y = (P.sit ? 10 : h.hipH) - (P.drop || 0);
+    if (P.moto) {
+      if (!P.sit) { h.limbs[outer].rotation.z = 1.7 * P.swing; h.limbs[outer].rotation.x = (outer ? 1 : -1) * .6 * P.swing; h.knees[outer].rotation.z = -1.2 * P.swing; }
+      else for (let i = 0; i < 2; i++) { h.limbs[i].rotation.z = 1.1; h.knees[i].rotation.z = -1.3; h.limbs[i].rotation.x = (i ? 1 : -1) * .25; }
+    } else if (!P.sit) {
+      const q = P.inLeg; h.limbs[inner].rotation.z = 1.25 * q; h.knees[inner].rotation.z = -1.3 * q; h.limbs[inner].rotation.x = (inner ? 1 : -1) * .35 * q;   // ногу — в машину
+      h.knees[outer].rotation.z = Math.min(h.knees[outer].rotation.z, -.45 * q); h.limbs[outer].rotation.z = .25 * q;
+      h.limbs[outer + 2].rotation.z = .5 + .4 * q; h.elbows[outer].rotation.z = .9;   // рукой держится за дверь
+      h.limbs[inner + 2].rotation.z = .7 * q; h.elbows[inner].rotation.z = .6;          // другой — за крышу/сиденье
+    } else {
+      const q = P.outLeg; h.limbs[outer].rotation.z = .6 + .85 * q; h.knees[outer].rotation.z = -.6 - .85 * q; h.limbs[outer].rotation.x = (outer ? 1 : -1) * .3 * (1 - q);   // вторая нога заходит внутрь
+    }
+    if (P.wheel > 0) for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.z = .95 * P.wheel + h.limbs[i + 2].rotation.z * (1 - P.wheel); h.elbows[i].rotation.z = .55; h.limbs[i + 2].rotation.x = (i ? -1 : 1) * .12 * P.wheel; }   // руки на руль
+    if (P.reach > 0) { const i = outer + 2; h.limbs[i].rotation.z = .9 + .4 * P.reach; h.limbs[i].rotation.x = (outer ? 1 : -1) * 1.1 * P.reach; h.elbows[outer].rotation.z = .5 + .9 * (1 - P.reach); }   // тянет дверь
+  };
   function endJack(ok) {
     const J = jack; if (!J.on) return; J.on = false;
     if (J.door) { J.door.piv.parent?.remove(J.door.piv); J.door.hole.parent?.remove(J.door.hole); }
@@ -18155,10 +18234,11 @@ vec3 cwarp( vec3 p ) {
     if (car.onFoot) {
       foot.yaw += angDiff(car.angle, foot.yaw) * Math.min(1, dt * 16);   // тело поворачивается плавно
       foot.root.position.set(car.x, car.z, car.y); foot.root.rotation.y = -foot.yaw;
-      const sitting = !!(window.__sit && window.__sit.t > 0);
-      animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim, vz: foot.vz, swim: foot.swim, sit: sitting, ko: foot.ko > 0,
+      const sitting = !!(window.__sit && window.__sit.t > 0), jp = window.__jackPose?.();
+      animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim && !jp, vz: foot.vz, swim: foot.swim, sit: sitting || !!(jp && jp.sit), ko: foot.ko > 0,
         roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0 }, dt);
       poseWeapon();
+      if (jp) window.__jackPoseApply(foot, jp);                 // садится в машину
       if (sitting) foot.root.position.y = window.__sit.z;
       foot.root.rotation.z = foot.eject ? foot.eject.rz : foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
       hpFill.style.width = Math.round(foot.hp) + '%';
