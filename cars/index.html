@@ -1545,7 +1545,7 @@
       const p = b.p, n = p.length / 2, P = new Float64Array(p.length); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (let k = 0; k < n; k++) { const x = P[k * 2] = p[k * 2] + ox, y = P[k * 2 + 1] = p[k * 2 + 1] + oy; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       const o = { t: 'p', P, x0, y0, x1, y1, top: b.h, bot: b.mh, H: b.h };
-      b.o = o; put(o, x0, y0, x1, y1);
+      b.o = o; o.b = b; put(o, x0, y0, x1, y1);
       for (const [la, lo, r] of CHLMH) { const [hx, hy] = chwLL(la, lo); if (r ? Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU * CHS && x1 - x0 < 2 * r * CU * CHS : hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1 && chwPip(P, hx, hy)) b.lmh = 1; }
       for (const [la, lo, r] of CHWHITE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU * CHS && b.h > 30 * CU && !b.lmh) b.wht = 1; }
       for (const [la, lo, r] of CHMARBLE) { const [hx, hy] = chwLL(la, lo); if (Math.hypot((x0 + x1) / 2 - hx, (y0 + y1) / 2 - hy) < r * CU * CHS) { b.c = [228, 224, 212]; b.k = 7; } }
@@ -13256,14 +13256,17 @@ vec3 cwarp( vec3 p ) {
     }
     g.visible = false; ROOM.rooms[kind] = R; return R;
   }
+  const BF_PROBE = [];   // Чикаго: стену ищем на нескольких расстояниях и чуть левее/правее взгляда — подошёл к любому дому почти вплотную, и он открывается
+  for (const d of [10, 14, 18, 22, 27, 32]) for (const da of [0, -.3, .3, -.6, .6]) BF_PROBE.push([d, da]);
   function bldFront() {                                                   // перед пешеходом — стена дома? тогда в него можно войти
     if (!car.onFoot || isFly() || ROOM.cur || SHOP.in || ROOM.cd > 0) return null;
     const z = car.z || 0;
-    for (const d of [14, 22]) {
-      const px = car.x + Math.cos(car.angle) * d, py = car.y + Math.sin(car.angle) * d;
+    for (const [d, da] of CHIW ? BF_PROBE : [[14, 0], [22, 0]]) {
+      const px = car.x + Math.cos(car.angle + da) * d, py = car.y + Math.sin(car.angle + da) * d;
       if (CHIW) { const T = chwTileAt(px, py); if (!T || z >= 20) continue;   // здание Чикаго (OSM): в любое, кроме навесов и частей, висящих над землёй
         const ok = b => { const o = b.o; return o && !(b.mh > 3 * CU) && !b.cnp && b.k !== 8 && b.h >= 2 * CU && px >= o.x0 && px <= o.x1 && py >= o.y0 && py <= o.y1 && chwPip(o.P, px, py); };
-        let hit = null; for (const b of T.d.B) if (ok(b)) { hit = b; break; }
+        let hit = null; { const cx = Math.min(CHC - 1, Math.floor((px - T.i * CTS) / CHCS)), cy = Math.min(CHC - 1, Math.floor((py - T.j * CTS) / CHCS));
+          for (const o of T.cells[cy * CHC + cx]) if (o.t === 'p' && o.b && ok(o.b)) { hit = o.b; break; } }
         if (!hit) hit = chwOvf(px, py, e => ok(e.b) ? e.b : null);
         if (hit) return { o: { x: hit.o.x0, y: hit.o.y0 }, H: hit.h, k: hit.k, chw: 1, P: hit.o.P };
         continue; }
@@ -29093,7 +29096,7 @@ vec3 cwarp( vec3 p ) {
       netUpdate(dt, t); updateNav(t); drawMinimap(t); if (mapOpen) drawBigMap(t);
       if (menuOpen) { menuCamera(dt); updateMenuInfo(); } else updateCamera(dt);
       updateVisuals(dt, t); updateWeather(dt); updateSkyLife(dt); updateDayNight(dt); updateClock();
-      { const ic = !car.onFoot && spec.rocketBoost && !car.air && Math.hypot(car.vx, car.vy) > 45 ? '🚀' : '🚪'; if (ic !== exitIco) { exitIco = ic; exitBtnEl.textContent = ic; } }   // машина с ракетой: на ходу кнопка двери — 🚀
+      updateShops(t);   // подсказка над кнопкой: «войти», «заперто — нужна отмычка», «твой дом»… и значок на кнопке двери   // машина с ракетой: на ходу кнопка двери — 🚀
     } else {
     if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
     if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); updateCopHeli(dt); collideVehicles(); updateBoard(dt); updateJack(dt); window.__tankTick(dt); updateFriends(dt); updateWeapons(dt); updateOuter(dt); updateIsles(dt); updateAirTraffic(dt); }
