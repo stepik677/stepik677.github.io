@@ -1243,9 +1243,10 @@
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
   const CHS = CHW ? 1.4 : 1;                                   // город растянут по горизонтали в 1,4 раза (улицы, кварталы, расстояния); высоты — настоящие
   const chS = a => { for (let k = 0; k < a.length; k++) a[k] *= CHS; return a; };   // координаты из файлов данных → растянутые
+  const chwMvG = (x, y) => { const m = CHW && CHW.mv, T = CHW ? CHW.ts * 8 * CHS : 0; return m && x >= 0 && y >= 0 && x < m[0] * T && y < m[1] * T ? [x + m[2] * T, y + m[3] * T] : [x, y]; };   // О'Хара перенесена на юго-запад (scripts/move-ohare.py): точки, заданные широтой/долготой, едут вместе с ней
   const chBaseIn = (x, y, m = 0, strip = true) => {                          // точка на месте военной базы Чикаго (пустырь South Works) или подъезда к ней — там карту OSM не строим
     if (!CHIW) return false; const bx = (-87.540 - CHW.lon0) * CHW.kx * 8 * CHS + 4000, by = (CHW.lat0 - 41.735) * CHW.ky * 8 * CHS + 875;
-    const ax = (-87.9048 - CHW.lon0) * CHW.kx * 8 * CHS + 400, ay = (CHW.lat0 - 41.9786) * CHW.ky * 8 * CHS - 8750;   // и ангары с грузовым терминалом в О'Харе
+    const [ax, ay] = chwMvG((-87.9048 - CHW.lon0) * CHW.kx * 8 * CHS + 400, (CHW.lat0 - 41.9786) * CHW.ky * 8 * CHS - 8750);   // и ангары с грузовым терминалом в О'Харе
     return (Math.abs(x - bx) < 3450 + m && Math.abs(y - by) < 3075 + m) || (strip && Math.abs(y - by + 1800) < 380 && x > bx - 3450 - 980 && x < bx) || (Math.abs(x - ax) < 2900 + m && Math.abs(y - ay) < 1050 + m);
   };
   if (CHIW) { window.__usd = true; for (const el of document.querySelectorAll('.pill.money')) if (el.firstChild && el.firstChild.nodeType === 3) el.firstChild.textContent = '💵 '; }   // в Чикаго платят долларами
@@ -1346,7 +1347,7 @@
   const CHWHITE = [[41.88965, -87.62483, 60]];   // Wrigley Building — белая глазурованная терракота
   const CHMARBLE = [[41.866226, -87.616668, 30], [41.867552, -87.61386, 25], [41.867618, -87.613086, 8], [41.867128, -87.613396, 8], [41.790816, -87.582721, 30], [41.879567, -87.623665, 15], [41.879749, -87.623679, 6], [41.879389, -87.623669, 6], [41.878667, -87.640406, 15]];   // Field Museum, Shedd Aquarium, Museum of Science and Industry, Art Institute, Union Station — белый мрамор/светлый известняк, без витрин
   const CHGOLD = [[41.886609, -87.62501, 8]];     // Carbide & Carbon Building — тёмно-зелёная терракота, золотая верхушка   // где вместо зданий из OSM своя модель (Водонапорная башня, Marina City): точка внутри контура или центр контура ближе r м
-  const chwLL = (lat, lon) => [(lon - CHW.lon0) * CHW.kx * CU * CHS, (CHW.lat0 - lat) * CHW.ky * CU * CHS];   // широта/долгота → x, y игры
+  const chwLL = (lat, lon) => chwMvG((lon - CHW.lon0) * CHW.kx * CU * CHS, (CHW.lat0 - lat) * CHW.ky * CU * CHS);   // широта/долгота → x, y игры
   const CHT = new Map();                                       // загруженные тайлы: ключ j * nx + i
   const chwKind0 = (i, j) => (i < 0 || j < 0 || i >= CHW.nx || j >= CHW.ny) ? 0 : +CHW.k[j * CHW.nx + i];   // 0 — за городом, 1 — есть данные, 2 — озеро
   const chwKind = (i, j) => chwKind0(i, j) || 2;              // Чикаго — остров, как в GTA: всё, что за городом, — вода
@@ -17807,6 +17808,7 @@ vec3 cwarp( vec3 p ) {
       const GP = new Float32Array(buf, o, 2 * nG);
       chS(NXY); chS(GP); chS(EL);                                 // растяжение города
       const BAD = new Uint8Array(nE);                              // рёбра, уходящие в море у берега острова, — не дороги
+      for (let e = 0; e < nE; e++) if (EF[e] & 128) BAD[e] = 1;   // ребро через «шов» перенесённой О'Хары
       if (ISL) for (let e = 0; e < nE; e++) { const P = chrPts(e, NXY, EAB, EG, GP, nE, nG);
         for (let k = 0; k + 3 < P.length && !BAD[e]; k += 2) { const n = Math.max(1, Math.ceil(Math.hypot(P[k + 2] - P[k], P[k + 3] - P[k + 1]) / 200));
           for (let q = 0; q <= n; q++) if (!ISL.dry(P[k] + (P[k + 2] - P[k]) * q / n, P[k + 1] + (P[k + 3] - P[k + 1]) * q / n)) { BAD[e] = 1; break; } } }
