@@ -537,6 +537,7 @@
         <button class="mbtn" id="mGarage"></button>
         <button class="mbtn" id="mXferBtn" data-open="mXfer" data-i18n="xfBtn"></button>
         <button class="mbtn" data-open="mNet" data-i18n="netBtn"></button>
+        <button class="mbtn" id="mLbBtn" data-open="mLb">🏆 <span data-i18n="lbBtn"></span></button>
         <button class="mbtn" id="mMapBtn">🗺 Map</button>
         <button class="mbtn" data-open="mFriends" data-i18n="friendsBtn"></button>
         <button class="mbtn" data-open="mHow" data-i18n="howto"></button>
@@ -633,6 +634,12 @@
       <div class="frow"><span class="fdot" style="background:#00a86b"></span><label for="fName1" data-i18n="friend2"></label><input id="fName1" maxlength="14" autocomplete="off"></div>
       <div class="chips" data-for="1"></div>
       <label class="fchk"><input type="checkbox" id="fOn"> <span data-i18n="friendsOn"></span></label>
+      <button class="mbtn back" data-back data-i18n="back"></button>
+    </div>
+    <div class="mpanel" id="mLb">
+      <h3>🏆 <span data-i18n="lbBtn"></span></h3>
+      <p class="fhint" data-i18n="lbHint"></p>
+      <div id="lbList" style="max-height:min(52vh,420px);overflow-y:auto;display:grid;gap:5px;margin:8px 0"></div>
       <button class="mbtn back" data-back data-i18n="back"></button>
     </div>
     <div class="mpanel" id="mNet">
@@ -8288,7 +8295,7 @@ vec3 cwarp( vec3 p ) {
   }
   function bloodCands(x, y, z, R) {                         // что рядом: стены, пол, мебель (не люди, не спрайты, не сама кровь)
     const out = [], c = BLOOD.s.set(x, y, z);
-    scene.traverseVisible(o => { if (!(o.isMesh) || o.isSkinnedMesh || o.userData.blood || o.isInstancedMesh && o.count > 4000) return;
+    scene.traverseVisible(o => { if (!(o.isMesh) || o.isSkinnedMesh || o.userData.blood || o.isInstancedMesh && o.count > 4000 || o.material?.map === blobTex) return;   // тени-кружки под игроком и машиной ездят за тобой — кровь к ним не клеим
       const g = o.geometry; if (!g) return; if (!g.boundingSphere) g.computeBoundingSphere();
       BLOOD.v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld); const sc = o.matrixWorld.getMaxScaleOnAxis();
       const rad = g.boundingSphere.radius * sc, tri = (g.index ? g.index.count : g.attributes.position?.count || 0) / 3 * (o.isInstancedMesh ? o.count : 1);
@@ -8300,11 +8307,20 @@ vec3 cwarp( vec3 p ) {
     for (let p = o; p && p !== scene; p = p.parent) { p.getWorldScale(BLOOD.v); if (Math.abs(BLOOD.v.x - BLOOD.v.y) < .01 && Math.abs(BLOOD.v.y - BLOOD.v.z) < .01 && Math.abs(BLOOD.v.x - 1) < .01) return p; }
     return scene;
   }
-  function bloodAdd(m, hit) {
+  function bloodGround(o) {                                 // лужа и капли на полу: только к комнате (исчезнет с ней) или к миру — никогда к тому, что ездит
+    const g = ROOM.cur?.g; if (g) for (let p = o; p; p = p.parent) if (p === g) return g;
+    return scene;
+  }
+  function bloodKeep(m, g = 0) {                            // лужа остаётся лежать на месте, пока не наберётся много новой крови
+    BLOOD.list.push({ m, t: 0, g }); while (BLOOD.list.length > BLOOD.max) BLOOD.list.shift().m.removeFromParent();
+  }
+  function bloodTick(dt) {                                  // лужа растекается: быстро вначале, потом всё медленнее
+    for (const b of BLOOD.list) if (b.g && b.t < 90) { b.t += dt; const s = b.g * (.12 + .7 * (1 - Math.exp(-b.t / 3)) + .18 * Math.min(1, b.t / 90)); b.m.scale.set(s, s, 1); }
+  }
+  function bloodAdd(m, hit, ground) {
     m.userData.blood = true; m.renderOrder = 1; m.castShadow = m.receiveShadow = false; scene.add(m); m.updateMatrixWorld(true);
-    if (hit) bloodHolder(hit).attach(m);
-    BLOOD.list.push({ m, t: 0 }); while (BLOOD.list.length > BLOOD.max) BLOOD.list.shift().m.removeFromParent();
-    return m;
+    if (hit) (ground ? bloodGround(hit) : bloodHolder(hit)).attach(m);
+    bloodKeep(m); return m;
   }
   function bloodFloor(x, y, top, cands) {                   // где пол под человеком (машина, комната, тротуар)
     const R = BLOOD.rc; R.set(BLOOD.v.set(x, top, y), BLOOD.d.set(0, -1, 0)); R.far = 60;
@@ -8342,7 +8358,7 @@ vec3 cwarp( vec3 p ) {
     // капли по полу — веером туда, куда летела кровь
     const fa = Math.atan2(uy, ux), L = (wallHit ? 18 : 26) * (.8 + k * .3), W = L * .55;
     const m = new THREE.Mesh(bloodPlane, pickR(T.fan)); m.scale.set(L, W, 1); m.rotation.set(-Math.PI / 2, 0, -fa);
-    m.position.set(x + ux * L * .5, fy + .3, y + uy * L * .5); bloodAdd(m, fl && fl.object);
+    m.position.set(x + ux * L * .5, fy + .3, y + uy * L * .5); bloodAdd(m, fl && fl.object, true);
     // мелкие капли из раны летят по направлению удара
     for (let i = 0; i < 14; i++) { const sp = 30 + Math.random() * 60 * k; emit(x, fy + 10 + Math.random() * 5, y, i % 3 ? '#9a0f0f' : '#5c0000', .7 + Math.random() * .8, .35 + Math.random() * .3, ux * sp + (Math.random() - .5) * 30, 10 + Math.random() * 40, uy * sp + (Math.random() - .5) * 30, 1.5, 1); }
     return fl;
@@ -8356,16 +8372,16 @@ vec3 cwarp( vec3 p ) {
   }
   function bloodPool(x, y, z, size) {                       // лужа, которая лежит сама по себе (прохожий, которого забили)
     const T = bloodTex(), cands = bloodCands(x, z + 10, y, 30), fl = bloodFloor(x, y, z + 18, cands);
-    const m = new THREE.Mesh(bloodPlane, pickR(T.pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283); m.scale.set(size, size, 1);
-    m.position.set(x, (fl ? fl.point.y : z) + .32, y); bloodAdd(m, fl && fl.object);
+    const m = new THREE.Mesh(bloodPlane, pickR(T.pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283); m.scale.set(size * .12, size * .12, 1);
+    m.position.set(x, (fl ? fl.point.y : z) + .32, y); bloodAdd(m, fl && fl.object, true); BLOOD.list[BLOOD.list.length - 1].g = size;
   }
   function bleed(x, h, y, D, ux = 0, uy = 0, bx = x, by = y) {   // bx,by — где стоял (брызги оттуда), x,y — где лежит (лужа)
     const fl = bloodHit(bx, by, h, ux, uy, 1), fy = fl ? fl.point.y : h;
     const m = new THREE.Mesh(bloodPlane, pickR(bloodTex().pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283);
     m.position.set(x, fy + .35, y); m.scale.set(.2, .2, 1); m.userData.blood = true; m.renderOrder = 1; scene.add(m); m.updateMatrixWorld(true);
-    if (fl) bloodHolder(fl.object).attach(m); D.pool = m;
+    if (fl) bloodGround(fl.object).attach(m); D.pool = m;
   }
-  function poolGrow(D) { if (D.pool) { const s = Math.min(19, .2 + D.t * 6); D.pool.scale.set(s, s, 1); } }
+  function poolGrow(D) { if (D.pool) { const s = .2 + 15 * (1 - Math.exp(-D.t / 4)) + 6 * Math.min(1, D.t / 90); D.pool.scale.set(s, s, 1); } }   // кровь вытекает: сначала быстро, потом лужа медленно расползается
   function killStar(n) {                                    // в комнате полиция ждёт у двери (звёзды — когда выйдешь)
     if (ROOM.cur) ROOM.pend += n * 3; else addWanted(n);
   }
@@ -8521,12 +8537,13 @@ vec3 cwarp( vec3 p ) {
       killPos(E);
       if (Math.hypot(E.x - car.x, E.y - car.y) < 20 && Math.abs(E.z - (car.z || 0)) < 25) { killHit(E, car.vx / sp, car.vy / sp, sp); car.vx *= .9; car.vy *= .9; shake = Math.max(shake, 1.8); }
     }
+    bloodTick(dt);
     for (let i = KILL.list.length - 1; i >= 0; i--) {         // трупы лежат, пока ты рядом; ушёл далеко — человек снова на месте
       const P = KILL.list[i], D = P.kd; D.t += dt;
       poolGrow(D);
       const far = Math.hypot(D.wx - car.x, D.wy - car.y) > 900 || !npcShown(P.root);
       if (D.t > 25 && far || D.t > 600) {
-        D.pool?.removeFromParent();
+        if (D.pool) bloodKeep(D.pool);                       // тело убрали, а лужа остаётся там, где была
         KILL.list.splice(i, 1); P.kd = null; P.hp = 4;
         if (P.temp) { P.root.parent?.remove(P.root); const L = buildPerson.list, j = L.indexOf(P); if (j >= 0) L.splice(j, 1); }
       }
@@ -8534,7 +8551,7 @@ vec3 cwarp( vec3 p ) {
     for (const P of BRAWL) if (P.stag > 0) P.stag -= dt;
     brawlTick(dt);
   }
-  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; h.vhp = undefined; h.root.rotation.z = 0; if (h.kd) { h.kd.pool?.removeFromParent(); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
+  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; h.vhp = undefined; h.root.rotation.z = 0; if (h.kd) { if (h.kd.pool) bloodKeep(h.kd.pool); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
   function vigSpawn() {
     const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && !pp.rh && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 400) < 250);
     if (!cand.length) return;
@@ -14964,6 +14981,48 @@ vec3 cwarp( vec3 p ) {
 
   // --- крошечный MQTT-клиент поверх WebSocket (только то, что нужно игре) ---
   const MQ_URLS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+  // ---------- лидерборд: у каждого игрока на общих MQTT-серверах лежит (retain) запись «имя + сколько всего играл» ----------
+  const LB_PFX = 'mashinki-game/v1/lb/', lb = new Map();
+  if (typeof save.lbId !== 'string' || !/^[a-z0-9]{10}$/.test(save.lbId)) { save.lbId = Array.from({ length: 10 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''); persist(); }
+  if (!Number.isFinite(save.playSec)) save.playSec = 0;
+  Object.entries({ ru: { lbBtn: 'Лидерборд', lbHint: 'Все игроки и сколько они играли за всё время. Время считается, пока ты в игре.', lbEmpty: 'Загружаю…', lbH: 'ч', lbM: 'мин', lbMe: 'ты' },
+    en: { lbBtn: 'Leaderboard', lbHint: 'All players and how long they have played in total. Time counts while you are in the game.', lbEmpty: 'Loading…', lbH: 'h', lbM: 'min', lbMe: 'you' },
+    uk: { lbBtn: 'Лідерборд', lbHint: 'Усі гравці й скільки вони грали за весь час. Час рахується, поки ти в грі.', lbEmpty: 'Завантажую…', lbH: 'год', lbM: 'хв', lbMe: 'ти' },
+    de: { lbBtn: 'Bestenliste', lbHint: 'Alle Spieler und wie lange sie insgesamt gespielt haben.', lbEmpty: 'Lade…', lbH: 'Std', lbM: 'Min', lbMe: 'du' },
+    fr: { lbBtn: 'Classement', lbHint: 'Tous les joueurs et leur temps de jeu total.', lbEmpty: 'Chargement…', lbH: 'h', lbM: 'min', lbMe: 'toi' },
+    es: { lbBtn: 'Clasificación', lbHint: 'Todos los jugadores y cuánto han jugado en total.', lbEmpty: 'Cargando…', lbH: 'h', lbM: 'min', lbMe: 'tú' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
+  const lbFmt = sec => { const m = Math.floor(sec / 60), h = Math.floor(m / 60); return h ? h + ' ' + t('lbH') + ' ' + String(m % 60).padStart(2, '0') + ' ' + t('lbM') : m + ' ' + t('lbM'); };
+  function lbMsg(topic, text) {                                       // запись чужого (или своего) игрока
+    const id = topic.slice(LB_PFX.length); if (!/^[a-z0-9]{10}$/.test(id)) return;
+    let m; try { m = JSON.parse(text); } catch (e) { return; }
+    if (!m || typeof m.nm !== 'string' || !Number.isFinite(m.s) || m.s < 0 || m.s > 3.2e7) return;   // больше года подряд — не верим
+    const old = lb.get(id); if (!old || m.s >= old.s) lb.set(id, { nm: m.nm, s: Math.floor(m.s) });
+    if (document.getElementById('mLb')?.classList.contains('on')) lbRender();
+  }
+  function lbPub(c) {                                                  // моя запись — на сервер с удержанием
+    if (save.playSec < 60) return;
+    const body = [...mqStr(LB_PFX + save.lbId), ...enc.encode(JSON.stringify({ nm: String(save.nick || '').slice(0, 16), s: Math.floor(save.playSec) }))];
+    for (const q of c ? [c] : net.mq) if (q.ok && q.ws.readyState === 1) { try { q.ws.send(mqPacket(0x31, body)); } catch (e) {} }
+  }
+  function lbRender() {
+    const el = document.getElementById('lbList'); if (!el) return;
+    const all = new Map(lb); all.set(save.lbId, { nm: save.nick, s: Math.max(Math.floor(save.playSec), lb.get(save.lbId)?.s || 0) });
+    const rows = [...all.entries()].sort((a, b) => b[1].s - a[1].s);
+    el.innerHTML = rows.length > 1 || lb.size ? rows.slice(0, 300).map(([id, r], i) => { const me = id === save.lbId;
+      return `<div style="display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:12px;background:${me ? 'rgba(255,213,79,.25)' : 'rgba(255,255,255,.08)'};border:1px solid ${me ? '#ffd54f' : 'transparent'}">
+        <b style="width:2.4em;text-align:right;color:${i < 3 ? ['#ffd54f', '#e0e0e0', '#ffab91'][i] : '#bbb'}">${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</b>
+        <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700">${esc(cleanName(r.nm))}${me ? ' (' + esc(t('lbMe')) + ')' : ''}</span>
+        <span style="font-variant-numeric:tabular-nums;white-space:nowrap">⏱ ${lbFmt(r.s)}</span></div>`; }).join('') : `<div class="fhint">${esc(t('lbEmpty'))}</div>`;
+  }
+  const lbLang = () => document.querySelectorAll('#mLbBtn [data-i18n], #mLb [data-i18n]').forEach(e => { e.textContent = t(e.dataset.i18n); }); lbLang(); langHooks.push(lbLang);
+  document.getElementById('mLbBtn')?.addEventListener('click', () => { lbRender(); setTimeout(lbRender, 1500); });
+  { let acc = 0, pubT = 0;
+    setInterval(() => {                                                 // время в игре: только когда игра идёт и окно на экране
+      if (!window.__started || menuOpen || document.hidden) return;
+      save.playSec += 1; acc++; pubT++;
+      if (acc >= 30) { acc = 0; persist(); }
+      if (pubT >= 60) { pubT = 0; lbPub(); }
+    }, 1000); }
   const AB_TOPIC = 'mashinki-game/v1/abuse-sched';                    // таймер админ-абьюза лежит на сервере (retain) — его видят все, во всех комнатах, сразу при входе
   const enc = new TextEncoder(), dec = new TextDecoder();
   const mqStr = s => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
@@ -14990,7 +15049,7 @@ vec3 cwarp( vec3 p ) {
           do { if (i >= c.buf.length) return; d = c.buf[i++]; len += (d & 127) * mult; mult *= 128; } while (d & 128);
           if (c.buf.length < i + len) return;
           const hdr = c.buf[0], type = hdr >> 4, pkt = c.buf.slice(i, i + len); c.buf = c.buf.slice(i + len);
-          if (type === 2) { c.ok = true; mqSubscribe(c); window.__xfSub?.(c); try { c.ws.send(mqPacket(0x82, [0, 4, ...mqStr(AB_TOPIC), 0])); } catch (e) {} netStateUpdate(); }   // CONNACK; + общий канал таймера админ-абьюза
+          if (type === 2) { c.ok = true; mqSubscribe(c); window.__xfSub?.(c); try { c.ws.send(mqPacket(0x82, [0, 4, ...mqStr(AB_TOPIC), 0])); c.ws.send(mqPacket(0x82, [0, 6, ...mqStr(LB_PFX + '+'), 0])); } catch (e) {} lbPub(c); netStateUpdate(); }   // CONNACK; + общий канал таймера админ-абьюза
           else if (type === 3) {                                                            // PUBLISH
             const tl = (pkt[0] << 8) | pkt[1], topic = dec.decode(pkt.slice(2, 2 + tl)), qos = (hdr >> 1) & 3;
             onMqMessage(topic, dec.decode(pkt.slice(2 + tl + (qos ? 2 : 0))));
@@ -15029,6 +15088,7 @@ vec3 cwarp( vec3 p ) {
       if (a && Number.isFinite(+a.at) && Number.isInteger(a.seed) && typeof a.nm === 'string' && STEPAN_NICKS.includes(nickKey(a.nm))) window.__abSched?.({ t: 'sched', at: +a.at, seed: a.seed });
       return;
     }
+    if (topic.startsWith(LB_PFX)) { lbMsg(topic, text); return; }
     if (topic.startsWith('mashinki-xfer/')) { window.__xfMsg?.(topic, text); return; }   // перенос данных между устройствами
     const id = topic.split('/').pop();
     if (!id || id === net.id || id.length > 16) return;
