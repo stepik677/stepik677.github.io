@@ -8027,7 +8027,7 @@ vec3 cwarp( vec3 p ) {
   }
   function knockPerson(pp, sp) {                           // машина сбила человечка — он отлетает, падает и больше не встаёт
     const ca = Math.cos(car.angle), sa = Math.sin(car.angle), side = Math.random() < .5 ? -1 : 1, v = Math.min(sp, 700), k = .82 + Math.random() * .12;
-    pp.dead = true;
+    pp.dead = true; const sp0 = Math.hypot(car.vx, car.vy) || 1; bloodHit(pp.x, pp.y, car.z || 0, car.vx / sp0, car.vy / sp0, .8);
     flyStart(pp, car.vx * k - sa * side * (15 + Math.random() * 30), car.vy * k + ca * side * (15 + Math.random() * 30), 55 + v * (.26 + Math.random() * .08), 2.5 + v / 85 + Math.random() * 1.5);   // ноги подсекло бампером — тело заваливается головой к машине
     car.vx *= .88; car.vy *= .88; shake = Math.max(shake, 1.8);
     if (runCd <= 0) { runCd = 1.2; addWanted(1); showMsg(t('runOver'), 1800); }   // кто-то видел — звезда и полиция
@@ -8226,7 +8226,96 @@ vec3 cwarp( vec3 p ) {
   // ---------- убить можно любого: продавца, собеседника, рабочего, пассажира, людей из сценок ----------
   // (прохожие, полицейские, солдаты и бандиты умирают по-своему; здесь — все остальные)
   const KILL = { list: [], near: [], t: 0 }, killV = new THREE.Vector3(), killW = new THREE.Vector3();
-  const poolGeo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), poolMat = new THREE.MeshBasicMaterial({ color: '#5a0a0a', transparent: true, opacity: .85, depthWrite: false });
+  // ---------- кровь: неровная лужа, капли по полу по направлению удара, брызги с потёками на ближней стене ----------
+  const BLOOD = { list: [], max: IS_TOUCH ? 24 : 48, tex: null, rc: new THREE.Raycaster(), v: new THREE.Vector3(), d: new THREE.Vector3(), n: new THREE.Vector3(), s: new THREE.Vector3() };
+  const bloodPlane = new THREE.PlaneGeometry(1, 1);
+  function bloodTex() {                                     // рисуем один раз: 3 лужи, 3 веера капель по полу, 3 брызгов на стену
+    if (BLOOD.tex) return BLOOD.tex;
+    const mk = (w, hh, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = hh; const g = c.getContext('2d'); draw(g, w, hh);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      return new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: .35, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); };
+    const col = (g, a) => { const r = 120 + Math.random() * 50 | 0; g.fillStyle = `rgba(${r},${Math.random() * 10 | 0},${Math.random() * 10 | 0},${a})`; };
+    const dot = (g, x, y, rx, ry = rx, a = 0) => { g.beginPath(); g.ellipse(x, y, Math.max(.6, rx), Math.max(.6, ry), a, 0, Math.PI * 2); g.fill(); };
+    const pool = (g, w) => { const c = w / 2;                // лужа: много кругов по краю — край неровный, плюс брызги вокруг
+      col(g, .92); dot(g, c, c, w * .26);
+      for (let k = 0; k < 26; k++) { const a = Math.random() * 6.283, r = w * (.12 + Math.random() * .2); col(g, .92); dot(g, c + Math.cos(a) * r, c + Math.sin(a) * r, w * (.06 + Math.random() * .1)); }
+      for (let k = 0; k < 30; k++) { const a = Math.random() * 6.283, r = w * (.33 + Math.random() * .15); col(g, .85); dot(g, c + Math.cos(a) * r, c + Math.sin(a) * r, 1 + Math.random() * 3); }
+      const gr = g.createRadialGradient(c * .85, c * .8, 2, c, c, w * .3); gr.addColorStop(0, 'rgba(255,255,255,.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.globalCompositeOperation = 'source-atop'; g.fillStyle = gr; g.fillRect(0, 0, w, w); g.globalCompositeOperation = 'source-over'; };
+    const fan = (g, w, hh) => {                              // капли по полу: летели вдоль +x — вытянутые, дальше — мельче и реже
+      for (let k = 0; k < 140; k++) { const u = Math.pow(Math.random(), 1.6), x = 8 + u * (w - 20), y = hh / 2 + (Math.random() - .5) * hh * (.25 + u * .65), r = (1 - u) * 5 + 1 + Math.random() * 2;
+        col(g, .9); dot(g, x, y, r * (1.2 + u * 1.6), r * .8, (y - hh / 2) / w * .8); if (u > .3 && Math.random() < .5) dot(g, x + r * 2.4, y + (y - hh / 2) * .04, r * .35); }
+      col(g, .9); for (let k = 0; k < 9; k++) dot(g, 6 + Math.random() * 18, hh / 2 + (Math.random() - .5) * 26, 4 + Math.random() * 6); };
+    const wall = (g, w) => { const c = w / 2;                // брызги на стене: пятно, лучи капель во все стороны, потёки вниз
+      col(g, .9); for (let k = 0; k < 10; k++) dot(g, c + (Math.random() - .5) * 26, c * .8 + (Math.random() - .5) * 22, 6 + Math.random() * 12);
+      for (let k = 0; k < 160; k++) { const a = Math.random() * 6.283, u = Math.pow(Math.random(), .8), r = 14 + u * w * .42, s = (1 - u) * 4.5 + .8;
+        col(g, .88); dot(g, c + Math.cos(a) * r, c * .8 + Math.sin(a) * r * .85, s * 1.7, s, a); }
+      g.lineCap = 'round';
+      for (let k = 0; k < 6; k++) { const x = c + (Math.random() - .5) * 46, y0 = c * .8 + (Math.random() - .3) * 16, L = 20 + Math.random() * w * .45, th = 1.6 + Math.random() * 2.4;
+        const r = 115 + Math.random() * 40 | 0; g.strokeStyle = `rgba(${r},0,0,.85)`; g.lineWidth = th; g.beginPath(); g.moveTo(x, y0); g.lineTo(x + (Math.random() - .5) * 3, y0 + L); g.stroke();
+        g.fillStyle = `rgba(${r},0,0,.9)`; dot(g, x, y0 + L, th * .9, th * 1.3); } };
+    return BLOOD.tex = { pool: [0, 1, 2].map(() => mk(256, 256, pool)), fan: [0, 1, 2].map(() => mk(256, 128, fan)), wall: [0, 1, 2].map(() => mk(256, 256, wall)) };
+  }
+  function bloodCands(x, y, z, R) {                         // что рядом: стены, пол, мебель (не люди, не спрайты, не сама кровь)
+    const out = [], c = BLOOD.s.set(x, y, z);
+    scene.traverseVisible(o => { if (!(o.isMesh) || o.isSkinnedMesh || o.userData.blood || o.isInstancedMesh && o.count > 4000) return;
+      const g = o.geometry; if (!g) return; if (!g.boundingSphere) g.computeBoundingSphere();
+      BLOOD.v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld); const sc = o.matrixWorld.getMaxScaleOnAxis();
+      const rad = g.boundingSphere.radius * sc, tri = (g.index ? g.index.count : g.attributes.position?.count || 0) / 3 * (o.isInstancedMesh ? o.count : 1);
+      if (rad > 450 && tri > 2500) return;                    // большие склеенные куски города — дорого; стены домов найдём по карте (solidAtZ)
+      if (BLOOD.v.distanceTo(c) < rad + R) out.push(o); });
+    return out;
+  }
+  function bloodHolder(o) {                                 // кровь приклеиваем к тому, на что попала (в комнате — исчезнет вместе с ней), без перекоса масштаба
+    for (let p = o; p && p !== scene; p = p.parent) { p.getWorldScale(BLOOD.v); if (Math.abs(BLOOD.v.x - BLOOD.v.y) < .01 && Math.abs(BLOOD.v.y - BLOOD.v.z) < .01 && Math.abs(BLOOD.v.x - 1) < .01) return p; }
+    return scene;
+  }
+  function bloodAdd(m, hit) {
+    m.userData.blood = true; m.renderOrder = 1; m.castShadow = m.receiveShadow = false; scene.add(m); m.updateMatrixWorld(true);
+    if (hit) bloodHolder(hit).attach(m);
+    BLOOD.list.push({ m, t: 0 }); while (BLOOD.list.length > BLOOD.max) BLOOD.list.shift().m.removeFromParent();
+    return m;
+  }
+  function bloodFloor(x, y, top, cands) {                   // где пол под человеком (машина, комната, тротуар)
+    const R = BLOOD.rc; R.set(BLOOD.v.set(x, top, y), BLOOD.d.set(0, -1, 0)); R.far = 60;
+    for (const q of R.intersectObjects(cands, false)) { if (!q.face) continue; BLOOD.n.copy(q.face.normal).transformDirection(q.object.matrixWorld); if (BLOOD.n.y > .7) return q; }
+    return null;
+  }
+  function bloodWallMap(x, y, hz, dx, dy, far) {            // стена дома по карте препятствий: идём по лучу, нормаль — куда вокруг пусто
+    if (solidAtZ(x, y, hz - 6)) return null;
+    for (let s = 1.5; s < far; s += 1.5) { const px = x + dx * s, py = y + dy * s; if (!solidAtZ(px, py, hz - 6)) continue;
+      let nx = 0, ny = 0; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, cx = Math.cos(a), cy = Math.sin(a); if (!solidAtZ(px - dx * .75 + cx * 2.5, py - dy * .75 + cy * 2.5, hz - 6)) { nx += cx; ny += cy; } }
+      const L = Math.hypot(nx, ny); if (L < .1) { nx = -dx; ny = -dy; } else { nx /= L; ny /= L; }
+      return { distance: s, point: new THREE.Vector3(px - dx * .75, hz - dy * 0 - .12 * s, py - dy * .75), n: new THREE.Vector3(nx, 0, ny), object: null };
+    }
+    return null;
+  }
+  // x,y — где человек; z — уровень пола (примерно); ux,uy — куда летела пуля или удар; k — сила (1 — выстрел)
+  function bloodHit(x, y, z, ux, uy, k = 1) {
+    const T = bloodTex(), cands = bloodCands(x, z + 10, y, 70);
+    const fl = bloodFloor(x, y, z + 18, cands), fy = fl ? fl.point.y : z, R = BLOOD.rc;
+    // брызги на стену: луч из груди по направлению выстрела (и чуть в стороны)
+    let wallHit = false;
+    for (const da of [0, .35, -.35]) { if (da && Math.random() < .45) continue;
+      const c = Math.cos(da), s = Math.sin(da), dx = ux * c - uy * s, dy = ux * s + uy * c;
+      R.set(BLOOD.v.set(x, fy + 11 + Math.random() * 3, y), BLOOD.d.set(dx, -.12, dy).normalize()); R.far = 26 + k * 18;
+      let q = R.intersectObjects(cands, false).find(q => q.face && q.distance > 1.5);
+      const sw = bloodWallMap(x, y, BLOOD.v.y, dx, dy, q ? q.distance : R.far); if (sw) q = sw;
+      if (!q) continue; if (q.n) BLOOD.n.copy(q.n); else BLOOD.n.copy(q.face.normal).transformDirection(q.object.matrixWorld);
+      if (Math.abs(BLOOD.n.y) > .45) continue;               // это не стена
+      if (BLOOD.n.dot(BLOOD.d) > 0) BLOOD.n.negate();
+      const sz = (10 + Math.random() * 6) * (1 - q.distance / (R.far * 1.6)) * (da ? .65 : 1);
+      const m = new THREE.Mesh(bloodPlane, pickR(T.wall)); m.scale.set(sz, sz, 1);
+      m.position.copy(q.point).addScaledVector(BLOOD.n, .25); m.lookAt(BLOOD.s.copy(m.position).add(BLOOD.n));
+      bloodAdd(m, q.object); wallHit = true;
+    }
+    // капли по полу — веером туда, куда летела кровь
+    const fa = Math.atan2(uy, ux), L = (wallHit ? 18 : 26) * (.8 + k * .3), W = L * .55;
+    const m = new THREE.Mesh(bloodPlane, pickR(T.fan)); m.scale.set(L, W, 1); m.rotation.set(-Math.PI / 2, 0, -fa);
+    m.position.set(x + ux * L * .5, fy + .3, y + uy * L * .5); bloodAdd(m, fl && fl.object);
+    // мелкие капли из раны летят по направлению удара
+    for (let i = 0; i < 14; i++) { const sp = 30 + Math.random() * 60 * k; emit(x, fy + 10 + Math.random() * 5, y, i % 3 ? '#9a0f0f' : '#5c0000', .7 + Math.random() * .8, .35 + Math.random() * .3, ux * sp + (Math.random() - .5) * 30, 10 + Math.random() * 40, uy * sp + (Math.random() - .5) * 30, 1.5, 1); }
+    return fl;
+  }
   const SPLAY = [[-.25, .15], [.25, .15], [-1.1, .5], [1.1, .5]];   // ноги чуть врозь, руки раскинуты
   function corpsePose(root, limbs, D) {                     // тело падает навзничь (или ничком) и лежит
     const k = Math.min(1, D.t / .55), e = k * k, s = 1 - (1 - k) * (1 - k);
@@ -8234,10 +8323,13 @@ vec3 cwarp( vec3 p ) {
     root.position.set(D.px + D.sx * s, D.py + 2.4 * e, D.pz + D.sz * s);
     for (let i = 0; i < 4 && i < limbs.length; i++) limbs[i].rotation.set(SPLAY[i][0] * e, 0, SPLAY[i][1] * e);
   }
-  function bleed(x, h, y, D) {
-    for (let k = 0; k < 16; k++) emit(x, h + 8 + Math.random() * 6, y, k % 3 ? '#b71c1c' : '#7f0000', 1.4 + Math.random(), .5 + Math.random() * .3, (Math.random() - .5) * 70, 20 + Math.random() * 60, (Math.random() - .5) * 70, 2, 1);
-    const m = new THREE.Mesh(poolGeo, poolMat); m.position.set(x, h + .35, y); m.scale.setScalar(.1); m.renderOrder = 1; scene.add(m); D.pool = m;
+  function bleed(x, h, y, D, ux = 0, uy = 0, bx = x, by = y) {   // bx,by — где стоял (брызги оттуда), x,y — где лежит (лужа)
+    const fl = bloodHit(bx, by, h, ux, uy, 1), fy = fl ? fl.point.y : h;
+    const m = new THREE.Mesh(bloodPlane, pickR(bloodTex().pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283);
+    m.position.set(x, fy + .35, y); m.scale.set(.2, .2, 1); m.userData.blood = true; m.renderOrder = 1; scene.add(m); m.updateMatrixWorld(true);
+    if (fl) bloodHolder(fl.object).attach(m); D.pool = m;
   }
+  function poolGrow(D) { if (D.pool) { const s = Math.min(19, .2 + D.t * 6); D.pool.scale.set(s, s, 1); } }
   function killStar(n) {                                    // в комнате полиция ждёт у двери (звёзды — когда выйдешь)
     if (ROOM.cur) ROOM.pend += n * 3; else addWanted(n);
   }
@@ -8248,7 +8340,7 @@ vec3 cwarp( vec3 p ) {
     if (parentLocal && root.parent) { killW.set(killV.x + ux * s, killV.y, killV.z + uy * s); root.parent.worldToLocal(killW); D.sx = killW.x - D.px; D.sz = killW.z - D.pz; }
     else { D.sx = ux * s; D.sz = uy * s; }
     const fx = -D.dir * Math.cos(ry) * 8, fy = D.dir * Math.sin(ry) * 8;   // куда упало туловище
-    bleed(killV.x + ux * s + fx, killV.y, killV.z + uy * s + fy, D);
+    bleed(killV.x + ux * s + fx, killV.y, killV.z + uy * s + fy, D, ux, uy, killV.x, killV.z);
     shake = Math.max(shake, 1.2);
     if (runCd <= 0) { runCd = 1.2; killStar(1); }            // убийство видели — полиция уже едет
     return D;
@@ -8310,17 +8402,17 @@ vec3 cwarp( vec3 p ) {
     }
     for (let i = KILL.list.length - 1; i >= 0; i--) {         // трупы лежат, пока ты рядом; ушёл далеко — человек снова на месте
       const P = KILL.list[i], D = P.kd; D.t += dt;
-      if (D.pool) D.pool.scale.setScalar(Math.min(9, .1 + D.t * 4));
+      poolGrow(D);
       const far = Math.hypot(D.wx - car.x, D.wy - car.y) > 900 || !npcShown(P.root);
       if (D.t > 25 && far || D.t > 600) {
-        if (D.pool) scene.remove(D.pool);
+        D.pool?.removeFromParent();
         KILL.list.splice(i, 1); P.kd = null; P.hp = 3;
         if (P.temp) { P.root.parent?.remove(P.root); const L = buildPerson.list, j = L.indexOf(P); if (j >= 0) L.splice(j, 1); }
       }
     }
     for (const E of KILL.near) if (E.P && E.P.stag > 0) E.P.stag -= dt;
   }
-  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; if (h.kd) { if (h.kd.pool) scene.remove(h.kd.pool); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
+  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; if (h.kd) { h.kd.pool?.removeFromParent(); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
   function vigSpawn() {
     const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && !pp.rh && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 400) < 250);
     if (!cand.length) return;
@@ -8345,7 +8437,7 @@ vec3 cwarp( vec3 p ) {
       g.t += dt;
       if (g.dead) {                                          // кого-то из них убили: тело лежит, второй стоит в шоке
         g.h.forEach((h, k) => {
-          if (h.kd) { h.kd.t += dt; corpsePose(h.root, h.limbs, h.kd); if (h.kd.pool) h.kd.pool.scale.setScalar(Math.min(9, .1 + h.kd.t * 4)); }
+          if (h.kd) { h.kd.t += dt; corpsePose(h.root, h.limbs, h.kd); poolGrow(h.kd); }
           else { animHero(h, { t: now + k * 3 }, dt); h.limbs[2].rotation.z = h.limbs[3].rotation.z = 2.5 + Math.sin(now * 9) * .15; }
         });
         if (g.h.every(h => h.kd) && g.t > 25 && Math.hypot(g.x - car.x, g.y - car.y) > 600) { vigFree(g); VIG.list.splice(i, 1); }
@@ -16638,6 +16730,7 @@ vec3 cwarp( vec3 p ) {
     emit(tg.x, 14, tg.y, '#ffffff', 1.6, .25, (Math.random() - .5) * 90, Math.random() * 60, (Math.random() - .5) * 90, 0, .9);
     if (tg.kind === 'peer') { window.__pvpHit?.(tg.o.id, W.dmg * mult); return; }   // попал в другого игрока
     if (tg.kind === 'heist') { tg.o.hit?.(); return; }
+    if (tg.kind === 'person' || tg.kind === 'cop' || tg.kind === 'soldier' && !tg.o.gang) bloodHit(tg.x, tg.y, tg.kind === 'soldier' ? (tg.o.ground && !tg.o.tz ? 0 : tg.o.z || 0) : car.z || 0, ux, uy, Math.min(1.4, .7 + W.push * mult / 300));   // кровь — на стену и пол
     if (tg.kind === 'person') { shootPerson(tg.o, ux, uy, W.push * mult); gunWanted(1); }
     else if (tg.kind === 'fig') { killHit(tg.o, ux, uy, W.push * mult); gunWanted(1); }
     else if (tg.kind === 'cop') { tg.o.odown = 1e9; tg.o.dead = true; tg.o.ofall = 0; gunWanted(1); }   // застрелен — не встаёт
