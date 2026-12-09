@@ -148,6 +148,12 @@
   #gClose { width: 42px; height: 42px; border-radius: 50%; border: 0; background: #2a3442; color: #fff; font-size: 20px; cursor: pointer; }
   .ghint { margin: 10px 0 16px; font-size: 14px; opacity: .85; }
   #cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+  #cars .gSec { grid-column: 1 / -1; margin: 14px 0 -4px; font-size: 22px; color: #ffd54f; border-bottom: 2px solid rgba(255,213,79,.35); padding-bottom: 6px; }
+  #cars .gTabs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+  #cars .gTabs button { flex: 0 0 auto; width: auto; margin: 0; padding: 8px 14px; border-radius: 20px; background: #2b3a4f; color: #fff; font-size: 15px; }
+  #cars .gTabs button:hover { background: #3d5170; }
+  #cars .gSec { scroll-margin-top: 8px; }
+  #cars .gSec small { font-size: 14px; color: #9fb0c4; font-weight: 400; }
   .card { background: #1f2835; border-radius: 16px; padding: 12px 14px 14px; display: flex; flex-direction: column; border: 2px solid transparent; }
   .card.cur { border-color: #ffd54f; }
   .card img { width: 100%; border-radius: 10px; background: radial-gradient(circle at 50% 70%, #3a4a5e, #1f2835 70%); }
@@ -1038,6 +1044,15 @@
   for (const k in I18N) if (I18N[k].helpExtra) I18N[k].helpExtra += ' · 🚕 T — ' + ({ ru: 'такси', uk: 'таксі', de: 'Taxi' }[k] || 'taxi');
   Object.entries({ ru: '🚨 Ещё полиция!', en: '🚨 More police!', uk: '🚨 Ще поліція!', de: '🚨 Noch mehr Polizei!', fr: '🚨 Encore la police !', es: '🚨 ¡Más policía!', zh: '🚨 更多警察来了！' })
     .forEach(([k, v]) => { I18N[k].moreCops = v; });
+  Object.entries({                                                     // разделы гаража
+    ru: ['🚗 Машины', '🏍 Мотоциклы', '🚲 Велосипеды и скейты', '🚁 Вертолёты и самолёты', '🚤 Лодки и корабли'],
+    en: ['🚗 Cars', '🏍 Motorcycles', '🚲 Bikes & skateboards', '🚁 Helicopters & planes', '🚤 Boats & ships'],
+    uk: ['🚗 Машини', '🏍 Мотоцикли', '🚲 Велосипеди й скейти', '🚁 Гелікоптери й літаки', '🚤 Човни й кораблі'],
+    de: ['🚗 Autos', '🏍 Motorräder', '🚲 Fahrräder & Skateboards', '🚁 Hubschrauber & Flugzeuge', '🚤 Boote & Schiffe'],
+    fr: ['🚗 Voitures', '🏍 Motos', '🚲 Vélos et skates', '🚁 Hélicos et avions', '🚤 Bateaux et navires'],
+    es: ['🚗 Coches', '🏍 Motos', '🚲 Bicis y monopatines', '🚁 Helicópteros y aviones', '🚤 Barcos'],
+    zh: ['🚗 汽车', '🏍 摩托车', '🚲 自行车和滑板', '🚁 直升机和飞机', '🚤 船'],
+  }).forEach(([k, v]) => { if (I18N[k]) ['gsCar', 'gsMoto', 'gsBike', 'gsAir', 'gsBoat'].forEach((key, i) => { I18N[k][key] = v[i]; }); });
   const I18N_MOBILE = {
     ru: { fsTitle: 'На весь экран', ok: 'Понятно', rotate: '📱↻ Поверни устройство горизонтально — так удобнее играть',
       fsText: 'На iPhone Safari не умеет разворачивать сайты на весь экран.<br>Нажми «Поделиться» <b>⬆︎</b> внизу экрана → <b>«На экран Домой»</b> и запускай игру с иконки — она откроется на весь экран.',
@@ -6225,7 +6240,10 @@ vec3 cwarp( vec3 p ) {
   function bar(label, v) { return `<div class="stat"><span>${label}</span><i><b style="width:${Math.round(Math.min(1, v) * 100)}%"></b></i></div>`; }
   function renderGarage() {
     document.getElementById('gMoney').textContent = fmt(save.money);
-    gridEl.innerHTML = CARS.filter(c => !c.hidden || c.secret).map(c => {
+    const secOf = c => c.skate || c.bicycle ? 'gsBike' : c.kind === 'moto' ? 'gsMoto' : c.kind === 'heli' || c.kind === 'plane' ? 'gsAir' : c.kind === 'boat' ? 'gsBoat' : 'gsCar';
+    const shown = CARS.filter(c => !c.hidden || c.secret);
+    const SECS = ['gsCar', 'gsMoto', 'gsBike', 'gsAir', 'gsBoat'].filter(sec => shown.some(c => secOf(c) === sec));
+    gridEl.innerHTML = `<div class="gTabs">${SECS.map(sec => `<button data-sec="${sec}">${t(sec)}</button>`).join('')}</div>` + SECS.map(sec => { const L = shown.filter(c => secOf(c) === sec); return `<h2 class="gSec" id="${sec}">${t(sec)} <small>${L.length}</small></h2>` + L.map(c => {
       const owned = save.owned.includes(c.id), cur = save.current === c.id;
       let btn;
       if (c.secret && !owned) btn = `<button class="no" disabled>${t('secretLock', { m: window.__missionOf ? window.__missionOf(c.id) : '' })}</button>`;
@@ -6241,10 +6259,11 @@ vec3 cwarp( vec3 p ) {
         ${bar(t('speed'), c.max / TOP.max)}${bar(t('accel'), c.accel / TOP.accel)}${bar(t('handling'), c.turn * c.grip / TOP.hand)}
         <div class="kmh">${t('upTo', { v: Math.round(c.max * .33) })}</div>
         ${btn}</div>`;
-    }).join('');
+    }).join(''); }).join('');   // по разделам: машины, мотоциклы, велосипеды, летающие, лодки
   }
   gridEl.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.sec) { document.getElementById(b.dataset.sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }   // переход к разделу
     if (b.dataset.buy) {
       const c = CARS.find(x => x.id === b.dataset.buy);
       if (save.money < c.price) return;
