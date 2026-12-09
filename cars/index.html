@@ -8276,7 +8276,7 @@ vec3 cwarp( vec3 p ) {
   }
   function bloodCands(x, y, z, R) {                         // что рядом: стены, пол, мебель (не люди, не спрайты, не сама кровь)
     const out = [], c = BLOOD.s.set(x, y, z);
-    scene.traverseVisible(o => { if (!(o.isMesh) || o.isSkinnedMesh || o.userData.blood || o.isInstancedMesh && o.count > 4000) return;
+    scene.traverseVisible(o => { if (!(o.isMesh) || o.isSkinnedMesh || o.userData.blood || o.isInstancedMesh && o.count > 4000 || o.material?.map === blobTex) return;   // тени-кружки под игроком и машиной ездят за тобой — кровь к ним не клеим
       const g = o.geometry; if (!g) return; if (!g.boundingSphere) g.computeBoundingSphere();
       BLOOD.v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld); const sc = o.matrixWorld.getMaxScaleOnAxis();
       const rad = g.boundingSphere.radius * sc, tri = (g.index ? g.index.count : g.attributes.position?.count || 0) / 3 * (o.isInstancedMesh ? o.count : 1);
@@ -8288,11 +8288,20 @@ vec3 cwarp( vec3 p ) {
     for (let p = o; p && p !== scene; p = p.parent) { p.getWorldScale(BLOOD.v); if (Math.abs(BLOOD.v.x - BLOOD.v.y) < .01 && Math.abs(BLOOD.v.y - BLOOD.v.z) < .01 && Math.abs(BLOOD.v.x - 1) < .01) return p; }
     return scene;
   }
-  function bloodAdd(m, hit) {
+  function bloodGround(o) {                                 // лужа и капли на полу: только к комнате (исчезнет с ней) или к миру — никогда к тому, что ездит
+    const g = ROOM.cur?.g; if (g) for (let p = o; p; p = p.parent) if (p === g) return g;
+    return scene;
+  }
+  function bloodKeep(m, g = 0) {                            // лужа остаётся лежать на месте, пока не наберётся много новой крови
+    BLOOD.list.push({ m, t: 0, g }); while (BLOOD.list.length > BLOOD.max) BLOOD.list.shift().m.removeFromParent();
+  }
+  function bloodTick(dt) {                                  // лужа растекается: быстро вначале, потом всё медленнее
+    for (const b of BLOOD.list) if (b.g && b.t < 90) { b.t += dt; const s = b.g * (.12 + .7 * (1 - Math.exp(-b.t / 3)) + .18 * Math.min(1, b.t / 90)); b.m.scale.set(s, s, 1); }
+  }
+  function bloodAdd(m, hit, ground) {
     m.userData.blood = true; m.renderOrder = 1; m.castShadow = m.receiveShadow = false; scene.add(m); m.updateMatrixWorld(true);
-    if (hit) bloodHolder(hit).attach(m);
-    BLOOD.list.push({ m, t: 0 }); while (BLOOD.list.length > BLOOD.max) BLOOD.list.shift().m.removeFromParent();
-    return m;
+    if (hit) (ground ? bloodGround(hit) : bloodHolder(hit)).attach(m);
+    bloodKeep(m); return m;
   }
   function bloodFloor(x, y, top, cands) {                   // где пол под человеком (машина, комната, тротуар)
     const R = BLOOD.rc; R.set(BLOOD.v.set(x, top, y), BLOOD.d.set(0, -1, 0)); R.far = 60;
@@ -8330,7 +8339,7 @@ vec3 cwarp( vec3 p ) {
     // капли по полу — веером туда, куда летела кровь
     const fa = Math.atan2(uy, ux), L = (wallHit ? 18 : 26) * (.8 + k * .3), W = L * .55;
     const m = new THREE.Mesh(bloodPlane, pickR(T.fan)); m.scale.set(L, W, 1); m.rotation.set(-Math.PI / 2, 0, -fa);
-    m.position.set(x + ux * L * .5, fy + .3, y + uy * L * .5); bloodAdd(m, fl && fl.object);
+    m.position.set(x + ux * L * .5, fy + .3, y + uy * L * .5); bloodAdd(m, fl && fl.object, true);
     // мелкие капли из раны летят по направлению удара
     for (let i = 0; i < 14; i++) { const sp = 30 + Math.random() * 60 * k; emit(x, fy + 10 + Math.random() * 5, y, i % 3 ? '#9a0f0f' : '#5c0000', .7 + Math.random() * .8, .35 + Math.random() * .3, ux * sp + (Math.random() - .5) * 30, 10 + Math.random() * 40, uy * sp + (Math.random() - .5) * 30, 1.5, 1); }
     return fl;
@@ -8344,16 +8353,16 @@ vec3 cwarp( vec3 p ) {
   }
   function bloodPool(x, y, z, size) {                       // лужа, которая лежит сама по себе (прохожий, которого забили)
     const T = bloodTex(), cands = bloodCands(x, z + 10, y, 30), fl = bloodFloor(x, y, z + 18, cands);
-    const m = new THREE.Mesh(bloodPlane, pickR(T.pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283); m.scale.set(size, size, 1);
-    m.position.set(x, (fl ? fl.point.y : z) + .32, y); bloodAdd(m, fl && fl.object);
+    const m = new THREE.Mesh(bloodPlane, pickR(T.pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283); m.scale.set(size * .12, size * .12, 1);
+    m.position.set(x, (fl ? fl.point.y : z) + .32, y); bloodAdd(m, fl && fl.object, true); BLOOD.list[BLOOD.list.length - 1].g = size;
   }
   function bleed(x, h, y, D, ux = 0, uy = 0, bx = x, by = y) {   // bx,by — где стоял (брызги оттуда), x,y — где лежит (лужа)
     const fl = bloodHit(bx, by, h, ux, uy, 1), fy = fl ? fl.point.y : h;
     const m = new THREE.Mesh(bloodPlane, pickR(bloodTex().pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283);
     m.position.set(x, fy + .35, y); m.scale.set(.2, .2, 1); m.userData.blood = true; m.renderOrder = 1; scene.add(m); m.updateMatrixWorld(true);
-    if (fl) bloodHolder(fl.object).attach(m); D.pool = m;
+    if (fl) bloodGround(fl.object).attach(m); D.pool = m;
   }
-  function poolGrow(D) { if (D.pool) { const s = Math.min(19, .2 + D.t * 6); D.pool.scale.set(s, s, 1); } }
+  function poolGrow(D) { if (D.pool) { const s = .2 + 15 * (1 - Math.exp(-D.t / 4)) + 6 * Math.min(1, D.t / 90); D.pool.scale.set(s, s, 1); } }   // кровь вытекает: сначала быстро, потом лужа медленно расползается
   function killStar(n) {                                    // в комнате полиция ждёт у двери (звёзды — когда выйдешь)
     if (ROOM.cur) ROOM.pend += n * 3; else addWanted(n);
   }
@@ -8509,12 +8518,13 @@ vec3 cwarp( vec3 p ) {
       killPos(E);
       if (Math.hypot(E.x - car.x, E.y - car.y) < 20 && Math.abs(E.z - (car.z || 0)) < 25) { killHit(E, car.vx / sp, car.vy / sp, sp); car.vx *= .9; car.vy *= .9; shake = Math.max(shake, 1.8); }
     }
+    bloodTick(dt);
     for (let i = KILL.list.length - 1; i >= 0; i--) {         // трупы лежат, пока ты рядом; ушёл далеко — человек снова на месте
       const P = KILL.list[i], D = P.kd; D.t += dt;
       poolGrow(D);
       const far = Math.hypot(D.wx - car.x, D.wy - car.y) > 900 || !npcShown(P.root);
       if (D.t > 25 && far || D.t > 600) {
-        D.pool?.removeFromParent();
+        if (D.pool) bloodKeep(D.pool);                       // тело убрали, а лужа остаётся там, где была
         KILL.list.splice(i, 1); P.kd = null; P.hp = 4;
         if (P.temp) { P.root.parent?.remove(P.root); const L = buildPerson.list, j = L.indexOf(P); if (j >= 0) L.splice(j, 1); }
       }
@@ -8522,7 +8532,7 @@ vec3 cwarp( vec3 p ) {
     for (const P of BRAWL) if (P.stag > 0) P.stag -= dt;
     brawlTick(dt);
   }
-  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; h.vhp = undefined; h.root.rotation.z = 0; if (h.kd) { h.kd.pool?.removeFromParent(); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
+  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; h.vhp = undefined; h.root.rotation.z = 0; if (h.kd) { if (h.kd.pool) bloodKeep(h.kd.pool); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
   function vigSpawn() {
     const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && !pp.rh && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 400) < 250);
     if (!cand.length) return;
