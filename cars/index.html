@@ -626,6 +626,8 @@
         <div class="seg" data-set="shake"><button data-v="off" data-i18n="shOff"></button><button data-v="soft" data-i18n="shSoft"></button><button data-v="strong" data-i18n="shStrong"></button></div></div>
       <div class="setrow"><span data-i18n="camLbl"></span>
         <div class="seg" data-set="cam"><button data-v="near" data-i18n="camNear"></button><button data-v="mid" data-i18n="camMid"></button><button data-v="far" data-i18n="camFar"></button></div></div>
+      <div class="setrow"><span data-i18n="fpsLbl"></span>
+        <div class="seg" data-set="fps"><button data-v="off" data-i18n="shOff"></button><button data-v="on" data-i18n="fpsOn"></button></div></div>
       <button class="mbtn back" data-back data-i18n="back"></button>
     </div>
     <div class="mpanel" id="mFriends">
@@ -821,6 +823,15 @@
     ru: ['Тряска экрана', 'Выкл', 'Мягко', 'Сильно'], en: ['Screen shake', 'Off', 'Soft', 'Strong'], uk: ['Тряска екрана', 'Вимк', 'М’яко', 'Сильно'],
     de: ['Bildschirmwackeln', 'Aus', 'Leicht', 'Stark'], fr: ['Tremblement', 'Non', 'Léger', 'Fort'], es: ['Vibración de cámara', 'No', 'Suave', 'Fuerte'], zh: ['镜头震动', '关', '轻', '强'],
   }).forEach(([k, v]) => { [I18N[k].shakeLbl, I18N[k].shOff, I18N[k].shSoft, I18N[k].shStrong] = v; });
+  Object.entries({   // счётчик кадров: подпись в настройках и строки окошка
+    ru: ['Счётчик кадров', 'Вкл', 'к/с', 'худший', 'кадр', 'мс', 'игра', 'город', 'рисование', 'ждём экран', 'объектов', 'треуг.', 'квадратов', 'машин'],
+    en: ['FPS counter', 'On', 'fps', 'worst', 'frame', 'ms', 'game', 'city', 'drawing', 'waiting GPU', 'draw calls', 'tris', 'tiles', 'cars'],
+    uk: ['Лічильник кадрів', 'Увімк', 'к/с', 'найгірший', 'кадр', 'мс', 'гра', 'місто', 'малювання', 'чекаємо екран', 'об’єктів', 'трикут.', 'квадратів', 'машин'],
+    de: ['FPS-Anzeige', 'An', 'fps', 'schlechtester', 'Bild', 'ms', 'Spiel', 'Stadt', 'Zeichnen', 'warten GPU', 'Draw Calls', 'Dreiecke', 'Kacheln', 'Autos'],
+    fr: ['Compteur d’images', 'Oui', 'i/s', 'pire', 'image', 'ms', 'jeu', 'ville', 'dessin', 'attente GPU', 'appels', 'triangles', 'tuiles', 'voitures'],
+    es: ['Contador de FPS', 'Sí', 'fps', 'peor', 'cuadro', 'ms', 'juego', 'ciudad', 'dibujo', 'esperando GPU', 'llamadas', 'triáng.', 'casillas', 'coches'],
+    zh: ['帧率计数', '开', '帧/秒', '最差', '每帧', '毫秒', '游戏', '城市', '绘制', '等待显卡', '绘制调用', '三角形', '地块', '车辆'],
+  }).forEach(([k, v]) => { if (I18N[k]) [I18N[k].fpsLbl, I18N[k].fpsOn, I18N[k].pfFps, I18N[k].pfWorst, I18N[k].pfFrame, I18N[k].pfMs, I18N[k].pfGame, I18N[k].pfCity, I18N[k].pfDraw, I18N[k].pfWait, I18N[k].pfCalls, I18N[k].pfTris, I18N[k].pfTiles, I18N[k].pfCars] = v; });
   Object.entries({
     ru: ['👥 Друзья', 'Друг 1', 'Друг 2', 'Друзья катаются по городу', 'Нажми на имя или впиши своё'],
     en: ['👥 Friends', 'Friend 1', 'Friend 2', 'Friends drive around the city', 'Tap a name or type your own'],
@@ -9417,7 +9428,7 @@ vec3 cwarp( vec3 p ) {
 
   // ================== Настройки ==================
   const SET_KEY = 'mashinki_settings_v1';
-  const settings = { gfx: IS_TOUCH ? 'mid' : 'high', traffic: IS_TOUCH ? 'mid' : 'many', cam: 'mid', shake: 'soft' };
+  const settings = { gfx: IS_TOUCH ? 'mid' : 'high', traffic: IS_TOUCH ? 'mid' : 'many', cam: 'mid', shake: 'soft', fps: 'off' };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SET_KEY)) || {}); } catch (e) {}
   let CAM_K = 1;
   function setTrafficCount(n) {
@@ -9434,6 +9445,7 @@ vec3 cwarp( vec3 p ) {
     setTrafficCount(CHIW ? ({ few: 40, mid: 70, many: 110 }[settings.traffic] || 70) : ({ few: 90, mid: 170, many: 280 }[settings.traffic] || 170));
     CAM_K = { near: .8, mid: 1, far: 1.3 }[settings.cam] || 1;
     shakeK = { off: 0, soft: .35, strong: 1 }[settings.shake] ?? .35;
+    window.__perfShow?.(settings.fps === 'on');
     document.querySelectorAll('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === settings[sg.dataset.set])));
   }
   document.getElementById('mSet').addEventListener('click', e => {
@@ -29382,15 +29394,43 @@ vec3 cwarp( vec3 p ) {
     showMsg(t('chwSplash'), 2500);
   }
   Object.entries({ ru: { chwSplash: '🌊 Плюх! Упал в воду — тебя вытащили на берег.' }, en: { chwSplash: '🌊 Splash! You fell into the water — pulled back to the shore.' } }).forEach(([l, o]) => Object.assign(I18N[l], o));
+  // ---------- счётчик кадров (Настройки → Счётчик кадров): сколько кадров в секунду и на что уходит время кадра ----------
+  const PERF = { on: false, el: null, n: 0, acc: 0, worst: 0, game: 0, draw: 0, js: 0, prev: 0, shown: 0, hist: [] };
+  window.__perfShow = on => {
+    PERF.on = on; renderer.info.autoReset = !on;
+    if (on && !PERF.el) { const e = PERF.el = document.createElement('div'); e.id = 'perfHud';
+      e.style.cssText = 'position:fixed;left:calc(10px + env(safe-area-inset-left));top:calc(250px + env(safe-area-inset-top));z-index:40;pointer-events:none;font:600 12px/1.35 ui-monospace,Menlo,Consolas,monospace;color:#fff;background:rgba(10,14,22,.72);padding:6px 9px;border-radius:10px;white-space:pre;text-shadow:0 1px 1px #000';
+      document.body.appendChild(e); }
+    if (PERF.el) PERF.el.style.display = on ? 'block' : 'none';
+    PERF.n = PERF.acc = PERF.worst = PERF.game = PERF.draw = PERF.js = 0; PERF.prev = 0; PERF.shown = performance.now();
+  };
+  window.__perf = () => PERF.last || null;   // последние цифры (для проверок)
+  window.__perfShow(settings.fps === 'on');
+  function perfFrame(ft, js) {
+    if (PERF.prev) { const dtm = ft - PERF.prev; if (dtm < 4000) {   /* дольше 4 с — игра была свёрнута, не считаем */ PERF.n++; PERF.acc += dtm; PERF.worst = Math.max(PERF.worst, dtm); PERF.js += js; } }
+    PERF.prev = ft;
+    const now = performance.now(); if (now - PERF.shown < 500 || !PERF.n) return;
+    const n = PERF.n, fr = PERF.acc / n, fps = 1000 / fr, low = 1000 / PERF.worst, game = PERF.game / n, draw = PERF.draw / n, jsm = PERF.js / n, city = Math.max(0, jsm - game - draw), wait = Math.max(0, fr - jsm);
+    const ri = renderer.info.render, col = fps >= 50 ? '#7CFC8A' : fps >= 30 ? '#FFD54F' : '#FF6E6E', f1 = v => v.toFixed(1);
+    const tris = ri.triangles >= 1e6 ? (ri.triangles / 1e6).toFixed(2) + 'M' : Math.round(ri.triangles / 1000) + 'k';
+    PERF.last = { fps, low, fr, game, city, draw, wait, calls: ri.calls, tris: ri.triangles, tiles: CHIW ? CHT.size : 0, cars: traffic.length };
+    PERF.el.innerHTML = `<b style="color:${col};font-size:15px">${Math.round(fps)} ${t('pfFps')}</b> · ${t('pfWorst')} ${Math.round(low)}\n`
+      + `${t('pfFrame')} ${f1(fr)} ${t('pfMs')}: ${t('pfGame')} ${f1(game)} · ${t('pfCity')} ${f1(city)}\n${t('pfDraw')} ${f1(draw)} · ${t('pfWait')} ${f1(wait)}\n`
+      + `${t('pfCalls')} ${ri.calls} · ${t('pfTris')} ${tris}\n${t('pfTiles')} ${CHIW ? CHT.size : '—'} · ${t('pfCars')} ${traffic.length} · ${renderer.getPixelRatio().toFixed(2)}x`;
+    PERF.n = PERF.acc = PERF.worst = PERF.game = PERF.draw = PERF.js = 0; PERF.shown = now;
+  }
   function loop(t) {
     requestAnimationFrame(loop);
+    const p0 = PERF.on ? performance.now() : 0;
+    if (PERF.on) renderer.info.reset();                       // счётчик кадров: объекты и треугольники — за весь кадр (отражения, тени, миникарта)
     try { loopBody(t); } catch (e) { logErr(e); last = t; }
+    if (PERF.on) perfFrame(t, performance.now() - p0);
   }
   function loopBody(t) {
     const dt = Math.max(0, Math.min(.033, (t - last) / 1000)) * (window.__usjSlow || 1);   // время назад не идёт   // уникальный трюк — замедление
     last = t;
     const subs = dt > .018 ? 2 : 1;                       // когда игра подтормаживает — считаем движение мелкими шагами, чтобы не пролетать сквозь стены
-    for (let i = 0; i < subs; i++) update(dt / subs);
+    { const p0 = PERF.on ? performance.now() : 0; for (let i = 0; i < subs; i++) update(dt / subs); if (PERF.on) PERF.game += performance.now() - p0; }   // счётчик кадров: время логики игры
     if (CHIW) {                                           // весь Чикаго: только город, машина, пешком и карта
       chwWaterFall(dt);
       CHR.frame(); tpTick();
@@ -29417,7 +29457,7 @@ vec3 cwarp( vec3 p ) {
       d.k += Math.sign(want - d.k) * Math.min(Math.abs(want - d.k), dt * 2.5);
       const e = d.k * d.k * (3 - 2 * d.k); d.obj.rotation[d.axis] = e * d.max;
     }
-    renderFrame();
+    { const p0 = PERF.on ? performance.now() : 0; renderFrame(); if (PERF.on) PERF.draw += performance.now() - p0; }   // счётчик кадров: время рисования
     coinsEl.textContent = collected;
     { const j = (save.coinsTotal || 0) % 150; if (jackpotEl.dataset.v !== '' + j) { jackpotEl.dataset.v = '' + j; jackpotEl.textContent = '🏆 ' + j + '/150'; } }   // до приза 500 000 €
     moneyEl.textContent = fmt(save.money);
