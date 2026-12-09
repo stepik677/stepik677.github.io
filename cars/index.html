@@ -8170,7 +8170,7 @@ vec3 cwarp( vec3 p ) {
   function npcAnim(P, h) {
     const now = performance.now() / 1000, dt = Math.max(0, Math.min(.1, now - (P.at || now))); P.at = now;
     if (dt <= 0) return;
-    P.root.getWorldPosition(npcW);
+    figWorld(P, npcW);
     const dx = npcW.x - (P.wx ?? npcW.x), dz = npcW.z - (P.wz ?? npcW.z); P.wx = npcW.x; P.wz = npcW.z;
     const v = Math.hypot(dx, dz) / dt; P.spd = (P.spd || 0) + ((v > 400 ? 0 : v) - (P.spd || 0)) * Math.min(1, dt * 6);
     const S = P.an || NPC_S; S.t = now;
@@ -8335,6 +8335,11 @@ vec3 cwarp( vec3 p ) {
     root.position.set(D.px + D.sx * s, D.py + 2.4 * e, D.pz + D.sz * s);
     for (let i = 0; i < 4 && i < limbs.length; i++) limbs[i].rotation.set(SPLAY[i][0] * e, 0, SPLAY[i][1] * e);
   }
+  function bloodPool(x, y, z, size) {                       // лужа, которая лежит сама по себе (прохожий, которого забили)
+    const T = bloodTex(), cands = bloodCands(x, z + 10, y, 30), fl = bloodFloor(x, y, z + 18, cands);
+    const m = new THREE.Mesh(bloodPlane, pickR(T.pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283); m.scale.set(size, size, 1);
+    m.position.set(x, (fl ? fl.point.y : z) + .32, y); bloodAdd(m, fl && fl.object);
+  }
   function bleed(x, h, y, D, ux = 0, uy = 0, bx = x, by = y) {   // bx,by — где стоял (брызги оттуда), x,y — где лежит (лужа)
     const fl = bloodHit(bx, by, h, ux, uy, 1), fy = fl ? fl.point.y : h;
     const m = new THREE.Mesh(bloodPlane, pickR(bloodTex().pool)); m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283);
@@ -8367,11 +8372,96 @@ vec3 cwarp( vec3 p ) {
     h.kd = corpseStart(h.root, ux, uy, push, false); g.dead = true;
     if (g.ball) g.flyT = -1;
   }
-  function figHit(P, ux, uy) {                              // кулаком: с третьего удара — насмерть
-    P.hp = (P.hp ?? 3) - 1;
-    if (P.hp <= 0) { killFig(P, ux, uy, 40); return; }
-    P.stag = .35; P.stagD = Math.cos(P.root.rotation.y) * ux - Math.sin(P.root.rotation.y) * uy < 0 ? 1 : -1;
+  // ---------- драка: ударил кулаком — человек шатается и пятится, потом сам лезет драться; умирает, только когда добьёшь ----------
+  const BRAWL = [], brawlQ = new THREE.Quaternion(), brawlE = new THREE.Euler();
+  const STAG = .8;                                          // сколько секунд шатается после удара
+  function figHit(P, ux, uy) {                              // кулаком: с четвёртого удара — насмерть
+    P.hp = (P.hp ?? 4) - 1;
+    const F = P.fg;
+    if (P.hp <= 0) {
+      if (F) brawlPlace(P, F);                              // упал там, где дрался
+      P.fg = null; killFig(P, ux, uy, 40); return;
+    }
+    P.stag = STAG; P.stagD = 1;
+    if (!F) { P.root.getWorldPosition(killV); P.fg = { x: killV.x, y: killV.z, z: killV.y, yaw: Math.atan2(car.y - killV.z, car.x - killV.x), cd: 0, pt: 0 }; BRAWL.push(P); }
+    Object.assign(P.fg, { ux, uy, ang: 14, back: false, cd: Math.max(P.fg.cd, .5) });
+    fightT = 8;
     if (wanted < 1 && Math.random() < .4) killStar(1);
+  }
+  function figWorld(P, v) {                                 // где фигурка на самом деле (в драке — там, где дерётся)
+    const F = P.fg; if (F) return v.set(F.x, F.z, F.y);
+    return P.root.getWorldPosition(v);
+  }
+  function brawlPlace(P, F) {                               // поставить фигурку туда, где она дерётся (в координатах её «хозяина»)
+    const r = P.root; if (!r.parent) return;
+    killW.set(F.x, F.z, F.y); r.parent.worldToLocal(killW); r.position.copy(killW);
+    r.parent.getWorldQuaternion(brawlQ); brawlE.setFromQuaternion(brawlQ, 'YXZ');
+    r.rotation.set(0, -F.yaw - brawlE.y, 0);
+  }
+  function brawlTick(dt) {
+    const fighter = car.onFoot && foot.ko <= 0;
+    for (let i = BRAWL.length - 1; i >= 0; i--) {
+      const P = BRAWL[i], F = P.fg;
+      if (!F || P.kd || !npcShown(P.root) || !P.root.parent) { if (!P.kd) P.fg = null; BRAWL.splice(i, 1); continue; }
+      F.cd -= dt; F.pt -= dt;
+      if (P.stag > 0) {                                     // пятится, ноги заплетаются
+        const k = P.stag / STAG, st = 38 * k * k * dt, nx = F.x + F.ux * st, ny = F.y + F.uy * st;
+        if (!solidAtZ(nx, ny, F.z)) { F.x = nx; F.y = ny; } F.yaw = Math.atan2(car.y - F.y, car.x - F.x);
+        continue;
+      }
+      killW.copy(P.root.position); P.root.parent.localToWorld(killW);   // где его место (там, где его держит «хозяин»)
+      F.ang -= dt;
+      const near = Math.hypot(car.x - F.x, car.y - F.y), go = fighter && F.ang > 0 && near < 500 && Math.abs((car.z || 0) - F.z) < 30;
+      if (!go) F.back = true;
+      const tx = F.back ? killW.x : car.x, ty = F.back ? killW.z : car.y, dx = tx - F.x, dy = ty - F.y, d = Math.hypot(dx, dy);
+      if (d > .5) F.yaw = Math.atan2(dy, dx);
+      if (!F.back && d < 21) { if (F.cd <= 0) { F.cd = 1 + Math.random() * .4; F.pt = .3; hurtPlayer(9, F.x, F.y); } }
+      else if (d > 1.5) { const st = Math.min(d, (F.back ? 50 : 82) * dt), nx = F.x + dx / d * st, ny = F.y + dy / d * st; if (F.back || !solidAtZ(nx, ny, F.z)) { F.x = nx; F.y = ny; } }
+      if (F.back && d < 2) { P.fg = null; BRAWL.splice(i, 1); }   // успокоился и вернулся на место
+    }
+  }
+  function vigHit(g, h, ux, uy) {                          // человек из сценки получил кулаком
+    h.vhp = (h.vhp ?? 4) - 1;
+    if (h.vhp <= 0) { g.brawl = null; killVig(g, h, ux, uy, 40); return; }
+    const B = g.brawl || (g.brawl = { h, x: h.root.position.x, y: h.root.position.z, cd: 0, pt: 0, ph: 0, home: g.h.map(q => [q.root.position.x, q.root.position.z, q.root.rotation.y]) });
+    if (B.h !== h) { B.h = h; B.x = h.root.position.x; B.y = h.root.position.z; }   // ударил второго — теперь дерётся он
+    Object.assign(B, { stag: STAG, ux, uy, ang: 14, back: false, cd: Math.max(B.cd, .5) });
+    if (g.ball) g.flyT = -1;
+    fightT = 8;
+    if (wanted < 1 && Math.random() < .4) killStar(1);
+  }
+  function vigBrawl(g, dt, now) {                           // сценка превратилась в драку: один бьётся с тобой, второй в шоке
+    const B = g.brawl, h = B.h, k0 = g.h.indexOf(h), fighter = car.onFoot && foot.ko <= 0;
+    B.cd -= dt; B.pt -= dt;
+    let spd = 0;
+    if (B.stag > 0) {
+      B.stag -= dt; const k = Math.max(0, B.stag / STAG), st = 38 * k * k * dt, nx = B.x + B.ux * st, ny = B.y + B.uy * st;
+      if (!solidAtZ(nx, ny, h.root.position.y)) { B.x = nx; B.y = ny; } B.yaw = Math.atan2(car.y - B.y, car.x - B.x); spd = 20 + 30 * k;
+    } else {
+      B.ang -= dt;
+      if (!(fighter && B.ang > 0 && Math.hypot(car.x - B.x, car.y - B.y) < 500 && Math.abs((car.z || 0) - h.root.position.y) < 30)) B.back = true;
+      const [hx, hy] = B.home[k0], tx = B.back ? hx : car.x, ty = B.back ? hy : car.y, dx = tx - B.x, dy = ty - B.y, d = Math.hypot(dx, dy);
+      if (d > .5) B.yaw = Math.atan2(dy, dx);
+      if (!B.back && d < 21) { if (B.cd <= 0) { B.cd = 1 + Math.random() * .4; B.pt = .3; hurtPlayer(9, B.x, B.y); } }
+      else if (d > 1.5) { const sp = B.back ? 50 : 82, st = Math.min(d, sp * dt), nx = B.x + dx / d * st, ny = B.y + dy / d * st; if (B.back || !solidAtZ(nx, ny, h.root.position.y)) { B.x = nx; B.y = ny; } spd = sp; }
+      if (B.back && d < 2) {                                // успокоился — вернулся и встал как стоял
+        g.h.forEach((q, j) => { if (q.kd) return; q.root.position.x = B.home[j][0]; q.root.position.z = B.home[j][1]; q.root.rotation.set(0, B.home[j][2], 0); });
+        g.brawl = null; return;
+      }
+    }
+    B.ph += dt * (spd > 4 ? 3 + spd * .1 : 0);
+    h.root.position.x = B.x; h.root.position.z = B.y; h.root.rotation.set(0, -B.yaw, 0);
+    animHero(h, { t: now, spd, ph: B.ph, punch: 0 }, dt);
+    if (B.stag > 0) { const k = B.stag / STAG; h.root.rotation.z = .3 * k * Math.sin((1 - k) * Math.PI * 2.5);
+      for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.set((i ? 1 : -1) * (.5 + .3 * Math.sin(now * 13 + i)), 0, .9 + .5 * Math.sin(now * 9 + i * 2)); h.elbows[i].rotation.z = .4; } }
+    else if (!B.back) { const q = B.pt > 0 ? Math.sin((.3 - B.pt) / .3 * Math.PI) : 0;
+      for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.set((i ? 1 : -1) * .25, 0, 1.05); h.elbows[i].rotation.z = 2.1; }
+      if (q) { h.limbs[3].rotation.set(.1, 0, 1.2 + q * .5); h.elbows[1].rotation.z = 2.1 - q * 2; } }
+    g.h.forEach((q, j) => { if (q === h) return;
+      if (q.kd) { q.kd.t += dt; corpsePose(q.root, q.limbs, q.kd); poolGrow(q.kd); return; }   // убитый лежит
+      // второй: руки к голове, смотрит на драку
+      animHero(q, { t: now + j * 3 }, dt); q.root.rotation.y = -Math.atan2(B.y - q.root.position.z, B.x - q.root.position.x);
+      q.limbs[2].rotation.z = q.limbs[3].rotation.z = 2.5 + Math.sin(now * 9) * .15; });
   }
   function killOwn() {                                      // у этих своя смерть (полиция, солдаты, бандиты)
     for (const so of soldiers) so.p.own = 1;
@@ -8382,14 +8472,14 @@ vec3 cwarp( vec3 p ) {
     killOwn();
     if (L) for (const P of L) {
       if (P.kd || P.own || !npcShown(P.root)) continue;
-      P.root.getWorldPosition(killV);
+      figWorld(P, killV);
       if (Math.abs(killV.x - car.x) > 1600 || Math.abs(killV.z - car.y) > 1600) continue;
       N.push({ P, x: killV.x, y: killV.z, z: killV.y });
     }
     for (const g of VIG.list) for (const h of g.h) if (!h.kd) N.push({ g, h, x: h.root.position.x, y: h.root.position.z, z: h.root.position.y });
   }
   function killPos(E) {                                     // свежие координаты (человек мог сдвинуться)
-    if (E.P) { E.P.root.getWorldPosition(killV); E.x = killV.x; E.y = killV.z; E.z = killV.y; }
+    if (E.P) { figWorld(E.P, killV); E.x = killV.x; E.y = killV.z; E.z = killV.y; }
     else { E.x = E.h.root.position.x; E.y = E.h.root.position.z; E.z = E.h.root.position.y; }
     return E;
   }
@@ -8418,13 +8508,14 @@ vec3 cwarp( vec3 p ) {
       const far = Math.hypot(D.wx - car.x, D.wy - car.y) > 900 || !npcShown(P.root);
       if (D.t > 25 && far || D.t > 600) {
         D.pool?.removeFromParent();
-        KILL.list.splice(i, 1); P.kd = null; P.hp = 3;
+        KILL.list.splice(i, 1); P.kd = null; P.hp = 4;
         if (P.temp) { P.root.parent?.remove(P.root); const L = buildPerson.list, j = L.indexOf(P); if (j >= 0) L.splice(j, 1); }
       }
     }
-    for (const E of KILL.near) if (E.P && E.P.stag > 0) E.P.stag -= dt;
+    for (const P of BRAWL) if (P.stag > 0) P.stag -= dt;
+    brawlTick(dt);
   }
-  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; if (h.kd) { h.kd.pool?.removeFromParent(); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
+  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; h.vhp = undefined; h.root.rotation.z = 0; if (h.kd) { h.kd.pool?.removeFromParent(); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
   function vigSpawn() {
     const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && !pp.rh && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 400) < 250);
     if (!cand.length) return;
@@ -8447,6 +8538,7 @@ vec3 cwarp( vec3 p ) {
       const g = VIG.list[i];
       if (Math.hypot(g.x - car.x, g.y - car.y) > 1100) { vigFree(g); VIG.list.splice(i, 1); continue; }
       g.t += dt;
+      if (g.brawl && !g.brawl.h.kd) { vigBrawl(g, dt, now); continue; }   // драка (даже если одного уже убили — второй дерётся)
       if (g.dead) {                                          // кого-то из них убили: тело лежит, второй стоит в шоке
         g.h.forEach((h, k) => {
           if (h.kd) { h.kd.t += dt; corpsePose(h.root, h.limbs, h.kd); poolGrow(h.kd); }
@@ -8527,10 +8619,16 @@ vec3 cwarp( vec3 p ) {
         hop = pp.dodge > .5 ? Math.sin((.9 - pp.dodge) / .4 * Math.PI) * 7 : 0;
         yaw = h + (pp.dir < 0 ? Math.PI : 0);
         pp.x = x; pp.y = y; pp.yaw = yaw;
+      } else if (pp.mode === 'stag') {                        // получил кулаком: пятится, качается, машет руками — потом лезет в драку
+        pp.stagT -= dt; const k = Math.max(0, pp.stagT / STAG), st = 38 * k * k * dt, nx = pp.x + pp.sux * st, ny = pp.y + pp.suy * st;
+        if (!solidAtZ(nx, ny, 0)) { pp.x = nx; pp.y = ny; }
+        x = pp.x; y = pp.y; yaw = pp.yaw = Math.atan2(car.y - y, car.x - x); walking = true; spd = 20 + 30 * k;
+        pp.fallA = .3 * k * Math.abs(Math.sin((1 - k) * Math.PI * 2.5));
+        if (pp.stagT <= 0) { pp.fallA = 0; pp.mode = 'fight'; pp.angryT = 14; }
       } else if (pp.mode === 'down') {                        // лежит после удара
         pp.downT -= dt; if (!pp.tq) pp.fallA = Math.min(Math.PI / 2, pp.fallA + dt * 9);
         x = pp.x; y = pp.y; yaw = pp.yaw;
-        if (pp.downT <= 0 && pp.dead) { pp.inactive = true; pp.dead = false; pp.mode = 'walk'; pp.tq = 0; pp.twist = 0; continue; }   // полежал — и исчез, не воскресает
+        if (pp.downT <= 0 && pp.dead) { pp.inactive = true; pp.dead = false; pp.php = undefined; pp.mode = 'walk'; pp.tq = 0; pp.twist = 0; continue; }   // полежал — и исчез, не воскресает
         if (pp.downT <= 0) {
           pp.fallA = 0; pp.tq = 0; pp.twist = 0;
           if (pp.carHit) { pp.carHit = false; pp.mode = 'return'; }          // встал, отряхнулся и пошёл дальше
@@ -8563,7 +8661,7 @@ vec3 cwarp( vec3 p ) {
         }
         if (pp.mode === 'return' && pp.driverOf && dd < 14) {      // водитель сел в машину и уехал
           pp.driverOf.halt = false; pp.driverOf = null; pp.inactive = true; pp.mode = 'idle';
-        } else if (pp.mode === 'return' && dd < 6) { pp.mode = 'walk'; pp.side = 0; }
+        } else if (pp.mode === 'return' && dd < 6) { pp.mode = 'walk'; pp.side = 0; pp.php = undefined; }   // успокоился — снова целый
         pp.x = x; pp.y = y; yaw = pp.yaw;
       }
       if (pp.mode !== 'down' && pp.mode !== 'fly' && !car.onFoot && !car.air && !car.loop && (car.z || 0) < 15) {
@@ -8581,7 +8679,7 @@ vec3 cwarp( vec3 p ) {
         const G = pp.mode === 'walk' && pp.look ? GAIT[pp.look.gait] : null, now = performance.now() / 1000;
         gaitUndo(h);
         if (G && !pp.tq && pp.look.gait === 'drunk') h.root.rotation.y += Math.sin(now * 1.3 + pp.look.gseed) * .25;
-        animHero(h, { spd: walking ? (G && G.anim ? G.anim : spd) : 0, ph: pp.ph, t: now, punch: pp.punchT > 0 ? pp.punchT : 0, ko: pp.mode === 'down' || pp.mode === 'fly', flail: pp.mode === 'fly' && pp.flail, seed: i }, dt);
+        animHero(h, { spd: walking ? (G && G.anim ? G.anim : spd) : 0, ph: pp.ph, t: now, punch: pp.punchT > 0 ? pp.punchT : 0, ko: pp.mode === 'down' || pp.mode === 'fly', flail: pp.mode === 'fly' && pp.flail || pp.mode === 'stag', seed: i }, dt);
         if (G) gaitPose(h, pp.look, walking, pp.ph, now);
         for (const [k, per] of [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]]) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);
         continue;
@@ -9291,14 +9389,27 @@ vec3 cwarp( vec3 p ) {
     const P = { root, limbs, shirt, capM, pants, skin, box, hero: null, mil: pantsC === '#3b4a1a' };   // зелёные штаны — военный
     const uw0 = root.updateMatrixWorld, sv = { p: new THREE.Vector3(), r: new THREE.Euler(), l: limbs.map(() => new THREE.Euler()) };
     root.updateMatrixWorld = function (f) {                   // убит (или получил кулаком) — тело лежит, что бы ни делал его «хозяин»
-      if (!P.kd && !(P.stag > 0)) return uw0.call(this, f);
+      if (!P.kd && !(P.stag > 0) && !P.fg) return uw0.call(this, f);
       sv.p.copy(root.position); sv.r.copy(root.rotation); limbs.forEach((L, i) => sv.l[i].copy(L.rotation));
+      const h = P.hero;
       if (P.kd) {
         corpsePose(root, limbs, P.kd);
         for (const c of root.children) if (c.isSprite) c.visible = false;
         if (P.bubSp) P.bubSp.visible = false;
-      } else root.rotation.z += P.stagD * .45 * Math.sin(P.stag / .35 * Math.PI);
-      const h = P.hero; if (h) for (let i = 0; i < 4; i++) h.limbs[i].rotation.copy(limbs[i].rotation);
+        if (h) for (let i = 0; i < 4; i++) h.limbs[i].rotation.copy(limbs[i].rotation);
+      } else {                                              // дерётся: стоит там, где дерётся, кулаки подняты, бьёт
+        const F = P.fg; if (F) brawlPlace(P, F);
+        const now = performance.now() / 1000, q = F && F.pt > 0 ? Math.sin((.3 - F.pt) / .3 * Math.PI) : 0;
+        if (P.stag > 0) { const k = P.stag / STAG; root.rotation.z += P.stagD * .4 * k * Math.sin((1 - k) * Math.PI * 2.5); root.rotation.x += .12 * k * Math.sin((1 - k) * Math.PI * 4); }
+        if (h) {
+          if (P.stag > 0) for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.set((i ? 1 : -1) * (.5 + .3 * Math.sin(now * 13 + i)), 0, .9 + .5 * Math.sin(now * 9 + i * 2)); h.elbows[i].rotation.z = .4; }   // машет руками, ловит равновесие
+          else if (F) { for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.set((i ? 1 : -1) * .25, 0, 1.05); h.elbows[i].rotation.z = 2.1; }   // кулаки у лица
+            if (q) { h.limbs[3].rotation.set(.1, 0, 1.2 + q * .5); h.elbows[1].rotation.z = 2.1 - q * 2; } }
+        } else {
+          const sw = Math.sin(now * 10) * .5; limbs[0].rotation.z = sw; limbs[1].rotation.z = -sw;
+          limbs[2].rotation.z = 1.1; limbs[3].rotation.z = q ? 1.2 + q * .5 : 1.1;
+        }
+      }
       uw0.call(this, f);
       root.position.copy(sv.p); root.rotation.copy(sv.r); limbs.forEach((L, i) => L.rotation.copy(sv.l[i]));
     };
@@ -10554,7 +10665,7 @@ vec3 cwarp( vec3 p ) {
       const d = bd || 1, ux = (bestFig.x - car.x) / d, uy = (bestFig.y - car.y) / d;
       for (let k = 0; k < 10; k++) emit(bestFig.x, (bestFig.z || 0) + 20, bestFig.y, '#fff59d', 1.6, .35, (Math.random() - .5) * 120, Math.random() * 80, (Math.random() - .5) * 120, 0, 1);
       shake = 1.2;
-      if (bestFig.P) figHit(bestFig.P, ux, uy); else killHit(bestFig, ux, uy, 40);
+      if (bestFig.P) figHit(bestFig.P, ux, uy); else vigHit(bestFig.g, bestFig.h, ux, uy);
       return;
     }
     if (bestCop) {                                          // сбил полицейского — ещё звезда
@@ -10564,11 +10675,13 @@ vec3 cwarp( vec3 p ) {
       return;
     }
     if (!best) return;
-    // попал! прохожий падает, потом встанет и полезет в драку
-    best.kos = (best.kos || 0) + 1;
-    best.mode = 'down'; best.downT = 2.6; best.fallA = 0; best.punchT = 0;
-    best.yaw = Math.atan2(car.y - best.y, car.x - best.x);
-    best.x += fx * 10; best.y += fy * 10;
+    // попал! прохожий шатается и пятится, потом полезет в драку; с четвёртого удара — насмерть
+    best.kos = (best.kos || 0) + 1; best.php = (best.php ?? 4) - 1;
+    best.yaw = Math.atan2(car.y - best.y, car.x - best.x); best.punchT = 0;
+    if (best.php <= 0) {                                    // добил: падает и больше не встаёт
+      best.dead = true; best.mode = 'down'; best.downT = 30; best.fallA = 0; best.x += fx * 6; best.y += fy * 6;
+      bloodHit(best.x - fx * 4, best.y - fy * 4, best.b?.z || 0, fx, fy, .5); bloodPool(best.x - fx * 8, best.y - fy * 8, best.b?.z || 0, 11);
+    } else { best.mode = 'stag'; best.stagT = STAG; best.sux = fx; best.suy = fy; best.hitCd = Math.max(best.hitCd, .4); best.fallA = 0; }
     shake = 1.2;
     for (let k = 0; k < 10; k++) emit(best.x - fx * 8, 20, best.y - fy * 8, '#fff59d', 1.6, .35, (Math.random() - .5) * 120, Math.random() * 80, (Math.random() - .5) * 120, 0, 1);
     if (wanted < 1 && Math.random() < .4) addWanted(1);   // кто-то увидел драку и вызвал полицию
