@@ -7826,6 +7826,7 @@ vec3 cwarp( vec3 p ) {
   }
   // ---------- трафик во «всём Чикаго»: машины едут по настоящим улицам OSM ----------
   const TR_V = { 1: 230, 2: 200, 3: 150, 4: 140, 5: 120, 6: 150, 7: 95 };
+  const TR_W = { 1: 1, 2: 1, 3: 1, 4: 1, 5: .5, 6: .45, 7: .07 };   // как часто на улице этого класса появляются машины: магистрали и большие улицы — полные, жилые — пустоватые
   function trQuery(x, y, rad, fn) {
     const T = chwTileAt(x, y); if (!T || !T.rd) return; const { R, G } = T.rd;
     for (let cx = Math.floor((x - rad) / TRC); cx <= Math.floor((x + rad) / TRC); cx++) for (let cy = Math.floor((y - rad) / TRC); cy <= Math.floor((y + rad) / TRC); cy++) {
@@ -7833,7 +7834,12 @@ vec3 cwarp( vec3 p ) {
     }
   }
   function trSeg(tc) { const p = tc.R.p, i = tc.si * 2; return tc.dir > 0 ? [p[i], p[i + 1], p[i + 2], p[i + 3]] : [p[i + 2], p[i + 3], p[i], p[i + 1]]; }
-  function trLane(R) { return R.ow ? (R.w > 70 ? R.w * .2 : 0) : Math.min(R.w * .25, 30); }
+  function trLanes(R) { return R.ow ? Math.max(1, Math.min(4, Math.floor((R.w - 30) / 28))) : Math.max(1, Math.min(3, Math.floor((R.w / 2 - 14) / 28))); }   // сколько полос в одну сторону
+  function trLane(R, ln = 0) {                                // смещение полосы от оси улицы: на широких улицах и магистралях полос несколько
+    const n = trLanes(R), i = ln % n;
+    if (n === 1) return R.ow ? (R.w > 70 ? R.w * .2 : 0) : Math.min(R.w * .25, 30);
+    return R.ow ? R.w * .08 + (i - (n - 1) / 2) * 28 : 18 + 28 * i;
+  }
   function trHide(tc) { tc.R = null; tc.x = tc.y = -1e6; tc.v = 0; }
   let trPool = [], trPoolT = 0;
   function dayLoad(h) {                                       // загрузка улиц по часам (как в городских подсчётах трафика): ночью — в разы меньше, пик утром и вечером
@@ -7842,14 +7848,16 @@ vec3 cwarp( vec3 p ) {
   function trPlace(tc) {                                      // новая машина на случайной улице рядом с игроком (но не на глазах)
     if (performance.now() - trPoolT > 1000) { trPoolT = performance.now(); trPool = []; for (const T of CHT.values()) if (T.rd && T.bm && T.rd.R.length) trPool.push(T); }
     if (!trPool.length) return false;
-    const T = trPool[Math.floor(Math.random() * trPool.length)], R = T.rd.R[Math.floor(Math.random() * T.rd.R.length)], si = Math.floor(Math.random() * R.n);
+    const T = trPool[Math.floor(Math.random() * trPool.length)], RR = T.rd.R; let R = null, bw = -1;
+    for (let q = 0; q < 3; q++) { const c = RR[Math.floor(Math.random() * RR.length)], w = (TR_W[c.k] ?? .03) * Math.sqrt(c.n) * (c.w / 150); if (w > bw) { bw = w; R = c; } }   // из трёх случайных улиц — самая большая и длинная: как в жизни, основной поток на магистралях
+    const si = Math.floor(Math.random() * R.n);
     const f = Math.random(), i = si * 2, x0 = R.p[i] + (R.p[i + 2] - R.p[i]) * f, y0 = R.p[i + 1] + (R.p[i + 3] - R.p[i + 1]) * f, d = Math.hypot(x0 - car.x, y0 - car.y);
     if (tc.bus && (R.k > 4 || !R.rt)) return false;            // автобусы — по большим улицам, где есть маршрут CTA
-    if (Math.random() > ({ 1: 1, 2: 1, 3: 1, 4: .9, 5: .55, 6: .5, 7: .15 }[R.k] ?? .08)) return false;
+    if (Math.random() > (TR_W[R.k] ?? .03)) return false;
     if (tc.cab && Math.random() > tileBusy(T) ** 2) return false;   // такси — в основном в даунтауне и на оживлённых улицах   // как в жизни: основной поток — на магистралях и больших улицах, по жилым едут редко
-    if (d < 650 || d > 4200 || traffic.some(o => o !== tc && Math.abs(o.x - x0) < 140 && Math.abs(o.y - y0) < 140)) return false;
-    tc.R = R; tc.si = si; tc.dir = R.ow || Math.random() < .5 ? 1 : -1;
-    const [ax, ay, bx, by] = trSeg(tc), L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L, off = trLane(R);
+    if (d < 650 || d > (R.k <= 3 ? 3600 : 3000) || traffic.some(o => o !== tc && Math.abs(o.x - x0) < 90 && Math.abs(o.y - y0) < 90 && Math.hypot(o.x - x0, o.y - y0) < 80)) return false;
+    tc.R = R; tc.si = si; tc.dir = R.ow || Math.random() < .5 ? 1 : -1; tc.ln = tc.bus ? 9 : Math.floor(Math.random() * 4);   // автобус — в крайней полосе
+    const [ax, ay, bx, by] = trSeg(tc), L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L, off = trLane(R, tc.bus ? trLanes(R) - 1 : tc.ln);
     Object.assign(tc, { x: x0 - uy * off, y: y0 + ux * off, z: 0, h: Math.atan2(uy, ux), vmax: (TR_V[R.k] || 110) * (.85 + Math.random() * .3) * (tc.bus ? .75 : 1), wait: 0, ghost: 0 });
     tc.v = tc.vmax * .6; return true;
   }
@@ -7883,15 +7891,16 @@ vec3 cwarp( vec3 p ) {
     return null;
   }
   function trDrive(tc, dt) {
-    const idle = !tc.bus && traffic.indexOf(tc) >= traffic.length * dayLoad(NIGHT.hour);   // ночью часть машин «стоит в гараже»
+    const idle = !tc.bus && traffic.indexOf(tc) >= traffic.length * Math.max(.35, dayLoad(NIGHT.hour));   // ночью часть машин «стоит в гараже» (по магистралям ездят и ночью)
     if (!tc.R) { if (!idle && Math.random() < .2) trPlace(tc); return; }
     if (idle && Math.hypot(tc.x - car.x, tc.y - car.y) > 2400) { trHide(tc); return; }
-    if (Math.hypot(tc.x - car.x, tc.y - car.y) > 5600 || !chwTileAt(tc.x, tc.y)) { trHide(tc); return; }
+    if (Math.hypot(tc.x - car.x, tc.y - car.y) > 4300 || !chwTileAt(tc.x, tc.y)) { trHide(tc); return; }
     let [ax, ay, bx, by] = trSeg(tc), L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L;
-    let off = trLane(tc.R), pr = (tc.x - ax) * ux + (tc.y - ay) * uy;
+    const lnOf = R => trLane(R, tc.bus ? trLanes(R) - 1 : tc.ln || 0);
+    let off = lnOf(tc.R), pr = (tc.x - ax) * ux + (tc.y - ay) * uy;
     if (L - pr < 22) {
       const nx = trNext(tc, bx, by, ux, uy); if (!nx) { trHide(tc); return; }
-      tc.R = nx.R; tc.si = nx.si; tc.dir = nx.dir; [ax, ay, bx, by] = trSeg(tc); L = Math.hypot(bx - ax, by - ay) || 1; ux = (bx - ax) / L; uy = (by - ay) / L; off = trLane(tc.R); pr = (tc.x - ax) * ux + (tc.y - ay) * uy;
+      tc.R = nx.R; tc.si = nx.si; tc.dir = nx.dir; [ax, ay, bx, by] = trSeg(tc); L = Math.hypot(bx - ax, by - ay) || 1; ux = (bx - ax) / L; uy = (by - ay) / L; off = lnOf(tc.R); pr = (tc.x - ax) * ux + (tc.y - ay) * uy;
     }
     let red = false;                                          // светофор впереди: на красный и жёлтый стоим у стоп-линии
     if (L - pr < 140 && L - pr > 30) { const ST = chwTileAt(bx, by); if (ST && ST.sig) for (let k = 0; k < ST.sig.length; k += 2) if (Math.abs(ST.sig[k] - bx) < 40 && Math.abs(ST.sig[k + 1] - by) < 40) { red = sigState(Math.abs(ux) > Math.abs(uy) ? 1 : 0) !== 2; break; } }
@@ -7976,7 +7985,7 @@ vec3 cwarp( vec3 p ) {
 
 
   // ================== Пешеходы ==================
-  const PCAP = 620;                                        // 290 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
+  const PCAP = 820;                                        // 290 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
   const pGeo = {
     leg: new THREE.BoxGeometry(3.2, 10, 3.4).translate(0, -5, 0),
     body: new THREE.BoxGeometry(4.6, 9, 7.4).translate(0, 14.5, 0),
@@ -8126,19 +8135,21 @@ vec3 cwarp( vec3 p ) {
     if (T.pden === undefined) T.pden = Math.min(1, .2 + ((CHW.poi && CHW.poi[T.i + '_' + T.j]) || []).length / 60 + T.d.B.filter(b => b.h > 30 * CU).length / 25);
     return T.pden; }
   function chwPeople() {                                      // в Чикаго прохожие появляются на тротуарах рядом с игроком и исчезают вдали
-    chwPedTries = 4;
+    chwPedTries = 7;
     for (const pp of people) {
       if (!pp.chw) continue;
-      if (!pp.inactive) { if (pp.mode === 'walk' && Math.hypot(pp.x - car.x, pp.y - car.y) > 2600) pp.inactive = true; continue; }
+      if (!pp.inactive) { if (pp.mode === 'walk' && Math.hypot(pp.x - car.x, pp.y - car.y) > 2000) pp.inactive = true; continue; }
       if (pp.dead || chwPedTries-- <= 0) continue;
       if (performance.now() - trPoolT > 1000) trPlace({ R: null });   // обновит список готовых квадратов
       if (!trPool.length) return;
       const T = trPool[Math.floor(Math.random() * trPool.length)];
       tileBusy(T);
-      if (Math.random() > T.pden * Math.min(1, dayLoad(NIGHT.hour) * 1.1) ** 2) continue;   // и ночью людей меньше
+      if (Math.random() > T.pden * Math.min(1, Math.max(.3, dayLoad(NIGHT.hour) * 1.15))) continue;   // и ночью людей меньше (но город не вымирает)
       const W = chwWalkLines(T); if (!W.length) continue;
       const pts = W[Math.floor(Math.random() * W.length)], q = pts[Math.floor(Math.random() * pts.length)], d = Math.hypot(q[0] - car.x, q[1] - car.y);
-      if (d < 300 || d > 2000) continue;
+      if (d < 300 || d > 1700) continue;
+      let rk = 9, rd = 1e9; trQuery(q[0], q[1], 160, (R, si) => { const i = si * 2, ax = R.p[i], ay = R.p[i + 1], ex = R.p[i + 2] - ax, ey = R.p[i + 3] - ay, L2 = ex * ex + ey * ey || 1, f = Math.max(0, Math.min(1, ((q[0] - ax) * ex + (q[1] - ay) * ey) / L2)), dd = Math.hypot(ax + ex * f - q[0], ay + ey * f - q[1]); if (dd < rd) { rd = dd; rk = R.k; } });
+      if (Math.random() > ({ 1: .5, 2: .6, 3: 1, 4: 1, 5: .7, 6: .5, 7: .35 }[rk] ?? .3)) continue;   // у больших улиц людно, в переулках и у скоростных трасс — мало
       const route = makeRoute(pts.concat(pts.slice(1, -1).reverse())), k = pts.indexOf(q); let s0 = 0; for (let e = 0; e < k; e++) s0 += route.segs[e].l;
       Object.assign(pp, { b: { route }, s: s0, dir: Math.random() < .5 ? 1 : -1, inactive: false, mode: 'walk', dodge: 0, side: 0, x: q[0], y: q[1], fallA: 0, downT: 0 });
     }
@@ -8257,7 +8268,7 @@ vec3 cwarp( vec3 p ) {
     for (let j = 0; j < Math.min(K, cand.length); j++) if (!cand[j][1].hero) npcTake(cand[j][1]);
   }
   // ---------- сценки на тротуарах рядом с тобой: двое болтают, двое пасуют мяч ----------
-  const VIG = { list: [], heroes: [], cd: 3, max: IS_TOUCH ? 2 : 3 };
+  const VIG = { list: [], heroes: [], cd: 3, max: IS_TOUCH ? 2 : 5 };   // на телефоне — меньше (каждый человек — отдельная модель)
   const ballMesh = (() => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
     x.fillStyle = '#f5f5f5'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#1b1b1b';
@@ -8271,7 +8282,7 @@ vec3 cwarp( vec3 p ) {
     const kind = pickR(ready);
     let h = VIG.heroes.find(q => !q.used && q.kind === kind);
     if (!h) {
-      if (VIG.heroes.length >= VIG.max * 2 + 2) { const j = VIG.heroes.findIndex(q => !q.used); if (j < 0) return null; scene.remove(VIG.heroes[j].root); VIG.heroes.splice(j, 1); }
+      if (VIG.heroes.length >= VIG.max * 3 + 2) { const j = VIG.heroes.findIndex(q => !q.used); if (j < 0) return null; scene.remove(VIG.heroes[j].root); VIG.heroes.splice(j, 1); }
       h = buildHero(null, true, kind); VIG.heroes.push(h);
     }
     if (h.used || !h.remy) return null;
@@ -8568,16 +8579,145 @@ vec3 cwarp( vec3 p ) {
     for (const P of BRAWL) if (P.stag > 0) P.stag -= dt;
     brawlTick(dt);
   }
-  function vigFree(g) { for (const h of g.h) { h.used = false; h.root.visible = false; h.vhp = undefined; h.root.rotation.z = 0; if (h.kd) { if (h.kd.pool) bloodKeep(h.kd.pool); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
+  // ---------- новые сценки: карты у мусорного бака, уличный барабанщик на вёдрах, ссора, танцы под магнитофон, фото на телефон, перекур ----------
+  const VPM = {}, VPG = { box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(1, .88, 1, 14), card: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2) };
+  const vMat = (c, o = {}) => VPM[c + (o.e || '')] || (VPM[c + (o.e || '')] = new THREE.MeshStandardMaterial({ color: c, roughness: .85, emissive: o.e || '#000000', side: o.ds ? THREE.DoubleSide : THREE.FrontSide }));
+  function vBox(G, w, h, d, x, y, z, c, ry = 0) { const m = new THREE.Mesh(VPG.box, vMat(c)); m.scale.set(w, h, d); m.position.set(x, y + h / 2, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; G.add(m); return m; }
+  function vCyl(G, r, h, x, y, z, c, flip) { const m = new THREE.Mesh(VPG.cyl, vMat(c)); m.scale.set(r, h, r); m.position.set(x, y + h / 2, z); if (flip) m.rotation.x = Math.PI; m.castShadow = m.receiveShadow = true; G.add(m); return m; }
+  function vCard(G, x, y, z, ry, c = '#f4f1ea') { const m = new THREE.Mesh(VPG.card, vMat(c, { ds: true })); m.scale.set(2.1, 1, 3); m.position.set(x, y, z); m.rotation.y = ry; G.add(m); return m; }
+  const vW = (g, u, v) => [g.x + g.fx * u - g.fy * v, g.y + g.fy * u + g.fx * v];   // местные координаты сценки (u — вдоль тротуара, v — поперёк) → мир
+  function vPut(g, h, u, v, yawL) { const [x, y] = vW(g, u, v); h.root.position.set(x, g.z, y); h.root.rotation.set(0, -(g.hd + yawL), 0); h.vh = [u, v, yawL]; }
+  function vigRoom(x, y, z, hd, R) {                         // хватает ли места: не в стене и не на проезжей части
+    for (let k = 0; k < 9; k++) { const a = k / 8 * Math.PI * 2, px = x + (k ? Math.cos(a + hd) * R : 0), py = y + (k ? Math.sin(a + hd) * R : 0);
+      if (solidAtZ(px, py, z + 4)) return false;
+      let bad = false; if (CHIW) trQuery(px, py, 200, (Rd, si) => { if (bad) return; const i = si * 2, ax = Rd.p[i], ay = Rd.p[i + 1], ex = Rd.p[i + 2] - ax, ey = Rd.p[i + 3] - ay, L2 = ex * ex + ey * ey || 1, f = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / L2));
+        if (Math.hypot(ax + ex * f - px, ay + ey * f - py) < Rd.w / 2 + 3) bad = true; });
+      if (bad) return false; }
+    return true;
+  }
+  const VIG_T = [['talk', 18], ['ball', 10], ['cards', 16], ['drums', 11], ['argue', 12], ['dance', 10], ['photo', 10], ['smoke', 13]];
+  function vigType() { let r = Math.random() * VIG_T.reduce((s, q) => s + q[1], 0); for (const [t, w] of VIG_T) if ((r -= w) < 0) return t; return 'talk'; }
+  function vigBuild(g) {                                      // реквизит и расстановка людей
+    const G = g.props = new THREE.Group(); G.position.set(g.x, g.z, g.y); G.rotation.y = -g.hd; scene.add(G);
+    const [a, b, c] = g.h;
+    if (g.type === 'cards') {                                 // трое на ящиках у мусорного бака режутся в карты
+      vBox(G, 26, 14, 15, -30, 1.5, 0, '#2e5d3a'); vBox(G, 27, 1.6, 16, -30, 15.5, 0, '#244b2f', .04);   // бак и крышка
+      for (const [wu, wv] of [[-41, -6], [-41, 6], [-19, -6], [-19, 6]]) vCyl(G, 1.3, 1.5, -30 + (wu + 30), 0, wv, '#1a1a1a');
+      for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(VPG.cyl, vMat('#111317')); m.scale.set(3.4 + Math.random(), 4 + Math.random() * 1.5, 3.4); m.position.set(-46 + k * 4 + Math.random() * 2, 2.6, 9 + Math.random() * 4); m.rotation.z = Math.random() * .5; m.castShadow = true; G.add(m); }   // мешки с мусором
+      vBox(G, 8, 7.5, 8, 0, 0, 0, '#a77b4f'); vBox(G, 8.4, .5, 8.4, 0, 7.5, 0, '#8d6440');   // ящик-стол
+      g.seat = [Math.PI, Math.PI / 3, -Math.PI / 3].map(t => [Math.cos(t) * 13.5, Math.sin(t) * 13.5, t]);
+      g.h.forEach((h, k) => { const [u, v, t] = g.seat[k]; vBox(G, 7, 8.5, 7, u + Math.cos(t) * .6, 0, v + Math.sin(t) * .6, k === 1 ? '#3b6ea5' : '#b8874f', t); vPut(g, h, u, v, t + Math.PI); });
+      for (let k = 0; k < 4; k++) vBox(G, 3, .12, 1.4, -1.5 + Math.random() * 3, 8, -1.5 + Math.random() * 3, '#6fa86a', Math.random() * 3);   // деньги на кону
+      g.tab = []; g.ph = 'deal'; g.pt = 0; g.n = 0; g.turn = 0;
+    } else if (g.type === 'drums') {                          // барабанщик на перевёрнутых вёдрах (как на улицах Чикаго), рядом зритель
+      vCyl(G, 3.3, 9.5, -3.5, 0, 0, '#eeeeee', true);
+      for (const [u, v, r, hh, col] of [[4.5, -4, 3.4, 9, '#f57c00'], [4.5, 4, 3.4, 9, '#f2f2f2'], [7.5, 0, 2.8, 7.5, '#f57c00']]) vCyl(G, r, hh, u, 0, v, col, true);
+      vBox(G, 3, 2.6, 3, 11, 0, -6, '#5d4037');                // коробка для мелочи
+      vPut(g, a, -3.5, 0, 0); vPut(g, b, 24, 9, Math.PI + .35); g.beat = 0;
+    } else if (g.type === 'argue') { vPut(g, a, -4.6, 0, 0); vPut(g, b, 4.6, 0, Math.PI); g.turn = 0; g.nextT = 1.5; g.push = -1; g.bx = 0; }
+    else if (g.type === 'dance') {                            // один танцует под магнитофон, друг хлопает
+      vBox(G, 7, 4.6, 2.8, 6, 0, -9, '#16171a'); vBox(G, 5, .5, .6, 6, 4.6, -9, '#9e9e9e');
+      for (const s of [-1.9, 1.9]) { const m = new THREE.Mesh(VPG.cyl, vMat('#5a5a5a')); m.scale.set(1.3, .3, 1.3); m.rotation.x = Math.PI / 2; m.position.set(6 + s, 2.3, -10.45); G.add(m); }
+      vPut(g, a, 0, 0, 0); vPut(g, b, 17, 3, Math.PI);
+    } else if (g.type === 'photo') { vPut(g, a, -13, 0, 0); vPut(g, b, 5, 0, Math.PI); g.pose = 0; g.nextT = 1.2; g.shots = 0; }
+    else if (g.type === 'smoke') { vPut(g, a, -3.2, 0, -.3); vPut(g, b, 3.2, 0, Math.PI + .3); g.puff = -1; g.nextT = 1 + Math.random() * 2; g.turn = 1; }
+  }
+  function vigPose(g, dt, now) {                              // анимация новых сценок
+    const H = g.h, L = h => h.limbs, E = h => h.elbows, held = h => { L(h)[2].rotation.set(-.3, 0, .75); L(h)[3].rotation.set(.3, 0, .75); E(h)[0].rotation.z = E(h)[1].rotation.z = 1.55; };   // держит карты у груди
+    if (g.type === 'cards') {
+      H.forEach((h, k) => { animHero(h, { t: now + k * 3, sit: true }, dt); held(h); h.head.rotation.x = 0; h.head.rotation.z = -.18; });
+      g.pt += dt; const G = g.props, D = H[0];
+      const toTab = (k, r) => [g.seat[k][0] / 13.5 * r, g.seat[k][1] / 13.5 * r];
+      if (g.ph === 'deal') {                                  // раздаёт по две карты каждому
+        const per = .32, i = Math.floor(g.pt / per), q = (g.pt % per) / per;
+        if (i < 6) { const k = (i + 1) % 3, [tu, tv] = toTab(k, 3.6);
+          L(D)[3].rotation.set(-.15 + .3 * (k - 1), 0, .95 + .35 * Math.sin(q * Math.PI)); E(D)[1].rotation.z = 1.1 - .6 * q;
+          if (!g.fly || g.fly.i !== i) { g.fly = { i, m: vCard(G, -9, 10, 0, 0, '#c62828') }; g.tab.push(g.fly.m); }
+          const m = g.fly.m; m.position.set(-9 + (tu + 9) * q, 10 - 1.9 * q + Math.sin(q * Math.PI) * 2, tv * q); m.rotation.y = q * 3 + i; }
+        else { g.ph = 'play'; g.pt = 0; g.turn = 1; g.n = 0; g.fly = null; }
+      } else if (g.ph === 'play') {                           // по очереди с размаху кладут карту в центр
+        const h = H[g.turn], T = 1.1 + (g.turn * .37 % .5), q = g.pt / T;
+        if (q < .55) { const e = q / .55; L(h)[3].rotation.set(-.2, 0, .75 + 1.25 * e); E(h)[1].rotation.z = 1.55 - 1.1 * e; }   // замах
+        else if (q < .72) { const e = (q - .55) / .17; L(h)[3].rotation.set(-.2, 0, 2 - 1.3 * e); E(h)[1].rotation.z = .45 + .2 * e;   // шлёп!
+          if (!g.fly) { const [tu, tv] = toTab(g.turn, 1.2); g.fly = { m: vCard(G, tu + Math.random() - .5, 8.08 + g.n * .03, tv + Math.random() - .5, Math.random() * 3, '#f4f1ea') }; g.tab.push(g.fly.m); for (const x of H) if (x !== h) x.head.rotation.x = .1; } }
+        else if (q >= 1.5) { g.fly = null; g.n++; g.turn = (g.turn + 1) % 3; g.pt = 0; if (g.n >= 3) { g.ph = 'end'; g.win = Math.floor(Math.random() * 3); } }
+      } else if (g.ph === 'end') {                            // кто-то выиграл: руки вверх и ржёт, другой хватается за голову, третий бросает карты
+        const w = H[g.win], l = H[(g.win + 1) % 3], o = H[(g.win + 2) % 3], s = Math.sin(now * 9);
+        L(w)[2].rotation.set(.4, 0, 2.6 + .15 * s); L(w)[3].rotation.set(-.4, 0, 2.6 - .15 * s); E(w)[0].rotation.z = E(w)[1].rotation.z = .4; w.body.rotation.z = .25; w.head.rotation.z = .35;
+        L(l)[2].rotation.set(-.2, 0, 2.3); L(l)[3].rotation.set(.2, 0, 2.3); E(l)[0].rotation.z = E(l)[1].rotation.z = 2.3; l.body.rotation.z = -.3;
+        L(o)[2].rotation.set(.6, 0, .4); L(o)[3].rotation.set(-.6, 0, .4); E(o)[0].rotation.z = E(o)[1].rotation.z = 1; o.head.rotation.y = .4 * Math.sin(now * 2);
+        if (g.pt > 2.6) { for (const m of g.tab) G.remove(m); g.tab = []; g.ph = 'deal'; g.pt = 0; H.push(H.shift()); g.seat.push(g.seat.shift()); }   // следующий раздаёт
+      }
+    } else if (g.type === 'drums') {
+      const [a, b] = H, q = now * 1.0; animHero(a, { t: now, sit: true }, dt); animHero(b, { t: now + 2 }, dt);
+      const pat = [1, 0, 1, 1, 0, 1, 0, 1], st = now * 9.5, i = Math.floor(st), f = st - i, hit = k => Math.max(0, 1 - f * 3) * (pat[(i + k) % 8]);
+      for (let k = 0; k < 2; k++) { const hk = hit(k * 3), up = Math.sin(f * Math.PI) * (pat[(i + k * 3 + 1) % 8] ? 1 : .4);
+        L(a)[2 + k].rotation.set((k ? -1 : 1) * (.25 + .15 * Math.sin(now * .7 + k)), 0, .55 + .45 * up - .2 * hk); E(a)[k].rotation.z = 1.25 - .35 * up; }
+      a.body.rotation.z = -.25 + .05 * Math.sin(st * Math.PI); a.head.rotation.z = -.2 + .08 * Math.sin(st * Math.PI);
+      const c = Math.abs(Math.sin(now * 4.75)); b.head.rotation.z = .08 * Math.sin(now * 9.5);   // зритель кивает в такт и хлопает
+      if (Math.sin(now * .4) > 0) { L(b)[2].rotation.set(-.45 - c * .3, 0, 1.1); L(b)[3].rotation.set(.45 + c * .3, 0, 1.1); E(b)[0].rotation.z = E(b)[1].rotation.z = 1.2; }
+      if (CHIW && i !== g.beat) { g.beat = i; if (pat[i % 8] && Math.hypot(g.x - car.x, g.y - car.y) < 260) vigDrum(1 - Math.hypot(g.x - car.x, g.y - car.y) / 260, i % 4 === 0); }
+    } else if (g.type === 'argue') {                          // ссора: орут по очереди, размахивают руками; иногда один толкает другого
+      g.nextT -= dt; if (g.nextT <= 0 && g.push < 0) { if (Math.random() < .35) g.push = 0; else { g.turn ^= 1; g.nextT = 1.5 + Math.random() * 2.5; } }
+      H.forEach((h, k) => { animHero(h, { t: now + k * 3 }, dt); const s = Math.sin(now * 5 + k), s2 = Math.sin(now * 3.3 + k * 2);
+        if (k === g.turn) { L(h)[2].rotation.set(.35 + .2 * s2, 0, .9 + .5 * s); L(h)[3].rotation.set(-.35 - .2 * s, 0, .9 - .5 * s); E(h)[0].rotation.z = E(h)[1].rotation.z = .9 + .3 * s2; h.body.rotation.z = -.12; h.head.rotation.x = .1 * s; }
+        else { L(h)[2].rotation.set(.55, 0, .45); L(h)[3].rotation.set(-.55, 0, .45); E(h)[0].rotation.z = E(h)[1].rotation.z = 1.1; h.head.rotation.z = .1; } });   // «и что?» — руки ладонями вверх
+      const A = H[g.turn], B = H[1 - g.turn];
+      if (g.push >= 0) { g.push += dt; const q = g.push;
+        if (q < .35) { const e = q / .35; L(A)[2].rotation.set(-.2, 0, 1.5 * e); L(A)[3].rotation.set(.2, 0, 1.5 * e); E(A)[0].rotation.z = E(A)[1].rotation.z = .2; }
+        g.bx = q < .3 ? 0 : q < .7 ? 5.5 * Math.sin((q - .3) / .4 * Math.PI / 2) : 5.5 * Math.max(0, 1 - (q - .7) / 1.6);   // второго отбрасывает на шаг, потом он возвращается
+        if (q > 2.4) { g.push = -1; g.turn ^= 1; g.nextT = 1.2 + Math.random() * 2; g.bx = 0; } }
+      const [u, v, y] = B.vh, du = Math.cos(y) * -g.bx; const [x, yy] = vW(g, u + du, v); B.root.position.x = x; B.root.position.z = yy;
+      if (g.bx > .2 && g.push < .7) { B.body.rotation.z = .3; L(B)[2].rotation.z = L(B)[3].rotation.z = 1.2; }
+      const [au, av] = A.vh; const [ax, ay] = vW(g, au, av); A.root.position.x = ax; A.root.position.z = ay;
+    } else if (g.type === 'dance') {
+      const [a, b] = H, q = now * 7, bob = (1 + Math.sin(q * 2)) / 2;
+      animHero(a, { t: now }, dt); animHero(b, { t: now + 1 }, dt);
+      a.hips.position.y = a.hipH - 1.3 * bob; for (let k = 0; k < 2; k++) { L(a)[k].rotation.z = .35 * bob; a.knees[k].rotation.z = -.7 * bob; }
+      L(a)[2].rotation.set(.3, 0, 1.1 + .8 * Math.sin(q)); L(a)[3].rotation.set(-.3, 0, 1.1 - .8 * Math.sin(q)); E(a)[0].rotation.z = E(a)[1].rotation.z = 1.3;
+      a.body.rotation.x = .18 * Math.sin(q / 2); a.head.rotation.z = .12 * Math.sin(q);
+      const spin = (now % 9) < 1 ? (now % 9) * Math.PI * 2 : 0; a.root.rotation.y = -(g.hd + .45 * Math.sin(now * 1.3) + spin);   // покачивается, иногда крутится на месте
+      const c = Math.abs(Math.sin(now * 3.5)); L(b)[2].rotation.set(-.45 - c * .3, 0, 1.1); L(b)[3].rotation.set(.45 + c * .3, 0, 1.1); E(b)[0].rotation.z = E(b)[1].rotation.z = 1.2; b.head.rotation.z = .1 * Math.sin(now * 7);
+    } else if (g.type === 'photo') {                          // турист фотографирует друга, тот меняет позы
+      const [a, b] = H; animHero(a, { t: now }, dt); animHero(b, { t: now + 2 }, dt);
+      g.nextT -= dt; if (g.nextT <= 0) { g.nextT = 1.4 + Math.random() * 1.2; g.shots++; g.pose = (g.pose + 1 + Math.floor(Math.random() * 2)) % 3;
+        const [x, y] = vW(g, -10.5, 0); emit(x, g.z + 21, y, '#ffffff', 2.2, .12, 0, 0, 0, 30, .9); }   // вспышка
+      const look = g.shots % 6 === 5;                          // иногда смотрит, что получилось
+      L(a)[2].rotation.set(-.55, 0, look ? .55 : .95); L(a)[3].rotation.set(.55, 0, look ? .55 : .95); E(a)[0].rotation.z = E(a)[1].rotation.z = look ? 1.7 : 1.5; a.head.rotation.z = look ? -.35 : 0;
+      if (g.pose === 0) { L(b)[3].rotation.set(-.25, 0, 2.7); E(b)[1].rotation.z = .35; }                     // «V» над головой
+      else if (g.pose === 1) { L(b)[2].rotation.set(.6, 0, .15); L(b)[3].rotation.set(-.6, 0, .15); E(b)[0].rotation.z = E(b)[1].rotation.z = 2; }   // руки в боки
+      else { L(b)[2].rotation.set(1.3, 0, .3); L(b)[3].rotation.set(-1.3, 0, .3); E(b)[0].rotation.z = E(b)[1].rotation.z = .2; b.head.rotation.z = .15; }   // руки в стороны
+    } else if (g.type === 'smoke') {                          // перекур: один курит и болтает, второй слушает
+      const [a, b] = H; animHero(a, { t: now }, dt); animHero(b, { t: now + 3 }, dt);
+      g.nextT -= dt; if (g.nextT <= 0 && g.puff < 0) g.puff = 0;
+      L(a)[2].rotation.set(-.15, 0, .1); E(a)[0].rotation.z = .3;
+      if (g.puff >= 0) { g.puff += dt; const q = g.puff, up = q < .5 ? q / .5 : q < 1.4 ? 1 : Math.max(0, 1 - (q - 1.4) / .5);
+        L(a)[3].rotation.set(.35 * up, 0, .2 + .55 * up); E(a)[1].rotation.z = .3 + 2.1 * up; a.head.rotation.z = .1 * up;
+        if (q > 1.9 && q - dt <= 1.9) for (let k = 0; k < 3; k++) { const [x, y] = vW(g, a.vh[0] + 3, a.vh[1]); emit(x, g.z + 23.5, y, '#d9d9d9', 1.3 + k * .4, 1.6 + k * .3, g.fx * 7, 5 + k, g.fy * 7, 7, .35); }   // выдыхает дым
+        if (q > 2.6) { g.puff = -1; g.nextT = 3 + Math.random() * 3; } }
+      else { L(a)[3].rotation.set(-.2, 0, .45); E(a)[1].rotation.z = 1.3; }   // сигарета в опущенной руке
+      L(b)[2].rotation.set(.12, 0, 0); L(b)[3].rotation.set(-.12, 0, 0); b.head.rotation.z = .04 * Math.sin(now * 2.6);
+    }
+  }
+  function vigDrum(vol, kick) {                               // звук ведра-барабана (если звук включён)
+    const C = window.__sndCtx?.(); if (!C || vol <= .02) return;
+    const t = C.currentTime, o = C.createOscillator(), gn = C.createGain(); o.type = 'triangle';
+    o.frequency.setValueAtTime(kick ? 150 : 260, t); o.frequency.exponentialRampToValueAtTime(kick ? 55 : 140, t + .12);
+    gn.gain.setValueAtTime(.0001, t); gn.gain.exponentialRampToValueAtTime(.22 * vol, t + .005); gn.gain.exponentialRampToValueAtTime(.0001, t + .16);
+    o.connect(gn).connect(C.destination); o.start(t); o.stop(t + .18);
+  }
+  function vigFree(g) { if (g.props) scene.remove(g.props); for (const h of g.h) { h.used = false; h.root.visible = false; h.vhp = undefined; h.root.rotation.z = 0; h.hips.position.y = h.hipH; h.body.rotation.set(0, 0, 0); h.head.rotation.set(0, 0, 0); if (h.kd) { if (h.kd.pool) bloodKeep(h.kd.pool); h.kd = null; } } if (g.ball) { scene.remove(g.ball); g.ball.geometry.dispose(); g.ball.material.dispose(); } }
   function vigSpawn() {
-    const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && !pp.rh && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 400) < 250);
+    const cand = people.filter(pp => !pp.inactive && pp.mode === 'walk' && pp.b && Math.abs(Math.hypot(pp.x - car.x, pp.y - car.y) - 480) < 330);   // место на тротуаре — там, где кто-то идёт
     if (!cand.length) return;
     const pp = pickR(cand), s0 = pp.s + (Math.random() < .5 ? 60 : -60), [x, y, hd] = perim(pp.b, s0), z = pp.b.z || 0;
     if (Math.hypot(x - car.x, y - car.y) < 150) return;
     for (const g of VIG.list) if (Math.hypot(g.x - x, g.y - y) < 120) return;
-    const type = Math.random() < .55 ? 'talk' : 'ball', fx = Math.cos(hd), fy = Math.sin(hd), d = type === 'talk' ? 5.5 : 19;
-    const a = vigHero(); if (!a) return; const b = vigHero(); if (!b) { a.used = false; a.root.visible = false; return; }
-    const g = { type, x, y, z, fx, fy, h: [a, b], t: 0, turn: 0, phase: 0, nextT: 2 + Math.random() * 2 };
+    const type = vigType(), fx = Math.cos(hd), fy = Math.sin(hd), d = type === 'talk' ? 5.5 : 19;
+    if (!vigRoom(x, y, z, hd, { cards: 46, drums: 26, ball: 22 }[type] || 16)) return;   // реквизит не должен стоять в стене или на дороге
+    const hs = []; for (let k = 0; k < (type === 'cards' ? 3 : 2); k++) { const h = vigHero(); if (!h) { for (const q of hs) { q.used = false; q.root.visible = false; } return; } hs.push(h); }
+    const [a, b] = hs, g = { type, x, y, z, fx, fy, hd, h: hs, t: 0, turn: 0, phase: 0, nextT: 2 + Math.random() * 2 };
+    if (type !== 'talk' && type !== 'ball') { vigBuild(g); VIG.list.push(g); return; }
     a.root.position.set(x - fx * d, z, y - fy * d); a.root.rotation.set(0, -hd, 0);
     b.root.position.set(x + fx * d, z, y + fy * d); b.root.rotation.set(0, -(hd + Math.PI), 0);
     if (type === 'ball') { g.ball = ballMesh(); g.from = 0; g.flyT = -1; g.kickT = .5; g.recvT = -1; g.ball.position.set(x - fx * (d - 3.2), z + 1.5, y - fy * (d - 3.2)); g.d = d; }
@@ -8600,6 +8740,7 @@ vec3 cwarp( vec3 p ) {
         if (g.h.every(h => h.kd) && g.t > 25 && Math.hypot(g.x - car.x, g.y - car.y) > 600) { vigFree(g); VIG.list.splice(i, 1); }
         continue;
       }
+      if (g.props) { vigPose(g, dt, now); continue; }
       if (g.type === 'talk') {                               // по очереди говорят: жестикулируют, кивают; второй слушает
         g.nextT -= dt; if (g.nextT <= 0) { g.turn ^= 1; g.nextT = 2 + Math.random() * 3.5; }
         g.h.forEach((h, k) => {
@@ -8764,7 +8905,7 @@ vec3 cwarp( vec3 p ) {
     vigTick(dt);
     killTick(dt);
   }
-  spawnPeople(IS_TOUCH ? 230 : 470);                        // больше прохожих на тротуарах
+  spawnPeople(IS_TOUCH ? 300 : 620);                        // больше прохожих на тротуарах
   // запасные человечки — водители, которые выходят из машины после аварии
   for (let j = 0; j < 8; j++) {
     const i = people.length;
@@ -9431,7 +9572,7 @@ vec3 cwarp( vec3 p ) {
     sun.castShadow = settings.gfx !== 'low';
     const ms = settings.gfx === 'high' ? (IS_TOUCH ? 2048 : 4096) : 1024;   // чёткие тени на высокой графике
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-    setTrafficCount(CHIW ? ({ few: 40, mid: 70, many: 110 }[settings.traffic] || 70) : ({ few: 90, mid: 170, many: 280 }[settings.traffic] || 170));
+    setTrafficCount(CHIW ? ({ few: 60, mid: 110, many: 170 }[settings.traffic] || 70) : ({ few: 90, mid: 170, many: 280 }[settings.traffic] || 170));
     CAM_K = { near: .8, mid: 1, far: 1.3 }[settings.cam] || 1;
     shakeK = { off: 0, soft: .35, strong: 1 }[settings.shake] ?? .35;
     document.querySelectorAll('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === settings[sg.dataset.set])));
@@ -26633,7 +26774,7 @@ vec3 cwarp( vec3 p ) {
       const live = new Set(); scene.traverse(q => texOf(q, t => live.add(t)));
       for (const o of gone) o.traverse(q => texOf(q, t => { if (!live.has(t) && t.image && t.image.getContext) { t.dispose(); t.image.width = t.image.height = 1; } }));
     }
-    traffic.length = 0; setTrafficCount({ few: 40, mid: 70, many: 110 }[settings.traffic] || 70);
+    traffic.length = 0; setTrafficCount({ few: 60, mid: 110, many: 170 }[settings.traffic] || 70);
     for (const pp of people) if (!pp.inactive) { pp.chw = 1; pp.inactive = true; pp.b = { route: makeRoute([[0, 0], [1, 0]]) }; }   // прохожие старого города переедут на тротуары Чикаго
     RAMPS.length = 0; PLATS.length = 0; LOOPS.length = 0; TUNNELS.length = 0; outerObs.length = 0;
     spawnCoins(); resetCar(); scene.fog.far = IS_TOUCH ? 22000 : 34000; scene.fog.near = scene.fog.far * .06; camera.far = scene.fog.far + 3000; camera.updateProjectionMatrix();
