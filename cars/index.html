@@ -6242,6 +6242,7 @@ vec3 cwarp( vec3 p ) {
     if (player) scene.remove(player.root);
     player = buildVehicle(spec); compactVeh(player);
     if (!isAirSpec(spec) && !isBoatSpec(spec) && !car.onFoot && car.z > 30) { car.z = groundHeight(car.x, car.y, 0); car.air = false; }   // пересел с вертолёта на машину — ставим на землю
+    if (!car.onFoot) window.__resetRide?.();   // сменил машину в прыжке, трюке, аварии или петле — новая стоит ровно на колёсах (иначе ехала боком / вверх колёсами и докручивала старый трюк)
     { const V = car.onFoot ? vstate : car;
       if (isBoatSpec(spec) && (inCity(V.x, V.y) || terrainH(V.x, V.y) > SEA - 1.2)) { Object.assign(V, { x: MARINA[0], y: MARINA[1], z: SEA, angle: Math.PI / 2 }); car.vx = car.vy = 0; if (window.__gameReady) showMsg(t('boatMarina'), 4000); }   // лодка ждёт у причала
       else if (!isBoatSpec(spec) && car.onFoot) {                 // пешком выбрал машину/велосипед — он появляется рядом с тобой
@@ -7171,6 +7172,12 @@ vec3 cwarp( vec3 p ) {
   const G = 330, SPIN = 12, TAU = Math.PI * 2;
   const trick = { pitch: 0, pitchT: 0, roll: 0, rollT: 0 };
   let prevAirKeys = {}, slopePitch = 0;
+  window.__resetRide = () => {            // всё, что осталось от прошлой машины: прыжок, трюк, авария, петля, занос
+    if (car.air || car.loop || car.crashFly) car.z = isAirSpec(spec) || isBoatSpec(spec) ? car.z : groundHeight(car.x, car.y, car.z);
+    Object.assign(car, { air: false, stun: 0, loop: null, crashFly: false, ramp: null, rampRising: false, airT: 0, vz: 0, drifting: false, dLock: 0 });
+    Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 }); prevAirKeys = {}; slopePitch = 0;
+    drift.t = drift.score = drift.off = 0;
+  };
   const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
   function launch(vz) {
     car.air = true; car.vz = vz; car.airT = 0;
