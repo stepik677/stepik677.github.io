@@ -24,7 +24,7 @@
 | `football/` | Игра «Серия пенальти — футбольный симулятор»: `index.html` + `game.js`, `intro.js`, `freekick.js`, `season.js`, `music.js`, `style.css`. Ещё два отдельных HTML «Серия пенальти*.html». |
 | `school.js` | «Школьный режим»: при первом входе — окно согласия (ключ `stepik_school_consent_v1`), кнопка «Showbie» (`window.__openShowbie`). Подключён к главной, к `cars/` и `football/`. |
 | `app/` | Мобильное приложение: `app-shell.js` (код, работающий только внутри Capacitor), `update-config.json` (`paused`), `README.md`. |
-| `scripts/` | `build-web.mjs` — сборка `www/`; `chi-street.py` — уличные мелочи из OpenStreetMap → `cars/chi/street.json`; `move-ohare.py` — разовый перенос аэропорта О'Хара в данных `cars/chi` (пишет `mv` в `index.json`). |
+| `scripts/` | `build-web.mjs` — сборка `www/`; `perf/measure.cjs`, `perf/verify.cjs` — замер и проверка загрузки ([loading.md](loading.md)); `chi-street.py` — уличные мелочи из OpenStreetMap → `cars/chi/street.json`; `move-ohare.py` — разовый перенос аэропорта О'Хара в данных `cars/chi` (пишет `mv` в `index.json`). |
 | `docs/` | Документация (`cars.md`, этот файл). |
 | `ios/`, `android/` | Нативные проекты Capacitor (Xcode / Gradle). |
 | `www/` | Результат `npm run build` (в `.gitignore`). |
@@ -76,9 +76,9 @@
 
 | Часть | Что внутри |
 |---|---|
-| `<head>` | мета-теги, JSON-LD, большой `<style>` (весь CSS игры) |
+| `<head>` | мета-теги, ранняя загрузка данных Чикаго (`window.__pre`, см. [loading.md](loading.md)), JSON-LD, большой `<style>` (весь CSS игры) |
 | HTML `<body>` | HUD (`#hud`: монеты, деньги, звёзды, часы, здоровье, музыка, оружие), подсказки (`#help`, `#prompt`, `#msg`), магазин (`#shop`), миникарта (`#minimap`) и большая карта (`#bigmap`), колесо оружия (`#wheel`), банк (`#bank`), телефон (`#phone`), гараж (`#garage`), спидометр, экранные кнопки (`#padL`, `#padR`, `#exitBtn`…), стартовое меню `#start` с панелями `.mpanel`: `mMain`, `mNick`, `mStepan`, `mProfile`, `mXfer`, `mXferIn`, `mHow`, `mSet`, `mFriends`, `mLb`, `mNet`, `mLang` |
-| обычный `<script>` | `I18N` (все языки), `LANG`, `t()`, `applyLang`, `setLang`, `langHooks`; `showPanel` (меню), `IS_TOUCH`, компактная раскладка, полный экран. Сообщение «не удалось загрузить 3D», если модуль не стартовал за 10 с (`window.__gameLoaded`). |
+| обычный `<script>` | `I18N` (все языки), `LANG`, `t()`, `applyLang`, `setLang`, `langHooks`; `showPanel` (меню), `IS_TOUCH`, компактная раскладка, полный экран. Сообщения о загрузке: «идёт медленно» через 10 с, ошибка с кнопкой «попробовать ещё раз» через 60 с или при ошибке запуска (`window.__initFail`). См. [loading.md](loading.md). |
 | `<script type="importmap">` | `three` и `three/addons/` с jsDelivr (в `www/` подменяются на `vendor/`) |
 | `<script type="module">` | вся игра (см. ниже) |
 | `<script src="../school.js">` | школьный режим |
@@ -113,8 +113,8 @@
 
 | Режим | Когда | Что |
 |---|---|---|
-| **CHIW** («весь Чикаго») | `fetch('chi/index.json')` вернул данные (`CHW` не `null`) | Настоящий Чикаго по OSM, квадратами вокруг игрока (`CHR`). Город растянут по горизонтали в `CHS = 1.4`. Деньги в долларах (`window.__usd = true`, `t()` меняет `€` на `$`). |
-| старый мир | `chi/index.json` не загрузился | Сгенерированный город `WORLD` + мир за городом, острова, «Карта мира». |
+| **CHIW** («весь Чикаго») | `netGet('chi/index.json')` вернул данные (`CHW` не `null`) | Настоящий Чикаго по OSM, квадратами вокруг игрока (`CHR`). Город растянут по горизонтали в `CHS = 1.4`. Деньги в долларах (`window.__usd = true`, `t()` меняет `€` на `$`). |
+| старый мир | `chi/index.json` не загрузился (после повторов) | Сгенерированный город `WORLD` + мир за городом, острова, «Карта мира». На 2026-12-10 не запускается: падает на `CHW.lon0`, игра показывает ошибку загрузки (см. [loading.md](loading.md)). |
 
 Параметр **`?flat`** в адресе: рельеф Чикаго не загружается (`TERR = null`, земля плоская).
 Другие параметры: `?go=<ключ>` или `#go=<ключ>` — сразу перенестись в место из `goPlaces()`
@@ -291,7 +291,8 @@
 | `__terrAt(x,y)`, `__chiArea(x,y)`, `__districtAt(x,y)` | высота рельефа, район Чикаго, тип района |
 | `__wcoinList()`, `__tricks` | несобранные монеты Чикаго, счётчик трюков |
 | `__persist()`, `__saveLocked` | сохранить сейчас / запретить запись |
-| `__started`, `__gameReady`, `__gameLoaded`, `__loadFailed`, `__usd` | флаги состояния |
+| `__started`, `__gameReady`, `__gameLoaded`, `__loadSlow`, `__loadFailed`, `__usd` | флаги состояния |
+| `__initFail(e)`, `__pre`, `__thumbsIdle()` | загрузка: ошибка запуска, заранее начатые загрузки, картинки гаража (см. [loading.md](loading.md)) |
 
 Полный список хуков — поиск `window.__` в `cars/index.html` (их больше 150).
 
@@ -308,3 +309,4 @@
 ## Журнал изменений
 
 - **2026-12-10** — создан документ.
+- **2026-12-10** — загрузка: `__pre`, `netGet`, сообщения о медленной загрузке и ошибке, ссылки на [loading.md](loading.md).
