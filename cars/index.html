@@ -11519,6 +11519,7 @@ vec3 cwarp( vec3 p ) {
   }
   function toggleVehicle() {
     if (foot.vault) return;                                                  // на заборе в машину не сядешь
+    if (window.__jackOn?.()) return;                                         // идёт посадка или выход из машины — сначала пусть закончится (иначе вход в тайник/дом сразу отменится)
     if (menuOpen || garageOpen || mapOpen || shopOpen || sleepT > 0) return;
     if (window.__arenaAct?.()) return;                                       // United Center: войти на матч, бросок, отбор, выход
     if (window.__secAct?.()) return;                                         // тайники: залезть внутрь, сейф с кодом, карта на стене
@@ -28360,17 +28361,17 @@ vec3 cwarp( vec3 p ) {
       const ico = { boat: '🚤', trailer: '🚐', shed: '🛖', bunker: '🕳️', container: '📦' };
       SPOTS.forEach(([type, x, y, rot], n) => {
         const id = type[0] + n, g = new THREE.Group(); g.position.set(x, 0, y); g.rotation.y = rot; scene.add(g);
-        const R = MK[type](g);
+        const SC = 1.5, R = MK[type](g); g.scale.setScalar(SC); R.door = R.door.map(v => v * SC); R.box = R.box.map(v => v * SC); if (R.r) R.r *= SC;   // в полтора раза больше — легче найти и забраться
         const w2 = (lx, lz) => [x + lx * Math.cos(rot) + lz * Math.sin(rot), y - lx * Math.sin(rot) + lz * Math.cos(rot)];
         const [ex, ey] = w2(R.door[0], R.door[1]);
         if (R.box[0]) { const [bw, bh, bd] = R.box, L = Math.max(bw, bd) * .92, Wd = Math.min(bw, bd) * .8, n2 = Math.max(1, Math.ceil(L / Wd));   // твёрдое: цепочка квадратов вдоль корпуса
           for (let k = 0; k < n2; k++) { const u = -L / 2 + Wd / 2 + (n2 > 1 ? k * (L - Wd) / (n2 - 1) : L / 2 - Wd / 2), [cx2, cy2] = w2(u, 0), ob = { x: cx2 - Wd / 2, y: cy2 - Wd / 2, w: Wd, h: Wd, top: bh, bot: -30 };
             const key = wmObsKey(cx2, cy2); if (!WMOBS.has(key)) WMOBS.set(key, []); WMOBS.get(key).push(ob); } }
-        ext.push({ id, type, x, y, ex, ey, n });
+        ext.push({ id, type, x, y, ex, ey, n, c: Math.cos(rot), s: Math.sin(rot), hw: R.box[0] / 2, hd: R.box[2] / 2, r: R.r || 0 });
       });
       // ---------- внутри: по одному интерьеру на тип, ставятся далеко за картой ----------
       const IX = -21500, IZ = 700, IP = { boat: 60000, trailer: 61600, shed: 63200, bunker: 64800, container: 66400 };
-      const DIM = { boat: [170, 96, 46], trailer: [190, 84, 50], shed: [150, 120, 56], bunker: [240, 140, 54], container: [200, 72, 50] };
+      const DIM = { boat: [220, 124, 54], trailer: [240, 110, 58], shed: [200, 156, 64], bunker: [300, 180, 62], container: [260, 96, 58] };   // внутри просторнее
       const IN = {}; let cur = null, back = null, kp = null, inT = 0;
       function buildIn(type) {
         const [W, D, H] = DIM[type], g = new THREE.Group(), IY = IP[type]; g.position.set(IX, IZ, IY); g.visible = false; scene.add(g);
@@ -28508,7 +28509,12 @@ vec3 cwarp( vec3 p ) {
         openHouseSafe: (key, done) => { if (SV().open['h' + key]) { showMsg(T('sc_safe0'), 1500); return; } kpOpen(codeOf('h' + key), () => { const it = takeLoot('h' + key); done(it); }); },
         houseMap: key => revealFrom('h' + key), drawNote: (c, code, style) => { const R = { noteC: c, noteT: { set needsUpdate(v) {} } }; drawNote(R, code, style); }, lootOf: k => lootOf('h' + k) };
       // ---------- вход и выход ----------
-      const nearExt = () => { if (cur) return null; let best = null, bd = 34; for (const e of ext) { const d = Math.hypot(car.x - e.ex, car.y - e.ey); if (d < bd) { bd = d; best = e; } } return best; };
+      const nearExt = () => {                                   // вход — не только у двери: подошёл к любой стороне или забрался наверх (на палубу лодки)
+        if (cur) return null; let best = null, bd = 40;
+        for (const e of ext) { const dx = car.x - e.x, dy = car.y - e.y; if (dx * dx + dy * dy > 400 * 400) continue;
+          const lx = dx * e.c - dy * e.s, lz = dx * e.s + dy * e.c, db = e.r ? Math.max(0, Math.hypot(lx, lz) - e.r) : Math.hypot(Math.max(0, Math.abs(lx) - e.hw), Math.max(0, Math.abs(lz) - e.hd));
+          const d = Math.min(Math.hypot(car.x - e.ex, car.y - e.ey), db); if (d < bd) { bd = d; best = e; } }
+        return best; };
       function enter(e) {
         if (wanted > 0 || chase.active) { showMsg(T('sc_wanted'), 2400); return; }
         const R = IN[e.type] || buildIn(e.type); cur = { e, R }; back = [e.ex, e.ey]; inT = 0;
@@ -28886,7 +28892,7 @@ vec3 cwarp( vec3 p ) {
             if (e.type === 'yard') { const [lx, lz] = loc(e, car.x, car.y); let best = null, bd = 18;
               for (const c of e.R.conts) { const q = Math.hypot(lx - c.x, lz - (c.z + Math.sign(c.z) * -10)); if (q < bd) { bd = q; best = c; } }
               if (best) return { e, c: best }; if (Math.hypot(lx - e.R.booth[0], lz - e.R.booth[1]) < 16) return { e, booth: 1 }; continue; }
-            if (Math.hypot(car.x - e.ex, car.y - e.ey) < 30) return { e }; }
+            if (Math.hypot(car.x - e.ex, car.y - e.ey) < 45) return { e }; }
           return null;
         }
         function prompt2() {
