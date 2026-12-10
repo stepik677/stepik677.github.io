@@ -3625,8 +3625,13 @@ vec3 cwarp( vec3 p ) {
   document.getElementById('mRestart').addEventListener('click', () => { newGame(); hideStart(); });
   canvas.addEventListener('pointerdown', () => { window.focus(); canvas.focus(); });
 
+  function carHalf() {                                       // половина длины и ширины своей машины — по её настоящему кузову (раньше у всех был один прямоугольник 46×22: маленькая машина упиралась в стену, не касаясь её)
+    if (spec.colL) return [spec.colL / 2, (spec.colW || CAR_W) / 2];
+    if (!isAirSpec(spec) && !isBoatSpec(spec)) { const H = vehHalf(player, spec); if (H) return H; }
+    return [CAR_L / 2, CAR_W / 2];
+  }
   function corners(x, y, a) {
-    const c = Math.cos(a), s = Math.sin(a), hl = (spec.colL || CAR_L) / 2, hw = (spec.colW || CAR_W) / 2;
+    const c = Math.cos(a), s = Math.sin(a), [hl, hw] = carHalf();
     return [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw], [hl, 0], [-hl, 0], [0, hw], [0, -hw]]
       .map(([fx, fy]) => [x + fx * c - fy * s, y + fx * s + fy * c]);
   }
@@ -9438,20 +9443,31 @@ vec3 cwarp( vec3 p ) {
     }
   }
 
+  function obbHit(ax, ay, aa, ahl, ahw, bx, by, ba, bhl, bhw) {   // два повёрнутых прямоугольника: пересекаются? → нормаль (от b к a) и глубина
+    const ca = Math.cos(aa), sa = Math.sin(aa), cb = Math.cos(ba), sb = Math.sin(ba), dx = ax - bx, dy = ay - by;
+    let best = 1e9, nx = 0, ny = 0;
+    for (const [ux, uy] of [[ca, sa], [-sa, ca], [cb, sb], [-sb, cb]]) {
+      const rA = ahl * Math.abs(ca * ux + sa * uy) + ahw * Math.abs(-sa * ux + ca * uy), rB = bhl * Math.abs(cb * ux + sb * uy) + bhw * Math.abs(-sb * ux + cb * uy);
+      const dist = dx * ux + dy * uy, ov = rA + rB - Math.abs(dist);
+      if (ov <= 0) return null;
+      if (ov < best) { best = ov; const sg = dist < 0 ? -1 : 1; nx = ux * sg; ny = uy * sg; }
+    }
+    return { nx, ny, d: best };
+  }
   // столкновения игрока с машинами на дороге и полицией
   function collideVehicles() {
     if (isFly() || isBoatSpec(spec)) return;   // самолёт, вертолёт и лодка не застревают в машинах; на эстакадах — сталкиваемся (по высоте проверяется ниже)
+    const PH = car.onFoot ? [4.5, 4.5] : carHalf();
     for (const o of traffic.concat(chase.cops, netCars())) {
       if (Math.abs((o.z || 0) - car.z) > 20 || o.ghost > 0) continue;
-      let ox = o.x, oy = o.y;
-      if (o.hl) { const fx = Math.cos(o.h), fy = Math.sin(o.h), t = Math.max(-o.hl + 12, Math.min(o.hl - 12, (car.x - o.x) * fx + (car.y - o.y) * fy)); ox += fx * t; oy += fy * t; }   // длинный автобус — ближайшая точка его оси
-      const dx = car.x - ox, dy = car.y - oy, d = Math.hypot(dx, dy);
-      const minD = car.onFoot ? 24 : 34;
-      if (d >= minD || d < .01) continue;
-      const nx = dx / d, ny = dy / d;
+      if (Math.abs(o.x - car.x) > 90 || Math.abs(o.y - car.y) > 90) continue;
+      const OH = o.m ? (vehHalf(o.m) || [21, 10]) : [o.hl || (o.van ? 23 : 20), o.bus ? 13 : 10.5];   // кузов той машины
+      const hit = obbHit(car.x, car.y, car.angle, PH[0], PH[1], o.x, o.y, o.h, OH[0], OH[1]);   // столкновение — только когда кузова правда касаются (раньше — круги вокруг центров: между двумя машинами толкало воздухом)
+      if (!hit) continue;
+      const nx = hit.nx, ny = hit.ny, dep = hit.d;
       const ovx = o.crash > 0 ? o.kvx : Math.cos(o.h) * o.v, ovy = o.crash > 0 ? o.kvy : Math.sin(o.h) * o.v;
       const vn = (car.vx - ovx) * nx + (car.vy - ovy) * ny;
-      const px = car.x + nx * (minD - d), py = car.y + ny * (minD - d);
+      const px = car.x + nx * dep, py = car.y + ny * dep;
       if (!collides(px, py, car.angle)) { car.x = px; car.y = py; }
       if (vn < 0) {
         const sp0 = Math.hypot(car.vx, car.vy), vx0 = car.vx, vy0 = car.vy;   // скорость до удара
