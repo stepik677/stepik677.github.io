@@ -8038,7 +8038,7 @@ vec3 cwarp( vec3 p ) {
 
 
   // ================== Пешеходы ==================
-  const PCAP = 820;                                        // 290 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
+  const PCAP = 960;                                        // 290 прохожих + 8 мест для разозлённых водителей + люди в аэропорту
   const pGeo = {
     leg: new THREE.BoxGeometry(3.2, 10, 3.4).translate(0, -5, 0),
     body: new THREE.BoxGeometry(4.6, 9, 7.4).translate(0, 14.5, 0),
@@ -8321,7 +8321,7 @@ vec3 cwarp( vec3 p ) {
     for (let j = 0; j < Math.min(K, cand.length); j++) if (!cand[j][1].hero) npcTake(cand[j][1]);
   }
   // ---------- сценки на тротуарах рядом с тобой: двое болтают, двое пасуют мяч ----------
-  const VIG = { list: [], heroes: [], cd: 3, max: IS_TOUCH ? 2 : 5 };   // на телефоне — меньше (каждый человек — отдельная модель)
+  const VIG = { list: [], heroes: [], cd: 3, max: IS_TOUCH ? 3 : 7 };   // на телефоне — меньше (каждый человек — отдельная модель)
   const ballMesh = (() => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
     x.fillStyle = '#f5f5f5'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#1b1b1b';
@@ -8827,6 +8827,480 @@ vec3 cwarp( vec3 p ) {
       }
     }
   }
+  // ---------- жизнь города (Чикаго): люди с собаками, бегуны, пляж, спортплощадки, парки, лотки с хот-догами ----------
+  // все люди, собаки и предметы сценок — инстансы (несколько вызовов отрисовки на весь город). Сценки привязаны к настоящим местам
+  // из OSM (пляжи, газоны парков, спортплощадки, тротуары), появляются рядом с тобой и исчезают вдали; днём их больше, ночью и в дождь — мало
+  const LIFE = { cap: IS_TOUCH ? 200 : 460, R: IS_TOUCH ? 1100 : 1500, sc: [], dogs: [], scanT: 0, hitCd: 0, n: 0 };
+  const LF = CHIW ? (() => {
+    const mk = (geo, mat, cap) => { const m = new THREE.InstancedMesh(geo, mat, cap), c = new THREE.Color('#ffffff'); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+      for (let i = 0; i < cap; i++) { m.setMatrixAt(i, T_ZERO); m.setColorAt(i, c); } m.userData.keep = 1; m.count = 0; scene.add(m); return { m, free: Array.from({ length: cap }, (_, i) => cap - 1 - i), dirty: true }; };
+    const T3 = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z), B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+    const pm = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .85 }), L = { P: {} };
+    for (const [k, per] of [['leg', 2], ['body', 1], ['head', 1], ['arm', 2], ['hair', 1]]) L.P[k] = mk(pGeo[k], pMat, LIFE.cap * per);
+    L.fig = Array.from({ length: LIFE.cap }, (_, i) => LIFE.cap - 1 - i);
+    L.box = mk(B(1, 1, 1).translate(0, .5, 0), pm, IS_TOUCH ? 260 : 560);
+    L.cyl = mk(new THREE.CylinderGeometry(1, 1, 1, 10).translate(0, .5, 0), pm, IS_TOUCH ? 120 : 260);
+    L.cone = mk(new THREE.ConeGeometry(1, 1, 12).translate(0, .5, 0), pm, IS_TOUCH ? 40 : 100);
+    L.ball = mk(new THREE.SphereGeometry(1, 12, 8), pm, 80);
+    const ND = IS_TOUCH ? 50 : 120;
+    const Cp = (r, l, rz = 0) => new THREE.CapsuleGeometry(r, l, 3, 10).rotateZ(rz), Sp = (r, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 12, 9).scale(sx, sy, sz);
+    L.dogB = mk(mergeGeos([[Cp(2.3, 5.6, Math.PI / 2), T3(-.4, 7.2, 0)], [Sp(2.6, 1.1, 1, .95), T3(2.6, 7.8, 0)], [Cp(1.3, 2, -.9), T3(4.6, 9.4, 0)],   // туловище, грудь, шея
+      [Sp(2.1, 1.1, 1, .95), T3(6.2, 11, 0)], [Cp(1.05, 1.7, Math.PI / 2), T3(8.3, 10.3, 0)], [Sp(.5), T3(9.6, 10.5, 0)],   // голова, морда, нос
+      [new THREE.ConeGeometry(.85, 2.4, 6).rotateX(.25), T3(5.6, 13.2, 1.2)], [new THREE.ConeGeometry(.85, 2.4, 6).rotateX(-.25), T3(5.6, 13.2, -1.2)], [Cp(.5, 3.6, .95), T3(-5.6, 9.6, 0)]]), pm, ND);   // уши, хвост
+    L.dogL = mk(new THREE.CapsuleGeometry(.7, 3.8, 3, 8).translate(0, -2.6, 0), pm, ND * 4);
+    L.dogF = Array.from({ length: ND }, (_, i) => ND - 1 - i);
+    L.lsh = mk(B(1, .35, .35).translate(.5, 0, 0), new THREE.MeshStandardMaterial({ color: '#c62828', roughness: .6 }), ND);
+    return L;
+  })() : null;
+  const lM = new THREE.Matrix4(), lM2 = new THREE.Matrix4(), lR = new THREE.Matrix4(), lR2 = new THREE.Matrix4(), lO = new THREE.Matrix4(), lQ = new THREE.Quaternion(), lV = new THREE.Vector3(), lS = new THREE.Vector3(), lC = new THREE.Color(), lX = new THREE.Vector3(1, 0, 0), lD = new THREE.Vector3();
+  function lPut(P, i, x, z, y, yaw, sx, sy, sz) { lQ.setFromAxisAngle(tY, -yaw); lM.compose(lV.set(x, z, y), lQ, lS.set(sx, sy, sz)); P.m.setMatrixAt(i, lM); P.dirty = true; }
+  function lCol(P, i, c) { P.m.setColorAt(i, lC.set(c)); P.m.instanceColor.needsUpdate = true; }
+  const lW = (sc, u, v) => [sc.x + sc.c * u - sc.s * v, sc.y + sc.s * u + sc.c * v];   // местные координаты сценки (u — вдоль, v — поперёк) → мир
+  function lProp(sc, P, u, v, z, yawL, sx, sy, sz, col) {   // неподвижный предмет сценки
+    const i = P.free.pop(); if (i === undefined) return -1; const [x, y] = lW(sc, u, v);
+    lPut(P, i, x, z, y, sc.a + yawL, sx, sy, sz); lCol(P, i, col); sc.Pr.push([P, i]); return i;
+  }
+  function lBall(sc, col, r) { const i = LF.ball.free.pop(); if (i === undefined) return null; lCol(LF.ball, i, col); const b = { i, r, x: sc.x, y: sc.y, z: r, fl: null, sq: 1 }; sc.Bl.push(b); return b; }
+  function lFly(b, ex, ey, ez, T, h) { b.fl = { sx: b.x, sy: b.y, sz: b.z, ex, ey, ez, t: 0, T, h }; }   // мяч летит по дуге за T секунд
+  function lFlyStep(b, dt) { const F = b.fl; if (!F) return false; F.t += dt; const u = Math.min(1, F.t / F.T); b.x = F.sx + (F.ex - F.sx) * u; b.y = F.sy + (F.ey - F.sy) * u; b.z = F.sz + (F.ez - F.sz) * u + F.h * 4 * u * (1 - u); if (u >= 1) { b.fl = null; return true; } return false; }
+  // ---- человечки ----
+  function fNew(sc, x, y, yaw, o = {}) {
+    const i = LF.fig.pop(); if (i === undefined) return null;
+    const P = LF.P, f = { i, x, y, yaw, p: o.p || 'stand', ph: Math.random() * 6, s: o.s || (.92 + Math.random() * .14), z: 0, k: 0, hx: x, hy: y, roll: 0 };
+    lC.set(o.sh || pickR(SHIRTS)); P.body.m.setColorAt(i, lC); P.arm.m.setColorAt(i * 2, lC); P.arm.m.setColorAt(i * 2 + 1, lC);
+    lC.set(o.pa || pickR(PANTS)); P.leg.m.setColorAt(i * 2, lC); P.leg.m.setColorAt(i * 2 + 1, lC);
+    P.head.m.setColorAt(i, lC.set(pickR(SKIN))); P.hair.m.setColorAt(i, lC.set(o.hair || pickR(HAIR)));
+    for (const k in P) P[k].m.instanceColor.needsUpdate = true;
+    sc.F.push(f); return f;
+  }
+  const FPARTS = [['leg', 2], ['body', 1], ['head', 1], ['arm', 2], ['hair', 1]];
+  function fFree(f) { for (const [k, per] of FPARTS) for (let j = 0; j < per; j++) LF.P[k].m.setMatrixAt(f.i * per + j, T_ZERO); LF.fig.push(f.i); }
+  function fDraw(f) {
+    if (f.gone) { for (const [k, per] of FPARTS) for (let j = 0; j < per; j++) LF.P[k].m.setMatrixAt(f.i * per + j, T_ZERO); return; }
+    const P = LF.P, i = f.i, q = f.ph, s = f.s; let hop = 0, low = 0, roll = 0, lg0 = 0, lg1 = 0, a0 = 0, a1 = 0, x0 = 0, x1 = 0, gx = 0;
+    switch (f.p) {
+      case 'walk': { const w = Math.sin(q) * .6; lg0 = w; lg1 = -w; a0 = -w * .8; a1 = w * .8; break; }
+      case 'run': { const w = Math.sin(q) * 1.05; lg0 = w; lg1 = -w; a0 = -w * .9; a1 = w * .9; hop = Math.abs(Math.cos(q)) * 2.2; break; }
+      case 'lie': roll = Math.PI / 2; low = 2.4; a0 = a1 = .05; break;                         // загорает на спине
+      case 'lieF': roll = -Math.PI / 2; low = 2.4; a0 = a1 = 2.9; break;                       // на животе, руки под головой
+      case 'sit': low = -8.6; lg0 = lg1 = 1.45; a0 = a1 = .95; break;
+      case 'read': low = -8.6; lg0 = lg1 = 1.45; a0 = a1 = 1.35; break;                        // сидит с книжкой
+      case 'eat': low = -8.6; lg0 = lg1 = 1.45; a0 = 2.2 + Math.sin(q * 1.3) * .5; a1 = .9; break;
+      case 'guitar': low = -8.6; lg0 = lg1 = 1.45; a0 = 1.05; a1 = .75 + Math.sin(q * 9) * .25; break;
+      case 'squat': low = -8.6; lg0 = lg1 = 1.45; a0 = 1.25 + Math.sin(q * 2.2) * .35; a1 = 1.25 + Math.cos(q * 2.2) * .35; break;   // лепит из песка
+      case 'cheer': hop = Math.abs(Math.sin(q * 1.6)) * 5; a0 = a1 = 2.9; x0 = x1 = .35; break;
+      case 'hit': hop = f.k * 6; a0 = a1 = 2.7; break;                                      // принимает мяч / прыгает к кольцу
+      case 'throw': a0 = f.k > 0 ? 3.5 - (1 - f.k) * 2.5 : .35; a1 = -.35; lg0 = .3; lg1 = -.2; break;
+      case 'jack': { const k = (Math.sin(q * 2.4) + 1) / 2; x0 = x1 = 2.7 * k; gx = .3 * k; hop = Math.abs(Math.cos(q * 2.4)) * 2.5; break; }   // зарядка: прыжки ноги врозь
+      case 'armsUp': a0 = a1 = 3.05; break;
+      case 'tree': a0 = a1 = 3.05; lg1 = .35; gx = -.25; break;                              // йога: «дерево»
+      case 'dance': { const w = Math.sin(q * 2.2); x0 = 1.6 + w; x1 = 1.6 - w; hop = Math.abs(w) * 2; lg0 = w * .3; lg1 = -w * .3; break; }
+      case 'cook': a0 = 1.3 + Math.sin(q * 3) * .25; a1 = .25; break;
+      case 'talk': a0 = .3 + .25 * Math.sin(q * 1.7); a1 = .15; break;
+      case 'bat': a0 = a1 = .9 + (f.k > 0 ? Math.sin(f.k * Math.PI) * 1.2 : 0); break;
+      case 'down': roll = f.roll; low = 2.4; break;
+      default: a0 = .06 * Math.sin(q * .7); a1 = -a0;
+    }
+    lQ.setFromAxisAngle(tY, -f.yaw); lM.compose(lV.set(f.x, f.z + (hop + low) * s, f.y), lQ, lS.set(s, s, s));
+    if (roll) lM.multiply(lR.makeRotationZ(roll));
+    P.body.m.setMatrixAt(i, lM); P.head.m.setMatrixAt(i, lM); P.hair.m.setMatrixAt(i, lM);
+    for (let j = 0; j < 2; j++) {
+      const sd = j ? -1 : 1;
+      lO.makeTranslation(0, 10, sd * 1.9); lR.makeRotationX(-sd * gx); lR2.makeRotationZ(j ? lg1 : lg0);
+      P.leg.m.setMatrixAt(i * 2 + j, lM2.multiplyMatrices(lM, lO).multiply(lR).multiply(lR2));
+      lO.makeTranslation(0, 18.6, sd * 5); lR.makeRotationX(-sd * (j ? x1 : x0)); lR2.makeRotationZ(j ? a1 : a0);
+      P.arm.m.setMatrixAt(i * 2 + j, lM2.multiplyMatrices(lM, lO).multiply(lR).multiply(lR2));
+    }
+  }
+  function fGo(f, tx, ty, v, dt, run) {                      // идёт/бежит к точке; true — дошёл
+    const dx = tx - f.x, dy = ty - f.y, d = Math.hypot(dx, dy);
+    if (d < 2) { if (f.p === 'walk' || f.p === 'run') f.p = 'stand'; return true; }
+    const st = Math.min(d, v * dt); f.x += dx / d * st; f.y += dy / d * st; f.yaw = Math.atan2(dy, dx); f.p = run ? 'run' : 'walk'; f.ph += dt * v * .32; return false;
+  }
+  const fFace = (f, x, y) => { f.yaw = Math.atan2(y - f.y, x - f.x); };
+  function handAt(x, y, yaw, s, a) { const c = Math.cos(yaw), sn = Math.sin(yaw), lx = Math.sin(a) * 8.5, lz = 5; return [x + (c * lx - sn * lz) * s, y + (sn * lx + c * lz) * s, (18.6 - Math.cos(a) * 8.5) * s]; }
+  // ---- собаки ----
+  const DOGC = ['#c8a165', '#3b2a1e', '#f2efe6', '#1c1c1c', '#a0522d', '#d9b38c', '#7b7b7b', '#e0c48a', '#5a3b22'];
+  function dNew(x, y, o = {}) {
+    const i = LF.dogF.pop(); if (i === undefined) return null; const c = pickR(DOGC);
+    lCol(LF.dogB, i, c); for (let j = 0; j < 4; j++) LF.dogL.m.setColorAt(i * 4 + j, lC.set(c)); LF.dogL.m.instanceColor.needsUpdate = true;
+    return { i, x, y, yaw: o.yaw || 0, ph: Math.random() * 6, s: o.s || (.5 + Math.random() * .42), sit: 0, v: 0, z: 0, lsh: !!o.lsh, tx: x, ty: y, wt: 0 };
+  }
+  function dFree(d) { LF.dogB.m.setMatrixAt(d.i, T_ZERO); for (let j = 0; j < 4; j++) LF.dogL.m.setMatrixAt(d.i * 4 + j, T_ZERO); LF.lsh.m.setMatrixAt(d.i, T_ZERO); LF.dogF.push(d.i); }
+  const DLEG = [[3.6, 1.5, 1], [3.6, -1.5, -1], [-3.6, 1.5, -1], [-3.6, -1.5, 1]];
+  function dDraw(d) {
+    if (d.gone) { LF.dogB.m.setMatrixAt(d.i, T_ZERO); for (let j = 0; j < 4; j++) LF.dogL.m.setMatrixAt(d.i * 4 + j, T_ZERO); LF.lsh.m.setMatrixAt(d.i, T_ZERO); return; }
+    const s = d.s, mv = Math.min(1, d.v / 60);
+    lQ.setFromAxisAngle(tY, -d.yaw); lM.compose(lV.set(d.x, d.z + (d.sit ? -.6 * s : Math.abs(Math.sin(d.ph)) * .8 * s * mv), d.y), lQ, lS.set(s, s, s));
+    if (d.sit) lM.multiply(lR.makeRotationZ(.42));
+    LF.dogB.m.setMatrixAt(d.i, lM);
+    const w = Math.sin(d.ph) * .8 * mv;
+    for (let j = 0; j < 4; j++) { const [lx, lz, sg] = DLEG[j]; lO.makeTranslation(lx, 5, lz); lR.makeRotationZ(d.sit ? (j < 2 ? -.42 : -1.5) : w * sg); LF.dogL.m.setMatrixAt(d.i * 4 + j, lM2.multiplyMatrices(lM, lO).multiply(lR)); }
+    if (!d.lsh) LF.lsh.m.setMatrixAt(d.i, T_ZERO);
+  }
+  function dGo(d, tx, ty, vmax, dt) {                        // собака бежит к точке; true — добежала
+    const dx = tx - d.x, dy = ty - d.y, dd = Math.hypot(dx, dy);
+    if (dd < 2.5) { d.v = Math.max(0, d.v - 200 * dt); return true; }
+    d.v = Math.min(vmax, dd * 5, d.v + 260 * dt); const st = Math.min(dd, d.v * dt); d.x += dx / dd * st; d.y += dy / dd * st;
+    const ya = Math.atan2(dy, dx); d.yaw += angDiff(ya, d.yaw) * Math.min(1, dt * 10); d.ph += dt * d.v * .4; d.sit = 0; return false;
+  }
+  function lshDraw(d, hx, hy, hz) {                         // поводок от руки хозяина к ошейнику
+    const s = d.s, cx = d.x + Math.cos(d.yaw) * 5.2 * s, cy = d.y + Math.sin(d.yaw) * 5.2 * s, cz = d.z + (d.sit ? 11 : 9.6) * s;
+    lD.set(cx - hx, cz - hz, cy - hy); const L = lD.length() || 1; lQ.setFromUnitVectors(lX, lD.multiplyScalar(1 / L));
+    lM.compose(lV.set(hx, hz, hy), lQ, lS.set(L, 1, 1)); LF.lsh.m.setMatrixAt(d.i, lM);
+  }
+  // ---- прохожие с собаками на поводке и бегуны (из обычных прохожих на тротуарах) ----
+  const lArm = new THREE.Matrix4();
+  function lifeWalkers(dt) {
+    for (let pi = 0; pi < people.length; pi++) {
+      const pp = people[pi]; if (!pp.chw) continue;
+      if (pp.inactive || pp.b !== pp.lfB) {                   // прохожий ушёл или появился заново — собаку убираем, решаем заново
+        if (pp.dog) { dFree(pp.dog); pp.dog = null; }
+        if (pp.inactive) { pp.lfB = null; continue; }
+        pp.lfB = pp.b; if (pp.v0 === undefined) pp.v0 = pp.v;
+        const r = Math.random(); pp.jog = r < .08; pp.v = pp.jog ? 50 + Math.random() * 16 : pp.v0;
+        if (!pp.jog && r < .25 && !pp.driverOf) { pp.dog = dNew(pp.x, pp.y, { lsh: true }); if (pp.dog) { pp.dog.yaw = pp.yaw || 0; pp.lfX = pp.x; pp.lfY = pp.y; pp.lfH = pp.yaw || 0; } }
+      }
+      const d = pp.dog; if (!d) continue;
+      if (Math.hypot(pp.x - car.x, pp.y - car.y) > LIFE.R + 900) { dFree(d); pp.dog = null; continue; }
+      const mx = pp.x - pp.lfX, my = pp.y - pp.lfY; if (mx * mx + my * my > .01) pp.lfH = Math.atan2(my, mx); pp.lfX = pp.x; pp.lfY = pp.y;
+      const c = Math.cos(pp.lfH), sn = Math.sin(pp.lfH);
+      if (pp.dead || pp.mode === 'down' || pp.mode === 'fly') { d.lsh = false; if (dGo(d, pp.x + 9, pp.y + 6, 90, dt)) d.sit = 1; }   // хозяин лежит — собака сидит рядом
+      else if (pp.mode === 'flee') { d.lsh = true; dGo(d, pp.x + c * 12 - sn * 5, pp.y + sn * 12 + c * 5, 160, dt); }
+      else {
+        d.wt -= dt; if (d.wt <= 0) { d.wt = 1.5 + Math.random() * 3; d.ox = (Math.random() - .5) * 8; d.of = 10 + Math.random() * 6; }   // то обгоняет, то нюхает в сторонке
+        if (dGo(d, pp.x + c * d.of - sn * (6 + d.ox), pp.y + sn * d.of + c * (6 + d.ox), 120, dt) && d.v < 5) { d.sit = pp.pause > 0 ? 1 : 0; d.yaw += angDiff(pp.lfH, d.yaw) * Math.min(1, dt * 3); }
+      }
+      dDraw(d);
+      if (d.lsh) {
+        const yaw = pp.yaw || pp.lfH, s = 1, [hx, hy, hz] = handAt(pp.x, pp.y, yaw, s, .55);
+        lshDraw(d, hx, hy, hz);
+        if (!pp.rh && !pp.tq && pp.mode === 'walk') {          // рука с поводком вытянута вперёд
+          const i = pi; pQ.setFromAxisAngle(tY, -yaw); lM.compose(lV.set(pp.x, pp.b.z || 0, pp.y), pQ, T_ONE);
+          lO.makeTranslation(0, 18.6, 5); lR.makeRotationZ(.55); pInst.arm.m.setMatrixAt(i * 2, lArm.multiplyMatrices(lM, lO).multiply(lR));
+        }
+      }
+    }
+  }
+  // ---- места для сценок в квадрате (один раз на квадрат, по правилу — одинаково при каждой загрузке) ----
+  function lRnd(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t2 = a; t2 = Math.imul(t2 ^ (t2 >>> 15), t2 | 1); t2 ^= t2 + Math.imul(t2 ^ (t2 >>> 7), t2 | 61); return ((t2 ^ (t2 >>> 14)) >>> 0) / 4294967296; }; }
+  function lifeGen(T) {
+    const out = [], ox = T.i * CTS, oy = T.j * CTS, R = lRnd(T.i * 7919 + T.j * 104729 + 17), D = T.d, pk = a => a[Math.floor(R() * a.length)];
+    for (const e of T.ex || []) if (e.k === 28 && R() < .72) out.push({ ty: 'sun', x: e.x + ox + Math.cos(e.a) * 1.2 * CU, y: e.y + oy + Math.sin(e.a) * 1.2 * CU, a: e.a + Math.PI / 2, v: R() });   // на полотенцах под зонтиками
+    const inArea = (a, n, types, rad, mg = rad * .7) => {
+      const r0 = a.R[0], n0 = r0.length / 2; if (n0 < 3) return; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (let k = 0; k < n0; k++) { x0 = Math.min(x0, r0[k * 2]); x1 = Math.max(x1, r0[k * 2]); y0 = Math.min(y0, r0[k * 2 + 1]); y1 = Math.max(y1, r0[k * 2 + 1]); }
+      x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(CTS, x1); y1 = Math.min(CTS, y1); if (x1 - x0 < mg * 2 || y1 - y0 < mg * 2) return;
+      const cnt = Math.min(n, Math.floor((x1 - x0) * (y1 - y0) / (rad * rad * 9)));
+      for (let q = 0, got = 0; q < cnt * 6 && got < cnt; q++) {
+        const x = x0 + R() * (x1 - x0), y = y0 + R() * (y1 - y0); if (!chwPip(r0, x, y) || !chwPip(r0, x + mg, y) || !chwPip(r0, x - mg, y) || !chwPip(r0, x, y + mg) || !chwPip(r0, x, y - mg)) continue;
+        if (out.some(s => s.ty !== 'sun' && Math.hypot(s.x - x - ox, s.y - y - oy) < rad * 2)) continue;
+        out.push({ ty: pk(types), x: x + ox, y: y + oy, a: R() * 6.28, v: R() }); got++;
+      }
+    };
+    for (const a of D.A) if (a.k === 4) inArea(a, 5, ['volley', 'castle', 'frisbee', 'stroll', 'castle', 'frisbee', 'jog'], 30 * CU, 45);
+    for (const a of D.A) if (a.k === 2 || a.k === 3 || a.k === 13) inArea(a, 6, ['picnic', 'picnic', 'fetch', 'yoga', 'tag', 'guitar', 'bbq', 'dogpark', 'frisbee', 'workout'], 34 * CU);
+    const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
+    if (E && E.s) for (const S of E.s) { if (S.x < ox || S.y < oy || S.x >= ox + CTS || S.y >= oy + CTS) continue; if ([1, 2, 3, 4, 5, 6].includes(S.k) && S.L > 12 * CU) out.push({ ty: 'pitch', S, x: S.x, y: S.y, a: Math.atan2(S.uy, S.ux), v: R() }); }
+    if (T.d.B && tileBusy(T) > .4) { const W = chwWalkLines(T); for (let q = 0; q < 3 && W.length; q++) { const p = pk(W), k = Math.floor(R() * (p.length - 1)), a = p[k], b = p[k + 1]; out.push({ ty: 'vendor', x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, a: Math.atan2(b[1] - a[1], b[0] - a[0]), v: R() }); } }
+    return out;
+  }
+  function lifeOk(x, y, r) {                                  // на месте сценки нет стен, воды и проезжей части
+    for (let k = 0; k < 9; k++) {
+      const px = x + (k ? Math.cos(k * .785) * r : 0), py = y + (k ? Math.sin(k * .785) * r : 0);
+      if (solidAtZ(px, py, 4) || chwMaskAt(px, py) === 1) return false;
+      let bad = false; trQuery(px, py, 220, (Rd, si) => { if (bad) return; const i = si * 2, ax = Rd.p[i], ay = Rd.p[i + 1], ex = Rd.p[i + 2] - ax, ey = Rd.p[i + 3] - ay, L2 = ex * ex + ey * ey || 1, f = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / L2)); if (Math.hypot(ax + ex * f - px, ay + ey * f - py) < Rd.w / 2 + 5) bad = true; });
+      if (bad) return false;
+    }
+    return true;
+  }
+  function lifeProb(s) {                                      // будет ли сценка сейчас: зависит от времени суток и погоды
+    const h = NIGHT.hour, day = h > 7.5 && h < 20.5, eve = h >= 20.5 && h < 23, wet = WEATHER.k > .4;
+    if (s.ty === 'vendor') return h > 8 && h < 22 ? .9 : .1;
+    if (s.ty === 'sun' || s.ty === 'castle' || s.ty === 'volley') return day && !wet ? (s.ty === 'sun' ? .85 : .8) : .02;
+    if (s.ty === 'stroll' || s.ty === 'jog') return day ? (wet ? .3 : .8) : eve ? .5 : .15;
+    if (s.ty === 'pitch') return day ? (wet ? .15 : .7) : eve ? .35 : .03;
+    return day ? (wet ? .15 : .75) : eve ? .3 : .06;
+  }
+  // ---- сценки ----
+  const TEAM = [['#d32f2f', '#fafafa'], ['#1565c0', '#fafafa'], ['#2e7d32', '#212121'], ['#f9a825', '#1a237e'], ['#6a1b9a', '#fafafa'], ['#212121', '#ff6f00']];
+  const BLANK = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#8e24aa', '#fb8c00', '#f5f5f5'];
+  function lifeBuild(sc) {
+    const s = sc.d, R2 = () => Math.random(), F = (u, v, yawL, o) => { const [x, y] = lW(sc, u, v); return fNew(sc, x, y, sc.a + yawL, o); };
+    sc.st = {}; const st = sc.st;
+    switch (s.ty) {
+      case 'sun': {                                           // загорает на полотенце; рядом иногда сидит подруга с книжкой
+        const p = s.v < .45 ? 'lie' : s.v < .75 ? 'lieF' : 'read'; F(p === 'lie' ? 12 : p === 'lieF' ? -12 : 0, 0, 0, { p, sh: pickR(['#e91e63', '#00bcd4', '#ffeb3b', '#ff5722', '#3f51b5']) });
+        if (s.v < .3) F(2, 11, -Math.PI / 2, { p: 'read' });
+        break;
+      }
+      case 'volley': {                                        // пляжный волейбол: сетка, двое на двое
+        lProp(sc, LF.cyl, 0, -36, 0, 0, .6, 25, .6, '#eeeeee'); lProp(sc, LF.cyl, 0, 36, 0, 0, .6, 25, .6, '#eeeeee'); lProp(sc, LF.box, 0, 0, 18, 0, .3, 7, 72, '#fafafa');
+        for (const [u, v] of [[-22, -14], [-30, 14], [22, 14], [30, -14]]) { const f = F(u, v, u < 0 ? 0 : Math.PI, { sh: u < 0 ? '#ff7043' : '#29b6f6', pa: '#263238' }); if (f) f.side = u < 0 ? -1 : 1; }
+        st.b = lBall(sc, '#fff59d', 1.6); st.from = 0; st.w = 1; break;
+      }
+      case 'castle': {                                        // дети лепят замок из песка
+        lProp(sc, LF.cone, 0, 0, 0, 0, 7, 9, 7, '#e2c98f'); lProp(sc, LF.cyl, 9, 5, 0, 0, 3, 5, 3, '#d9bb80'); lProp(sc, LF.cyl, -8, 6, 0, 0, 2.5, 4, 2.5, '#d9bb80');
+        lProp(sc, LF.cyl, 12, -9, 0, 0, 1.8, 3.2, 1.8, pickR(['#e53935', '#1e88e5', '#fdd835']));
+        for (const [u, v] of [[-13, -4], [4, -13], [13, 10]]) F(u, v, Math.atan2(-v, -u), { p: 'squat', s: .55 + R2() * .1 });
+        F(-34, 18, -.5, { p: 'stand' }); break;               // родитель смотрит
+      }
+      case 'frisbee': case 'fetch': {                        // двое бросают фрисби / хозяин бросает мячик собаке
+        const fetch = s.ty === 'fetch' || s.v < .3;
+        st.A = F(-28, 0, 0, { p: 'stand' }); if (!fetch) st.Bf = F(28, 0, Math.PI, { p: 'stand' });
+        st.b = lBall(sc, fetch ? '#c6ff00' : pickR(['#ff1744', '#00e676', '#2979ff', '#ffea00']), fetch ? 1.2 : 2.4); if (st.b && !fetch) st.b.sq = .18;
+        if (fetch) { st.dog = dNew(sc.x, sc.y, { s: .6 + R2() * .3 }); if (st.dog) sc.Dg.push(st.dog); }
+        st.fetch = fetch; st.ph = 'wind'; st.t = 1 + R2(); break;
+      }
+      case 'stroll': case 'jog': {                           // гуляют вдоль пляжа парой / бегает по кругу
+        const n = s.ty === 'jog' ? 1 : 2;
+        for (let k = 0; k < n; k++) { const f = F(-60, k * 7, 0, { p: 'walk' }); if (f) f.dir = 1; }
+        st.L = 70; st.u = -60; st.dir = 1; if (s.ty === 'stroll' && s.v < .5) { st.dog = dNew(sc.x, sc.y, { lsh: true }); if (st.dog) sc.Dg.push(st.dog); }
+        break;
+      }
+      case 'picnic': {                                        // пикник на покрывале
+        lProp(sc, LF.box, 0, 0, 0, 0, 26, .4, 22, pickR(BLANK)); lProp(sc, LF.box, 2, 2, .4, .3, 5, 4, 3.4, '#8d6e63'); lProp(sc, LF.box, -3, -3, .4, 0, 3.4, .6, 3.4, '#fafafa');
+        const n = 2 + Math.floor(s.v * 3); for (let k = 0; k < n; k++) { const t2 = k / n * 6.283 + .4, u = Math.cos(t2) * 16, v = Math.sin(t2) * 14; F(u, v, t2 + Math.PI, { p: k === 0 ? 'eat' : 'sit' }); }
+        if (s.v > .7) { const d = dNew(sc.x, sc.y, { s: .5 }); if (d) { sc.Dg.push(d); const [x, y] = lW(sc, 0, 20); d.x = x; d.y = y; d.sit = 1; } }
+        break;
+      }
+      case 'yoga': case 'workout': {                          // йога на ковриках / зарядка с тренером
+        const n = 3 + Math.floor(s.v * 4);
+        for (let k = 0; k < n; k++) { const u = (k % 3) * 18 - 18, v = Math.floor(k / 3) * 18; lProp(sc, LF.box, u, v, 0, 0, 7, .3, 16, pickR(['#7e57c2', '#26a69a', '#ec407a', '#5c6bc0', '#ffa726'])); F(u, v, 0, { p: 'stand', sh: pickR(['#f5f5f5', '#212121', '#ec407a', '#26c6da']) }); }
+        const tr = F(-40, 18, 0, { p: 'stand', sh: '#ff5252' }); if (tr) { fFace(tr, sc.x, sc.y); tr.coach = 1; }
+        st.t = 0; st.ex = s.ty === 'yoga'; break;
+      }
+      case 'tag': {                                           // дети играют в догонялки
+        const n = 3 + Math.floor(s.v * 3); for (let k = 0; k < n; k++) { const f = F(Math.cos(k) * 20, Math.sin(k) * 20, 0, { p: 'run', s: .55 + R2() * .12, sh: pickR(SHIRTS) }); if (f) { f.w = .9 + R2() * .6; f.r = 16 + R2() * 18; f.o = k * 2.1; } }
+        if (sc.F[0]) sc.F[0].it = 1; F(-46, -30, .6, { p: 'stand' }); break;
+      }
+      case 'guitar': {                                        // гитарист на траве, вокруг слушают, кто-то танцует
+        const g = F(0, 0, 0, { p: 'guitar' }); if (g) st.g = lProp(sc, LF.box, 4.5, 2.5, 3.5, .5, 2.6, 9, 6, '#8d4f1e');
+        F(18, -8, Math.PI - .4, { p: 'sit' }); F(18, 10, Math.PI + .5, { p: 'sit' }); F(26, 1, Math.PI, { p: 'dance' }); break;
+      }
+      case 'bbq': {                                           // барбекю: мангал с дымом, повар, друзья болтают
+        lProp(sc, LF.cyl, 0, 0, 0, 0, .5, 8, .5, '#333'); lProp(sc, LF.box, 0, 0, 8, 0, 11, 3.5, 7, '#212121'); lProp(sc, LF.box, 0, 0, 11.6, 0, 9, .3, 5.6, '#ff6d00');
+        lProp(sc, LF.box, 12, 10, 0, .4, 8, 6, 5, '#1e88e5'); lProp(sc, LF.box, -24, 14, 0, 0, 16, 7, 9, '#a1887f');
+        st.cook = F(-9, 0, 0, { p: 'cook', sh: '#fafafa' }); F(18, -10, Math.PI - .6, { p: 'talk' }); F(20, 8, Math.PI + .6, { p: 'stand' }); if (s.v > .5) F(-24, 24, -1.2, { p: 'eat' });
+        st.smk = 0; break;
+      }
+      case 'dogpark': {                                       // хозяева болтают, собаки носятся друг за другом
+        F(-8, 0, 0, { p: 'talk' }); F(8, 2, Math.PI, { p: 'stand' });
+        const n = 2 + Math.floor(s.v * 3); for (let k = 0; k < n; k++) { const d = dNew(sc.x + k * 6, sc.y, {}); if (d) sc.Dg.push(d); }
+        break;
+      }
+      case 'vendor': {                                        // тележка с хот-догами под зонтиком, к ней очередь
+        const side = lifeOk(...lW(sc, 0, 16), 10) ? 16 : -16; st.side = side;
+        lProp(sc, LF.box, 0, side, 0, 0, 16, 9, 8, '#cfd8dc'); lProp(sc, LF.box, 0, side, 9, 0, 16.4, .8, 8.4, '#b0bec5'); lProp(sc, LF.cyl, -9, side + 2.5, 0, 0, 2.4, 2.4, 2.4, '#263238'); lProp(sc, LF.cyl, 9, side + 2.5, 0, 0, 2.4, 2.4, 2.4, '#263238');
+        lProp(sc, LF.cyl, 0, side, 9.5, 0, .4, 14, .4, '#9e9e9e'); lProp(sc, LF.cone, 0, side, 21, 0, 13, 5, 13, pickR(['#d32f2f', '#fbc02d', '#1976d2'])); lProp(sc, LF.box, 0, side - 4.3, 3, 0, 12, 4, .3, '#ffd54f');
+        F(0, side + (side > 0 ? 10 : -10), side > 0 ? -Math.PI / 2 : Math.PI / 2, { p: 'cook', sh: '#fafafa', pa: '#263238' });
+        const n = 1 + Math.floor(s.v * 3); for (let k = 0; k < n; k++) F(-4 - k * 9, side - (side > 0 ? 12 : -12), side > 0 ? Math.PI / 2 : -Math.PI / 2, { p: k ? 'stand' : 'talk' });
+        break;
+      }
+      case 'pitch': lifePitch(sc); break;
+    }
+  }
+  function lifePitch(sc) {                                    // игры на настоящих спортплощадках (OSM)
+    const S = sc.d.S, st = sc.st, F = (u, v, o) => { const [x, y] = lW(sc, u, v); return fNew(sc, x, y, 0, o); };
+    st.k = S.k; st.L = S.L; st.W = S.W;
+    const CD = { 3: [31, 17.5, 28, 15], 4: [36.6, 18.3, 23.77, 10.97], 6: [22, 13, 18, 9] }[S.k];
+    if (CD) {                                                 // в одной площадке OSM бывает несколько кортов (как в разметке drawPitch) — играют на одном из них
+      const Lm = S.L / CU, Wm = S.W / CU, [cl, cw, rl, rw] = CD; let na = Math.max(1, Math.floor(Lm / cl + .25)), nb = Math.max(1, Math.floor(Wm / cw + .25)), rot = 0;
+      const na2 = Math.max(1, Math.floor(Wm / cl + .25)), nb2 = Math.max(1, Math.floor(Lm / cw + .25)); if (na2 * nb2 > na * nb && Wm >= cl * .8) { na = nb2; nb = na2; rot = 1; }
+      const sx = rot ? Lm / nb : Lm / na, sy = rot ? Wm / na : Wm / nb, a = Math.floor(Math.random() * (rot ? nb : na)), b = Math.floor(Math.random() * (rot ? na : nb));
+      const k = Math.min(1, (rot ? sy : sx) / cl, (rot ? sx : sy) / cw), [x, y] = lW(sc, (-Lm / 2 + sx * (a + .5)) * CU, (-Wm / 2 + sy * (b + .5)) * CU);
+      sc.x = x; sc.y = y; if (rot) sc.a += Math.PI / 2; sc.c = Math.cos(sc.a); sc.s = Math.sin(sc.a); st.L = rl * k * CU; st.W = rw * k * CU;
+    }
+    const L = st.L, W = st.W; const [ta, tb] = [pickR(TEAM), pickR(TEAM)];
+    if (S.k === 2 || S.k === 5) {                             // футбол: две команды, мяч катится, ближние бегут к нему, вратари у ворот
+      const n = Math.max(2, Math.min(6, Math.floor(L / (14 * CU)))); st.pl = [];
+      for (let t2 = 0; t2 < 2; t2++) for (let k = 0; k < n; k++) {
+        const u = (t2 ? 1 : -1) * (k === 0 ? L * .44 : L * (.08 + .32 * Math.random())), v = k === 0 ? 0 : (Math.random() - .5) * W * .7;
+        const f = F(u, v, { sh: (t2 ? tb : ta)[0], pa: (t2 ? tb : ta)[1] }); if (!f) continue; f.tm = t2; f.gk = k === 0; f.hu = u; f.hv = v; st.pl.push(f);
+      }
+      st.b = lBall(sc, '#fafafa', 1.6); if (st.b) { st.b.u = 0; st.b.v = 0; st.b.vu = 0; st.b.vv = 0; }
+    } else if (S.k === 3) {                                   // баскетбол: щиты с кольцами, броски, подборы
+      for (const e of [-1, 1]) { const u = e * (L / 2 - 1.2 * CU); lProp(sc, LF.cyl, u, 0, 0, 0, .9, 30, .9, '#616161'); lProp(sc, LF.box, u - e * 1.6, 0, 26, 0, .5, 10, 14, '#fafafa'); lProp(sc, LF.cyl, u - e * 4.6, 0, 26, 0, 2.6, .5, 2.6, '#ff5722'); }
+      const n = 2 + Math.floor(sc.d.v * 4); st.pl = [];
+      for (let k = 0; k < n; k++) { const f = F((Math.random() - .3) * L * .4, (Math.random() - .5) * W * .6, { sh: (k & 1 ? tb : ta)[0], pa: '#212121' }); if (f) { f.tm = k & 1; st.pl.push(f); } }
+      st.b = lBall(sc, '#e65100', 1.7); st.hoop = 1; st.hold = 0; st.t = 1;
+    } else if (S.k === 4 || S.k === 6) {                      // теннис / волейбол: сетка, мяч летает через неё
+      const ten = S.k === 4; lProp(sc, LF.box, 0, 0, 0, 0, .3, ten ? 8 : 19, W * .92, ten ? '#eceff1' : '#fafafa'); for (const e of [-1, 1]) lProp(sc, LF.cyl, 0, e * W * .47, 0, 0, .5, ten ? 9 : 20, .5, '#455a64');
+      st.pl = []; const per = ten ? 1 + (sc.d.v > .6 ? 1 : 0) : 2 + Math.floor(sc.d.v * 2);
+      for (let t2 = 0; t2 < 2; t2++) for (let k = 0; k < per; k++) { const u = (t2 ? 1 : -1) * L * (ten ? .38 : .25), v = (k - (per - 1) / 2) * W * .4; const f = F(u, v, { sh: ten ? '#fafafa' : (t2 ? tb : ta)[0], pa: ten ? '#fafafa' : '#263238' }); if (f) { f.tm = t2; f.hu = u; f.hv = v; st.pl.push(f); } }
+      st.b = lBall(sc, ten ? '#d4e157' : '#fff59d', ten ? .9 : 1.6); st.from = 0; st.w = 1; st.net = ten ? 8 : 19;
+    } else if (S.k === 1) {                                   // бейсбол: питчер, бэттер, кэтчер и полевые
+      if (!(S.hx || S.hy)) return; const hd = Math.atan2(S.y - S.hy, S.x - S.hx), D = Math.hypot(S.x - S.hx, S.y - S.hy); sc.x = S.hx; sc.y = S.hy; sc.a = hd; sc.c = Math.cos(hd); sc.s = Math.sin(hd);
+      const team = pickR(TEAM), opp = pickR(TEAM); st.pl = [];
+      st.pit = F(D * .3, 0, { sh: team[0], pa: '#eeeeee' }); st.cat = F(-1.8 * CU, 0, { sh: team[0], pa: '#eeeeee' }); st.bat = F(.4 * CU, 1.6 * CU, { p: 'bat', sh: opp[0], pa: '#eeeeee' });
+      for (const [r, a] of [[.42, -.55], [.42, .55], [.95, -.55], [1.05, 0], [.95, .55]]) { const f = F(Math.cos(a) * D * r, Math.sin(a) * D * r, { sh: team[0], pa: '#eeeeee' }); if (f) { f.hu = Math.cos(a) * D * r; f.hv = Math.sin(a) * D * r; st.pl.push(f); } }
+      for (const f of sc.F) fFace(f, ...lW(sc, D * .3, 0)); if (st.pit) fFace(st.pit, S.hx, S.hy); if (st.bat) fFace(st.bat, ...lW(sc, D * .3, 0));
+      st.b = lBall(sc, '#fafafa', .9); st.ph = 'pitch'; st.t = 2; st.D = D;
+    }
+  }
+  function lifeUpdate(sc, dt, now) {
+    const st = sc.st, s = sc.d, F = sc.F;
+    for (const f of F) { if (f.p === 'stand' || f.p === 'talk' || f.p === 'sit' || f.p === 'eat' || f.p === 'guitar' || f.p === 'squat' || f.p === 'cook' || f.p === 'dance' || f.p === 'cheer' || f.p === 'jack') f.ph += dt; if (f.k > 0) f.k = Math.max(0, f.k - dt * 2.5); }
+    if (sc.panic) {                                          // испугались — разбегаются в стороны и пропадают
+      sc.pt -= dt; if (sc.pt <= 0) { for (const f of F) if (f.p !== 'down') f.gone = 1; for (const d of sc.Dg) d.gone = 1; return; }   // убежали за угол
+      for (const f of F) if (f.p !== 'down') { const a = Math.atan2(f.y - sc.py, f.x - sc.px); fGo(f, f.x + Math.cos(a) * 50, f.y + Math.sin(a) * 50, 85, dt, true); }
+      for (const d of sc.Dg) { const a = Math.atan2(d.y - sc.py, d.x - sc.px); dGo(d, d.x + Math.cos(a) * 50, d.y + Math.sin(a) * 50, 140, dt); }
+      return;
+    }
+    switch (s.ty) {
+      case 'volley': lPass(sc, dt, 1.5, 38, 13); break;
+      case 'frisbee': case 'fetch': {
+        const A = st.A, b = st.b; if (!A || !b) break;
+        if (st.fetch) {
+          const d = st.dog; if (!d) break;
+          if (st.ph === 'wind') { b.x = A.x; b.y = A.y; b.z = 17; A.p = 'stand'; fFace(A, sc.x + sc.c * 30, sc.y + sc.s * 30); st.t -= dt; if (!dGo(d, A.x + Math.cos(A.yaw) * 10, A.y + Math.sin(A.yaw) * 10, 100, dt)) {} else { d.sit = 1; d.yaw = A.yaw; } if (st.t <= 0) { st.ph = 'throw'; A.p = 'throw'; A.k = 1; st.t = .3; } }
+          else if (st.ph === 'throw') { st.t -= dt; if (st.t <= 0) { const a = A.yaw + (Math.random() - .5) * 1.2, r = 50 + Math.random() * 45; lFly(b, A.x + Math.cos(a) * r, A.y + Math.sin(a) * r, 1.2, 1.3, 30); st.ph = 'run'; } }
+          else if (st.ph === 'run') { lFlyStep(b, dt); if (dGo(d, b.fl ? b.fl.ex : b.x, b.fl ? b.fl.ey : b.y, 150, dt) && !b.fl) st.ph = 'back'; }
+          else if (st.ph === 'back') { b.x = d.x + Math.cos(d.yaw) * 9 * d.s; b.y = d.y + Math.sin(d.yaw) * 9 * d.s; b.z = 9 * d.s; if (dGo(d, A.x + Math.cos(A.yaw) * 10, A.y + Math.sin(A.yaw) * 10, 120, dt)) { st.ph = 'wind'; st.t = 1 + Math.random() * 1.5; } }
+        } else lPass(sc, dt, 1.4, 16, 17);
+        break;
+      }
+      case 'stroll': case 'jog': {
+        st.u += st.dir * (s.ty === 'jog' ? 55 : 18) * dt; if (Math.abs(st.u) > st.L) { st.dir = -st.dir; st.u = Math.sign(st.u) * st.L; }
+        F.forEach((f, k) => { const [x, y] = lW(sc, st.u, k * 7 - 3); f.x = x; f.y = y; f.yaw = sc.a + (st.dir < 0 ? Math.PI : 0); f.p = s.ty === 'jog' ? 'run' : 'walk'; f.ph += dt * (s.ty === 'jog' ? 55 : 18) * .32; });
+        const d = st.dog, o = F[0]; if (d && o) { const c = Math.cos(o.yaw), sn = Math.sin(o.yaw); dGo(d, o.x + c * 13 + sn * 6, o.y + sn * 13 - c * 6, 80, dt); const [hx, hy, hz] = handAt(o.x, o.y, o.yaw, o.s, .55); lshDraw(d, hx, hy, hz); }
+        break;
+      }
+      case 'yoga': case 'workout': {
+        st.t += dt; const ph = Math.floor(st.t / 4) % 4, P = st.ex ? ['armsUp', 'tree', 'stand', 'sit'][ph] : ['jack', 'armsUp', 'jack', 'stand'][ph];
+        for (const f of F) { if (f.coach) { f.p = Math.sin(st.t * 1.3) > 0 ? 'talk' : P; continue; } f.p = P; }
+        break;
+      }
+      case 'tag': {
+        for (const f of F) { if (!f.w) { fFace(f, sc.x, sc.y); continue; } const a = now * f.w * .9 + f.o, r = f.r + Math.sin(now * .7 + f.o) * 8, [x, y] = lW(sc, Math.cos(a) * r, Math.sin(a * 1.3) * r * .8);
+          const dx = x - f.x, dy = y - f.y; if (dx * dx + dy * dy > .01) f.yaw = Math.atan2(dy, dx); f.ph += Math.hypot(dx, dy) * .32; f.x = x; f.y = y; f.p = 'run'; }
+        break;
+      }
+      case 'bbq': { st.smk -= dt; if (st.smk <= 0) { st.smk = .25; const [x, y] = lW(sc, 0, 0); emit(x + (Math.random() - .5) * 6, 14, y + (Math.random() - .5) * 4, '#d7d7d7', 4, 2.2, (Math.random() - .5) * 6, 16, (Math.random() - .5) * 6, 10, .35); } break; }
+      case 'dogpark': {
+        sc.Dg.forEach((d, k) => { d.wt -= dt; if (d.wt <= 0 || dGo(d, d.tx, d.ty, 150, dt)) { if (d.wt <= 0 || Math.random() < .02) { d.wt = 1 + Math.random() * 3; if (k && Math.random() < .5) { const o = sc.Dg[0]; d.tx = o.x + (Math.random() - .5) * 10; d.ty = o.y + (Math.random() - .5) * 10; } else { const [x, y] = lW(sc, (Math.random() - .5) * 90, (Math.random() - .5) * 70); d.tx = x; d.ty = y; } } } });
+        break;
+      }
+      case 'pitch': lPitch(sc, dt, now); break;
+    }
+  }
+  function lPass(sc, dt, T, h, z0) {                         // перекидывают мяч через сетку / друг другу
+    const st = sc.st, P = st.pl || sc.F.filter(f => f.side !== undefined || sc.d.ty !== 'volley'), b = st.b; if (!b || P.length < 2) return;
+    if (!st.ini) { st.ini = 1; st.cur = P[0]; b.x = st.cur.x; b.y = st.cur.y; b.z = z0; st.w = .6; }
+    if (b.fl) { if (lFlyStep(b, dt)) { st.cur = st.next; st.w = .25 + Math.random() * .3; st.cur.p = 'hit'; st.cur.k = 1; } else if (st.next) fGo(st.next, b.fl.ex, b.fl.ey, 60, dt, true) || fFace(st.next, b.x, b.y); return; }
+    st.w -= dt; const c = st.cur; b.x = c.x + Math.cos(c.yaw) * 4; b.y = c.y + Math.sin(c.yaw) * 4; b.z = z0;
+    if (st.w > 0) return;
+    const opp = P.filter(f => f !== c && (f.tm === undefined && f.side === undefined || (f.tm !== undefined ? f.tm !== c.tm : f.side !== c.side)));
+    const nx = pickR(opp.length ? opp : P.filter(f => f !== c)); st.next = nx; c.p = sc.d.ty === 'volley' || sc.st.k === 6 ? 'hit' : 'throw'; c.k = 1;
+    const ex = (nx.hu !== undefined ? lW(sc, nx.hu, nx.hv + (Math.random() - .5) * 14) : [nx.x + (Math.random() - .5) * 10, nx.y + (Math.random() - .5) * 10]);
+    lFly(b, ex[0], ex[1], z0, T * (.85 + Math.random() * .3), h); fFace(nx, c.x, c.y);
+    for (const f of P) if (f !== c && f !== nx && f.p !== 'hit') { f.p = 'stand'; fFace(f, b.x, b.y); }
+  }
+  function lPitch(sc, dt, now) {
+    const st = sc.st, b = st.b; if (!b || !st.pl) return;
+    const S = sc.d.S;
+    if (st.k === 2 || st.k === 5) {                           // футбол
+      b.vu *= Math.max(0, 1 - dt * .9); b.vv *= Math.max(0, 1 - dt * .9); b.u += b.vu * dt; b.v += b.vv * dt;
+      const LU = st.L * .47, LV = st.W * .45; if (Math.abs(b.u) > LU) { b.u = Math.sign(b.u) * LU; b.vu = -b.vu * .5; } if (Math.abs(b.v) > LV) { b.v = Math.sign(b.v) * LV; b.vv = -b.vv * .5; }
+      [b.x, b.y] = lW(sc, b.u, b.v); b.z = 1.6;
+      const near = [[], []]; for (const f of st.pl) if (!f.gk) near[f.tm].push(f); for (const a of near) a.sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y));
+      for (const f of st.pl) {
+        const ch = !f.gk && (near[f.tm][0] === f || near[f.tm][1] === f && Math.random() < .5);
+        if (ch) { if (fGo(f, b.x, b.y, 62, dt, true) || Math.hypot(f.x - b.x, f.y - b.y) < 5) { const goal = f.tm ? -1 : 1, a = Math.atan2(-b.v * .5 + (Math.random() - .5) * st.W * .6, goal * st.L * .5 - b.u); const v2 = 120 + Math.random() * 120; b.vu = Math.cos(a) * v2; b.vv = Math.sin(a) * v2; f.p = 'throw'; f.k = 1; } }
+        else if (f.gk) { const [x, y] = lW(sc, f.hu, Math.max(-st.W * .15, Math.min(st.W * .15, b.v * .4))); fGo(f, x, y, 30, dt, false) && fFace(f, b.x, b.y); }
+        else { const [x, y] = lW(sc, f.hu * .6 + b.u * .4, f.hv * .7 + b.v * .3); if (fGo(f, x, y, 40, dt, false)) fFace(f, b.x, b.y); }
+        if (f.p === 'walk' && Math.hypot(f.x - b.x, f.y - b.y) < 60) f.p = 'run';
+      }
+    } else if (st.k === 3) {                                  // баскетбол
+      const e = st.hoop, [hx, hy] = lW(sc, e * (st.L / 2 - 1.2 * CU) - e * 4.6, 0);
+      if (b.fl) { if (lFlyStep(b, dt)) { if (st.shot) { st.shot = 0; lFly(b, hx - e * (10 + Math.random() * 30), hy + (Math.random() - .5) * 40, 1.7, .9, 10); st.reb = 1; } else if (st.reb) { st.reb = 0; } else st.hold = st.to; } }
+      if (!b.fl) {
+        if (!st.hold) { let best = null, bd = 1e9; for (const f of st.pl) { const d = Math.hypot(f.x - b.x, f.y - b.y); if (d < bd) { bd = d; best = f; } } if (best) { if (fGo(best, b.x, b.y, 60, dt, true) || bd < 5) { st.hold = best; st.t = .6 + Math.random(); if (Math.random() < .35) st.hoop = -st.hoop; } } b.z = Math.max(1.7, b.z - dt * 40); }
+        else { const h = st.hold; b.x = h.x + Math.cos(h.yaw) * 4; b.y = h.y + Math.sin(h.yaw) * 4; b.z = 3 + Math.abs(Math.sin(now * 7)) * 10; st.t -= dt; fFace(h, hx, hy);
+          if (st.t <= 0) { const dd = Math.hypot(hx - h.x, hy - h.y); if (dd < 140 || Math.random() < .3) { h.p = 'hit'; h.k = 1; lFly(b, hx, hy, 26, .9 + dd / 300, 22 + dd * .1); st.shot = 1; st.hold = 0; } else { const to = pickR(st.pl.filter(f => f !== h)); if (to) { h.p = 'throw'; h.k = 1; lFly(b, to.x, to.y, 12, .5, 6); st.to = to; st.hold = 0; } } } }
+      }
+      for (const f of st.pl) if (f !== st.hold && !(st.hold === 0 && b.fl && f === st.to)) { const [x, y] = lW(sc, st.hoop * st.L * (.15 + (f.i % 4) * .07), ((f.i % 5) - 2) * st.W * .15); if (fGo(f, x, y, 45, dt, true)) fFace(f, b.x, b.y); }
+    } else if (st.k === 4 || st.k === 6) lPass(sc, dt, st.k === 4 ? 1.1 : 1.5, st.k === 4 ? 14 : 34, st.k === 4 ? 8 : 14);
+    else if (st.k === 1) {                                    // бейсбол
+      const P = st.pit, C = st.cat, Bt = st.bat; if (!P || !C || !Bt) return; st.t -= dt;
+      if (b.fl) {
+        if (st.ph === 'pitched' && st.sw && b.fl.t > b.fl.T * .7) { Bt.k = 1; st.sw = 0; if (Math.random() < .5) { st.ph = 'hit'; st.fd = pickR(st.pl); if (st.fd) lFly(b, st.fd.x + (Math.random() - .5) * 60, st.fd.y + (Math.random() - .5) * 60, 1, 2.2, 90 + Math.random() * 60); } }
+        if (lFlyStep(b, dt)) { if (st.ph === 'pitched') { st.ph = 'back'; st.t = .8; } else if (st.ph === 'hit') { st.ph = 'field'; st.t = .6; } else { st.ph = 'pitch'; st.t = 2 + Math.random() * 2; } }
+        else if (st.ph === 'hit' && st.fd) fGo(st.fd, b.fl.ex, b.fl.ey, 55, dt, true);
+        return;
+      }
+      if (st.ph === 'pitch') { b.x = P.x; b.y = P.y; b.z = 16; if (st.t <= 0) { P.p = 'throw'; P.k = 1; lFly(b, C.x, C.y, 10, .55, 6); st.ph = 'pitched'; st.sw = Math.random() < .7; } }
+      else if (st.ph === 'pitched') {}
+      else if (st.ph === 'back') { b.x = C.x; b.y = C.y; b.z = 12; if (st.t <= 0) { C.p = 'throw'; C.k = 1; lFly(b, P.x, P.y, 16, .8, 10); st.ph = 'ret'; } }
+      else if (st.ph === 'field') { const f = st.fd; if (f) { b.x = f.x; b.y = f.y; b.z = 14; if (st.t <= 0) { f.p = 'throw'; f.k = 1; lFly(b, P.x, P.y, 16, 1.6, 40); st.ph = 'ret'; } } else st.ph = 'pitch'; }
+      for (const f of st.pl) if (f !== st.fd || st.ph === 'pitch') { const [x, y] = lW(sc, f.hu, f.hv); fGo(f, x, y, 40, dt, false) && fFace(f, P.x, P.y); }
+      if (st.ph === 'pitch') st.fd = null;
+    }
+  }
+  function lifeOn(s) {
+    if (s.ty !== 'pitch' && s.ty !== 'sun' && !lifeOk(s.x, s.y, s.ty === 'vendor' ? 0 : { volley: 40, picnic: 22, yoga: 30, workout: 30, bbq: 28, castle: 16, guitar: 26, tag: 30, dogpark: 40 }[s.ty] || 22)) { s.bad = 1; return; }
+    const sc = { d: s, x: s.x, y: s.y, a: s.a, c: Math.cos(s.a), s: Math.sin(s.a), F: [], Pr: [], Bl: [], Dg: [], st: {} };
+    lifeBuild(sc); if (!sc.F.length) { lifeOff(sc); s.dec = false; return; }
+    s.on = sc; LIFE.sc.push(sc);
+  }
+  function lifeOff(sc) {
+    for (const f of sc.F) fFree(f); for (const [P, i] of sc.Pr) { P.m.setMatrixAt(i, T_ZERO); P.free.push(i); P.dirty = true; }
+    for (const b of sc.Bl) { LF.ball.m.setMatrixAt(b.i, T_ZERO); LF.ball.free.push(b.i); } for (const d of sc.Dg) dFree(d);
+    sc.F.length = 0; sc.Pr.length = 0; sc.Bl.length = 0; sc.Dg.length = 0; if (sc.d.on === sc) sc.d.on = null;
+  }
+  window.__lifePanic = (x, y, r) => { for (const sc of LIFE.sc) if (!sc.panic && Math.hypot(sc.x - x, sc.y - y) < r + 60) { sc.panic = 1; sc.pt = 6; sc.px = x; sc.py = y; } };
+  { const prev = window.__panicAround; window.__panicAround = (x, y, r) => { prev?.(x, y, r); window.__lifePanic(x, y, r); }; }
+  function lifeTick(dt) {
+    if (!LF) return;
+    lifeWalkers(dt);
+    const nowMs = performance.now();
+    if (nowMs - LIFE.scanT > 500) {                           // раз в полсекунды: какие сценки включить рядом и какие выключить вдали
+      LIFE.scanT = nowMs; const ci = Math.floor(car.x / CTS), cj = Math.floor(car.y / CTS), R = LIFE.R;
+      for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
+        const T = CHT.get(j * CHW.nx + i); if (!T || !T.cells || !T.d) continue;
+        if (!T.life) T.life = lifeGen(T);
+        for (const s of T.life) {
+          if (s.on || s.bad) continue; const d = Math.hypot(s.x - car.x, s.y - car.y);
+          if (d > R + 500) { s.dec = undefined; continue; }
+          if (d > R || d < 160) continue;                      // появляются там, где ты их ещё не видишь вблизи
+          if (s.dec === undefined) s.dec = Math.random() < lifeProb(s);
+          if (s.dec) lifeOn(s);
+        }
+      }
+      for (let k = LIFE.sc.length - 1; k >= 0; k--) { const sc = LIFE.sc[k], T = chwTileAt(sc.d.x, sc.d.y);
+        if (Math.hypot(sc.x - car.x, sc.y - car.y) > R + 500 || !T || !T.life || !T.life.includes(sc.d)) { lifeOff(sc); sc.d.dec = sc.panic ? false : undefined; LIFE.sc.splice(k, 1); } }
+    }
+    const now = performance.now() / 1000, sp = Math.hypot(car.vx, car.vy), drive = !car.onFoot && sp > 45 && (car.z || 0) < 15;
+    LIFE.hitCd -= dt;
+    for (const sc of LIFE.sc) {
+      lifeUpdate(sc, dt, now);
+      if (drive && Math.hypot(sc.x - car.x, sc.y - car.y) < 160) for (const f of sc.F) {   // сбил машиной — человек падает, остальные разбегаются, полиция
+        if (f.p === 'down') continue; const rx = f.x - car.x, ry = f.y - car.y, ca = Math.cos(car.angle), sa = Math.sin(car.angle);
+        if (Math.abs(rx * ca + ry * sa) < 26 && Math.abs(-rx * sa + ry * ca) < 15) {
+          f.p = 'down'; f.roll = Math.random() < .5 ? Math.PI / 2 : -Math.PI / 2; f.yaw = car.angle + (Math.random() - .5); f.x += car.vx * .05; f.y += car.vy * .05;
+          if (!sc.panic) { sc.panic = 1; sc.pt = 8; sc.px = car.x; sc.py = car.y; }
+          if (LIFE.hitCd <= 0) { LIFE.hitCd = 1.2; addWanted(1); showMsg(t('runOver'), 1800); shake = Math.max(shake, 1.2); }
+        }
+      }
+      for (const f of sc.F) fDraw(f);
+      for (const d of sc.Dg) dDraw(d);
+      if (sc.d.ty === 'stroll' && sc.st.dog) { const o = sc.F[0]; if (o) { const [hx, hy, hz] = handAt(o.x, o.y, o.yaw, o.s, .55); lshDraw(sc.st.dog, hx, hy, hz); } }
+      for (const b of sc.Bl) { lQ.identity(); lM.compose(lV.set(b.x, b.z, b.y), lQ, lS.set(b.r, b.r * b.sq, b.r)); LF.ball.m.setMatrixAt(b.i, lM); }
+    }
+    {   // рисуем только до последнего занятого места (на телефоне это заметно быстрее, чем все места сразу)
+      let mf = -1, md = -1, mb = -1; const mp = new Map([[LF.box, -1], [LF.cyl, -1], [LF.cone, -1]]);
+      for (const sc of LIFE.sc) { for (const f of sc.F) mf = Math.max(mf, f.i); for (const d of sc.Dg) md = Math.max(md, d.i); for (const b of sc.Bl) mb = Math.max(mb, b.i); for (const [P, i] of sc.Pr) mp.set(P, Math.max(mp.get(P), i)); }
+      for (const pp of people) if (pp.dog) md = Math.max(md, pp.dog.i);
+      for (const [k, per] of FPARTS) LF.P[k].m.count = (mf + 1) * per;
+      LF.dogB.m.count = LF.lsh.m.count = md + 1; LF.dogL.m.count = (md + 1) * 4; LF.ball.m.count = mb + 1;
+      for (const [P, i] of mp) { if (P.m.count !== i + 1) { P.m.count = i + 1; P.dirty = true; } }
+    }
+    for (const k in LF.P) LF.P[k].m.instanceMatrix.needsUpdate = true;
+    for (const P of [LF.dogB, LF.dogL, LF.lsh, LF.ball]) P.m.instanceMatrix.needsUpdate = true;
+    for (const P of [LF.box, LF.cyl, LF.cone]) if (P.dirty) { P.dirty = false; P.m.instanceMatrix.needsUpdate = true; }
+    LIFE.n = LIFE.sc.length;
+  }
+  window.__life = () => ({ scenes: LIFE.sc.map(sc => sc.d.ty + (sc.d.ty === 'pitch' ? ':' + sc.d.S.k : '')), figs: LF ? LIFE.cap - LF.fig.length : 0, dogs: LF ? LF.dogF.length : 0, walkDogs: people.filter(p => p.dog).length, jog: people.filter(p => p.jog && !p.inactive).length });
   function updatePeople(dt) {
     rageCd -= dt; runCd -= dt;
     if (CHIW) chwPeople();
@@ -8957,8 +9431,9 @@ vec3 cwarp( vec3 p ) {
     for (const k in pInst) pInst[k].m.instanceMatrix.needsUpdate = true;
     vigTick(dt);
     killTick(dt);
+    if (CHIW) lifeTick(dt);                                  // жизнь города: собаки, пляж, спортплощадки, парки, лотки
   }
-  spawnPeople(IS_TOUCH ? 300 : 620);                        // больше прохожих на тротуарах
+  spawnPeople(IS_TOUCH ? 380 : 760);                        // больше прохожих на тротуарах
   // запасные человечки — водители, которые выходят из машины после аварии
   for (let j = 0; j < 8; j++) {
     const i = people.length;
