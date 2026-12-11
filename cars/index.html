@@ -22763,6 +22763,8 @@ vec3 cwarp( vec3 p ) {
     save.weapons.ammo.pistol = Math.max(save.weapons.ammo.pistol || 0, 48); if (!save.weapons.cur) save.weapons.cur = 'pistol';
     persist(); window.__updateWpnPill?.();
   }
+  const freeSpot = (cx, cy, r0, r1) => { for (let k = 0; k < 60; k++) { const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0), x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;   // точка не в доме и не в воде
+      if (!solidAtZ(x, y, 0) && (inCity(x, y) || terrainH(x, y) >= SEA + 4)) return [x, y]; } return [cx, cy]; };
   const ringAround = (cx, cy, n, r0, r1, o) => { for (let k = 0; k < n; k++) { let x, y, tries = 0; do { const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0); x = cx + Math.cos(a) * r; y = cy + Math.sin(a) * r; } while ((solidAtZ(x, y, 0) || (!inCity(x, y) && terrainH(x, y) < SEA + 4)) && ++tries < 30); gangMember(x, y, o); } };   // не внутри домов
   function nearMission() {
     if (M || !window.__started) return null;
@@ -22875,7 +22877,7 @@ vec3 cwarp( vec3 p ) {
     if (M.si === 0 && M.def.qs) { const Q = M.def.qs; M.q = { house: qSpot(...Q.house), tree: qSpot(...Q.tree, 110), gar: qSpot(...Q.gar, 110) }; }
     if (M.si === 0 && M.def.lpBox) lpBoxMake(M.def.lpBox);              // ящик с отмычкой виден сразу, издалека
     if (QSTEP[st.k]) QSTEP[st.k](st);
-    if (st.k === 'fight') { ringAround(st.at[0], st.at[1], st.n, st.r0 || 220, st.r1 || 520, { active: true }); if (st.boss) gangMember(st.at[0] + (st.r0 ? st.r0 + 40 : 260), st.at[1], { boss: true, hp: st.boss, active: true }); }
+    if (st.k === 'fight') { ringAround(st.at[0], st.at[1], st.n, st.r0 || 220, st.r1 || 520, { active: true }); if (st.boss) { const r = st.r0 ? st.r0 + 40 : 260, [bx, by] = freeSpot(st.at[0], st.at[1], r, r + 120); gangMember(bx, by, { boss: true, hp: st.boss, active: true }); } }   // главарь — тоже не в стене дома (раньше ставился без проверки и застревал в здании)
     if (st.gang) M.spawnT = 2;
     setTimeout(() => missionTip(t(st.say)), M.si ? 600 : 2600);          // инструкция этапа: 7 секунд на экране, её не перебивают другие сообщения
     shake = Math.max(shake, 1.2); setTimeout(renderMission, 0);          // полоска с заданием — сразу новый этап
@@ -22896,6 +22898,7 @@ vec3 cwarp( vec3 p ) {
       done = M.hold >= st.sec;
     } else if (st.k === 'fight') {
       const alive = M.gang.filter(so => !(so.down > 0));
+      M.stuckT = (M.stuckT || 0) - dt; if (M.stuckT <= 0) { M.stuckT = 1; for (const so of alive) if (so.ground && solidAtZ(so.x, so.y, 0)) { [so.x, so.y] = freeSpot(car.x, car.y, 120, 220); so.hx = so.tx = so.x; so.hy = so.ty = so.y; } }   // бандит застрял в доме — выходит на улицу рядом с игроком
       if (alive.length && alive.length <= 3) { let b = alive[0]; for (const so of alive) if (Math.hypot(so.x - car.x, so.y - car.y) < Math.hypot(b.x - car.x, b.y - car.y)) b = so; dest = [b.x, b.y]; }
       done = !alive.length;
     } else if (st.k === 'cps') {
