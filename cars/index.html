@@ -17942,6 +17942,56 @@ vec3 cwarp( vec3 p ) {
     foot.limbs[3].rotation.z = 1.5 - gun.recoil; foot.limbs[3].rotation.x = 0; foot.elbows[1].rotation.z = 0;   // рука с оружием вытянута вперёд
     if (W.pellets > 1 || W.rocket || W.auto || W.sniper) { foot.limbs[2].rotation.z = 1.2 - gun.recoil * .5; foot.limbs[2].rotation.x = .35; foot.elbows[0].rotation.z = .35; }   // тяжёлое — держим двумя руками
   }
+  // ---------- прицеливание: ствол смотрит на цель, пуля вылетает из дула ----------
+  const AIMG = { t: null, cd: 0, P: new THREE.Vector3(), lock: false }, mzD = new THREE.Vector3(), mzT = new THREE.Vector3(), mzP = new THREE.Vector3();
+  const retEl = document.createElement('div'); retEl.id = 'gunRet';
+  retEl.style.cssText = 'position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border:2px solid rgba(255,255,255,.85);border-radius:50%;pointer-events:none;z-index:5;display:none;box-shadow:0 0 3px rgba(0,0,0,.6);transition:width .12s,height .12s,margin .12s,border-color .12s';
+  retEl.innerHTML = '<i style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:currentColor"></i>';
+  document.body.appendChild(retEl);
+  function gunMuzzle(id) {                                     // дуло в системе оружия: самая дальняя по стволу точка (ствол — вдоль −y)
+    const g = wpnMesh[id]; if (g.userData.mz) return g.userData.mz;
+    g.updateMatrixWorld(true); const inv = g.matrixWorld.clone().invert(), v = new THREE.Vector3(), m = new THREE.Matrix4(), pts = []; let lo = 1e9;
+    g.traverse(o => { if (!o.isMesh) return; m.multiplyMatrices(inv, o.matrixWorld); const a = o.geometry.attributes.position; for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(m); pts.push(v.x, v.y, v.z); lo = Math.min(lo, v.y); } });
+    let sx = 0, sz = 0, n = 0; for (let i = 0; i < pts.length; i += 3) if (pts[i + 1] < lo + .12) { sx += pts[i]; sz += pts[i + 2]; n++; }
+    return g.userData.mz = new THREE.Vector3(n ? sx / n : 0, lo, n ? sz / n : 0);
+  }
+  function muzzleWorld(out) { const id = save.weapons.cur, g = wpnMesh[id]; return out.copy(gunMuzzle(id)).applyMatrix4(g.matrixWorld); }
+  function gunAimOff(dt) {
+    retEl.style.display = 'none'; AIMG.t = null;
+    if (foot.aimBy) { foot.aimBy *= 1 - Math.min(1, dt * 8); if (Math.abs(foot.aimBy) < .002) foot.aimBy = 0; foot.body.rotation.y = foot.aimBy; }
+  }
+  function gunAim(dt) {
+    const W = curW(); if (!W || !car.onFoot) { gunAimOff(dt); return; }
+    const id = save.weapons.cur, g = wpnMesh[id], arm = foot.limbs[3], two = W.pellets > 1 || W.rocket || W.auto || W.sniper;
+    AIMG.cd -= dt;
+    if (AIMG.cd <= 0) { AIMG.cd = .12; const T = findTargets(W.range, W.pellets > 1 ? .8 : W.sniper ? .9 : .55); AIMG.t = T[0] || null; }
+    const tg = AIMG.t, fx = Math.cos(car.angle), fy = Math.sin(car.angle);
+    if (tg && Math.abs(angDiff(Math.atan2(tg.y - car.y, tg.x - car.x), foot.yaw)) < 1.1) { AIMG.P.set(tg.x, (car.z || 0) + tg.h + (tg.kind === 'car' || tg.kind === 'copcar' ? 0 : 2), tg.y); AIMG.lock = true; }
+    else { AIMG.P.set(car.x + fx * 400, (car.z || 0) + 16, car.y + fy * 400); AIMG.lock = false; }   // целей нет — прямо перед собой на уровне груди
+    // поза: рука (и вторая, если двумя руками) поднимается/опускается, корпус доворачивается — пока ствол не смотрит в точку
+    const base = 1.5, z2 = foot.limbs[2].rotation.z;
+    let dz = foot.aimDz || 0, by = foot.aimBy || 0;
+    const apply = () => { arm.rotation.z = base + dz; if (two) foot.limbs[2].rotation.z = z2 + dz; foot.body.rotation.y = by; };
+    const meas = () => { apply(); foot.root.updateMatrixWorld(true); muzzleWorld(mzP); mzD.set(0, -1, 0).transformDirection(g.matrixWorld); mzT.copy(AIMG.P).sub(mzP).normalize();
+      return [Math.asin(Math.max(-1, Math.min(1, mzD.y))) - Math.asin(mzT.y), angDiff(Math.atan2(mzD.z, mzD.x), Math.atan2(mzT.z, mzT.x))]; };
+    for (let it = 0; it < 2; it++) {
+      const e0 = meas(), h = .04;
+      dz += h; const e1 = meas(); dz -= h; by += h; const e2 = meas(); by -= h;
+      const a = (e1[0] - e0[0]) / h, b = (e2[0] - e0[0]) / h, c = (e1[1] - e0[1]) / h, d = (e2[1] - e0[1]) / h, det = a * d - b * c;
+      if (Math.abs(det) < 1e-4) break;
+      const sz = (-e0[0] * d + e0[1] * b) / det, sb = (-a * e0[1] + c * e0[0]) / det;
+      dz = Math.max(-1.2, Math.min(1.3, dz + Math.max(-.5, Math.min(.5, sz)))); by = Math.max(-.9, Math.min(.9, by + Math.max(-.5, Math.min(.5, sb))));
+    }
+    foot.aimDz = dz; foot.aimBy = by; apply();
+    arm.rotation.z -= gun.recoil; if (two) foot.limbs[2].rotation.z -= gun.recoil * .5;   // отдача — поверх прицела
+    foot.root.updateMatrixWorld(true);
+    // кружок прицела на экране: белый — куда смотрит ствол, красный — цель захвачена
+    mzP.copy(AIMG.P).project(camera);
+    if (mzP.z > 1 || mzP.z < -1) { retEl.style.display = 'none'; return; }
+    retEl.style.display = ''; retEl.style.transform = `translate(${(mzP.x + 1) / 2 * innerWidth}px,${(1 - mzP.y) / 2 * innerHeight}px)`;
+    retEl.style.color = retEl.style.borderColor = AIMG.lock ? '#ff3b30' : 'rgba(255,255,255,.85)';
+    const sz = AIMG.lock ? 16 : 22; retEl.style.width = retEl.style.height = sz + 'px'; retEl.style.margin = (-sz / 2) + 'px 0 0 ' + (-sz / 2) + 'px';
+  }
   const wpnPill = document.getElementById('wpnPill');
   function updateWpnPill() {
     const W = curW();
@@ -18075,9 +18125,11 @@ vec3 cwarp( vec3 p ) {
     save.weapons.ammo[id]--; gun.cd = W.cd; gun.recoil = W.rocket ? .5 : W.pellets > 1 ? .45 : .25; fightT = 8;
     if (save.weapons.ammo[id] % 5 === 0) persist();
     const targets = findTargets(W.range, W.pellets > 1 ? .8 : W.sniper ? .9 : .55);
-    if (targets.length) car.angle = Math.atan2(targets[0].y - car.y, targets[0].x - car.x);   // поворачиваемся к цели
+    // дуло относительно тела (поза уже наведена), потом поворачиваемся к цели — и пуля вылетает из ствола
+    foot.root.updateMatrixWorld(true); const mL = foot.root.worldToLocal(muzzleWorld(new THREE.Vector3()));
+    if (targets.length) { car.angle = Math.atan2(targets[0].y - car.y, targets[0].x - car.x); foot.yaw = car.angle; }   // поворачиваемся к цели
     const fx = Math.cos(car.angle), fy = Math.sin(car.angle);
-    const gx = car.x + fx * 13, gy = car.y + fy * 13, gz = car.z + 18;
+    const gx = car.x + mL.x * fx - mL.z * fy, gy = car.y + mL.x * fy + mL.z * fx, gz = (car.z || 0) + mL.y;
     emit(gx, gz, gy, '#ffd54f', W.rocket ? 5 : 2.6, .08, 0, 0, 0, 12, 1);       // вспышка у ствола
     shake = Math.max(shake, W.rocket ? 2.5 : W.pellets > 1 || W.sniper ? 1.6 : .5);
     if (W.rocket) { fireRocket(gx, gz, gy, car.angle); updateWpnPill(); return; }
@@ -19419,6 +19471,7 @@ vec3 cwarp( vec3 p ) {
     if (showDrift) driftEl.textContent = window.t('driftLive') + ' +' + fmt(Math.max(20, Math.round(drift.score / 10) * 10));
     const V = car.onFoot ? vstate : car;
     player.root.position.set(V.x, V.z, V.y);
+    if (!car.onFoot && retEl.style.display !== 'none') retEl.style.display = 'none';   // в машине — без кружка прицела
     {   // пятно тени под машиной игрока: на земле, бледнеет в прыжке
       const gh = groundHeight(V.x, V.y, V.z);
       playerBlob.position.set(V.x, gh + .5, V.y); playerBlob.rotation.y = -V.angle;
@@ -19443,7 +19496,8 @@ vec3 cwarp( vec3 p ) {
         foot.lookW = Math.max(0, Math.min(1, (foot.lookW || 0) + (ok ? 2 : -2.5) * dt));
         if (foot.lookW > 0) foot.head.rotation.y += (-tg - foot.head.rotation.y) * foot.lookW;
       }
-      else poseWeapon();
+      if (!vp) poseWeapon();
+      if (!vp && !jp && !sitting && foot.ko <= 0 && !foot.swim) gunAim(dt); else gunAimOff(dt);   // ствол — на цель
       if (!vp && !jp && foot.vaultCd > 0) for (let i = 0; i < 2; i++) foot.limbs[i].rotation.x *= 1 - Math.min(1, dt * 12);   // ноги возвращаются из «перемаха вбок»
       if (jp) window.__jackPoseApply(foot, jp);                 // садится в машину
       if (jp && jp.car && foot.bones.ftL) {                     // ступни не проваливаются под асфальт: тело приподнимается
