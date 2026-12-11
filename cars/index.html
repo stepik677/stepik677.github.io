@@ -2019,17 +2019,17 @@
       if (q.k === 3 || (q.k === 14 && !q.nm)) { o.q = q; q.pk = T.i + ',' + T.j + ',' + Math.round(q.x) + ',' + Math.round(q.y); if (POLE_GONE.has(q.pk)) o.gone = q.gone = 1; (T.brk ||= []).push(o); }   // фонарь и знак «стоп» на скорости сбиваются
       put(o, x - r, y - r, x + r, y + r);
     }
-    T.lcol = [];                                               // опоры надземки «L»: стальные колонны по обе стороны эстакады
+    T.lcol = []; const LCOL_STEP = 30 * CU;                    // опоры надземки «L»: тонкие стальные колонны по обе стороны эстакады, каждые 30 м
     for (const l of D.L) if (l.k === 21 && (l.fl & 1)) {
       const p = l.p; let acc = 0;
       for (let k = 0; k + 3 < p.length; k += 2) {
         const ax = p[k], ay = p[k + 1], bx = p[k + 2], by = p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue;
         const ux = (bx - ax) / L, uy = (by - ay) / L;
-        for (let d = (14 * CU - acc) % (14 * CU); d < L; d += 14 * CU) for (const sd of [-1, 1]) {
+        for (let d = (LCOL_STEP - acc) % LCOL_STEP; d < L; d += LCOL_STEP) for (const sd of [-1, 1]) {
           const x = ax + ux * d - uy * sd * 15, y = ay + uy * d + ux * sd * 15; if (x < -40 || y < -40 || x > CTS + 40 || y > CTS + 40) continue;
-          T.lcol.push(x, y); const o = { t: 'c', x: x + ox, y: y + oy, r: 2.6, top: 50, bot: 0 }; put(o, o.x - 3, o.y - 3, o.x + 3, o.y + 3);
+          T.lcol.push(x, y);   // только картинка: машина и пешеход проходят сквозь (раньше — препятствие r 2.6 каждые 14 м, под надземкой было не проехать)
         }
-        acc = (acc + L) % (14 * CU);
+        acc = (acc + L) % LCOL_STEP;
       }
     }
     T.lst = [];                                                // станции надземки: точка станции из OSM рядом с эстакадой → платформы вдоль путей
@@ -26062,7 +26062,7 @@ vec3 cwarp( vec3 p ) {
         return mergeGeos(P); })(),
       conc: new THREE.MeshStandardMaterial({ color: '#a29d93', roughness: .9 }), steel: new THREE.MeshStandardMaterial({ color: '#3f5249', roughness: .55, metalness: .4 }),
       light: new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffe2a8', emissiveIntensity: 0, roughness: .5 }) };
-    const LGEO = { deck: L => new THREE.BoxGeometry(L, 4, 38), girder: L => new THREE.BoxGeometry(L, 9, 2.5), col: new THREE.BoxGeometry(3.2, 50, 3.2), mat: new THREE.MeshStandardMaterial({ color: '#4d5a52', roughness: .7, metalness: .35 }) };
+    const LGEO = { deck: L => new THREE.BoxGeometry(L, 4, 38), girder: L => new THREE.BoxGeometry(L, 9, 2.5), col: new THREE.CylinderGeometry(.8, .8, 50, 8), mat: new THREE.MeshStandardMaterial({ color: '#4d5a52', roughness: .7, metalness: .35 }) };
     const TREE_FADE = { value: new THREE.Vector2(1e9, 1e9) }, TREE_FAR = CTS * 1.9, TREE_NEAR = CTS * 1.45;   // деревья строятся на 2 квадрата вокруг — дальше их нет; у края плавно растут
     const TREE = (() => {                                       // деревья: крона из нескольких облаков листвы, ветки, кора; три породы
       const leaf = (() => {                                     // пучок листьев: круглое облачко с рваным краем (прозрачный фон)
