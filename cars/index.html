@@ -1396,6 +1396,7 @@
   }
   const CHBALL = [[41.9484, -87.6553, 24]];                     // Wrigley Field: центр поля, высота трибун (м)
   // дороги шире, чем в OSM: машины в игре крупнее настоящих (~в 1,3 раза), а жилая улица Чикаго от бордюра до бордюра ~9 м, а не 7 (+ припаркованные машины)
+  const PARK_GONE = new Set();                                // угнанные припаркованные машины (до перезапуска игры): квадрат перестроится — их там не будет
   const POLE_GONE = new Set();                                // сбитые фонари и знаки (до перезапуска игры): квадрат перестроится — их там уже нет
   const chwWiden = (k, w) => k >= 1 && k <= 6 ? w * 1.5 : k === 7 ? Math.max(w, 9 * CU) * 1.4 : k === 8 ? w * 1.3 : w;
   function chwParse(buf, i, j) {                               // разбор двоичного тайла (формат CHT1, координаты в дециметрах от угла тайла)
@@ -1917,6 +1918,13 @@
         if (big) put1(55 * CU, l.w / 2 + .75 * CU, 1.6 * CU, (x, y) => D.P.push({ k: 11, s: 0, x, y }));   // урны
         put1((big ? 120 : 150) * CU, l.w / 2 + .55 * CU, 1.4 * CU, (x, y) => D.P.push({ k: 10, s: 0, x, y }));   // пожарные гидранты
       });
+      T.pko = []; T.pkGone = new Set();
+      const parkAdd = (x, y, h) => {                              // одна припаркованная машина: место, цвет, два круга столкновения; угнанная — без них
+        const k = T.pk.length / 4, key = T.i + ',' + T.j + ',' + Math.round(x) + ',' + Math.round(y), gone = PARK_GONE.has(key);
+        T.pk.push(x, y, h, Math.floor(rnd() * 64)); T.pko[k] = [key];
+        for (const e of [-1, 1]) { const o = { t: 'c', x: x + ox + Math.cos(h) * e * 10, y: y + oy + Math.sin(h) * e * 10, r: 8.5, top: 15, bot: 0, pk: 1 }; if (gone) o.gone = 1; put(o, o.x - 9, o.y - 9, o.x + 9, o.y + 9); T.pko[k].push(o); }
+        if (gone) T.pkGone.add(k);
+      };
       T.pk = [];                                                 // машины, припаркованные у тротуара (места — по правилу, не по данным)
       D.L.forEach((l, li) => {
         if (!(l.k === 7 || l.k === 5) || (l.fl & 3) || l.w < 7 * CU) return;
@@ -1930,8 +1938,7 @@
             if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, 5 * CU) || inBld(x, y)) continue;
             if (T.hmp.some(e => Math.abs((x - e.x) * e.ux + (y - e.y) * e.uy) < 5 * CU && Math.abs((x - e.x) * -e.uy + (y - e.y) * e.ux) < e.w / 2 + CU)) continue;   // на «лежачем полицейском» не паркуются
             const h = Math.atan2(uy, ux) + (sd > 0 ? 0 : Math.PI) + (rnd() - .5) * .06;
-            T.pk.push(x, y, h, Math.floor(rnd() * 64));
-            for (const e of [-1, 1]) { const o = { t: 'c', x: x + ox + Math.cos(h) * e * 10, y: y + oy + Math.sin(h) * e * 10, r: 8.5, top: 15, bot: 0, pk: 1 }; put(o, o.x - 9, o.y - 9, o.x + 9, o.y + 9); }
+            parkAdd(x, y, h);
           }
           d -= L;
         }
@@ -2006,8 +2013,7 @@
             T.lot.push(x, y, ux, uy);
             if (rnd() > .55) continue;
             const h = Math.atan2(vy, vx) + (row ? 0 : Math.PI) + (rnd() < .3 ? Math.PI : 0) + (rnd() - .5) * .08;
-            T.pk.push(x, y, h, Math.floor(rnd() * 64));
-            for (const e of [-1, 1]) { const o = { t: 'c', x: x + ox + Math.cos(h) * e * 10, y: y + oy + Math.sin(h) * e * 10, r: 8.5, top: 15, bot: 0, pk: 1 }; put(o, o.x - 9, o.y - 9, o.x + 9, o.y + 9); }
+            parkAdd(x, y, h);
           }
         }
       }
@@ -15143,6 +15149,11 @@ vec3 cwarp( vec3 p ) {
     const tryIt = (kind, obj, x, y, z, r) => { const d = Math.hypot(car.x - x, car.y - y); if (d < r && Math.abs((car.z || 0) - (z || 0)) < 30 && (!best || d < best.d)) best = { kind, obj, d }; };
     for (const pv of parkedVeh) if (!pv.locked) tryIt('parked', pv, pv.x, pv.y, pv.z, isAirSpec(pv.spec) ? 60 : 45);
     for (const tc of traffic) if (!(tc.crash > 0) && !(tc.dead > 0) && (tc.v < 90 || tc.halt)) tryIt('traffic', tc, tc.x, tc.y, tc.z, 42);
+    if (CHIW) {                                                // машины у тротуаров и на стоянках Чикаго (у края квадрата — и в соседнем)
+      const Ts = new Set(); for (const dx of [-50, 0, 50]) for (const dy of [-50, 0, 50]) { const T = chwTileAt(car.x + dx, car.y + dy); if (T && T.pk && T.pm !== undefined) Ts.add(T); }
+      for (const T of Ts) { const ox = T.i * CTS, oy = T.j * CTS;
+        for (let k = 0, n = T.pk.length / 4; k < n; k++) { if (T.pkGone?.has(k)) continue; const x = T.pk[k * 4] + ox, y = T.pk[k * 4 + 1] + oy; if (Math.abs(x - car.x) < 45 && Math.abs(y - car.y) < 45) tryIt('chpark', { T, k }, x, y, 0, 42); } }
+    }
     for (const o of window.__wtCars?.() || []) tryIt('wtraffic', o, o.x, o.y, o.z, 44);
     for (const tk of MB_TANKS) if (!tk.gone) tryIt('tank', { tk }, tk.x, tk.y, 0, 55);
     for (const o of window.__wbases?.() || []) for (const tk of o.tanks) if (tk.hp > 0) tryIt('tank', { tk, wb: o }, tk.x, tk.y, o.B.h, 55);
@@ -15169,6 +15180,15 @@ vec3 cwarp( vec3 p ) {
       startJack({ m: r.m, sp: r.sp, x: ox, y: oy, z: oz, a: r.angle, npc: !r.police, done: () => { takeVehicle(r.sp, r.m, ox, oy, oz, r.angle);
         if (r.police) { addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, wanted + 1)] - heat)); showMsg(t('jackPolice'), 2600); }
         else if (Math.random() < .35) addWanted(1); } });
+      return;
+    }
+    if (st.kind === 'chpark') {                                // припаркованная машина в Чикаго: пустая, водителя нет — открыть дверь и сесть
+      const { T, k } = st.obj, x = T.pk[k * 4] + T.i * CTS, y = T.pk[k * 4 + 1] + T.j * CTS, a = T.pk[k * 4 + 2];
+      const r = window.__chParkTake?.(T, k); if (!r) return;
+      const id = ['sedan', 'nat_medved', 'zhuk', 'nat_texas'][r.type] || 'sedan';
+      const sp = { ...CARS.find(c => c.id === id), id: 'stolen-car', hidden: true, color: r.color, stripes: null, name: t('stolenCar'), desc: '' };
+      const m = buildVehicle(sp); scene.add(m.root);
+      startJack({ m, sp, x, y, z: 0, a, npc: false, done: () => { takeVehicle(sp, m, x, y, 0, a); if (Math.random() < .2) addWanted(1); } });   // иногда срабатывает сигнализация — кто-то звонит в полицию
       return;
     }
     if (st.kind === 'traffic') {
@@ -26172,7 +26192,7 @@ vec3 cwarp( vec3 p ) {
     })();
     function buildParked(T) {
       const n = T.pk.length / 4; T.pm = null; if (!n) return;
-      const by = PARK.gs.map(() => []); for (let k = 0; k < n; k++) by[PARK.pick(k + T.i * 7919 + T.j * 104729)].push(k);
+      const by = PARK.gs.map(() => []); for (let k = 0; k < n; k++) if (!T.pkGone?.has(k)) by[PARK.pick(k + T.i * 7919 + T.j * 104729)].push(k);
       const grp = new THREE.Group(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
       by.forEach((ks, t) => {
         if (!ks.length) return; const im = new THREE.InstancedMesh(PARK.gs[t], PARK.m, ks.length);
@@ -26181,6 +26201,12 @@ vec3 cwarp( vec3 p ) {
       });
       grp.position.set(T.i * CTS, 0, T.j * CTS); scene.add(grp); T.pm = grp;
     }
+    window.__chParkTake = (T, k) => {                         // угон припаркованной машины: убрать её с места и отдать вид и цвет
+      if (!T.pko || !T.pko[k] || T.pkGone.has(k)) return null;
+      const [key, ...os] = T.pko[k]; PARK_GONE.add(key); T.pkGone.add(k); for (const o of os) o.gone = 1;
+      if (T.pm !== undefined) { dropParked(T); buildParked(T); }
+      return { type: PARK.pick(k + T.i * 7919 + T.j * 104729), color: '#' + PARK.cols[T.pk[k * 4 + 3]].getHexString() };
+    };
     function dropParked(T) { if (T.pm) { scene.remove(T.pm); for (const im of T.pm.children) im.dispose(); } T.pm = undefined; }
     function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry)) && !(STF.ped && (STF.ped.box === m.geometry || STF.ped.face.includes(m.geometry)))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { killTex(m.material.map); m.material.dispose(); } }
     function unload(T, keepData) {
