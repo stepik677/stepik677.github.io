@@ -11777,6 +11777,7 @@ vec3 cwarp( vec3 p ) {
         if (player.driver) player.driver.visible = true;
         camAng = car.angle;
       };
+      if (spec.kind === 'plane' && !['bomber', 'transport', 'airliner'].includes(spec.style) && Math.abs((car.z || 0) - (vstate.z || 0)) < 12 && startPlaneBoard(getIn)) return;   // самолёт: подойти, залезть, открыть фонарь, сесть
       if (isAirSpec(spec) || isBoatSpec(spec) || spec.tank || player.downA || Math.abs((car.z || 0) - (vstate.z || 0)) > 12) { getIn(); return; }   // самолёт, лодка, упавший байк — сразу
       startJack({ m: player, sp: spec, x: vstate.x, y: vstate.y, z: vstate.z || 0, a: vstate.angle, npc: false, done: getIn });   // своя машина: подойти к двери, открыть, сесть, захлопнуть
     }
@@ -15404,8 +15405,8 @@ vec3 cwarp( vec3 p ) {
     }
   }
   // ---- угон как в GTA: подходишь к водительской двери, открываешь, вытаскиваешь водителя, садишься и закрываешь дверь ----
-  const jack = { on: false };
-  window.__jackOn = () => jack.on; window.__jackDbg = { near: () => nearStealable(), steal: st => doSteal(st), traffic, car, jack, peds: () => people, parked: () => parkedVeh, trick, foot, pl: () => player, vs: () => vstate };
+  const jack = { on: false }, pb = { on: false };
+  window.__jackOn = () => jack.on || pb.on; window.__jackDbg = { near: () => nearStealable(), steal: st => doSteal(st), traffic, car, jack, peds: () => people, parked: () => parkedVeh, trick, foot, pl: () => player, vs: () => vstate };
   // дверь водителя у любой машины: где сиденье, где борт и крыша; панель на петлях спереди + тёмный проём
   function doorRig(m, sp, x, z, y, a, moto) {
     m.root.position.set(x, z, y); m.root.rotation.y = -a; m.root.updateMatrixWorld(true);
@@ -15469,6 +15470,7 @@ vec3 cwarp( vec3 p ) {
     if (o.exit) jack.e0 = [dX, dY, Math.atan2(Dy, Dx)];                 // выходит: встаёт у двери, лицом наружу
   }
   function updateJack(dt) {
+    if (pb.on) { pbUpdate(dt); return; }
     if (!jack.on) return;
     const J = jack, o = J.o; J.t += dt;
     const ease = k => k * k * (3 - 2 * k), faceCar = Math.atan2(-J.Dy, -J.Dx);
@@ -15570,7 +15572,7 @@ vec3 cwarp( vec3 p ) {
     [car.x, car.y] = at(u, v); car.z = (o.z || 0) + z; car.angle = yaw; foot.yaw = yaw; car.vx = car.vy = 0;
     J.pose = P;
   }
-  window.__jackPose = () => jack.on ? jack.pose : null;
+  window.__jackPose = () => jack.on ? jack.pose : pb.on ? pb.pose : null;
   window.__jackPoseApply = (h, P) => {                       // поверх animHero (sit уже передан)
     const inner = h.limbs[0].position.z > 0 ? 0 : 1, outer = 1 - inner;   // ближняя к середине машины нога / рука
     if (P.open) {                                            // у двери: тянется к ручке, тянет на себя, откидывается назад; водителя — двумя руками
@@ -15625,6 +15627,134 @@ vec3 cwarp( vec3 p ) {
     if (J.door) { J.door.piv.parent?.remove(J.door.piv); J.door.hole.parent?.remove(J.door.hole); }
     if (J.npcFig) scene.remove(J.npcFig.root);
     if (ok) { car.onFoot = true; J.o.done(); }
+  }
+  // ---------- посадка в свой самолёт, как в GTA 5: подходит, залезает на крыло (или подтягивается на борт), открывает фонарь, перешагивает в кабину и садится ----------
+  // всё меряется по самой модели: где пилот (его фигура), ширина фюзеляжа у кабины и есть ли под ногами крыло — лучами по деталям самолёта
+  function startPlaneBoard(done) {
+    const m = player, R = m.root, can = R.getObjectByName('canopy');
+    const p0 = R.position.clone(), q0 = R.quaternion.clone(), s0 = R.scale.clone();
+    R.position.set(0, 0, 0); R.quaternion.identity(); R.updateMatrixWorld(true);   // меряем в системе самолёта: x — вперёд, y — вверх, z — вбок
+    const skip = new Set(); for (const g of [m.driver, can]) if (g) g.traverse(o => skip.add(o));
+    const meshes = []; R.traverse(o => { if (o.isMesh && o.visible && !skip.has(o) && !o.isSkinnedMesh) meshes.push(o); });
+    const rc = new THREE.Raycaster(), V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+    const ray = (o, d, far) => { rc.set(o, d); rc.far = far; const h = rc.intersectObjects(meshes, false); return h.length ? h[0] : null; };
+    const db = new THREE.Box3(); if (m.driver) { m.driver.updateMatrixWorld(true); m.driver.traverse(o => { if (o.isMesh) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); db.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); } }); }
+    let ok = !db.isEmpty(), info = null;
+    if (ok) {
+      const su = (db.min.x + db.max.x) / 2, sv = (db.min.z + db.max.z) / 2, top = db.max.y, yR = top - 5;
+      // с какой стороны подходить — с той, где сейчас стоит игрок
+      const a = vstate.angle, ca = Math.cos(a), sa = Math.sin(a), lx = -sa, ly = ca;
+      const side = ((car.x - vstate.x) * lx + (car.y - vstate.y) * ly) >= 0 ? 1 : -1;
+      const hS = ray(V3(su, yR, side * 90), V3(0, 0, -side), 90), hw = hS ? Math.abs(hS.point.z) : 5;   // борт фюзеляжа у кабины
+      const vSt = side * (hw + 6);                                            // где стоять у кабины
+      const wing = ray(V3(su, 16, vSt), V3(0, -1, 0), 15.5), hWing = wing ? wing.point.y : 0;   // под ногами крыло?
+      const rim = ray(V3(su, top + 20, side * Math.max(.5, hw - 1.2)), V3(0, -1, 0), top + 20), zRim = rim ? rim.point.y : top - 6;   // край кабины
+      let uEdge = su;
+      if (hWing > 2.5) { for (let u = su; u < su + 80; u += 1) { if (!ray(V3(u, 16, vSt), V3(0, -1, 0), 15.5)) { uEdge = u; break; } uEdge = u; } }
+      // ширина самолёта на высоте человека — обходим её стороной
+      const bb = new THREE.Box3(); for (const o of meshes) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); if (b.min.y < 15) bb.union(b); }
+      info = { su, sv, top, side, hw, vSt, hWing: hWing > 2.5 ? hWing : 0, zRim, uEdge, U0: bb.min.x - 6, U1: bb.max.x + 6, Vout: Math.max(Math.abs(bb.min.z), Math.abs(bb.max.z)) + 6 };
+    }
+    R.position.copy(p0); R.quaternion.copy(q0); R.scale.copy(s0); R.updateMatrixWorld(true);
+    if (!ok) return false;
+    const I = info, a = vstate.angle, ca = Math.cos(a), sa = Math.sin(a), Z0 = vstate.z || 0;
+    const W = (u, v) => [vstate.x + ca * u - sa * v, vstate.y + sa * u + ca * v];   // точка самолёта → мир
+    const L = (x, y) => [(x - vstate.x) * ca + (y - vstate.y) * sa, -(x - vstate.x) * sa + (y - vstate.y) * ca];
+    // путь по земле: до точки сбоку от законцовки, оттуда — внутрь к самолёту (спереди крыла или прямо к кабине)
+    const uA = I.hWing ? I.uEdge + 5 : I.su, A = [uA, I.vSt], Q = [uA, I.side * I.Vout];
+    const S = L(car.x, car.y), inside = p => p[0] > I.U0 && p[0] < I.U1 && Math.abs(p[1]) < I.Vout;
+    const seg = (p, q) => { for (let k = 1; k < 12; k++) { const t = k / 12; if (inside([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t])) return true; } return false; };
+    let path = [S];
+    if (Math.sign(S[1] || I.side) === I.side) { if (Math.abs(S[1]) < I.Vout) path.push([S[0], I.side * I.Vout]); path.push(Q); }   // с нужной стороны: отойти из-под крыла и к кабине
+    else {                                                                                  // с другой стороны — обходим спереди или сзади
+      const opt = [];
+      for (const ue of [I.U1, I.U0]) { const P = [S]; if (seg(S, [ue, S[1]])) P.push([S[0], Math.sign(S[1] || 1) * I.Vout]); P.push([ue, P[P.length - 1][1]], [ue, I.side * I.Vout], Q); opt.push(P); }
+      const len = P => P.reduce((s, q, i) => i ? s + Math.hypot(q[0] - P[i - 1][0], q[1] - P[i - 1][1]) : 0, 0);
+      path = opt.sort((x, y) => len(x) - len(y))[0];
+    }
+    path.push(A);
+    path = path.map(q => W(q[0], q[1]));
+    let dist = 0; for (let i = 1; i < path.length; i++) dist += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    // на какой высоте сидит: макушка — там же, где шлем пилота
+    foot.root.updateMatrixWorld(true); const hb = new THREE.Box3().setFromObject(foot.root), up = Math.max(6, hb.max.y - foot.root.position.y - foot.hipH);
+    const seatZ = Z0 + I.top + .3 - (10 + up);
+    Object.assign(pb, { on: true, done, m, I, W, Z0, a, can, can0: can && { y: can.position.y, rz: can.rotation.z }, path, dist, t: 0, pose: null, seatZ, thud: 0,
+      tw: Math.max(.3, Math.min(4, dist / 165)),                  // дойти
+      tcl: I.hWing ? 1.05 : 0, tww: I.hWing ? Math.max(.25, Math.abs(I.uEdge - 3 - I.su) / 90) : 0,   // залезть на крыло и дойти по нему до кабины
+      to: can ? .7 : .25,                                       // фонарь поднимается
+      tup: I.hWing ? 0 : 1.05,                                  // без крыла — подтягивается на борт
+      tin: .95, tc: can ? .5 : .15 });
+    return true;
+  }
+  function pbUpdate(dt) {
+    const P = pb, I = P.I; P.t += dt; car.vx = car.vy = 0;
+    if (!car.onFoot || foot.ko > 0) { pbEnd(false); return; }
+    const sm = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); }, lerp = (x, y, q) => x + (y - x) * q;
+    const T1 = P.tw, T2 = T1 + P.tcl, T3 = T2 + P.tww, T4 = T3 + P.to, T5 = T4 + P.tup, T6 = T5 + P.tin, T7 = T6 + P.tc;
+    const at = (u, v, z) => { [car.x, car.y] = P.W(u, v); car.z = z; };
+    const faceIn = P.a + (I.side > 0 ? -Math.PI / 2 : Math.PI / 2);     // лицом к фюзеляжу
+    const canK = k => { if (P.can) { P.can.position.y = P.can0.y + k * 3.5; P.can.rotation.z = P.can0.rz - k * .9; } };
+    const zW = P.Z0 + I.hWing, uSt = I.su;                              // стоит у кабины: на крыле или на земле
+    P.pose = null; foot.vault = null;
+    if (P.t < T1) {                                                     // идёт к самолёту
+      let s = P.t / T1 * P.dist, i = 1;
+      while (i < P.path.length - 1 && s > Math.hypot(P.path[i][0] - P.path[i - 1][0], P.path[i][1] - P.path[i - 1][1])) { s -= Math.hypot(P.path[i][0] - P.path[i - 1][0], P.path[i][1] - P.path[i - 1][1]); i++; }
+      const A = P.path[i - 1], B = P.path[i], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, k = Math.min(1, s / L);
+      car.x = A[0] + (B[0] - A[0]) * k; car.y = A[1] + (B[1] - A[1]) * k; car.z = P.Z0;
+      const sp = P.dist / T1; if (L > .5) { car.angle = Math.atan2(B[1] - A[1], B[0] - A[0]); car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp; }
+      return;
+    }
+    if (P.t < T2) {                                                     // залезает на крыло спереди: руки на кромку, подтягивается, колено на крыло, встаёт
+      const k = (P.t - T1) / P.tcl, ph = k < .25 ? 0 : k < .7 ? 1 : 2, u = ph === 0 ? k / .25 : ph === 1 ? (k - .25) / .45 : (k - .7) / .3;
+      const uu = ph === 0 ? I.uEdge + 5 - 2 * sm(u) : ph === 1 ? I.uEdge + 3 - 3 * sm(u) : I.uEdge - 4 * sm(u);
+      at(uu, I.vSt, ph === 0 ? P.Z0 : ph === 1 ? lerp(P.Z0, zW - 2, sm(u)) : lerp(zW - 2, zW, sm(u)));
+      car.angle = foot.yaw = P.a + Math.PI;                             // лицом к кромке крыла (назад по самолёту)
+      if (!P.thud && ph >= 1) { P.thud = 1; vaultThud(.6); }
+      foot.vault = { k: 'c', p: ph, u, side: I.side };
+      return;
+    }
+    if (P.t < T3) {                                                     // идёт по крылу к кабине
+      const k = (P.t - T2) / P.tww; at(lerp(I.uEdge - 4, uSt, k), I.vSt, zW);
+      const sp = Math.abs(I.uEdge - 4 - uSt) / P.tww; car.angle = P.a + Math.PI; car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp;
+      return;
+    }
+    if (P.t < T4) {                                                     // поворачивается к кабине и поднимает фонарь
+      const k = (P.t - T3) / P.to; at(uSt, I.vSt, zW);
+      car.angle = foot.yaw = faceIn; canK(sm((k - .25) / .75));
+      P.pose = { open: 1, reach: Math.sin(Math.min(1, k * 1.3) * Math.PI * .5) * (1 - sm((k - .8) / .2)), pull: sm((k - .3) / .5), back: 0 };
+      return;
+    }
+    canK(1);
+    if (P.t < T5) {                                                     // без крыла: хватается за борт и подтягивается
+      const k = (P.t - T4) / P.tup, ph = k < .3 ? 0 : k < .75 ? 1 : 2, u = ph === 0 ? k / .3 : ph === 1 ? (k - .3) / .45 : (k - .75) / .25;
+      const vv = ph === 0 ? lerp(I.vSt, I.side * (I.hw + 3), sm(u)) : ph === 1 ? I.side * (I.hw + 3 - 2 * sm(u)) : I.side * (I.hw + 1 - 1.5 * sm(u));
+      at(uSt, vv, ph === 0 ? P.Z0 : ph === 1 ? lerp(P.Z0, P.Z0 + I.zRim - 3, sm(u)) : lerp(P.Z0 + I.zRim - 3, P.Z0 + I.zRim, sm(u)));
+      car.angle = foot.yaw = faceIn;
+      if (!P.thud && ph >= 1) { P.thud = 1; vaultThud(.6); }
+      foot.vault = { k: 'c', p: ph, u, side: I.side };
+      return;
+    }
+    if (P.t < T6) {                                                     // перешагивает через борт в кабину, опускается на сиденье, поворачивается вперёд
+      const k = (P.t - T5) / P.tin, a1 = sm(k / .5), b1 = sm((k - .4) / .6);
+      const z0 = I.hWing ? zW : P.Z0 + I.zRim, v0 = I.hWing ? I.vSt : I.side * (I.hw - .5);
+      const v = lerp(lerp(v0, I.side * (I.hw - 1), a1), I.sv, b1), z = lerp(lerp(z0, Math.max(z0, P.Z0 + I.zRim + 1), Math.sin(a1 * Math.PI)), P.seatZ, b1);
+      at(uSt, v, z);
+      car.angle = foot.yaw = faceIn + angDiff(P.a, faceIn) * b1;
+      P.pose = k < .45 ? { inLeg: sm(k / .4), lean: .3 * Math.sin(Math.min(1, k / .45) * Math.PI), duck: .2 }   // ногу через борт
+        : { sit: true, outLeg: sm((k - .45) / .45), lean: .15 * (1 - b1), wheel: sm((k - .7) / .3) };          // садится, вторая нога, руки на ручку
+      return;
+    }
+    at(uSt, I.sv, P.seatZ); car.angle = foot.yaw = P.a;
+    const k = Math.min(1, (P.t - T6) / P.tc); canK(1 - sm(k));                  // фонарь закрывается
+    P.pose = { sit: true, outLeg: 1, wheel: 1, reach: P.can ? Math.sin(Math.min(1, k * 1.2) * Math.PI) * .6 : 0 };
+    if (P.t < T7) return;
+    if (P.can) doorThud();
+    pbEnd(true);
+  }
+  function pbEnd(ok) {
+    const P = pb; if (!P.on) return; P.on = false; P.pose = null; foot.vault = null;
+    if (P.can) { P.can.position.y = P.can0.y; P.can.rotation.z = P.can0.rz; }
+    if (ok) P.done(); else { car.z = P.Z0; }
   }
   function stealTank(o) {
     const tk = o.tk; let x = tk.x, y = tk.y, z = 0, a = 0;
