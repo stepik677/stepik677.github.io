@@ -91,7 +91,7 @@
   @keyframes wflash { from { background: #d50000; } to { background: #1565c0; } }
   #siren { position: fixed; inset: 0; pointer-events: none; z-index: 3; display: none; animation: siren .9s infinite; }
   #siren.on { display: block; }
-  html:not(.onFoot):not(.wantedOn) #hpPill, html:not(.onFoot) #punchBtn, html:not(.onFoot) #runBtn, html:not(.wantedOn) #stars { display: none !important; }
+  html:not(.onFoot):not(.wantedOn):not(.hpHurt) #hpPill, html:not(.onFoot) #punchBtn, html:not(.onFoot) #runBtn, html:not(.wantedOn) #stars { display: none !important; }
   html.onFoot #speedo { display: none !important; }                 /* пешком спидометр не нужен */
   .stars { gap: 2px; padding: 6px 12px; }
   .stars i { font-style: normal; font-size: 20px; line-height: 1; color: rgba(255,255,255,.22); }
@@ -7353,9 +7353,11 @@ vec3 cwarp( vec3 p ) {
   }
   function land(gh) {
     if (car.vz < -420) hitCar((-car.vz - 420) * .08, car.vz < -650 ? 100 : HIT_CAP);   // жёсткое приземление; загореться — только после огромной высоты
+    if (car.vz < -420) driverHurt((-car.vz - 420) * .1);                // водитель тоже бьётся: минус здоровье, красные края экрана мигают
     car.vz0 = car.vz; car.air = false; car.z = gh; car.vz = 0;
     const wreck = car.crashFly; car.crashFly = false;
     if (wreck) hitCar(Math.min(35, 8 + Math.max(0, -car.vz0 - 150) * .05), HIT_CAP);   // упал после аварии — ещё удар
+    if (wreck) driverHurt(Math.min(25, 6 + Math.max(0, -car.vz0 - 150) * .05));
     const ok = !wreck && Math.abs(trick.pitch - trick.pitchT) < .55 && Math.abs(trick.roll - trick.rollT) < .55;
     const flips = Math.round(Math.abs(trick.pitchT) / TAU), rolls = Math.round(Math.abs(trick.rollT) / TAU);
     if (window.__usjAct) window.__usjEnd(ok);
@@ -8492,6 +8494,10 @@ vec3 cwarp( vec3 p ) {
     m.position.set(x, fy + .35, y); m.scale.set(.2, .2, 1); m.userData.blood = true; m.renderOrder = 1; scene.add(m); m.updateMatrixWorld(true);
     if (fl) bloodGround(fl.object).attach(m); D.pool = m;
   }
+  function torsoAt(root, x, y) {                           // где лежит туловище упавшего (лужа — под ним, а не у ног)
+    if (!root) return killV.set(x, 0, y);
+    root.updateMatrixWorld(true); return root.localToWorld(killV.set(0, 9, 0));
+  }
   function poolGrow(D) { if (D.pool) { const s = .2 + 15 * (1 - Math.exp(-D.t / 4)) + 6 * Math.min(1, D.t / 90); D.pool.scale.set(s, s, 1); } }   // кровь вытекает: сначала быстро, потом лужа медленно расползается
   function killStar(n) {                                    // в комнате полиция ждёт у двери (звёзды — когда выйдешь)
     if (ROOM.cur) ROOM.pend += n * 3; else addWanted(n);
@@ -9348,7 +9354,7 @@ vec3 cwarp( vec3 p ) {
       pp.hitCd -= dt; pp.punchT -= dt;
       if (pp.mode === 'fly') {                              // летит после удара машиной (или пули/взрыва)
         if (!pp.tq) flyStart(pp, pp.fvx || 0, pp.fvy || 0, pp.fvz || 0, pp.spin || 4);
-        if (flyStep(pp, dt)) { pp.mode = 'down'; pp.downT = pp.dead ? 25 : 3.5; pp.carHit = true; }
+        if (flyStep(pp, dt)) { pp.mode = 'down'; pp.downT = pp.dead ? 25 : 3.5; pp.carHit = true; if (pp.dead && !pp.bp) { pp.bp = 1; bloodPool(pp.x, pp.y, pp.b?.z || 0, 12); } }   // упал мёртвым — под ним растекается лужа
         x = pp.x; y = pp.y; yaw = pp.yaw; hop = 0;
       } else if (pp.mode === 'walk') {
         let h;
@@ -9379,7 +9385,7 @@ vec3 cwarp( vec3 p ) {
       } else if (pp.mode === 'down') {                        // лежит после удара
         pp.downT -= dt; if (!pp.tq) pp.fallA = Math.min(Math.PI / 2, pp.fallA + dt * 9);
         x = pp.x; y = pp.y; yaw = pp.yaw;
-        if (pp.downT <= 0 && pp.dead) { pp.inactive = true; pp.dead = false; pp.php = undefined; pp.mode = 'walk'; pp.tq = 0; pp.twist = 0; continue; }   // полежал — и исчез, не воскресает
+        if (pp.downT <= 0 && pp.dead) { pp.inactive = true; pp.dead = false; pp.bp = 0; pp.php = undefined; pp.mode = 'walk'; pp.tq = 0; pp.twist = 0; continue; }   // полежал — и исчез, не воскресает
         if (pp.downT <= 0) {
           pp.fallA = 0; pp.tq = 0; pp.twist = 0;
           if (pp.carHit) { pp.carHit = false; pp.mode = 'return'; }          // встал, отряхнулся и пошёл дальше
@@ -9867,6 +9873,7 @@ vec3 cwarp( vec3 p ) {
     chase.cool -= dt; chase.hitCd = (chase.hitCd || 0) - dt;
     for (const tr of tracers) if (tr.life > 0) { tr.life -= dt; if (tr.life <= 0) tr.m.visible = false; }
     if (!car.onFoot) { foot.sinceHit += dt; if (foot.sinceHit > 6 && foot.hp < 100) foot.hp = Math.min(100, foot.hp + 5 * dt); }
+    document.documentElement.classList.toggle('hpHurt', !car.onFoot && foot.hp < 99.5);   // в машине полоска здоровья видна, пока водитель не восстановился
     if (!chase.active) return;
     const flash = Math.floor(time / 160) % 2;
     const vmax = Math.max(chase.hard ? 320 : 270, spec.max * (chase.hard ? 1 : .93));   // чуть медленнее тебя на полной скорости — можно оторваться; после военной базы — не медленнее
@@ -9893,6 +9900,7 @@ vec3 cwarp( vec3 p ) {
         if (p.odown > 0) {                                         // сбит с ног
           p.odown -= dt; p.ofall = Math.min(Math.PI / 2, p.ofall + dt * 9);
           if (p.odown <= 0) p.ofall = 0;
+          if (p.dead && !p.bp && p.ofall >= Math.PI / 2) { p.bp = 1; const v = torsoAt(p.officer.root, p.ox, p.oy); bloodPool(v.x, v.z, p.oz || 0, 12); }   // убитый полицейский: лужа под телом
         } else if (p.mode === 'back' || od > 430) {                // бежит обратно к машине
           p.mode = 'back';
           copDoorPts(p); const bx = p.dpt[0] - p.ox, by = p.dpt[1] - p.oy, bd = Math.hypot(bx, by);   // бежит к своей двери
@@ -11507,7 +11515,7 @@ vec3 cwarp( vec3 p ) {
     best.kos = (best.kos || 0) + 1; best.php = (best.php ?? 4) - 1;
     best.yaw = Math.atan2(car.y - best.y, car.x - best.x); best.punchT = 0;
     if (best.php <= 0) {                                    // добил: падает и больше не встаёт
-      best.dead = true; best.mode = 'down'; best.downT = 30; best.fallA = 0; best.x += fx * 6; best.y += fy * 6;
+      best.dead = true; best.bp = 1; best.mode = 'down'; best.downT = 30; best.fallA = 0; best.x += fx * 6; best.y += fy * 6;
       bloodHit(best.x - fx * 4, best.y - fy * 4, best.b?.z || 0, fx, fy, .5); bloodPool(best.x - fx * 8, best.y - fy * 8, best.b?.z || 0, 11);
     } else { best.mode = 'stag'; best.stagT = STAG; best.sux = fx; best.suy = fy; best.hitCd = Math.max(best.hitCd, .4); best.fallA = 0; }
     shake = 1.2;
@@ -11523,6 +11531,19 @@ vec3 cwarp( vec3 p ) {
   }
   canvas.addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 0 && !window.__camDragged?.()) punch(); });
   for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => window.__fireUp?.());
+  // красные края экрана мигают n раз (удар в машине при падении)
+  function hurtBlink(n) {
+    clearTimeout(hurtBlink.t); let k = 0;
+    const step = () => { hurtEl.classList.toggle('on', k % 2 === 0); if (++k < n * 2) hurtBlink.t = setTimeout(step, k % 2 ? 130 : 110); };
+    step();
+  }
+  // водитель ударился вместе с машиной (жёсткое приземление): от прыжка не умирают — здоровье не ниже 10
+  function driverHurt(dmg) {
+    if (!(dmg > 1) || car.onFoot) return;
+    dmg = Math.min(60, dmg);
+    foot.hp = Math.max(10, foot.hp - dmg); foot.sinceHit = 0;
+    hurtBlink(dmg > 30 ? 4 : dmg > 12 ? 3 : 2);
+  }
   function hurtPlayer(dmg, fx, fy) {
     if (!car.onFoot || foot.ko > 0) return;
     foot.hp -= dmg; foot.sinceHit = 0; shake = 2; fightT = 8;
@@ -15558,7 +15579,8 @@ vec3 cwarp( vec3 p ) {
   function tickSoldiers(dt, alarm, spd) {                                 // солдаты базы и бандиты миссий: ходят, бегут к тебе, стреляют
     for (const so of soldiers) {
       const alarm2 = so.gang ? !!so.active : alarm;
-      if (so.down > 0) { so.down -= dt; so.p.root.rotation.z = Math.min(Math.PI / 2, so.p.root.rotation.z + dt * 8); if (so.down > 1e8 && so.down < 1e9 - 25 && !so.gang) so.p.root.visible = false; if (so.down <= 0) so.p.root.rotation.z = 0; continue; }   // убитый солдат не встаёт и потом исчезает
+      if (so.down > 0) { so.down -= dt; so.p.root.rotation.z = Math.min(Math.PI / 2, so.p.root.rotation.z + dt * 8); if (so.down > 1e8 && so.down < 1e9 - 25 && !so.gang) so.p.root.visible = false; if (so.down <= 0) so.p.root.rotation.z = 0; if (so.down > 100 && !so.bp && so.p.root.rotation.z >= Math.PI / 2) { so.bp = 1; const v = torsoAt(so.p.root, so.x, so.y); bloodPool(v.x, v.z, so.ground && !so.tz ? 0 : so.z || 0, 12); } continue; }   // убитый: лужа под телом
+      so.bp = 0;   // убитый солдат не встаёт и потом исчезает
       if (so.ground) {                                        // ходит по базе; при тревоге бежит к тебе
         const dd = Math.hypot(car.x - so.x, car.y - so.y);
         if (alarm2 && dd < 900) { if (dd > 200) { so.tx = car.x; so.ty = car.y; } else { so.tx = so.x; so.ty = so.y; } }
