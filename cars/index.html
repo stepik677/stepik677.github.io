@@ -91,7 +91,7 @@
   @keyframes wflash { from { background: #d50000; } to { background: #1565c0; } }
   #siren { position: fixed; inset: 0; pointer-events: none; z-index: 3; display: none; animation: siren .9s infinite; }
   #siren.on { display: block; }
-  html:not(.onFoot):not(.wantedOn) #hpPill, html:not(.onFoot) #punchBtn, html:not(.onFoot) #runBtn, html:not(.wantedOn) #stars { display: none !important; }
+  html:not(.onFoot):not(.wantedOn):not(.hpHurt) #hpPill, html:not(.onFoot) #punchBtn, html:not(.onFoot) #runBtn, html:not(.wantedOn) #stars { display: none !important; }
   html.onFoot #speedo { display: none !important; }                 /* пешком спидометр не нужен */
   .stars { gap: 2px; padding: 6px 12px; }
   .stars i { font-style: normal; font-size: 20px; line-height: 1; color: rgba(255,255,255,.22); }
@@ -7347,9 +7347,11 @@ vec3 cwarp( vec3 p ) {
   }
   function land(gh) {
     if (car.vz < -420) hitCar((-car.vz - 420) * .08, car.vz < -650 ? 100 : HIT_CAP);   // жёсткое приземление; загореться — только после огромной высоты
+    if (car.vz < -420) driverHurt((-car.vz - 420) * .1);                // водитель тоже бьётся: минус здоровье, красные края экрана мигают
     car.vz0 = car.vz; car.air = false; car.z = gh; car.vz = 0;
     const wreck = car.crashFly; car.crashFly = false;
     if (wreck) hitCar(Math.min(35, 8 + Math.max(0, -car.vz0 - 150) * .05), HIT_CAP);   // упал после аварии — ещё удар
+    if (wreck) driverHurt(Math.min(25, 6 + Math.max(0, -car.vz0 - 150) * .05));
     const ok = !wreck && Math.abs(trick.pitch - trick.pitchT) < .55 && Math.abs(trick.roll - trick.rollT) < .55;
     const flips = Math.round(Math.abs(trick.pitchT) / TAU), rolls = Math.round(Math.abs(trick.rollT) / TAU);
     if (window.__usjAct) window.__usjEnd(ok);
@@ -9861,6 +9863,7 @@ vec3 cwarp( vec3 p ) {
     chase.cool -= dt; chase.hitCd = (chase.hitCd || 0) - dt;
     for (const tr of tracers) if (tr.life > 0) { tr.life -= dt; if (tr.life <= 0) tr.m.visible = false; }
     if (!car.onFoot) { foot.sinceHit += dt; if (foot.sinceHit > 6 && foot.hp < 100) foot.hp = Math.min(100, foot.hp + 5 * dt); }
+    document.documentElement.classList.toggle('hpHurt', !car.onFoot && foot.hp < 99.5);   // в машине полоска здоровья видна, пока водитель не восстановился
     if (!chase.active) return;
     const flash = Math.floor(time / 160) % 2;
     const vmax = Math.max(chase.hard ? 320 : 270, spec.max * (chase.hard ? 1 : .93));   // чуть медленнее тебя на полной скорости — можно оторваться; после военной базы — не медленнее
@@ -11517,6 +11520,19 @@ vec3 cwarp( vec3 p ) {
   }
   canvas.addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 0 && !window.__camDragged?.()) punch(); });
   for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => window.__fireUp?.());
+  // красные края экрана мигают n раз (удар в машине при падении)
+  function hurtBlink(n) {
+    clearTimeout(hurtBlink.t); let k = 0;
+    const step = () => { hurtEl.classList.toggle('on', k % 2 === 0); if (++k < n * 2) hurtBlink.t = setTimeout(step, k % 2 ? 130 : 110); };
+    step();
+  }
+  // водитель ударился вместе с машиной (жёсткое приземление): от прыжка не умирают — здоровье не ниже 10
+  function driverHurt(dmg) {
+    if (!(dmg > 1) || car.onFoot) return;
+    dmg = Math.min(60, dmg);
+    foot.hp = Math.max(10, foot.hp - dmg); foot.sinceHit = 0;
+    hurtBlink(dmg > 30 ? 4 : dmg > 12 ? 3 : 2);
+  }
   function hurtPlayer(dmg, fx, fy) {
     if (!car.onFoot || foot.ko > 0) return;
     foot.hp -= dmg; foot.sinceHit = 0; shake = 2; fightT = 8;
