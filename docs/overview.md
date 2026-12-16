@@ -20,6 +20,7 @@
 | `cars/chi/` | Данные «Всего Чикаго» (~43 МБ): `index.json` (описание сетки квадратов), `t/<i>_<j>.bin` (≈2 860 квадратов 500×500 м), `roads.bin`, `tall.bin`, `poi.bin`, `hgt.png` (рельеф), `map.jpg` / `mapg.jpg` (картинки карты), `areas.json`, `aero.json`, `extras.json`, `fences.json`, `pitches.json`, `power.json`, `street.json`, `stands.json`, `radio/` (mp3 для полицейской рации и `streets.json`). |
 | `cars/folk/` | 150 моделей горожан `p000…p149.glb` + `tex/` (MakeHuman, CC0 — см. `LICENSE.txt`). |
 | `cars/remy.glb`, `michelle.glb`, `soldier.glb` | Модели персонажей (объект `REAL`). |
+| `cars/swim.json` | Анимации плавания Mixamo для Remy (`SWIMA`, `swimLoad`). |
 | `cars/manifest.json`, `icon-*.png`, `og-image.png`, `robots.txt` | PWA-манифест, иконки, картинка для соцсетей. |
 | `football/` | Игра «Серия пенальти — футбольный симулятор»: `index.html` + `game.js`, `intro.js`, `freekick.js`, `season.js`, `music.js`, `style.css`. Ещё два отдельных HTML «Серия пенальти*.html». |
 | `school.js` | «Школьный режим»: при первом входе — окно согласия (ключ `stepik_school_consent_v1`), кнопка «Showbie» (`window.__openShowbie`). Подключён к главной, к `cars/` и `football/`. |
@@ -130,7 +131,7 @@
 `loopBody(t)`:
 1. `dt` = время кадра, не больше 0.033 с, × `window.__usjSlow` (замедление на уникальном трюке).
 2. Если `dt > 0.018` — **2 подшага** `update(dt/2)`, иначе один (`update` — логика игрока).
-3. **CHIW-блок**: `chwWaterFall` (упал в воду — вытащили на берег), `CHR.frame()`, `tpTick`;
+3. **CHIW-блок**: `chwWaterFall` (машина упала в воду — вытащили на берег; пешком плывёшь), `airTick` (воздух), `CHR.frame()`, `tpTick`;
    вне гаража — `updateTraffic`, `drawTraffic`, `updatePeople`; вне меню/карты/гаража —
    `updatePolice`, `collideVehicles`, `updateJack`, `updateWeapons`, `updateRooms`,
    `updateStreetLife`, `updateBoard`, `__tankTick`, `__basesFrame`, `tickSoldiers`, `updateMissions`;

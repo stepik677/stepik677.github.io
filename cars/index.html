@@ -2364,7 +2364,8 @@ vec3 cwarp( vec3 p ) {
     const eWest = Math.min(x - WX0 - coastWob(y), -3000 - x, y - WY0 - coastWob(x * 1.3), WY1 + coastWob(x) * .6 - y);
     return Math.max(eCore, eWest);
   }
-  const SEA = -3, SHORE = WORLD + 1550;                       // уровень моря и где начинается вода
+  const SEA = -3, SHORE = WORLD + 1550;
+  const CHSEA = -3 * 8 + .5;                                   // Чикаго: вода на 3 м ниже улиц (как плоскость sea)                       // уровень моря и где начинается вода
   const IX = Math.round(WORLD * .72), IY = SHORE + 2300;      // Остров Чаек — к нему ведёт длинный мост
   const MARINA = [GC + 650, SHORE + 170];                    // причал: здесь появляются лодки
   function nearestLand(x, y) {                                // ближайшее место на суше, где ничего не мешает
@@ -11110,6 +11111,25 @@ vec3 cwarp( vec3 p ) {
   try {
     for (const k in REAL) if (!REAL[k].lazy) realLoad(k);
   } catch (e) {}
+  // ---------- плавание: настоящие движения Mixamo (Swimming — кроль, Treading Water — держится на воде) ----------
+  // swim.json: кадры 30 в секунду, повороты костей Remy; скачивается, когда впервые поплыл
+  const SWIMA = { d: null, busy: false, qa: new THREE.Quaternion(), qb: new THREE.Quaternion(), q1: new THREE.Quaternion(), q2: new THREE.Quaternion(), p1: new THREE.Vector3(), p2: new THREE.Vector3() };
+  function swimLoad() {
+    if (SWIMA.d || SWIMA.busy) return; SWIMA.busy = true;
+    fetch('swim.json').then(r => r.json()).then(d => {
+      for (const k of ['s', 't']) { const c = d[k]; c.Q = Float32Array.from(c.q, v => v / 1e4); c.P = Float32Array.from(c.p, v => v / 10); let m = 0; for (let i = 0; i < c.n; i++) m += c.P[i * 3 + 1]; c.my = m / c.n; }
+      SWIMA.d = d;
+    }).catch(() => { SWIMA.busy = false; });
+  }
+  function swimQ(c, t, bi, out) {                              // поворот кости bi в момент t (клип по кругу)
+    const nb = SWIMA.d.b.length, f = (t * 30) % c.n, i0 = f | 0, i1 = (i0 + 1) % c.n, a = (i0 * nb + bi) * 4, b = (i1 * nb + bi) * 4, Q = c.Q;
+    SWIMA.qa.set(Q[a], Q[a + 1], Q[a + 2], Q[a + 3]).normalize(); SWIMA.qb.set(Q[b], Q[b + 1], Q[b + 2], Q[b + 3]).normalize();
+    return out.slerpQuaternions(SWIMA.qa, SWIMA.qb, f - i0);
+  }
+  function swimP(c, t, out) {                                  // таз: качается на волне (вперёд его двигает игра)
+    const f = (t * 30) % c.n, i0 = f | 0, i1 = (i0 + 1) % c.n, u = f - i0, P = c.P;
+    return out.set(P[i0 * 3] + (P[i1 * 3] - P[i0 * 3]) * u, P[i0 * 3 + 1] + (P[i1 * 3 + 1] - P[i0 * 3 + 1]) * u, P[i0 * 3 + 2] + (P[i1 * 3 + 2] - P[i0 * 3 + 2]) * u);
+  }
   function remyAttach(h) {
     if (h.remy) return;
     const R = REAL[h.kind || 'remy'], model = cloneSkinned(R.src), rg = new THREE.Group();
@@ -11146,6 +11166,8 @@ vec3 cwarp( vec3 p ) {
     }
     // таз: смещение старого таза → в систему Remy
     const hips = bone.Hips, hipsRest = hips.position.clone(), hipPar = new THREE.Matrix4().multiplyMatrices(rgInv, hips.parent.matrixWorld);
+    const hipK = hipPar.elements[5] * s, hipB = rg.position.y + hipPar.elements[13] * s;   // высота таза над ногами человечка = hipB + hipK · y
+    const freeB = ['Spine1', 'LeftShoulder', 'RightShoulder', 'LeftToeBase', 'RightToeBase'].filter(n => bone[n]).map(n => [bone[n], bone[n].quaternion.clone()]);   // их двигает только плавание
     const hipParInv = new THREE.Matrix4().copy(hipPar).invert().setPosition(0, 0, 0), oldHip0 = new THREE.Vector3(0, h.hipH, 0);
     // крепления: оружие — к правой кисти, шапки — к голове (в той же системе, что у старых костей)
     const rootInv2 = new THREE.Matrix4().copy(h.root.matrixWorld).invert();
@@ -11189,6 +11211,14 @@ vec3 cwarp( vec3 p ) {
       for (const F of fingers) F.b.quaternion.slerpQuaternions(F.q0, F.q1, h.remy.grip);
       tv.copy(h.bones.hips.position).sub(oldHip0).applyQuaternion(RQi).divideScalar(h.remy.sy).applyMatrix4(hipParInv);
       hips.position.copy(hipsRest).add(tv);
+      const W = h.swimW || 0;
+      if (W > .001 && SWIMA.d) {                              // плывёт: позу даёт клип (кроль ↔ на месте), поверх прежней
+        const D = SWIMA.d, mx = h.swimMix || 0, tt = h.swimT || 0;
+        for (let i = 0; i < D.b.length; i++) { const b = bone[D.b[i]]; if (!b) continue; swimQ(D.t, tt, i, SWIMA.q1); swimQ(D.s, tt, i, SWIMA.q2); b.quaternion.slerp(SWIMA.q1.slerp(SWIMA.q2, mx), W); }
+        const P = swimP(D.t, tt, SWIMA.p1).lerp(swimP(D.s, tt, SWIMA.p2), mx);
+        P.y = (5 + 5.5 * mx - hipB) / hipK + P.y - (D.t.my + (D.s.my - D.t.my) * mx);   // на месте — голова над водой, кролем — спина у поверхности
+        hips.position.lerp(P, W); h.remy.swOn = 1;
+      } else if (h.remy.swOn) { h.remy.swOn = 0; for (const [b, q] of freeB) b.quaternion.copy(q); }
     } };
     const uw = h.root.updateMatrixWorld;
     h.root.updateMatrixWorld = function (f) { if (this.visible) h.remy.sync(); return uw.call(this, f); };
@@ -11687,6 +11717,17 @@ vec3 cwarp( vec3 p ) {
     const run3 = V.db + 8 - near - (V.k === 'v' ? 0 : 2.5); V.T3 = V.k === 'v' ? .12 + run3 / 150 : .16 + run3 / 110;   // поверху — с обычной скоростью шага
     V.air = air; V.thud = 0;
   }
+  function chwClimb() {                                        // Чикаго: из воды на набережную (3 м) — подтягивается, как на высокий забор
+    const c = Math.cos(car.angle), sn = Math.sin(car.angle);
+    let d = 2; while (d <= 14 && chwMaskAt(car.x + c * d, car.y + sn * d) === 1) d += 1.5;
+    if (d > 14) return false;
+    const lx = car.x + c * (d + 9), ly = car.y + sn * (d + 9), gz = groundHeight(lx, ly, 0);
+    for (const zz of [gz + 1, gz + 10]) for (const [ox, oy] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]]) if (solidAtZ(lx + ox, ly + oy, zz)) return false;   // наверху стена или дом — не вылезти
+    const V = { k: 'c', c, s: sn, x0: car.x, y0: car.y, z0: car.z, dw: d + 6.5, db: d + 1, A: gz + 1, top: gz + 1 - car.z, t: 0, side: Math.random() < .5 ? 1 : -1, d: 0, z: car.z };
+    foot.swim = false; vaultStart(V, false); V.T1 = .4; V.T2 = .55;  // рывок из воды к краю, подтянулся, перекинул ногу
+    for (let i = 0; i < 10; i++) emit(car.x, CHSEA + 2, car.y, '#e3f2fd', 2.5, .6, (Math.random() - .5) * 70, 40 + Math.random() * 40, (Math.random() - .5) * 70, 0, 1);
+    return true;
+  }
   function vaultFromTop(V, dNow) {                             // падаем прямо на забор с зажатым «вперёд» — опираемся и перелезаем дальше
     vaultStart(V, true);
     const pre = V.k === 'v' ? 0 : 2.5; V.dA = dNow - pre; V.zFrom = car.z;
@@ -11763,9 +11804,10 @@ vec3 cwarp( vec3 p ) {
     foot.vaultCd = Math.max(0, (foot.vaultCd || 0) - dt);
     if (foot.vault) { foot.prevJump = keys.brake; vaultUpdate(dt); return; }   // перелезаем через забор
     const { up, down, left, right, brake } = keys, run = keys.run || foot.runLock;
-    const wtr = inCity(car.x, car.y) ? 0 : terrainH(car.x, car.y);
-    const swim = wtr < SEA - 10 && car.z < SEA + 4;                       // глубоко — плывём
-    const wade = !swim && wtr < SEA - 1 && car.z < SEA + 2;                // по колено в воде — идём медленнее
+    const chiWet = CHIW && !window.__shopIn && chwMaskAt(car.x, car.y) === 1, seaL = CHIW ? CHSEA : SEA;   // в Чикаго река и озеро глубокие сразу у набережной
+    const wtr = CHIW ? (chiWet ? CHSEA - 40 : 0) : inCity(car.x, car.y) ? 0 : terrainH(car.x, car.y);
+    const swim = wtr < seaL - 10 && car.z < seaL + 4;                     // глубоко — плывём
+    const wade = !swim && wtr < seaL - 1 && car.z < seaL + 2;              // по колено в воде — идём медленнее
     const grounded = swim || (foot.onGround && foot.vz <= 0);
     foot.roll = Math.max(0, foot.roll - dt); foot.land = Math.max(0, foot.land - dt * 2.6);
     // поворот разгоняется плавно; в воздухе поворачиваешься хуже
@@ -11793,6 +11835,7 @@ vec3 cwarp( vec3 p ) {
     const hitZ = (x, y, z) => [[7, 0], [-7, 0], [0, 7], [0, -7], [5, 5], [5, -5], [-5, 5], [-5, -5]].some(([ox, oy]) => solidAtZ(x + ox, y + oy, z) || carSolid(x + ox, y + oy, z));   // и машины тоже
     const hit = (x, y) => hitZ(x, y, car.z);
     if (hit(car.x, car.y)) unstick(hitZ);                                  // застрял в стене — выходим наружу
+    const px0 = car.x, py0 = car.y;
     const nx = car.x + car.vx * dt, ny = car.y + car.vy * dt;
     const blocked = hit(nx, ny);
     // в прыжке врезался в забор с зажатым «вперёд» — цепляемся руками и лезем
@@ -11805,8 +11848,12 @@ vec3 cwarp( vec3 p ) {
     const hs = Math.hypot(car.vx, car.vy);
     const jumpPress = brake && !foot.prevJump; foot.prevJump = brake;
     if (swim) {                                                            // плаваем: пробел — нырнуть, отпустил — всплываем
-      if (!foot.swim) { foot.swim = true; foot.roll = 0; if (!foot.swimHint) { foot.swimHint = true; showMsg(t('swimHint'), 4000); } for (let i = 0; i < 14; i++) emit(car.x, SEA + 2, car.y, '#e3f2fd', 2.5, .6, (Math.random() - .5) * 80, 40 + Math.random() * 40, (Math.random() - .5) * 80, 10, .9); }
-      const bottom = terrainH(car.x, car.y) + 4, surf = SEA - 12;
+      if (!foot.swim) { foot.swim = true; foot.roll = 0; if (!foot.swimHint) { foot.swimHint = true; showMsg(t('swimHint'), 4000); } for (let i = 0; i < 14; i++) emit(car.x, seaL + 2, car.y, '#e3f2fd', 2.5, .6, (Math.random() - .5) * 80, 40 + Math.random() * 40, (Math.random() - .5) * 80, 10, .9); }
+      if (CHIW && chwMaskAt(car.x, car.y) !== 1) {                     // доплыл до набережной: на сушу — только через край
+        car.x = px0; car.y = py0; car.vx = car.vy = 0;
+        if (up && !foot.vaultCd && car.z > seaL - 20 && chwClimb()) return;
+      }
+      const bottom = CHIW ? CHSEA - 40 : terrainH(car.x, car.y) + 4, surf = seaL - 12;
       car.z = brake ? Math.max(bottom, car.z - 45 * dt) : Math.min(surf, car.z + 35 * dt);
       foot.vz = 0; foot.onGround = true; foot.coyote = 0; foot.jumpBuf = 0;
       foot.ph += hs * dt * .1 + dt * 2;
@@ -11828,7 +11875,7 @@ vec3 cwarp( vec3 p ) {
       const bx = car.x - Math.cos(car.angle) * 16, by = car.y - Math.sin(car.angle) * 16, V = vaultScan(30, bx, by, groundHeight(bx, by, car.z));
       if (V && V.A <= car.z + 3 && V.dw < 16) { vaultFromTop(V, 16); return; }
     }
-    const gh = groundHeight(car.x, car.y, car.z), was = foot.onGround;
+    const gh = chiWet ? CHSEA - 40 : groundHeight(car.x, car.y, car.z), was = foot.onGround;   // шагнул с набережной — падаем в воду
     foot.vz -= G * dt; car.z += foot.vz * dt;
     if (car.z <= gh) {
       const impact = -foot.vz; car.z = gh; foot.vz = 0; foot.onGround = true;
@@ -15588,6 +15635,20 @@ vec3 cwarp( vec3 p ) {
       }
     }
   }
+  function airTick(dt) {                                   // воздух под водой (и в старом мире, и в Чикаго)
+    const seaL = CHIW ? CHSEA : SEA;
+    const under = car.onFoot && foot.swim && car.z + 20 < seaL;
+    foot.air = Math.max(0, Math.min(1, (foot.air ?? 1) + (under ? -dt / 20 : dt / 2)));
+    if (under && foot.air <= 0 && foot.ko <= 0) {
+      foot.hp -= 14 * dt; foot.sinceHit = 0;
+      if (foot.hp <= 0) { foot.hp = 0; foot.ko = 2.4; foot.air = 1; showMsg(t('drownKO'), 3000); }
+    }
+    if (under && foot.air < .25 && performance.now() > airMsgT) { airMsgT = performance.now() + 6000; showMsg(t('airLow'), 2000); }
+    const showAir = car.onFoot && (foot.swim || foot.air < 1);
+    airPill.style.display = showAir ? '' : 'none';
+    if (showAir) airFill.style.width = Math.round(foot.air * 100) + '%';
+    underwaterEl.style.display = camera.position.y < seaL - 1 ? '' : 'none';
+  }
   function updateOuter(dt) {
     waterTex.offset.x += dt * .006; waterTex.offset.y += dt * .004;
     // военная база: заехал — тревога и звёзды
@@ -15665,18 +15726,7 @@ vec3 cwarp( vec3 p ) {
           if (performance.now() > waterMsgT) { waterMsgT = performance.now() + 8000; showMsg(t('carWater'), 3000); }
         }
       }
-      // воздух под водой
-      const under = car.onFoot && foot.swim && car.z + 20 < SEA;
-      foot.air = Math.max(0, Math.min(1, (foot.air ?? 1) + (under ? -dt / 20 : dt / 2)));
-      if (under && foot.air <= 0 && foot.ko <= 0) {
-        foot.hp -= 14 * dt; foot.sinceHit = 0;
-        if (foot.hp <= 0) { foot.hp = 0; foot.ko = 2.4; foot.air = 1; showMsg(t('drownKO'), 3000); }
-      }
-      if (under && foot.air < .25 && performance.now() > airMsgT) { airMsgT = performance.now() + 6000; showMsg(t('airLow'), 2000); }
-      const showAir = car.onFoot && (foot.swim || foot.air < 1);
-      airPill.style.display = showAir ? '' : 'none';
-      if (showAir) airFill.style.width = Math.round(foot.air * 100) + '%';
-      underwaterEl.style.display = camera.position.y < SEA - 1 ? '' : 'none';
+      airTick(dt);
     }
     // в небе и за городом видно дальше
     const far = Math.min(14000, (IS_TOUCH ? 3600 : 4300) + Math.max(0, car.z || 0) * 7 + (inCity(car.x, car.y) ? (CHI ? 1700 : 0) : (CHI ? 3800 : 1800)) + (isBoatSpec(spec) && !car.onFoot ? 3000 : 0));   // в море видно далеко
@@ -19502,6 +19552,13 @@ vec3 cwarp( vec3 p ) {
     if (car.onFoot) {
       foot.yaw += angDiff(car.angle, foot.yaw) * Math.min(1, dt * 16);   // тело поворачивается плавно
       foot.root.position.set(car.x, car.z, car.y); foot.root.rotation.y = -foot.yaw;
+      {   // плавание: клип Mixamo плавно включается в воде; стоит — держится на воде, плывёт — кроль
+        if (foot.swim) swimLoad();
+        const on = foot.swim && SWIMA.d && foot.remy ? 1 : 0, hsw = Math.hypot(car.vx, car.vy);
+        foot.swimW = (foot.swimW || 0) + (on - (foot.swimW || 0)) * Math.min(1, dt * 5); if (!on && foot.swimW < .01) foot.swimW = 0;
+        foot.swimMix = (foot.swimMix || 0) + ((hsw > 12 ? 1 : 0) - (foot.swimMix || 0)) * Math.min(1, dt * 2.5);
+        foot.swimT = (foot.swimT || 0) + dt * (.8 + .5 * Math.min(1, hsw / 40));
+      }
       const sitting = !!(window.__sit && window.__sit.t > 0), jp = window.__jackPose?.(), vp = foot.vault;
       if (!vp) animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim && !jp, vz: foot.vz, swim: foot.swim, sit: sitting || !!(jp && jp.sit), ko: foot.ko > 0,
         roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0,
@@ -19528,7 +19585,7 @@ vec3 cwarp( vec3 p ) {
         const g = groundHeight(car.x, car.y, car.z) + .3; if (lo < g) foot.root.position.y += Math.min(2.5, g - lo);
       }
       if (sitting) foot.root.position.y = window.__sit.z;
-      foot.root.rotation.z = foot.eject ? foot.eject.rz : foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
+      foot.root.rotation.z = foot.eject ? foot.eject.rz : foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 * (1 - (foot.swimW || 0)) : 0;   // нокаут — падает; в воде — плывёт лёжа
       hpFill.style.width = Math.round(foot.hp) + '%';
       const fg = groundHeight(car.x, car.y, car.z);
       footBlob.position.set(car.x, fg + .5, car.y); footBlob.material.opacity = Math.max(0, .9 - (car.z - fg) / 60);
@@ -30532,7 +30589,8 @@ vec3 cwarp( vec3 p ) {
     if (window.__shopIn) { wetT = 0; return; }                // в магазине или квартире (они стоят за краем карты) — это не вода
     if (isBoatSpec(spec) || spec.amphib || (!car.onFoot && isFly())) { dryPos = null; return; }
     if (window.__shopIn) { wetT = 0; return; }                // внутри здания/магазина (комнаты стоят за краем карты) — это не вода
-    const low = car.onFoot ? true : !car.air && (car.z || 0) < 6;
+    if (car.onFoot) { wetT = 0; dryPos = null; return; }          // пешком — плывёт сам (walkUpdate), на берег не выдёргиваем
+    const low = !car.air && (car.z || 0) < 6;
     if (!low) return;
     if (chwMaskAt(car.x, car.y) !== 1) { wetT = 0; dryPos = [car.x, car.y, car.angle]; return; }
     if (!dryPos) return;
@@ -30581,7 +30639,7 @@ vec3 cwarp( vec3 p ) {
     const subs = dt > .018 ? 2 : 1;                       // когда игра подтормаживает — считаем движение мелкими шагами, чтобы не пролетать сквозь стены
     { const p0 = PERF.on ? performance.now() : 0; for (let i = 0; i < subs; i++) update(dt / subs); if (PERF.on) PERF.game += performance.now() - p0; }   // счётчик кадров: время логики игры
     if (CHIW) {                                           // весь Чикаго: только город, машина, пешком и карта
-      chwWaterFall(dt);
+      chwWaterFall(dt); airTick(dt);
       CHR.frame(); tpTick();
       if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
       if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); updateStreetLife(dt); updateBoard(dt); window.__tankTick(dt); window.__basesFrame?.(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // военная база, комнаты, бандиты и миссии работают и в Чикаго
