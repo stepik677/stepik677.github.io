@@ -10930,6 +10930,7 @@ vec3 cwarp( vec3 p ) {
     };
     h.setOutfit(outfit);
     root.visible = false; if (addToScene) scene.add(root);
+    root.userData.hero = h;                                   // герой игрока — копия h (foot), а модель Remy цепляется к самому h
     h.kind = kind; if (REAL[kind].src) remyAttach(h); else REAL[kind].heroes.push(h);   // настоящий человек — как только загрузится
     return h;
   }
@@ -19554,10 +19555,11 @@ vec3 cwarp( vec3 p ) {
       foot.root.position.set(car.x, car.z, car.y); foot.root.rotation.y = -foot.yaw;
       {   // плавание: клип Mixamo плавно включается в воде; стоит — держится на воде, плывёт — кроль
         if (foot.swim) swimLoad();
-        const on = foot.swim && SWIMA.d && foot.remy ? 1 : 0, hsw = Math.hypot(car.vx, car.vy);
+        const H = foot.root.userData.hero || foot, on = foot.swim && SWIMA.d && H.remy ? 1 : 0, hsw = Math.hypot(car.vx, car.vy);
         foot.swimW = (foot.swimW || 0) + (on - (foot.swimW || 0)) * Math.min(1, dt * 5); if (!on && foot.swimW < .01) foot.swimW = 0;
         foot.swimMix = (foot.swimMix || 0) + ((hsw > 12 ? 1 : 0) - (foot.swimMix || 0)) * Math.min(1, dt * 2.5);
         foot.swimT = (foot.swimT || 0) + dt * (.8 + .5 * Math.min(1, hsw / 40));
+        H.swimW = foot.swimW; H.swimMix = foot.swimMix; H.swimT = foot.swimT;
       }
       const sitting = !!(window.__sit && window.__sit.t > 0), jp = window.__jackPose?.(), vp = foot.vault;
       if (!vp) animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim && !jp, vz: foot.vz, swim: foot.swim, sit: sitting || !!(jp && jp.sit), ko: foot.ko > 0,
