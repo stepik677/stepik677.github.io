@@ -146,6 +146,7 @@
   #actPrompt { position: fixed; left: 50%; bottom: calc(var(--btn) + 46px); transform: translateX(-50%); z-index: 6; display: none; padding: 10px 18px; border-radius: 14px;
     background: rgba(10,15,22,.86); color: #fff; font: 700 17px "Segoe UI", sans-serif; pointer-events: none; border: 2px solid #ffd54f; white-space: nowrap; }
   #actPrompt.on { display: block; }
+  #actPrompt.sm { font: 600 13px "Segoe UI", sans-serif; padding: 5px 12px; border-width: 1px; border-radius: 9px; background: rgba(10,15,22,.7); bottom: calc(var(--btn) + 30px); }
   #sleepFade { position: fixed; inset: 0; z-index: 30; background: #000; opacity: 0; pointer-events: none; transition: opacity .9s; display: flex; align-items: center; justify-content: center; }
   #sleepFade.on { opacity: 1; pointer-events: auto; }
   #sleepFade b { color: #fff; font: 800 clamp(28px, 6vw, 56px) "Segoe UI", sans-serif; }
@@ -11111,6 +11112,7 @@ vec3 cwarp( vec3 p ) {
       ar = [ph % (Math.PI * 2), (ph + Math.PI) % (Math.PI * 2)]; el = [.3, .3];
       lg = [Math.sin(ph * 3) * .3, -Math.sin(ph * 3) * .3]; kn = [-.25, -.25]; headZ = .7;
     } else if (s.sit) { lg = [1.45, 1.45]; kn = [-1.45, -1.45]; ar = [.35, .35]; el = [.6, .6]; hipY = 10; }
+    else if (s.kneel) { lg = [1.4, -.05]; kn = [-1.45, -1.55]; ar = [.95, .75]; el = [.35, .5]; arX = [-.1, .1]; hipY = 6.8; lean = -.45; headZ = -.15; }   // присел на колено: заглядывает под кровать, в тумбочку, в мусорку
     else if (s.flail) {                                               // летит после удара: руки и ноги беспорядочно болтаются
       const a = now * 9 + (s.seed || 0) * 1.7, b = now * 7.3 + (s.seed || 0);
       lg = [.5 + Math.sin(a) * .7, -.2 + Math.sin(b + 1) * .7]; kn = [-.4 - .4 * Math.abs(Math.sin(b)), -.5 - .4 * Math.abs(Math.cos(a))];
@@ -11923,6 +11925,7 @@ vec3 cwarp( vec3 p ) {
   function walkUpdate(dt) {
     if (sleepT > 0) { car.vx = car.vy = 0; return; }                  // спим
     if (window.__sit && window.__sit.t > 0) { car.vx = car.vy = 0; return; }   // сидим на диване
+    if (ROOM.pose) { car.vx = car.vy = 0; return; }                       // в комнате что-то делаем (тянемся к шкафу, присели, сидим)
     foot.punchT -= dt; foot.punchCd -= dt; foot.sinceHit += dt;
     if (foot.sinceHit > 4) foot.hp = Math.min(100, foot.hp + 8 * dt);      // здоровье понемногу восстанавливается
     if (foot.eject) { ejectUpdate(dt); return; }                           // вылетел из седла
@@ -14145,7 +14148,39 @@ vec3 cwarp( vec3 p ) {
       rDanced: '🕺 ¡Qué baile! El público lo adora', rSlotWin: '🎰 ¡Premio: +{p}!', rSlotLose: '🎰 Sin suerte…', rDrunk: '🍹 ¡Mmm, qué rico!',
       rNews: ['📺 Otra vez atascos en la circunvalación', '📺 La policía busca a un ladrón de deportivos', '📺 Gran partido esta noche en el estadio', '📺 Se espera lluvia por la tarde', '📺 El bitcoin vuelve a subir'] },
   }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
-  const ROOM = { cur: null, cd: 0, back: null, rooms: {}, st: new Map(), pend: 0, t: 0 };
+  Object.entries({                                                       // подсказки у вещей в комнатах («Нажми E — …»)
+    ru: { rExitDo: 'выйти на улицу', rStand: 'встать', rSitSofa: 'сесть на диван', rSitChair: 'сесть на стул', rSitStool: 'сесть за стойку', rRest: '🛋️ Отдыхаешь — здоровье понемногу восстанавливается',
+      rTVon: 'включить телевизор', rTVoff: 'выключить телевизор', rLampOn: 'включить лампу', rLampOff: 'выключить лампу', rWardOpen: 'открыть шкаф', rWardClose: 'закрыть шкаф',
+      rBin: 'порыться в мусорке', rBinCash: '🗑️ В мусорке нашлось {p}', rBinNone: '🗑️ Только объедки и бумажки', rSink: 'попить воды из-под крана', rSinkMsg: '🚰 Попил воды — здоровье +10',
+      rBoard: 'прочитать доску', rFiles: 'порыться в документах', rFilesCash: '📁 В папке был конверт: {p}', rFilesNone: '📁 Скучные отчёты, ничего ценного',
+      rBoardTxt: ['📋 «План на квартал: продать больше, чем в прошлом»', '📋 «Совещание в 9:00. Не опаздывать!»', '📋 «Кто брал мою кружку — верните»', '📋 «Пароль от Wi‑Fi: chicago2026»'] },
+    en: { rExitDo: 'go outside', rStand: 'stand up', rSitSofa: 'sit on the sofa', rSitChair: 'sit on the chair', rSitStool: 'sit at the bar', rRest: '🛋️ Resting — health slowly comes back',
+      rTVon: 'turn on the TV', rTVoff: 'turn off the TV', rLampOn: 'turn on the lamp', rLampOff: 'turn off the lamp', rWardOpen: 'open the wardrobe', rWardClose: 'close the wardrobe',
+      rBin: 'dig through the trash', rBinCash: '🗑️ Found {p} in the trash', rBinNone: '🗑️ Just scraps and paper', rSink: 'drink from the tap', rSinkMsg: '🚰 You drank some water — health +10',
+      rBoard: 'read the whiteboard', rFiles: 'go through the files', rFilesCash: '📁 There was an envelope in a folder: {p}', rFilesNone: '📁 Boring reports, nothing of value',
+      rBoardTxt: ['📋 “Quarterly plan: sell more than last time”', '📋 “Meeting at 9:00. Don’t be late!”', '📋 “Whoever took my mug — bring it back”', '📋 “Wi‑Fi password: chicago2026”'] },
+    uk: { rExitDo: 'вийти на вулицю', rStand: 'встати', rSitSofa: 'сісти на диван', rSitChair: 'сісти на стілець', rSitStool: 'сісти за стійку', rRest: '🛋️ Відпочиваєш — здоров’я потроху відновлюється',
+      rTVon: 'увімкнути телевізор', rTVoff: 'вимкнути телевізор', rLampOn: 'увімкнути лампу', rLampOff: 'вимкнути лампу', rWardOpen: 'відчинити шафу', rWardClose: 'зачинити шафу',
+      rBin: 'порпатися в смітнику', rBinCash: '🗑️ У смітнику знайшлося {p}', rBinNone: '🗑️ Лише недоїдки й папірці', rSink: 'попити води з-під крана', rSinkMsg: '🚰 Попив води — здоров’я +10',
+      rBoard: 'прочитати дошку', rFiles: 'порпатися в документах', rFilesCash: '📁 У теці був конверт: {p}', rFilesNone: '📁 Нудні звіти, нічого цінного',
+      rBoardTxt: ['📋 «План на квартал: продати більше, ніж минулого разу»', '📋 «Нарада о 9:00. Не запізнюватися!»', '📋 «Хто брав мою чашку — поверніть»', '📋 «Пароль від Wi‑Fi: chicago2026»'] },
+    de: { rExitDo: 'nach draußen gehen', rStand: 'aufstehen', rSitSofa: 'aufs Sofa setzen', rSitChair: 'auf den Stuhl setzen', rSitStool: 'an die Theke setzen', rRest: '🛋️ Du ruhst dich aus — die Gesundheit kommt langsam zurück',
+      rTVon: 'Fernseher einschalten', rTVoff: 'Fernseher ausschalten', rLampOn: 'Lampe einschalten', rLampOff: 'Lampe ausschalten', rWardOpen: 'Schrank öffnen', rWardClose: 'Schrank schließen',
+      rBin: 'im Müll wühlen', rBinCash: '🗑️ Im Müll gefunden: {p}', rBinNone: '🗑️ Nur Essensreste und Papier', rSink: 'aus dem Wasserhahn trinken', rSinkMsg: '🚰 Wasser getrunken — Gesundheit +10',
+      rBoard: 'das Whiteboard lesen', rFiles: 'die Akten durchsuchen', rFilesCash: '📁 In einer Akte lag ein Umschlag: {p}', rFilesNone: '📁 Langweilige Berichte, nichts Wertvolles',
+      rBoardTxt: ['📋 „Quartalsplan: mehr verkaufen als letztes Mal“', '📋 „Besprechung um 9:00. Nicht zu spät kommen!“', '📋 „Wer hat meine Tasse? Bitte zurückbringen“', '📋 „WLAN-Passwort: chicago2026“'] },
+    fr: { rExitDo: 'sortir', rStand: 'se lever', rSitSofa: 's’asseoir sur le canapé', rSitChair: 's’asseoir sur la chaise', rSitStool: 's’asseoir au comptoir', rRest: '🛋️ Tu te reposes — la santé revient peu à peu',
+      rTVon: 'allumer la télé', rTVoff: 'éteindre la télé', rLampOn: 'allumer la lampe', rLampOff: 'éteindre la lampe', rWardOpen: 'ouvrir l’armoire', rWardClose: 'fermer l’armoire',
+      rBin: 'fouiller la poubelle', rBinCash: '🗑️ Trouvé {p} dans la poubelle', rBinNone: '🗑️ Juste des restes et des papiers', rSink: 'boire au robinet', rSinkMsg: '🚰 Tu as bu de l’eau — santé +10',
+      rBoard: 'lire le tableau', rFiles: 'fouiller les dossiers', rFilesCash: '📁 Une enveloppe dans un dossier : {p}', rFilesNone: '📁 Des rapports ennuyeux, rien de valeur',
+      rBoardTxt: ['📋 « Plan du trimestre : vendre plus que la dernière fois »', '📋 « Réunion à 9 h. Ne soyez pas en retard ! »', '📋 « Qui a pris ma tasse ? Rendez-la »', '📋 « Mot de passe Wi‑Fi : chicago2026 »'] },
+    es: { rExitDo: 'salir a la calle', rStand: 'levantarse', rSitSofa: 'sentarse en el sofá', rSitChair: 'sentarse en la silla', rSitStool: 'sentarse en la barra', rRest: '🛋️ Descansas — la salud se recupera poco a poco',
+      rTVon: 'encender la tele', rTVoff: 'apagar la tele', rLampOn: 'encender la lámpara', rLampOff: 'apagar la lámpara', rWardOpen: 'abrir el armario', rWardClose: 'cerrar el armario',
+      rBin: 'rebuscar en la basura', rBinCash: '🗑️ Encontraste {p} en la basura', rBinNone: '🗑️ Solo restos y papeles', rSink: 'beber del grifo', rSinkMsg: '🚰 Has bebido agua — salud +10',
+      rBoard: 'leer la pizarra', rFiles: 'revisar los archivos', rFilesCash: '📁 Había un sobre en una carpeta: {p}', rFilesNone: '📁 Informes aburridos, nada de valor',
+      rBoardTxt: ['📋 «Plan del trimestre: vender más que la última vez»', '📋 «Reunión a las 9:00. ¡No lleguéis tarde!»', '📋 «Quien cogió mi taza, que la devuelva»', '📋 «Contraseña del wifi: chicago2026»'] },
+  }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
+  const ROOM = { cur: null, cd: 0, back: null, rooms: {}, st: new Map(), pend: 0, t: 0, pose: null };
   const ROOM_POS = { flat: [-17500, 19100], office: [-17500, 20500], store: [-17500, 21900], bar: [-17500, 23300], house: [-17500, 24700], sh_guns: [-17500, 26100], sh_food: [-17500, 27500], sh_clothes: [-17500, 28900], sh_paint: [-17500, 30300] };
   const RM_W = 480, RM_D = 360, RM_H = 140, RM_Z = 700;
   function roomSprite(txt, s = 22) {                                     // эмодзи над точкой действия
@@ -14205,10 +14240,14 @@ vec3 cwarp( vec3 p ) {
     const add = (w, h, d, c, px, py, pz, e, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof c === 'string' ? M(c, e, o) : c); m.position.set(px, py + h / 2, pz); m.castShadow = m.receiveShadow = true; gi.add(m); return m; };
     const cyl = (r1, r2, h, c, px, py, pz, e) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, 14), M(c, e)); m.position.set(px, py + h / 2, pz); m.castShadow = true; gi.add(m); return m; };
     const solid = (px, pz, w, d, h) => outerObs.push({ x: x + (px - w / 2) * K, y: y + (pz - d / 2) * K, w: w * K, h: d * K, top: z + h * K, bot: z - 30 });
-    const hot = (px, pz, key, ico, act) => {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(13, 17, 28), new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .55, side: THREE.DoubleSide, depthWrite: false }));
-      ring.rotation.x = -Math.PI / 2; ring.position.set(px * K, .6, pz * K); if (K < 1) ring.scale.setScalar(.7); g.add(ring); const sp = roomSprite(ico, K < 1 ? 13 : 22); sp.position.set(px * K, 34, pz * K); g.add(sp);
-      R.hot.push({ x: px * K, z: pz * K, key, ico, act, ring, sp });
+    // точка действия: без колец и эмодзи над вещами — подходишь, и внизу экрана мелкая подсказка «Нажми E — …».
+    // o: tx/tz — к чему повернуться, pose — поза на время действия (reach — тянется руками, kneel — присел на колено, sit — сел),
+    // dur — сколько длится, seat — [x, z, угол, высота] куда сесть, oa — что двигается ([объект, 'ry'|'px'|'pz', закрыто, открыто]), keep — остаётся открытым
+    const hot = (px, pz, key, ico, act, o = {}) => {
+      const h = { ...o, x: px * K, z: pz * K, key, ico, act, ring: new THREE.Object3D(), sp: new THREE.Object3D() };
+      if (o.tx != null) { h.tx = o.tx * K; h.tz = o.tz * K; }
+      if (o.seat) h.seat = [o.seat[0] * K, o.seat[1] * K, o.seat[2], o.seat[3]];
+      R.hot.push(h); return h;
     };
     const person = (shirt, pants, px, pz, face, mode = 'idle') => { const p = buildPerson(shirt, pickR(['#212121', '#5d4037', '#ffca28', '#1565c0']), pants, pickR(['#f1c27d', '#e0ac69', '#c68642', '#8d5524'])); p.root.visible = true; p.root.position.set(px * K, 0, pz * K); p.root.rotation.y = face; g.add(p.root); R.npc.push({ p, x: px, z: pz, mode, ph: Math.random() * 6 }); return p; };
     const STY = { flat: ['#e8dcc8', floorTex('#a1714a', '#8d5f3b', 8, true), '#6d4c41'], office: ['#eceff1', floorTex('#78909c', '#6f8591', 16, false), '#90a4ae'],
@@ -14222,8 +14261,15 @@ vec3 cwarp( vec3 p ) {
     const pl = (w, h, c, px, py, pz, ry, e = .6) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), M(c, e)); m.position.set(px, py + h / 2, pz); m.rotation.y = ry; gi.add(m); return m; };   // плоские вещи на стенах — тоже не загораживают вид снаружи
     for (const [px, pz, w, ry] of [[0, -D / 2 + .5, W, 0], [0, D / 2 - .5, W, Math.PI], [-W / 2 + .5, 0, D, Math.PI / 2], [W / 2 - .5, 0, D, -Math.PI / 2]]) pl(w, 10, STY[2], px, 0, pz, ry, .15);   // плинтус
     for (const px of [-150, 0, 150]) if (kind !== 'bar') pl(90, 50, '#b3e5fc', px, 50, D / 2 - 1, Math.PI, .7);   // окна (светятся днём и ночью)
-    pl(K < 1 ? 36 : 62, 70, '#2e7d32', W / 2 - 1, 0, 0, -Math.PI / 2, .35);          // дверь-выход
-    { const sp = roomSprite('🚪', K < 1 ? 14 : 30); sp.position.set((W / 2 - 24) * K, K < 1 ? 46 : 86, 0); g.add(sp); }
+    {   // дверь-выход: настоящая, на петлях; выходишь, нажав E у двери (сама по себе не выпускает)
+      const dw = K < 1 ? 36 : 62, dm = M('#6d4c41', .06), tm = M('#efebe9', .1), hg = new THREE.Group(); hg.position.set(W / 2 - 1.5, 0, -dw / 2); gi.add(hg);
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.6, 70, dw), dm); leaf.position.set(0, 35, dw / 2); hg.add(leaf);
+      for (const y of [18, 50]) { const pn = new THREE.Mesh(new THREE.BoxGeometry(.6, 24, dw - 10), M('#5d4037', .05)); pn.position.set(-1, y, dw / 2); hg.add(pn); }
+      const kn = new THREE.Mesh(new THREE.SphereGeometry(1.5, 10, 8), new THREE.MeshStandardMaterial({ color: '#c9a227', metalness: .8, roughness: .3, emissive: '#5a4300', emissiveIntensity: .3 })); kn.position.set(-2, 33, dw - 5); hg.add(kn);
+      const out = new THREE.Mesh(new THREE.PlaneGeometry(dw, 70), new THREE.MeshBasicMaterial({ color: '#dceefc' })); out.position.set(W / 2 - .3, 35, 0); out.rotation.y = -Math.PI / 2; gi.add(out);   // за дверью — светлая улица
+      for (const sz of [-1, 1]) add(2.4, 73, 3, tm, W / 2 - 1.2, 0, sz * (dw / 2 + 1.5)); add(2.4, 3, dw + 6, tm, W / 2 - 1.2, 70, 0);   // наличник
+      R.press = true; R.doorHot = hot(W / 2 - (K < 1 ? 34 : 30), 0, 'rExitDo', '🚪', 'exit', { tx: W / 2, tz: 0, pose: 'reach', dur: .6, oa: [[hg, 'ry', 0, -1.3]] });
+    }
     // ---- мебель в натуральную величину (в координатах комнаты 1 м ≈ 34; комната масштабирована K, человек — нет) ----
     const fabM = c => new THREE.MeshStandardMaterial({ color: c, map: RMX.fab, roughness: .95, emissive: c, emissiveIntensity: .05 });
     const mesh = (geo, mat, px, py, pz, rx = 0, ry = 0, rz = 0, par = gi) => { const o = new THREE.Mesh(geo, mat); o.position.set(px, py, pz); o.rotation.set(rx, ry, rz); o.castShadow = o.receiveShadow = true; par.add(o); return o; };
@@ -14245,33 +14291,50 @@ vec3 cwarp( vec3 p ) {
     };
     const bed = (px, pz, col, sd = 1) => {                           // кровать (изголовье — к -x): мятое одеяло, свисает по краям, подушки
       const q = grp(px, pz), wood = M('#5d4037', .04), wh = fabM('#eceff1'), dm = fabM(col);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) mesh(new THREE.BoxGeometry(3, 3, 3), wood, sx * 33, 1.5, sz * 26, 0, 0, 0, q);
-      mesh(new THREE.BoxGeometry(70, 6, 56), wood, 0, 5, 0, 0, 0, 0, q);
-      mesh(RMX.soft(4, 32, 58, 1.6, { wr: .15, s: sd }), fabM('#6d4c41'), -36, 17, 0, 0, 0, 0, q);
-      mesh(RMX.soft(68, 8, 54, 3, { sag: .6, wr: .1, s: sd + 1 }), wh, 0, 12, 0, 0, 0, 0, q);
-      mesh(RMX.soft(50, 3.6, 57, 1.7, { wr: 1.5, s: sd + 2 }), dm, 9, 17, 0, 0, 0, 0, q);
-      for (const sz of [-1, 1]) mesh(RMX.soft(50, 10, 1.8, .8, { wr: .7, s: sd + 3 + sz }), dm, 9, 12.4, sz * 28.6, sz * .06, 0, 0, q);
-      mesh(RMX.soft(1.8, 10, 57, .8, { wr: .7, s: sd + 6 }), dm, 34.4, 12.4, 0, 0, 0, -.06, q);
-      mesh(RMX.soft(9, 4.4, 56, 2, { wr: 1.1, s: sd + 7 }), dm, -15, 17.6, 0, 0, 0, .1, q);                          // отвёрнутый край одеяла
-      for (const sz of [-1, 1]) mesh(RMX.soft(12, 5, 22, 2.4, { sag: 1.6, wr: .5, s: sd + 8 + sz }), wh, -27, 19, sz * 13, sz * .05, sz * .1, .28, q);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) mesh(new THREE.BoxGeometry(3, 6.5, 3), wood, sx * 33, 3.25, sz * 26, 0, 0, 0, q);
+      mesh(new THREE.BoxGeometry(70, 5, 56), wood, 0, 9, 0, 0, 0, 0, q);
+      mesh(RMX.soft(4, 36, 58, 1.6, { wr: .15, s: sd }), fabM('#6d4c41'), -36, 19, 0, 0, 0, 0, q);
+      mesh(RMX.soft(68, 8, 54, 3, { sag: .6, wr: .1, s: sd + 1 }), wh, 0, 15.5, 0, 0, 0, 0, q);
+      mesh(RMX.soft(50, 3.6, 57, 1.7, { wr: 1.5, s: sd + 2 }), dm, 9, 20.5, 0, 0, 0, 0, q);
+      for (const sz of [-1, 1]) mesh(RMX.soft(50, 10, 1.8, .8, { wr: .7, s: sd + 3 + sz }), dm, 9, 15.9, sz * 28.6, sz * .06, 0, 0, q);
+      mesh(RMX.soft(1.8, 10, 57, .8, { wr: .7, s: sd + 6 }), dm, 34.4, 15.9, 0, 0, 0, -.06, q);
+      mesh(RMX.soft(9, 4.4, 56, 2, { wr: 1.1, s: sd + 7 }), dm, -15, 21.1, 0, 0, 0, .1, q);                          // отвёрнутый край одеяла
+      for (const sz of [-1, 1]) mesh(RMX.soft(12, 5, 22, 2.4, { sag: 1.6, wr: .5, s: sd + 8 + sz }), wh, -27, 22.5, sz * 13, sz * .05, sz * .1, .28, q);
+      const box = new THREE.Group(); box.position.set(6, 0, 12); q.add(box);                                       // коробка под кроватью — выдвигается, когда заглядываешь
+      mesh(new THREE.BoxGeometry(26, 5.6, 20), M('#a1887f', .05), 0, 3.1, 0, 0, 0, 0, box); mesh(new THREE.BoxGeometry(26.4, .5, 20.4), M('#8d6e63', .05), 0, 6, 0, 0, 0, 0, box);
+      mesh(new THREE.BoxGeometry(10, .2, 6), M('#fafafa', .1), 4, 6.3, 3, 0, .2, 0, box);
+      return { box };
     };
     const nstand = (px, pz) => { const q = grp(px, pz), wd = M('#6d4c41', .04);
-      mesh(new THREE.BoxGeometry(18, 16, 16), wd, 0, 9, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(16, .6, .4), M('#3e2723'), 0, 11, 8.1, 0, 0, 0, q);
+      mesh(new THREE.BoxGeometry(18, 16, 15), wd, 0, 9, -.5, 0, 0, 0, q);
+      const dr = new THREE.Group(); q.add(dr); mesh(new THREE.BoxGeometry(16, 5.5, 1), wd, 0, 13.5, 7.5, 0, 0, 0, dr); mesh(new THREE.BoxGeometry(15, 4.5, 13), M('#4e342e', .03), 0, 13.5, 1, 0, 0, 0, dr);
+      mesh(new THREE.BoxGeometry(4, .7, .7), metal('#bdbdbd'), 0, 13.5, 8.3, 0, 0, 0, dr); mesh(new THREE.BoxGeometry(5, .4, 3.5), M('#ffd54f', .1), -3, 15.4, 2, 0, .3, 0, dr);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) mesh(new THREE.BoxGeometry(1.4, 1, 1.4), wd, sx * 8, .5, sz * 7, 0, 0, 0, q);
       mesh(new THREE.CylinderGeometry(2.4, 2.8, 1, 12), metal('#c9a227'), -3, 17.5, -2, 0, 0, 0, q); mesh(new THREE.CylinderGeometry(.4, .4, 7, 6), metal('#c9a227'), -3, 21, -2, 0, 0, 0, q);
-      mesh(new THREE.CylinderGeometry(3.2, 4.6, 5, 16, 1, true), new THREE.MeshStandardMaterial({ color: '#ffe0b2', emissive: '#ffcc80', emissiveIntensity: .9, side: THREE.DoubleSide, roughness: .9 }), -3, 25, -2, 0, 0, 0, q);
-      mesh(new THREE.BoxGeometry(6, 1.2, 8), M('#1565c0', .05), 4, 17.6, 2, 0, .3, 0, q); };   // книга
-    const wardrobe = (px, pz, ry) => { const q = grp(px, pz, ry), wd = M('#5d4037', .04);        // фасад — к +z
-      mesh(new THREE.BoxGeometry(50, 68, 22), wd, 0, 34, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(.5, 64, .5), M('#2b1d16'), 0, 35, 11.1, 0, 0, 0, q);
-      for (const sx of [-1, 1]) mesh(new THREE.BoxGeometry(.8, 8, .8), metal('#bdbdbd'), sx * 2.5, 36, 11.5, 0, 0, 0, q);
-      mesh(new THREE.BoxGeometry(52, 2, 23), M('#4e342e'), 0, 68.5, 0, 0, 0, 0, q); mesh(RMX.soft(14, 6, 10, 1.5, { wr: .4, s: 41 }), M('#8d6e63', .03), 10, 72.5, 0, 0, .2, 0, q); };   // коробка на шкафу
+      const shade = mesh(new THREE.CylinderGeometry(3.2, 4.6, 5, 16, 1, true), new THREE.MeshStandardMaterial({ color: '#ffe0b2', emissive: '#ffcc80', emissiveIntensity: .9, side: THREE.DoubleSide, roughness: .9 }), -3, 25, -2, 0, 0, 0, q);
+      mesh(new THREE.BoxGeometry(6, 1.2, 8), M('#1565c0', .05), 4, 17.6, 2, 0, .3, 0, q);   // книга
+      return { dr, shade }; };
+    const wardrobe = (px, pz, ry) => { const q = grp(px, pz, ry), wd = M('#5d4037', .04), dk = M('#2b1d16', .02);        // фасад — к +z; дверцы на петлях открываются
+      mesh(new THREE.BoxGeometry(50, 68, 1.5), wd, 0, 34, -10.25, 0, 0, 0, q); for (const sx of [-1, 1]) mesh(new THREE.BoxGeometry(1.5, 68, 21), wd, sx * 24.25, 34, 0, 0, 0, 0, q);
+      mesh(new THREE.BoxGeometry(50, 1.5, 21), wd, 0, .75, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(47, 64, .3), dk, 0, 34, -9.3, 0, 0, 0, q);
+      mesh(new THREE.CylinderGeometry(.4, .4, 46, 6), metal('#9e9e9e'), 0, 58, 0, 0, 0, Math.PI / 2, q);                     // штанга, на ней одежда
+      for (let k = 0; k < 9; k++) mesh(RMX.soft(4, 26 - (k % 3) * 4, 14, 1.6, { wr: .5, s: k + 50 }), fabM(['#1565c0', '#c62828', '#eceff1', '#2e7d32', '#212121', '#8d6e63', '#f9a825', '#6a1b9a', '#455a64'][k]), -19 + k * 4.8, 45 - (k % 3) * 2 + (k % 3) * 0, 0, 0, .1 * Math.sin(k * 2), 0, q);
+      for (let k = 0; k < 3; k++) mesh(new THREE.BoxGeometry(10, 3, 8), M(['#5d4037', '#212121', '#795548'][k], .03), -14 + k * 14, 3, 2, 0, .2 * k, 0, q);   // обувь внизу
+      const doors = [];
+      for (const sx of [-1, 1]) { const hg = new THREE.Group(); hg.position.set(sx * 24.5, 34, 10.6); q.add(hg); doors.push(hg);
+        mesh(new THREE.BoxGeometry(24.4, 66, 1.2), wd, -sx * 12.2, 0, 0, 0, 0, 0, hg); mesh(new THREE.BoxGeometry(.8, 8, .8), metal('#bdbdbd'), -sx * 22, 2, .9, 0, 0, 0, hg);
+        mesh(new THREE.BoxGeometry(20, 56, .3), M('#4e342e', .03), -sx * 12.2, 0, .65, 0, 0, 0, hg); }
+      mesh(new THREE.BoxGeometry(52, 2, 23), M('#4e342e'), 0, 68.5, 0, 0, 0, 0, q); mesh(RMX.soft(14, 6, 10, 1.5, { wr: .4, s: 41 }), M('#8d6e63', .03), 10, 72.5, 0, 0, .2, 0, q);   // коробка на шкафу
+      return doors; };
     const tvSet = (px, pz, ry) => { const q = grp(px, pz, ry), wd = M('#3e2723', .04);           // тумба и телевизор, экран — к +z
       mesh(new THREE.BoxGeometry(56, 15, 14), wd, 0, 8.5, 0, 0, 0, 0, q); for (const sx of [-1, 1]) mesh(new THREE.BoxGeometry(26, 11, .4), M('#2b1d16'), sx * 13.5, 8.5, 7.1, 0, 0, 0, q);
       mesh(new THREE.BoxGeometry(14, 1, 7), metal('#212121'), 0, 16.5, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(3, 4, 1), metal('#212121'), 0, 18.5, -.5, 0, 0, 0, q);
       mesh(new THREE.BoxGeometry(50, 29, 1.4), metal('#111111', .3), 0, 34, -.6, 0, 0, 0, q);
       const scr = mesh(new THREE.PlaneGeometry(48.5, 27.5), new THREE.MeshStandardMaterial({ color: '#0d47a1', emissive: '#1565c0', emissiveIntensity: .9, roughness: .2 }), 0, 34, .15, 0, 0, 0, q);
-      R.anim.push(t2 => scr.material.emissive.setHSL((t2 * .07) % 1, .55, .4));
-      mesh(new THREE.BoxGeometry(9, 2.5, 6), metal('#263238'), 18, 17.2, 1, 0, .1, 0, q); };     // приставка
+      const st = { on: true, set(v) { st.on = v; scr.material.color.set(v ? '#0d47a1' : '#050505'); if (!v) scr.material.emissive.set('#000000'); } };
+      R.anim.push(t2 => { if (st.on) scr.material.emissive.setHSL((t2 * .07) % 1, .55, .4); });
+      mesh(new THREE.BoxGeometry(9, 2.5, 6), metal('#263238'), 18, 17.2, 1, 0, .1, 0, q);     // приставка
+      return st; };
     const ctable = (px, pz, sd = 1) => { const q = grp(px, pz), wd = M('#6d4c41', .04);       // журнальный столик: кружка, журналы, пульт
       mesh(new THREE.BoxGeometry(40, 2, 20), wd, 0, 12, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(37, .8, 17), wd, 0, 4, 0, 0, 0, 0, q);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) mesh(new THREE.BoxGeometry(1.6, 11, 1.6), wd, sx * 18, 5.5, sz * 8, 0, 0, 0, q);
@@ -14279,10 +14342,16 @@ vec3 cwarp( vec3 p ) {
       for (let k = 0; k < 3; k++) mesh(new THREE.BoxGeometry(8, .35, 10.5), M(['#e53935', '#fdd835', '#43a047'][(k + sd) % 3], .05), 6 + k * 1.5, 13.2 + k * .35, -1 + k, 0, .3 * k - .2, 0, q);
       mesh(new THREE.BoxGeometry(6, .9, 1.8), M('#212121'), -2, 13.4, -6, 0, .7, 0, q); };
     const fridge = (px, pz, ry = 0) => { const q = grp(px, pz, ry), wm = new THREE.MeshStandardMaterial({ color: '#e0e0e0', roughness: .3, metalness: .5, emissive: '#e0e0e0', emissiveIntensity: .05 });   // дверь — к +z
-      mesh(new RoundedBoxGeometry(22, 62, 22, 2, 1.5), wm, 0, 31, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(21.6, .4, .4), M('#757575'), 0, 42, 11.1, 0, 0, 0, q);
-      for (const [y, h] of [[50, 10], [28, 20]]) mesh(new THREE.BoxGeometry(.9, h, .9), metal('#9e9e9e'), 8.5, y, 11.6, 0, 0, 0, q);
-      for (let k = 0; k < 3; k++) mesh(new THREE.BoxGeometry(3, 3, .3), M(['#ffeb3b', '#e91e63', '#4caf50'][k], .2), -6 + k * 5, 52 - k * 4, 11.2, 0, 0, .2 * k - .2, q); };   // магнитики
-    const kitchen = (px, pz, w) => {                                   // кухня вдоль задней стены: шкафы, столешница, мойка, плита, полки сверху
+      mesh(new RoundedBoxGeometry(22, 62, 20, 2, 1.5), wm, 0, 31, -1, 0, 0, 0, q);
+      mesh(new THREE.PlaneGeometry(19, 38), new THREE.MeshBasicMaterial({ color: '#f1f8ff' }), 0, 21, 9.05, 0, 0, 0, q);         // внутри светло, на полках еда
+      for (let k = 0; k < 7; k++) mesh(new THREE.BoxGeometry(3 + k % 3, 4 + (k % 2) * 3, 1.6), M(['#e53935', '#fdd835', '#43a047', '#ffffff', '#fb8c00', '#8e24aa', '#6d4c41'][k], .15), -7 + (k % 4) * 4.6, 6 + (k >> 2) * 14 + (k % 2) * 2, 8.2, 0, 0, 0, q);
+      for (let k = 0; k < 3; k++) mesh(new THREE.BoxGeometry(19, .3, 2), M('#cfd8dc', .1), 0, 13 + k * 12, 8.5, 0, 0, 0, q);
+      const hg = new THREE.Group(); hg.position.set(-11, 0, 10.5); q.add(hg);                                  // дверь на петлях (слева)
+      mesh(new RoundedBoxGeometry(22, 62, 1.6, 2, .6), wm, 11, 31, 0, 0, 0, 0, hg); mesh(new THREE.BoxGeometry(21.6, .4, .4), M('#757575'), 11, 42, .9, 0, 0, 0, hg);
+      for (const [y, h] of [[50, 10], [28, 20]]) mesh(new THREE.BoxGeometry(.9, h, .9), metal('#9e9e9e'), 19.5, y, 1.2, 0, 0, 0, hg);
+      for (let k = 0; k < 3; k++) mesh(new THREE.BoxGeometry(3, 3, .3), M(['#ffeb3b', '#e91e63', '#4caf50'][k], .2), 5 + k * 5, 52 - k * 4, .9, 0, 0, .2 * k - .2, hg);   // магнитики
+      return hg; };
+    const kitchen = (px, pz, w, dx = 10) => {                          // кухня вдоль задней стены: шкафы, столешница, мойка, плита, полки сверху; ящик у dx выдвигается
       const q = grp(px, pz), cab = M('#a1887f', .05), top = new THREE.MeshStandardMaterial({ color: '#cfd8dc', roughness: .35, emissive: '#cfd8dc', emissiveIntensity: .05 }), n = Math.round(w / 20);
       mesh(new THREE.BoxGeometry(w, 29, 20), cab, 0, 14.5, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(w + 1, 1.6, 21.5), top, 0, 29.8, .6, 0, 0, 0, q);
       for (let k = 0; k < n; k++) { const cx = -w / 2 + (k + .5) * w / n; mesh(new THREE.BoxGeometry(w / n - 1, 26, .4), M('#bcaaa4', .05), cx, 14.5, 10.2, 0, 0, 0, q);
@@ -14294,7 +14363,12 @@ vec3 cwarp( vec3 p ) {
       mesh(new THREE.CylinderGeometry(3.5, 3.5, 4, 14), metal('#b0bec5'), w / 2 - 21, 33.4, -4, 0, 0, 0, q);       // кастрюля
       mesh(new THREE.BoxGeometry(w, 20, 11), cab, 0, 62, -4.5, 0, 0, 0, q);
       for (let k = 0; k < n; k++) mesh(new THREE.BoxGeometry(w / n - 1, 18.5, .4), M('#bcaaa4', .05), -w / 2 + (k + .5) * w / n, 62, 1.1, 0, 0, 0, q);
-      for (let k = 0; k < 4; k++) mesh(new THREE.CylinderGeometry(1.6, 1.6, 5 + k % 2 * 2, 10), M(['#ef5350', '#fff176', '#81c784', '#ffffff'][k], .1), -w / 2 + 40 + k * 4, 33, -6, 0, 0, 0, q); };   // банки
+      for (let k = 0; k < 4; k++) mesh(new THREE.CylinderGeometry(1.6, 1.6, 5 + k % 2 * 2, 10), M(['#ef5350', '#fff176', '#81c784', '#ffffff'][k], .1), -w / 2 + 40 + k * 4, 33, -6, 0, 0, 0, q);   // банки
+      const dr = new THREE.Group(); dr.position.set(dx, 0, 0); q.add(dr);
+      mesh(new THREE.BoxGeometry(16, 5, 1), M('#bcaaa4', .06), 0, 25.5, 10.9, 0, 0, 0, dr); mesh(new THREE.BoxGeometry(15, 4, 16), M('#8d6e63', .03), 0, 25.5, 2.5, 0, 0, 0, dr);
+      mesh(new THREE.BoxGeometry(6, .7, .7), metal('#9e9e9e'), 0, 25.5, 11.7, 0, 0, 0, dr);
+      for (let k = 0; k < 4; k++) mesh(new THREE.BoxGeometry(.6, .4, 9), metal('#cfd8dc', .2), -4 + k * 2.4, 27.6, 3, 0, .1 * k, 0, dr);   // вилки-ложки
+      return { dr }; };
     const cooler = (px, pz, ry = 0) => {                              // кулер для воды: корпус, краники, бутыль с рёбрами (высота ~1,1 м)
       const q = grp(px, pz, ry), wm = new THREE.MeshStandardMaterial({ color: '#f5f5f5', roughness: .4, emissive: '#ffffff', emissiveIntensity: .05 });
       mesh(new RoundedBoxGeometry(10, 26, 10, 2, 1), wm, 0, 13, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(7, 8, .4), M('#90a4ae', .05), 0, 17, 5.1, 0, 0, 0, q);
@@ -14341,22 +14415,34 @@ vec3 cwarp( vec3 p ) {
     const rug = (px, pz, w, d, c) => mesh(new THREE.BoxGeometry(w, .8, d), fabM(c), px, .4, pz);
     if (kind === 'house') {                                           // частный дом: спальня и гостиная; 5 мест, где может что-то лежать
       rug(-10, 95, 150, 100, '#8d2f2f');
-      bed(-195, -135, '#2e7d32', 3); solid(-195, -135, 72, 58, 19);
-      nstand(-145, -166); solid(-145, -166, 18, 16, 17);
-      wardrobe(-229, 40, Math.PI / 2); solid(-229, 40, 22, 52, 68);
-      { const q = grp(60, -171), wd = M('#8d6e63', .04);                  // комод с зеркалом
-        mesh(new THREE.BoxGeometry(50, 28, 18), wd, 0, 14, 0, 0, 0, 0, q); for (let k = 0; k < 3; k++) { mesh(new THREE.BoxGeometry(47, .5, .4), M('#4e342e'), 0, 6 + k * 8.5, 9.1, 0, 0, 0, q); mesh(new THREE.BoxGeometry(6, .8, .8), metal('#bdbdbd'), 0, 10 + k * 8.5, 9.4, 0, 0, 0, q); }
+      const bd = bed(-195, -135, '#2e7d32', 3); solid(-195, -135, 72, 58, 23);
+      const ns = nstand(-145, -166); solid(-145, -166, 18, 16, 17);
+      const wdr = wardrobe(-229, 40, Math.PI / 2); solid(-229, 40, 22, 52, 68);
+      let cdr; { const q = grp(60, -171), wd = M('#8d6e63', .04);                  // комод с зеркалом; верхний ящик выдвигается
+        mesh(new THREE.BoxGeometry(50, 28, 17), wd, 0, 14, -.5, 0, 0, 0, q); for (let k = 0; k < 2; k++) { mesh(new THREE.BoxGeometry(47, .5, .4), M('#4e342e'), 0, 6 + k * 8.5, 8.2, 0, 0, 0, q); mesh(new THREE.BoxGeometry(6, .8, .8), metal('#bdbdbd'), 0, 10 + k * 8.5, 8.5, 0, 0, 0, q); }
+        cdr = new THREE.Group(); q.add(cdr); mesh(new THREE.BoxGeometry(47, 7.5, 1), wd, 0, 23.5, 8.5, 0, 0, 0, cdr); mesh(new THREE.BoxGeometry(45, 6, 15), M('#4e342e', .03), 0, 23.5, 1, 0, 0, 0, cdr); mesh(new THREE.BoxGeometry(6, .8, .8), metal('#bdbdbd'), 0, 23.5, 9.2, 0, 0, 0, cdr);
+        for (let k = 0; k < 4; k++) mesh(RMX.soft(9, 2.5, 7, 1, { wr: .5, s: 60 + k }), fabM(['#eceff1', '#212121', '#e91e63', '#90caf9'][k]), -15 + k * 10, 26, 2 + (k % 2) * 2, 0, .3 * k, 0, cdr);   // бельё в ящике
         mesh(new THREE.BoxGeometry(24, 30, 1), M('#4e342e'), 0, 45, -7, 0, 0, 0, q); mesh(new THREE.PlaneGeometry(22, 28), new THREE.MeshStandardMaterial({ color: '#b3e5fc', metalness: .9, roughness: .05, emissive: '#b3e5fc', emissiveIntensity: .25 }), 0, 45, -6.4, 0, 0, 0, q); }
       solid(60, -171, 50, 18, 28);
-      kitchen(180, -170, 120); solid(180, -170, 120, 22, 32); fridge(105, -168); solid(105, -168, 22, 22, 62); bin(232, -142, '#b0bec5', true);
+      const kt = kitchen(180, -170, 120, 10); solid(180, -170, 120, 22, 32); const fd = fridge(105, -168); solid(105, -168, 22, 22, 62); bin(232, -142, '#b0bec5', true);
       sofa(0, 164, 0, '#6d5c4f', 74, '#e57373', 4); solid(0, 164, 76, 32, 25);
       ctable(0, 118, 2); solid(0, 118, 40, 20, 14);
-      tvSet(0, 45, 0); solid(0, 45, 56, 14, 48);
+      const tv = tvSet(0, 45, 0); solid(0, 45, 56, 14, 48);
       plant(220, 150, 1); plant(-222, 160, 2); bin(-52, 168);
       frame(0, 62, D / 2 - .5, Math.PI, 44, 28, 0); frame(-W / 2 + .5, 52, -135, Math.PI / 2, 34, 24, 1);
       for (const [cx, cz] of [[-150, -60], [0, 90], [150, -60]]) ceil(cx, cz);
-      [[-200, 40, 'rWardrobe'], [60, -142, 'rDresser'], [-195, -95, 'rUnderBed'], [-145, -138, 'rNight'], [190, -140, 'rDrawer']].forEach(([px, pz, key], i) => { hot(px, pz, key, '🔍', 'loot'); R.hot[R.hot.length - 1].i = i; });
-      person('#8d6e63', '#37474f', 60, 125, Math.PI); R.owner = R.npc[R.npc.length - 1];   // хозяин (дома не всегда)
+      [[-198, 40, 'rWardrobe', { tx: -229, tz: 40, pose: 'reach', dur: 1.1, oa: [[wdr[0], 'ry', 0, -1.75], [wdr[1], 'ry', 0, 1.75]] }],
+       [60, -140, 'rDresser', { tx: 60, tz: -171, pose: 'reach', dur: 1, oa: [[cdr, 'pz', 0, 11]] }],
+       [-189, -91, 'rUnderBed', { tx: -189, tz: -135, pose: 'kneel', dur: 1.5, oa: [[bd.box, 'pz', 12, 25]] }],
+       [-145, -139, 'rNight', { tx: -145, tz: -166, pose: 'kneel', dur: 1.1, oa: [[ns.dr, 'pz', 0, 9]] }],
+       [190, -141, 'rDrawer', { tx: 190, tz: -170, pose: 'reach', dur: 1, oa: [[kt.dr, 'pz', 0, 12]] }]].forEach(([px, pz, key, o], i) => { hot(px, pz, key, '🔍', 'loot', { ...o, keep: 1 }); R.hot[R.hot.length - 1].i = i; });
+      hot(105, -140, 'rFridge', '🍗', 'fridge', { tx: 105, tz: -168, pose: 'reach', dur: 1.2, oa: [[fd, 'ry', 0, -1.9]] });
+      hot(142, -141, 'rSink', '🚰', 'sink', { tx: 142, tz: -170, pose: 'reach', dur: 1.2 });
+      hot(232, -118, 'rBin', '🗑️', 'bin', { tx: 232, tz: -142, pose: 'kneel', dur: 1.3 });
+      hot(-52, 142, 'rBin', '🗑️', 'bin', { tx: -52, tz: 168, pose: 'kneel', dur: 1.3 });
+      hot(48, 140, 'rSitSofa', '🛋️', 'sit', { seat: [18, 159, -Math.PI / 2, -2.1] });
+      hot(34, 72, 'rTVoff', '📺', 'tvt', { tv }); R.hot[R.hot.length - 1].keyOf = h => h.tv.on ? 'rTVoff' : 'rTVon';
+      person('#8d6e63', '#37474f', 110, 60, Math.PI); R.owner = R.npc[R.npc.length - 1];   // хозяин (дома не всегда)
       { // тайник Чикаго: в некоторых домах — сейф в стене (код рядом на стене) и карта с тайниками
         const sg = new THREE.Group(); sg.position.set(-W / 2 + .5, 21, -40); sg.scale.setScalar(.6); gi.add(sg);
         const mm = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: .45, metalness: .3, ...o });
@@ -14374,36 +14460,42 @@ vec3 cwarp( vec3 p ) {
           q.fillStyle = '#3e2723'; q.font = 'bold 34px Georgia, serif'; q.fillText('CHICAGO', 24, 46); q.strokeStyle = '#3e2723'; q.lineWidth = 6; q.strokeRect(6, 6, 500, 372); }
         const mt = new THREE.CanvasTexture(mc); mt.colorSpace = THREE.SRGBColorSpace;
         const map = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: mt, roughness: .9, emissive: '#ffffff', emissiveMap: mt, emissiveIntensity: .15 })); map.position.set(-20, 62, -D / 2 + 1); gi.add(map);
-        hot(-W / 2 + 26, -40, 'rHSafe', '🔐', 'hsafe'); R.hsafe = { sg, hinge, note, nc, nt, h: R.hot[R.hot.length - 1] }; R.hsafe.h.sp.position.y = 72;
-        hot(-20, -D / 2 + 26, 'rHMap', '🗺️', 'hmap'); R.hmap = { map, h: R.hot[R.hot.length - 1] }; R.hmap.h.sp.position.y = 90;
+        hot(-W / 2 + 26, -40, 'rHSafe', '🔐', 'hsafe', { tx: -W / 2, tz: -40, pose: 'reach', dur: .5 }); R.hsafe = { sg, hinge, note, nc, nt, h: R.hot[R.hot.length - 1] }; R.hsafe.h.sp.position.y = 72;
+        hot(-20, -D / 2 + 26, 'rHMap', '🗺️', 'hmap', { tx: -20, tz: -D / 2, pose: 'reach', dur: .5 }); R.hmap = { map, h: R.hot[R.hot.length - 1] }; R.hmap.h.sp.position.y = 90;
       }
     } else if (kind === 'flat') {
       rug(-40, 95, 150, 100, '#7b1fa2');
-      bed(-195, -135, '#3949ab', 5); solid(-195, -135, 72, 58, 19); hot(-195, -95, 'rBed', '💤', 'bed');
-      nstand(-145, -166); solid(-145, -166, 18, 16, 17); wardrobe(-229, 40, Math.PI / 2); solid(-229, 40, 22, 52, 68);
+      bed(-195, -135, '#3949ab', 5); solid(-195, -135, 72, 58, 23); hot(-195, -95, 'rBed', '💤', 'bed', { tx: -195, tz: -135 });
+      const ns = nstand(-145, -166); solid(-145, -166, 18, 16, 17); const wdr = wardrobe(-229, 40, Math.PI / 2); solid(-229, 40, 22, 52, 68);
+      hot(-145, -139, 'rLampOff', '💡', 'lamp', { lamp: ns.shade }); R.hot[R.hot.length - 1].keyOf = h => h.lampOn === false ? 'rLampOn' : 'rLampOff';
+      hot(-198, 40, 'rWardOpen', '👕', 'ward', { tx: -229, tz: 40, pose: 'reach', dur: .7, oa: [[wdr[0], 'ry', 0, -1.75], [wdr[1], 'ry', 0, 1.75]], keep: 1 }); R.hot[R.hot.length - 1].keyOf = h => h.openTo ? 'rWardClose' : 'rWardOpen';
       sofa(-40, 164, 0, '#455a64', 74, '#eceff1', 6); solid(-40, 164, 76, 32, 25);
+      hot(8, 140, 'rSitSofa', '🛋️', 'sit', { seat: [-22, 159, -Math.PI / 2, -2.1] });
       ctable(-40, 118, 1); solid(-40, 118, 40, 20, 14);
-      tvSet(-40, 45, 0); solid(-40, 45, 56, 14, 48); hot(-40, 85, 'rTV', '📺', 'tv');
-      kitchen(170, -170, 140); solid(170, -170, 140, 22, 32); bin(228, -142, '#b0bec5', true);
-      fridge(80, -168); solid(80, -168, 22, 22, 62); hot(80, -138, 'rFridge', '🍗', 'fridge');
+      tvSet(-40, 45, 0); solid(-40, 45, 56, 14, 48); hot(-40, 85, 'rTV', '📺', 'tv', { tx: -40, tz: 45 });
+      kitchen(170, -170, 140, -30); solid(170, -170, 140, 22, 32); bin(228, -142, '#b0bec5', true);
+      hot(122, -141, 'rSink', '🚰', 'sink', { tx: 122, tz: -170, pose: 'reach', dur: 1.2 });
+      hot(228, -118, 'rBin', '🗑️', 'bin', { tx: 228, tz: -142, pose: 'kneel', dur: 1.3 });
+      const fd = fridge(80, -168); solid(80, -168, 22, 22, 62); hot(80, -139, 'rFridge', '🍗', 'fridge', { tx: 80, tz: -168, pose: 'reach', dur: 1.2, oa: [[fd, 'ry', 0, -1.9]] });
       { const q = grp(120, 50), wd = M('#a1887f', .04);                  // обеденный стол и стулья
         mesh(new THREE.CylinderGeometry(16, 16, 1.6, 28), wd, 0, 24.2, 0, 0, 0, 0, q); mesh(new THREE.CylinderGeometry(1.6, 1.6, 23, 10), M('#5d4037'), 0, 11.5, 0, 0, 0, 0, q); mesh(new THREE.CylinderGeometry(7, 7, 1, 16), M('#5d4037'), 0, .5, 0, 0, 0, 0, q);
         mesh(new THREE.CylinderGeometry(4, 3, 1.2, 14), M('#eceff1', .08), 4, 25.6, -3, 0, 0, 0, q); mesh(new THREE.SphereGeometry(1.8, 10, 8), M('#ff7043', .1), 4, 27.4, -3, 0, 0, 0, q); }
       chair(98, 50, -Math.PI / 2); chair(142, 50, Math.PI / 2); solid(120, 50, 54, 34, 26);
+      hot(92, 80, 'rSitChair', '🪑', 'sit', { seat: [99, 50, 0, -2.2] });
       { const q = grp(215, 160), sm = new THREE.MeshStandardMaterial({ color: '#37474f', roughness: .35, metalness: .7, emissive: '#37474f', emissiveIntensity: .08 });   // сейф
         mesh(new RoundedBoxGeometry(20, 24, 20, 2, 1), sm, 0, 12, 0, 0, 0, 0, q); const dl = mesh(new THREE.CylinderGeometry(3, 3, 1.2, 18), metal('#ffd54f', .25), 0, 14, -10.4, Math.PI / 2, 0, 0, q); dl.material.emissiveIntensity = .3;
         mesh(new THREE.BoxGeometry(1, 8, 1.2), metal('#bdbdbd'), 6, 12, -10.5, 0, 0, 0, q); }
-      solid(215, 160, 20, 20, 24); hot(215, 128, 'rSafe', '🔐', 'safe');
+      solid(215, 160, 20, 20, 24); hot(215, 130, 'rSafe', '🔐', 'safe', { tx: 215, tz: 160, pose: 'kneel', dur: 1.6 });
       plant(225, -95, 3); frame(-40, 62, D / 2 - .5, Math.PI, 44, 28, 2); frame(-W / 2 + .5, 52, -135, Math.PI / 2, 34, 24, 0);
       for (const [cx, cz] of [[-150, -60], [-40, 90], [140, -60]]) ceil(cx, cz);
-      person('#f06292', '#37474f', 110, 90, Math.PI);
+      person('#f06292', '#37474f', 165, 95, Math.PI);
     } else if (kind === 'office') {
       for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { const px = -170 + i * 120, pz = -110 + j * 120; desk(px, pz, i + j * 3); solid(px, pz, 52, 26, 25);
         if (!((i === 0 && j === 0) || (i === 2 && j === 0) || (i === 1 && j === 1))) ochair(px, pz + 24, 0);
         if ((i + j) % 2 === 0) bin(px + 32, pz - 6, '#607d8b'); }
       person('#90caf9', '#263238', -170, -84, Math.PI, 'type'); person('#ffffff', '#212121', 70, -84, Math.PI, 'type'); person('#a5d6a7', '#37474f', -50, 36, Math.PI, 'type');
-      hot(70, 56, 'rPC', '💻', 'work');
-      cooler(222, -162, 0); solid(222, -162, 12, 12, 38); hot(198, -134, 'rCooler', '💧', 'cooler');
+      hot(74, 58, 'rPC', '💻', 'work', { seat: [70, 33, -Math.PI / 2, -1.95], dur: 2.6 });
+      cooler(222, -162, 0); solid(222, -162, 12, 12, 38); hot(200, -138, 'rCooler', '💧', 'cooler', { tx: 222, tz: -160, pose: 'reach', dur: 1.2 });
       { const q = grp(150, 118), wd = M('#4e342e', .04);                 // кабинет босса: большой стол, кожаное кресло, сейф
         mesh(new THREE.BoxGeometry(70, 2.4, 32), wd, 0, 25, 0, 0, 0, 0, q); mesh(new THREE.BoxGeometry(68, 23, 30), wd, 0, 11.5, -1, 0, 0, 0, q);
         mesh(new THREE.BoxGeometry(14, .3, 10), M('#fafafa', .1), -14, 26.3, 2, 0, .2, 0, q); mesh(new THREE.BoxGeometry(22, 1, 15), metal('#212121', .3), 14, 26.7, 2, 0, -.15, 0, q);
@@ -14412,15 +14504,16 @@ vec3 cwarp( vec3 p ) {
       { const q = grp(222, 160), sm = new THREE.MeshStandardMaterial({ color: '#37474f', roughness: .35, metalness: .7, emissive: '#37474f', emissiveIntensity: .08 });
         mesh(new RoundedBoxGeometry(20, 24, 20, 2, 1), sm, 0, 12, 0, 0, 0, 0, q); mesh(new THREE.CylinderGeometry(3, 3, 1.2, 18), metal('#ffd54f', .25), -10.4, 14, 0, 0, 0, Math.PI / 2, q); }
       solid(222, 160, 20, 20, 24);
-      person('#212121', '#212121', 150, 152, Math.PI); hot(200, 100, 'rBoss', '💼', 'boss');
+      person('#212121', '#212121', 150, 152, Math.PI); hot(200, 138, 'rBoss', '💼', 'boss', { tx: 222, tz: 160, pose: 'kneel', dur: 1.8 });
+      hot(-100, -150, 'rBoard', '📋', 'board', { tx: -100, tz: -180 });
       { const q = grp(-100, -D / 2 + .5);                                  // доска с маркерами
         mesh(new THREE.BoxGeometry(84, 44, 1.2), metal('#b0bec5'), 0, 52, .6, 0, 0, 0, q); mesh(new THREE.PlaneGeometry(80, 40), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .2, emissive: '#ffffff', emissiveIntensity: .25 }), 0, 52, 1.3, 0, 0, 0, q);
         for (let k = 0; k < 4; k++) mesh(new THREE.BoxGeometry(18 - k * 3, .9, .2), M(['#1e88e5', '#e53935', '#43a047', '#212121'][k], .3), -20 + k * 4, 64 - k * 6, 1.4, 0, 0, .1 * (k - 1), q);
         mesh(new THREE.BoxGeometry(50, 1, 3), metal('#90a4ae'), 0, 29.5, 2, 0, 0, 0, q); }
       for (const fx of [30, 50]) { const q = grp(fx, -169); mesh(new THREE.BoxGeometry(18, 42, 20), metal('#78909c', .5), 0, 21, 0, 0, 0, 0, q);
         for (let k = 0; k < 3; k++) { mesh(new THREE.BoxGeometry(16, .4, .3), M('#455a64'), 0, 7 + k * 13, 10.1, 0, 0, 0, q); mesh(new THREE.BoxGeometry(5, .8, .8), metal('#cfd8dc'), 0, 11 + k * 13, 10.4, 0, 0, 0, q); } }
-      solid(40, -169, 40, 20, 42);
-      plant(-222, 160, 1); plant(-222, -162, 2); bin(-20, 160, '#607d8b');
+      solid(40, -169, 40, 20, 42); hot(40, -143, 'rFiles', '📁', 'files', { tx: 40, tz: -169, pose: 'reach', dur: 1.6 });
+      plant(-222, 160, 1); plant(-222, -162, 2); bin(-20, 160, '#607d8b'); hot(-20, 137, 'rBin', '🗑️', 'bin', { tx: -20, tz: 160, pose: 'kneel', dur: 1.3 });
       for (const [cx, cz] of [[-110, -50], [-110, 70], [30, -50], [30, 70], [160, -50], [160, 110]]) ceil(cx, cz, 40, 14);
     } else if (kind === 'store') {
       const prod = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: .6, emissive: '#ffffff', emissiveIntensity: .08 }), 400); let pi = 0; const m4 = new THREE.Matrix4(), cc = new THREE.Color();
@@ -14429,10 +14522,10 @@ vec3 cwarp( vec3 p ) {
         for (let lv = 0; lv < 3; lv++) for (const sd of [-1, 1]) for (let k = 0; k < 11 && pi < 400; k++) { const h2 = 8 + (k * 7 + lv * 3) % 6; m4.makeScale(12, h2, 6); m4.setPosition(-160 + k * 20, 6 + lv * 16 + h2 / 2, pz + sd * 13); prod.setMatrixAt(pi, m4); prod.setColorAt(pi, cc.set(PC[(k + lv * 3 + (pz > 0 ? 2 : 0)) % PC.length])); pi++; } }
       prod.count = pi; gi.add(prod);
       for (let k = 0; k < 5; k++) add(44, 66, 24, '#b3e5fc', -180 + k * 48, 0, -D / 2 + 16, .55);   // холодильники с напитками
-      solid(-84, -D / 2 + 16, 240, 24, 66); bin(200, 70, '#c62828'); hot(-84, -130, 'rDrink', '🥤', 'drink');
+      solid(-84, -D / 2 + 16, 240, 24, 66); bin(200, 70, '#c62828'); hot(200, 48, 'rBin', '🗑️', 'bin', { tx: 200, tz: 70, pose: 'kneel', dur: 1.3 }); hot(-84, -134, 'rDrink', '🥤', 'drink', { tx: -84, tz: -170, pose: 'reach', dur: 1 });
       add(40, 34, 120, '#c62828', 170, 0, -90); add(42, 3, 122, '#eceff1', 170, 34, -90, .1); add(16, 12, 14, '#37474f', 170, 37, -110, .2); solid(170, -90, 40, 120, 37);   // прилавок и касса
       person('#c62828', '#212121', 205, -100, -Math.PI / 2);
-      hot(130, -140, 'rSnack', '🍔', 'snack'); hot(130, -60, 'rRob', '💰', 'rob');
+      hot(130, -140, 'rSnack', '🍔', 'snack', { tx: 170, tz: -140, pose: 'reach', dur: .9 }); hot(130, -60, 'rRob', '💰', 'rob', { tx: 170, tz: -100, pose: 'reach', dur: 1.4 });
       pl(140, 20, '#e53935', 0, 105, D / 2 - 1, Math.PI, .9);              // вывеска «24/7»
     } else if (kind.startsWith('sh_')) {                                  // магазины Чикаго: внутри витрины, товар и продавец за прилавком
       const sk = kind.slice(3); R.shopKind = sk;
@@ -14529,13 +14622,13 @@ vec3 cwarp( vec3 p ) {
       add(300, 3, 14, '#3e2723', -40, 48, -D / 2 + 10);
       for (let k = 0; k < 6; k++) { cyl(7, 7, 3, '#b71c1c', -160 + k * 46, 20, -100, .2); cyl(2, 2, 20, '#9e9e9e', -160 + k * 46, 0, -100); }
       person('#212121', '#212121', -40, -160, 0);                              // бармен
-      hot(-40, -80, 'rBeer', '🍹', 'beer');
+      hot(-40, -80, 'rBeer', '🍹', 'beer', { tx: -40, tz: -130, pose: 'reach', dur: 1.2 }); hot(-68, -74, 'rSitStool', '🍸', 'sit', { seat: [-68, -101, -Math.PI / 2, .9] });
       const tiles = []; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const m = add(39, 1, 39, '#ff4081', 20 + i * 40, 0, 20 + j * 40, .9); tiles.push([m, i, j]); }
       R.anim.push(t2 => { for (const [m, i, j] of tiles) m.material.emissive.setHSL(((i + j) * .12 + t2 * .25) % 1, .9, .5); });
       hot(80, 80, 'rDance', '🕺', 'dance');
       for (const [px, pz, f] of [[40, 40, 0], [120, 140, Math.PI], [140, 40, 1]]) person(pickR(['#e91e63', '#00bcd4', '#ffeb3b', '#7c4dff']), '#212121', px, pz, f, 'dance');
       for (const [px, pz] of [[-180, 60], [-180, 140], [-90, 140]]) { cyl(22, 22, 3, '#6d4c41', px, 26, pz); cyl(3, 3, 26, '#424242', px, 0, pz); solid(px, pz, 30, 30, 29); }
-      add(30, 64, 26, '#ffb300', 205, 0, 150, .3); add(24, 18, 2, '#00e5ff', 205, 34, 136, 1); solid(205, 150, 30, 26, 64); hot(205, 105, 'rSlot', '🎰', 'slot'); bin(200, -90, '#37474f');
+      add(30, 64, 26, '#ffb300', 205, 0, 150, .3); add(24, 18, 2, '#00e5ff', 205, 34, 136, 1); solid(205, 150, 30, 26, 64); hot(205, 108, 'rSlot', '🎰', 'slot', { tx: 205, tz: 150, pose: 'reach', dur: .8 }); bin(200, -90, '#37474f'); hot(200, -68, 'rBin', '🗑️', 'bin', { tx: 200, tz: -90, pose: 'kneel', dur: 1.3 });
       const disco = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 1), new THREE.MeshStandardMaterial({ color: '#eeeeee', metalness: .9, roughness: .15, flatShading: true, emissive: '#ffffff', emissiveIntensity: .2 })); disco.position.set(80, 125, 80); gi.add(disco); R.anim.push(t2 => disco.rotation.y = t2);
     }
     g.visible = false; ROOM.rooms[kind] = R; return R;
@@ -14593,6 +14686,7 @@ vec3 cwarp( vec3 p ) {
         R.hsafe.sg.visible = R.hsafe.note.visible = on; R.hsafe.h.off = !on || HS.open; R.hsafe.h.ring.visible = R.hsafe.h.sp.visible = !R.hsafe.h.off; R.hsafe.hinge.rotation.y = on && HS.open ? 1.7 : 0;
         if (on) { window.__SEC.drawNote(R.hsafe.nc, HS.code, HS.style); R.hsafe.nt.needsUpdate = true; }
         R.hmap.map.visible = mp; R.hmap.h.off = !mp; R.hmap.h.ring.visible = R.hmap.h.sp.visible = mp; } }
+    ROOM.pose = null; for (const h of R.hot) h.openTo = h.openK = h.act === 'loot' && h.off ? 1 : 0;   // обысканное в доме так и стоит открытым
     R.g.add(SHOP.light); SHOP.light.position.set(0, R.H * .86, 0); SHOP.light.intensity = 1.1;
     roomTeleport(R.x + R.W / 2 - (R.shopKind ? 70 : 46), R.y, Math.PI, RM_Z);   // у двери, лицом в комнату
     showMsg(roomName(kind), 2500);
@@ -14610,7 +14704,7 @@ vec3 cwarp( vec3 p ) {
   function leaveRoom() {
     const R = ROOM.cur; if (!R) return;
     R.g.visible = false; window.__roomBox = null; window.__CUT?.z.value.set(1e9, -1e9); SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0;
-    ROOM.cur = null; ROOM.shop = null; ROOM.cd = 2.5; window.__shopIn = SHOP.in;
+    ROOM.cur = null; ROOM.shop = null; ROOM.cd = 2.5; ROOM.pose = null; window.__shopIn = SHOP.in;
     const [bx, by, ba, bz] = ROOM.back; roomTeleport(bx, by, ba, bz);
     if (ROOM.pend > 0) { addWanted(ROOM.pend); ROOM.pend = 0; showMsg(t('rCops'), 3000); } else showMsg(t('rLeave'), 1500);
   }
@@ -14632,7 +14726,19 @@ vec3 cwarp( vec3 p ) {
     persist(); updateWpnPill();
   }
   const roomPay = (sum, key, col = '#ffd54f') => { save.money += sum; persist(); popMoney(t(key, { p: fmt(sum) }), col); };
+  // действие в комнате: сначала поза (повернулся к вещи, потянулся / присел / сел) и анимация дверцы, потом результат (roomActDo)
   function roomAct(h) {
+    if (ROOM.pose) { if (ROOM.pose.k === 'sit' && ROOM.pose.dur === Infinity && ROOM.pose.t > .35) roomStand(); return; }
+    const R = ROOM.cur; if (!h.pose && !h.seat || !R || !car.onFoot) return roomActDo(h);
+    const P = { k: h.seat ? 'sit' : h.pose, t: 0, dur: h.dur ?? .9, h, back: [car.x, car.y] };
+    if (h.tx != null) car.angle = Math.atan2(R.y + h.tz - car.y, R.x + h.tx - car.x);
+    if (h.seat) { const [sx, sz, a, zz] = h.seat; car.x = R.x + sx; car.y = R.y + sz; car.angle = a; P.z = (R.z ?? RM_Z) + zz; if (h.dur == null) P.dur = Infinity; }
+    car.vx = car.vy = 0; if (h.oa && !(h.keep && h.act !== 'loot' && h.openTo)) h.openTo = 1; else if (h.oa) h.openTo = 0;
+    ROOM.pose = P; if (P.dur === Infinity) roomActDo(h);                // сел на диван — сразу сообщение, отдых идёт, пока сидишь
+  }
+  const R_hotIdx = h => ROOM.cur ? ROOM.cur.hot.indexOf(h) : 0;
+  function roomStand() { const P = ROOM.pose; if (!P) return; ROOM.pose = null; if (P.h.seat) { car.x = P.back[0]; car.y = P.back[1]; } }
+  function roomActDo(h) {
     const S = ROOM.st.get(ROOM.key), now = performance.now(), heal = n => { foot.hp = Math.min(100, foot.hp + n); };
     const buy = (price, fn) => { if (save.money < price) { showMsg(t('rNoMoney'), 2000); return; } save.money -= price; persist(); fn(); };
     switch (h.act) {
@@ -14662,6 +14768,17 @@ vec3 cwarp( vec3 p ) {
       case 'drink': buy(10, () => { heal(30); showMsg(t('rBought'), 2000); }); break;
       case 'beer': buy(15, () => { heal(10); showMsg(t('rDrunk'), 2000); }); break;
       case 'dance': ROOM.dance = 3; showMsg(t('rDanced'), 2500); break;
+      case 'exit': leaveRoom(); break;
+      case 'sit': showMsg(t('rRest'), 2200); break;
+      case 'sink': heal(10); showMsg(t('rSinkMsg'), 2000); break;
+      case 'tvt': h.tv.set(!h.tv.on); break;
+      case 'lamp': h.lampOn = h.lampOn === false; h.lamp.material.emissiveIntensity = h.lampOn ? .9 : 0; h.lamp.material.color.set(h.lampOn ? '#ffe0b2' : '#bcaaa4'); break;
+      case 'ward': break;
+      case 'board': { const N = t('rBoardTxt'); showMsg(Array.isArray(N) ? pickR(N) : N, 3200); break; }
+      case 'bin': { const bk = 'bin' + R_hotIdx(h); if (S[bk]) { showMsg(t('rBinNone'), 1800); break; } S[bk] = 1;
+        if (Math.random() < .3) roomPay(5 + Math.floor(Math.random() * 6) * 5, 'rBinCash'); else showMsg(t('rBinNone'), 1800); break; }
+      case 'files': if (S.files) { showMsg(t('rFilesNone'), 2000); break; } S.files = 1;
+        if (Math.random() < .35) roomPay(50 + Math.floor(Math.random() * 16) * 10, 'rFilesCash'); else showMsg(t('rFilesNone'), 2200); break;
       default: h.fn?.(h); break;
       case 'slot': if (S.slot > now) break; S.slot = now + 1500; buy(50, () => { const r = Math.random(), w = r < .04 ? 1000 : r < .2 ? 150 : r < .4 ? 60 : 0; if (w) roomPay(w, 'rSlotWin'); else showMsg(t('rSlotLose'), 1500); }); break;
     }
@@ -14670,7 +14787,9 @@ vec3 cwarp( vec3 p ) {
   window.__roomPrompt = () => {
     { const ap = window.__arenaPrompt?.() || window.__secPrompt?.(); if (ap) return ap; }
     const k = IS_TOUCH ? '🚪' : 'E';
-    if (ROOM.cur) { const rp = ROOM.cur.prompt?.(); if (rp) return rp; const h = roomHot(); return h ? [t('rAct', { k: IS_TOUCH ? h.ico : 'E', n: t(h.key) }), h.ico] : null; }
+    if (ROOM.cur) {
+      if (ROOM.pose) return ROOM.pose.k === 'sit' && ROOM.pose.dur === Infinity ? [t('rAct', { k: IS_TOUCH ? '🧍' : 'E', n: t('rStand') }), '🧍'] : ['', '⏳'];   // занят: подсказки нет
+      const rp = ROOM.cur.prompt?.(); if (rp) return rp; const h = roomHot(); return h ? [t('rAct', { k: IS_TOUCH ? h.ico : 'E', n: t(h.keyOf ? h.keyOf(h) : h.key) }), h.ico] : null; }
     { const pp = window.__propPrompt?.(); if (pp) return pp; }                // дверь своего дома, дома на продажу или агентства недвижимости
     const b = bldFront(); if (!b) return null;
     { const oh = window.__ownHome?.(b); if (oh) return oh.prompt; }          // свой купленный дом: входишь с любой стены, отмычка не нужна
@@ -14679,7 +14798,7 @@ vec3 cwarp( vec3 p ) {
     return [t(/^(house|flat)$/.test(roomKind(b)) ? 'rPick' : 'rEnter', { k, n: roomName(roomKind(b)) }), /^(house|flat)$/.test(roomKind(b)) ? '🗝️' : '🚪'];
   };
   window.__roomAct = () => {
-    if (ROOM.cur) { if (ROOM.cur.act?.()) return true; const h = roomHot(); if (h) { roomAct(h); return true; } return false; }
+    if (ROOM.cur) { if (ROOM.pose) { roomAct(null); return true; } if (ROOM.cur.act?.()) return true; const h = roomHot(); if (h) { roomAct(h); return true; } return false; }
     if (window.__propAct?.()) return true;
     const b = bldFront(); if (!b) return false;
     { const oh = window.__ownHome?.(b); if (oh) { oh.enter(); return true; } }
@@ -15034,9 +15153,15 @@ vec3 cwarp( vec3 p ) {
     const R = ROOM.cur; if (!R) return;
     ROOM.t += dt;
     const lx = car.x - R.x, ly = car.y - R.y, RW = R.W || RM_W, RD = R.D || RM_D, RZ = R.z ?? RM_Z;   // у комнат недвижимости — свой размер и высота (квартира на 90-м этаже)
-    if (((R.door ?? true) && lx > RW / 2 - 30 && Math.abs(ly) < 40 && ROOM.t > .8) || Math.abs(lx) > RW / 2 + 40 || Math.abs(ly) > RD / 2 + 40 || (car.z || 0) < RZ - 60 || !car.onFoot) { leaveRoom(); return; }
+    if (((R.door ?? true) && !R.press && lx > RW / 2 - 30 && Math.abs(ly) < 40 && ROOM.t > .8) || Math.abs(lx) > RW / 2 + 40 || Math.abs(ly) > RD / 2 + 40 || (car.z || 0) < RZ - 60 || !car.onFoot) { leaveRoom(); return; }
     for (const f of R.anim) f(ROOM.t);
-    for (const h of R.hot) { h.ring.material.opacity = .35 + .25 * Math.sin(ROOM.t * 4); h.sp.position.y = (h.y0 || 0) + 34 + Math.sin(ROOM.t * 2 + h.x) * 3; }
+    for (const h of R.hot) if (h.oa) {                                    // дверцы, ящики, коробка под кроватью — плавно открываются и закрываются
+      const tg = h.openTo || 0; if (h.openK === tg) continue; h.openK = Math.abs(tg - (h.openK || 0)) < .01 ? tg : (h.openK || 0) + (tg - (h.openK || 0)) * Math.min(1, dt * 7);
+      for (const [o, p, a, b] of h.oa) { const v = a + (b - a) * h.openK; if (p === 'ry') o.rotation.y = v; else if (p === 'px') o.position.x = v; else o.position.z = v; } }
+    const P = ROOM.pose;                                                 // игрок что-то делает: тянется, присел, сидит
+    if (P) { P.t += dt;
+      if (P.k === 'sit' && P.dur === Infinity) foot.hp = Math.min(100, foot.hp + 2.5 * dt);
+      else if (P.t >= P.dur) { const h = P.h; if (h.seat) roomStand(); else ROOM.pose = null; roomActDo(h); if (ROOM.cur === R && !h.keep && h.act !== 'exit') setTimeout(() => { if (ROOM.pose?.h !== h) h.openTo = 0; }, 900); } }
     for (const N of R.npc) { const L = N.p.limbs, s = Math.sin(ROOM.t * (N.mode === 'dance' ? 8 : N.mode === 'type' ? 14 : 1.5) + N.ph);
       if (N.mode === 'dance') { N.p.root.position.y = Math.abs(s) * 4; N.p.root.rotation.y += dt * 1.5; if (L[2]) { L[2].rotation.z = 2.4 + s * .6; L[3].rotation.z = -2.4 - s * .6; } }
       else if (N.mode === 'type') { if (L[2]) { L[2].rotation.x = -1.2 + s * .15; L[3].rotation.x = -1.2 - s * .15; } }
@@ -18933,7 +19058,7 @@ vec3 cwarp( vec3 p ) {
       else { const st = nearStealable(); if (st && st.d < Math.hypot(car.x - vstate.x, car.y - vstate.y)) { txt = t('stealPrompt', { k: IS_TOUCH ? '🔑' : 'E', n: stealName(st) }); ico = '🔑'; } }
     }
     if (!txt && !car.onFoot && spec.rocketBoost && !car.air && Math.hypot(car.vx, car.vy) > 45) ico = '🚀';   // на ходу кнопка двери включает ракету
-    if (txt !== promptTxt) { promptTxt = txt; actPromptEl.textContent = txt; actPromptEl.classList.toggle('on', !!txt); }
+    if (txt !== promptTxt) { promptTxt = txt; actPromptEl.textContent = txt; actPromptEl.classList.toggle('on', !!txt); actPromptEl.classList.toggle('sm', !!ROOM.cur); }
     if (ico !== exitIco) { exitIco = ico; exitBtnEl.textContent = ico; }
   }
 
@@ -19995,10 +20120,10 @@ vec3 cwarp( vec3 p ) {
     if (car.onFoot) {
       foot.yaw += angDiff(car.angle, foot.yaw) * Math.min(1, dt * 16);   // тело поворачивается плавно
       foot.root.position.set(car.x, car.z, car.y); foot.root.rotation.y = -foot.yaw;
-      const sitting = !!(window.__sit && window.__sit.t > 0), jp = window.__jackPose?.(), vp = foot.vault;
+      const RP = ROOM.pose, sitting = !!(window.__sit && window.__sit.t > 0) || RP?.k === 'sit', jp = window.__jackPose?.(), vp = foot.vault;
       if (!vp) animHero(foot, { spd: foot.eject ? 0 : Math.hypot(car.vx, car.vy), ph: foot.ph, t: t / 1000, air: !foot.onGround && !foot.swim && !jp, vz: foot.vz, swim: foot.swim, sit: sitting || !!(jp && jp.sit), ko: foot.ko > 0,
         roll: foot.roll, land: foot.land, turn: foot.turn, punch: foot.punchT > 0 && !curW() ? foot.punchT : 0,
-        limp: foot.ko > 0 ? 0 : Math.max(0, Math.min(1, (40 - foot.hp) / 25)), puff: curW() || foot.swim ? 0 : foot.puff || 0, wall: curW() ? 0 : foot.wallK || 0, idle: curW() ? null : foot.idleA }, dt);
+        limp: foot.ko > 0 || RP ? 0 : Math.max(0, Math.min(1, (40 - foot.hp) / 25)), puff: curW() || foot.swim || RP ? 0 : foot.puff || 0, wall: RP?.k === 'reach' ? Math.min(1, RP.t * 5) : curW() ? 0 : foot.wallK || 0, idle: curW() || RP ? null : foot.idleA, kneel: RP?.k === 'kneel' }, dt);
       if (vp) window.__vaultPoseApply(foot, vp, dt);            // перелезает через забор
       if (!vp && !jp && !sitting && foot.ko <= 0 && !foot.swim) {   // рядом прохожий — герой поглядывает на него
         foot.lookCd = (foot.lookCd || 0) - dt;
@@ -20020,7 +20145,7 @@ vec3 cwarp( vec3 p ) {
         for (const n of ['ftL', 'ftR']) { foot.bones[n].getWorldPosition(v); lo = Math.min(lo, v.y); }
         const g = groundHeight(car.x, car.y, car.z) + .3; if (lo < g) foot.root.position.y += Math.min(2.5, g - lo);
       }
-      if (sitting) foot.root.position.y = window.__sit.z;
+      if (sitting) foot.root.position.y = RP?.k === 'sit' ? RP.z : window.__sit.z;
       foot.root.rotation.z = foot.eject ? foot.eject.rz : foot.ko > 0 ? Math.min(Math.PI / 2, (2.4 - foot.ko) * 6) : foot.swim ? -1.25 : 0;   // нокаут — падает; в воде — плывёт лёжа
       hpFill.style.width = Math.round(foot.hp) + '%';
       const fg = groundHeight(car.x, car.y, car.z);
@@ -29858,10 +29983,8 @@ vec3 cwarp( vec3 p ) {
       const plane = (w, h, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y + h / 2 + K.y0, z); o.rotation.y = ry; G.add(o); return o; };
       const label = (txt, w, h, bg, fg, x, y, z, ry = 0, font = 'bold') => { const t2 = cvT(512, Math.round(512 * h / w), (q, W, H) => { q.fillStyle = bg; q.fillRect(0, 0, W, H); q.fillStyle = fg; q.font = font + ' ' + Math.round(H * .56) + 'px "Segoe UI", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, W / 2, H / 2 + 2); });
         return plane(w, h, new THREE.MeshBasicMaterial({ map: t2 }), x, y, z, ry); };
-      const hot = (x, z, key, ico, fn) => {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(9, 12, 28), new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .55, side: THREE.DoubleSide, depthWrite: false }));
-        ring.rotation.x = -Math.PI / 2; ring.position.set(x, .6 + K.y0, z); G.add(ring); const sp = roomSprite(ico, 16); sp.position.set(x, 34 + K.y0, z); G.add(sp);
-        R.hot.push({ x: x + (R.ox || 0), z: z + (R.oz || 0), y0: K.y0, key, ico, act: 'fn', fn, ring, sp });
+      const hot = (x, z, key, ico, fn) => {                               // без колец и эмодзи над вещами: только подсказка внизу экрана
+        R.hot.push({ x: x + (R.ox || 0), z: z + (R.oz || 0), y0: K.y0, key, ico, act: 'fn', fn, ring: new THREE.Object3D(), sp: new THREE.Object3D() });
       };
       const person = (shirt, pants, x, z, face, mode = 'idle') => { const p = buildPerson(shirt, pickR(['#212121', '#5d4037', '#ffca28', '#1565c0']), pants, pickR(['#f1c27d', '#e0ac69', '#c68642', '#8d5524'])); p.root.visible = true; p.root.position.set(x, K.y0, z); p.root.rotation.y = face; G.add(p.root); R.npc.push({ p, x, z, mode, ph: rnd() * 6 }); return p; };
       // мебель (ry — поворот; «перед» мебели смотрит в +x при ry = 0)
@@ -30042,7 +30165,8 @@ vec3 cwarp( vec3 p ) {
       if (o.door !== false) { const dm = GLS('#4a3022', .35, .12, .6), dx = W / 2 - .7; K.plane(22, 34, dm, dx, 0, 0, -Math.PI / 2);
         for (const s of [-1, 1]) K.plane(7, 12, Mt('#3d271b', .1), dx - .2, 4, s * 5, -Math.PI / 2), K.plane(7, 12, Mt('#3d271b', .1), dx - .2, 19, s * 5, -Math.PI / 2);
         K.plane(26, 2, Mt('#f7f5f0', .3), dx - .4, 34, 0, -Math.PI / 2); for (const s of [-1, 1]) K.plane(2, 35, Mt('#f7f5f0', .3), dx - .4, 0, s * 12, -Math.PI / 2);
-        K.plane(1.4, 1.4, MET('#c9a227', .25, .3), dx - .9, 15.3, 8, -Math.PI / 2); const sp = roomSprite('🚪', 18); sp.position.set(W / 2 - 14, 44, 0); R.g.add(sp); }
+        K.plane(1.4, 1.4, MET('#c9a227', .25, .3), dx - .9, 15.3, 8, -Math.PI / 2);
+        if (R.door !== false) { R.press = true; R.hot.push({ x: W / 2 - 16 + (R.ox || 0), z: R.oz || 0, y0: 0, key: 'rExitDo', ico: '🚪', act: 'exit', tx: W / 2 + (R.ox || 0), tz: R.oz || 0, pose: 'reach', dur: .5, ring: new THREE.Object3D(), sp: new THREE.Object3D() }); } }   // выход — нажать E у двери
       return K;
     }
     function mkRoom(id, W, D, x, y, z) { const g = new THREE.Group(); g.position.set(x, z, y); g.visible = false; scene.add(g); return { id, kind: 'prop', x, y, z, W, D, g, hot: [], npc: [], anim: [], door: true }; }
@@ -30459,7 +30583,7 @@ vec3 cwarp( vec3 p ) {
     function propEnter(R, fromStreet, sp) {
       if (fromStreet) ROOM.back = [car.x - Math.cos(car.angle) * 12, car.y - Math.sin(car.angle) * 12, car.angle + Math.PI, car.z || 0];
       if (ROOM.cur && ROOM.cur !== R) ROOM.cur.g.visible = false;
-      ROOM.cur = R; ROOM.key = 'p:' + R.id; if (!ROOM.st.has(ROOM.key)) ROOM.st.set(ROOM.key, { safe: 0, reg: 0, work: 0, slot: 0 });
+      ROOM.pose = null; ROOM.cur = R; ROOM.key = 'p:' + R.id; if (!ROOM.st.has(ROOM.key)) ROOM.st.set(ROOM.key, { safe: 0, reg: 0, work: 0, slot: 0 });
       ROOM.pend = 0; ROOM.t = 0; R.g.visible = true; window.__shopIn = true; window.__roomBox = [R.x, R.y, R.z];
       const C = window.__CUT; if (C) { if (R.tw) { const m = TW[R.tw].cm || 260; C.b.value.set(R.x - R.W / 2 - m, R.y - R.D / 2 - m, R.x + R.W / 2 + m, R.y + R.D / 2 + m); C.z.value.set(R.z - 14, R.z + 90); } else C.z.value.set(1e9, -1e9); }
       R.g.add(SHOP.light); SHOP.light.position.set(0, R.lightY || 50, 0); SHOP.light.intensity = R.lightI || (R.tw ? .8 : 1.1); R.onEnter?.();
