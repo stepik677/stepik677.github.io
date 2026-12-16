@@ -2177,12 +2177,13 @@
         if (Math.abs(dx * c + dy * s) < hl && Math.abs(-dx * s + dy * c) < hw) return true; } }
     return false;
   }
-  function chwTplCol(T) {                                     // дом, нарисованный подробной моделью (b.tpl, прямоугольник W × D), твёрд по этой модели, а не по контуру OSM: углы Г-образного контура были невидимыми стенами
+  function chwTplCol(T, ghFoot) {                                     // дом, нарисованный подробной моделью (b.tpl), твёрд по плану модели (ghFoot: объём без открытого крыльца, гараж), а не по контуру OSM: углы Г-образного контура и полоса перед крыльцом были невидимыми стенами
     for (const b of T.d.B) {
       const tp = b.tpl, o = b.o; if (!tp || !o || b.tplc) continue; b.tplc = 1;
-      const dx = o.P[0] - b.p[0], dy = o.P[1] - b.p[1], cx = tp.cx + dx, cy = tp.cy + dy, fx = tp.fx, fy = tp.fy, hw = tp.W / 2, hd = tp.D / 2;
-      const P = new Float64Array([cx + fx * hd - fy * hw, cy + fy * hd + fx * hw, cx + fx * hd + fy * hw, cy + fy * hd - fx * hw, cx - fx * hd + fy * hw, cy - fy * hd - fx * hw, cx - fx * hd - fy * hw, cy - fy * hd + fx * hw]);
-      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < 8; k += 2) { x0 = Math.min(x0, P[k]); x1 = Math.max(x1, P[k]); y0 = Math.min(y0, P[k + 1]); y1 = Math.max(y1, P[k + 1]); }
+      const dx = o.P[0] - b.p[0], dy = o.P[1] - b.p[1], cx = tp.cx + dx, cy = tp.cy + dy, fx = tp.fx, fy = tp.fy;
+      const F = ghFoot(tp, tp.cx + T.i * CTS, tp.cy + T.j * CTS), P = new Float64Array(F.length * 2);   // как ghHouse (E.house): x → (fy, −fx), z → (fx, fy), метры × CU
+      F.forEach(([lx, lz], k) => { P[k * 2] = cx + (fy * lx + fx * lz) * CU; P[k * 2 + 1] = cy + (-fx * lx + fy * lz) * CU; });
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < P.length; k += 2) { x0 = Math.min(x0, P[k]); x1 = Math.max(x1, P[k]); y0 = Math.min(y0, P[k + 1]); y1 = Math.max(y1, P[k + 1]); }
       Object.assign(o, { P, x0, y0, x1, y1 });
       const ox = T.i * CTS, oy = T.j * CTS;
       for (let gy = Math.max(0, Math.floor((y0 - oy) / CHCS)); gy <= Math.min(CHC - 1, Math.floor((y1 - oy) / CHCS)); gy++) for (let gx = Math.max(0, Math.floor((x0 - ox) / CHCS)); gx <= Math.min(CHC - 1, Math.floor((x1 - ox) / CHCS)); gx++) { const L = T.cells[gy * CHC + gx]; if (!L.includes(o)) L.push(o); }
@@ -25367,6 +25368,15 @@ vec3 cwarp( vec3 p ) {
       door: ['#6b2c22', '#2d3a4f', '#1f3b2c', '#5a3424', '#e9e6df', '#2b2b2b', '#7a5a3a', '#8a1f1f', '#355a6b', '#9a7a4a', '#f2efe6', '#3f4a3a'],
     };
     const ghMix = (a, b, t) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString();
+    function ghPorchD(P) { return P.porch === 'inset' || P.porch === 'shed' ? 1.9 + (P.seed % 5) * .12 : P.porch === 'stoop' ? 1.3 : P.porch === 'stair' ? 1.4 + P.fh * .5 : 0; }   // глубина крыльца (м)
+    function ghFoot(tp, X, Y) {                               // план дома в метрах (x — поперёк, z — к улице): основной объём до крыльца; глубокое крыльцо с настилом и гараж — до фасада
+      const P = ghPlan(tp, X, Y), hW = P.hW, hD = P.hD;
+      if (P.t === 'modern' || P.t === 'stilt') return [[-hW, -hD], [hW, -hD], [hW, hD], [-hW, hD]];
+      const zf = P.porch === 'inset' || P.porch === 'shed' ? hD : hD - Math.min(ghPorchD(P), P.D * .3);
+      if (!P.gar) return [[-hW, -hD], [hW, -hD], [hW, zf], [-hW, zf]];
+      const gx0 = P.gside > 0 ? hW - P.gw : -hW, gx1 = gx0 + P.gw;
+      return P.gside > 0 ? [[-hW, -hD], [hW, -hD], [hW, hD], [gx0, hD], [gx0, zf], [-hW, zf]] : [[-hW, -hD], [hW, -hD], [hW, zf], [gx1, zf], [gx1, hD], [-hW, hD]];
+    }
     function ghPlan(tp, X, Y) {
       if (tp.pl) return tp.pl;
       const seed = (tp.hs * 7919 + Math.round(X) * 31 + Math.round(Y) * 17) >>> 0, R = ghRng(seed), pick = a => a[R() * a.length | 0], ch = p => R() < p;
@@ -25508,7 +25518,7 @@ vec3 cwarp( vec3 p ) {
       };
       // ── планировка по типу ──
       let mx0 = -hW, mx1 = hW, mz0 = -hD, mz1 = hD, zDoor = hD, xDoor = P.dX;
-      const pd = P.porch === 'inset' || P.porch === 'shed' ? 1.9 + (P.seed % 5) * .12 : P.porch === 'stoop' ? 1.3 : P.porch === 'stair' ? 1.4 + fh * .5 : 0;
+      const pd = ghPorchD(P);
       mz1 = hD - Math.min(pd, D * .3);
       const gx0 = P.gside > 0 ? hW - P.gw : -hW, gx1 = gx0 + P.gw;
       if (P.gar) { if (P.gside > 0) mx1 = gx0; else mx0 = gx1; if (xDoor > mx1 - .9) xDoor = mx1 - 1.1; if (xDoor < mx0 + .9) xDoor = mx0 + 1.1; }
@@ -25735,7 +25745,7 @@ vec3 cwarp( vec3 p ) {
     }
     function buildBuildings(T, lod) {
       if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; ghLod(T, lod); return; }   // сменили детализацию
-      const D = T.d; houseFronts(D); chwTplCol(T); buildRoadMesh(T); buildStreetArt(T); buildRails(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod); T.bl = lod;
+      const D = T.d; houseFronts(D); chwTplCol(T, ghFoot); buildRoadMesh(T); buildStreetArt(T); buildRails(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod); T.bl = lod;
       { const bl = geo.userData.bush, nb = bl.length / 4; if (nb) {   // кусты у домов: те же карточки листвы, что у деревьев, только низко и плотно
         const im = new THREE.InstancedMesh(TREE.bush, TREE.crownM, nb), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
         for (let k = 0; k < nb; k++) { const s = bl[k * 4 + 2], hh = bl[k * 4 + 3]; q.setFromAxisAngle(Y_AX, hh * 1.7); m4.compose(ps.set(bl[k * 4], 0, bl[k * 4 + 1]), q, sc.set(s, s * (.8 + (hh % 3) * .15), s)); im.setMatrixAt(k, m4); im.setColorAt(k, col.set(TREE.bushC[hh % TREE.bushC.length])); }
@@ -26932,7 +26942,7 @@ vec3 cwarp( vec3 p ) {
         for (const sd of [-1, 1]) { const w = put(G, new THREE.CylinderGeometry(M_(3.2), M_(3.2), M_(.3), 24, 1, false, 0, Math.PI), m, sd * 3.6, 8.6, .8, 0, 0, sd * Math.PI / 2); w.scale.set(1, 1, 1.9); }
         for (let k = -4; k <= 4; k++) put(G, new THREE.CylinderGeometry(M_(.05), M_(.05), M_(8.5), 4), m, k * .55, 8.6, -.45);   // тросы по «лицу»
         put(G, new THREE.BoxGeometry(M_(.5), M_(5), M_(.5)), m, 0, 3.5, 1.5); put(G, new THREE.BoxGeometry(M_(.4), M_(4), M_(.4)), m, 0, 15, -.6);
-        { const x0 = G.position.x - M_(5.15), x1 = G.position.x + M_(5.15), y0 = G.position.z - M_(3.1), y1 = G.position.z + M_(4.3);   // твёрдо — основание 10 × 6 м со скатом (повёрнуто на 180°), а не круг 11 м: по краям круга была невидимая стена
+        { const x0 = G.position.x - M_(5.15), x1 = G.position.x + M_(5.15), y0 = G.position.z - M_(4.2), y1 = G.position.z + M_(3.1);   // твёрдо — основание 10 × 6 м со скатом (скат к северу, проверено сканером), а не круг 11 м: по краям круга была невидимая стена
           CHLM.push({ t: 'p', P: new Float64Array([x0, y0, x1, y0, x1, y1, x0, y1]), x0, y0, x1, y1, top: M_(15), bot: 0 }); }
       }
       {   // «Фламинго» Колдера, Федеральная площадь: 16 м, ярко-красные стальные арки
