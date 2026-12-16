@@ -2235,7 +2235,7 @@
   }
   const CHLM = [];                                             // препятствия достопримечательностей (круги, в координатах мира)
   function chwObsAt(px, py, z, fn) {                           // все препятствия в этой точке на высоте машины
-    for (const o of CHLM) if ((px - o.x) ** 2 + (py - o.y) ** 2 < o.r * o.r && fn(o)) return o;
+    for (const o of CHLM) if ((o.t === 'p' ? px >= o.x0 && px <= o.x1 && py >= o.y0 && py <= o.y1 && chwPip(o.P, px, py) : (px - o.x) ** 2 + (py - o.y) ** 2 < o.r * o.r) && fn(o)) return o;   // круги и многоугольники достопримечательностей
     const T = chwTileAt(px, py); if (!T || !T.bm) return null;   // дома квадрата ещё не нарисованы — и врезаться не во что (иначе невидимая стена)
     const cx = Math.min(CHC - 1, Math.floor((px - T.i * CTS) / CHCS)), cy = Math.min(CHC - 1, Math.floor((py - T.j * CTS) / CHCS));
     for (const o of T.cells[cy * CHC + cx]) {
@@ -26932,7 +26932,8 @@ vec3 cwarp( vec3 p ) {
         for (const sd of [-1, 1]) { const w = put(G, new THREE.CylinderGeometry(M_(3.2), M_(3.2), M_(.3), 24, 1, false, 0, Math.PI), m, sd * 3.6, 8.6, .8, 0, 0, sd * Math.PI / 2); w.scale.set(1, 1, 1.9); }
         for (let k = -4; k <= 4; k++) put(G, new THREE.CylinderGeometry(M_(.05), M_(.05), M_(8.5), 4), m, k * .55, 8.6, -.45);   // тросы по «лицу»
         put(G, new THREE.BoxGeometry(M_(.5), M_(5), M_(.5)), m, 0, 3.5, 1.5); put(G, new THREE.BoxGeometry(M_(.4), M_(4), M_(.4)), m, 0, 15, -.6);
-        CHLM.push({ t: 'c', x: G.position.x, y: G.position.z, r: M_(5.5), top: M_(15), bot: 0 });
+        { const x0 = G.position.x - M_(5.15), x1 = G.position.x + M_(5.15), y0 = G.position.z - M_(3.1), y1 = G.position.z + M_(4.3);   // твёрдо — основание 10 × 6 м со скатом (повёрнуто на 180°), а не круг 11 м: по краям круга была невидимая стена
+          CHLM.push({ t: 'p', P: new Float64Array([x0, y0, x1, y0, x1, y1, x0, y1]), x0, y0, x1, y1, top: M_(15), bot: 0 }); }
       }
       {   // «Фламинго» Колдера, Федеральная площадь: 16 м, ярко-красные стальные арки
         const G = at(41.8788065, -87.6296809, .3), m = ST('#c4302b', { roughness: .45 });
