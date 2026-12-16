@@ -1387,7 +1387,8 @@
   })();
   if (CHW) {                                                   // дополнительные слои OSM грузятся параллельно
     const J = u => netGet(u).then(r => r && r.ok ? r.json() : null).catch(() => null);
-    const [PWJ, X, F, PT, TB, SJ] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), J('chi/pitches.json'), netGet('chi/tall.bin').then(r => r && r.ok ? r.arrayBuffer() : null).catch(() => null), J('chi/street.json')]);
+    const [PWJ, X, F, PT, TB, SJ, STJ] = await Promise.all([J('chi/power.json'), J('chi/extras.json'), J('chi/fences.json'), J('chi/pitches.json'), netGet('chi/tall.bin').then(r => r && r.ok ? r.arrayBuffer() : null).catch(() => null), J('chi/street.json'), J('chi/stairs.json')]);
+    CHW.stairs = STJ && STJ.s || null;                          // лестницы OSM (scripts/chi-stairs.py) — трамплины, см. chwPrepare
     if (X && SJ) { X.p.push(...SJ.p); X.a.push(...SJ.a); } if (F && SJ && SJ.f) F.push(...SJ.f);   // + подпорные стенки (OSM retaining_wall)   // уличные мелочи с настоящих мест (OSM): урны, гидранты, столы для пикника, столбики, велопарковки, скульптуры, автоматы, кусты, шкафы связи, стенды, деревья аллей, клумбы, летние веранды
     if (X) { for (const q of X.p) { q[1] *= CHS; q[2] *= CHS; } for (const q of X.a) chS(q[1]); }   // растяжение города
     if (F) for (const q of F) chS(q[2]); if (PWJ) for (const q of PWJ) chS(q[1]);
@@ -1778,7 +1779,7 @@
         if (S.k === 1 && (S.hx || S.hy)) { const hx = S.hx - ox, hy = S.hy - oy; if (hx < 0 || hy < 0 || hx >= CTS || hy >= CTS) continue;
           const a0 = Math.atan2(S.y - S.hy, S.x - S.hx) + Math.PI, D = Math.hypot(S.x - S.hx, S.y - S.hy) / CU, r = Math.max(6, Math.min(12, D * .13)) * CU, h = 5 * CU;
           for (let q = 0; q < 8; q++) { const b0 = a0 - 1.15 + 2.3 * q / 8, b1 = a0 - 1.15 + 2.3 * (q + 1) / 8, x0 = hx + Math.cos(b0) * r, y0 = hy + Math.sin(b0) * r, x1 = hx + Math.cos(b1) * r, y1 = hy + Math.sin(b1) * r;
-            T.fen.push(x0, y0, x1, y1, 1, 1, h); const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, hw = .5 * CU;
+            T.fen.push(x0, y0, x1, y1, 1, 1, h); const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, hw = .08 * CU;   // сетка тонкая — и твёрдая полоса тонкая (раньше 1 м — невидимая стена)
             const P = new Float64Array([x0 - uy * hw + ox, y0 + ux * hw + oy, x1 - uy * hw + ox, y1 + ux * hw + oy, x1 + uy * hw + ox, y1 - ux * hw + oy, x0 + uy * hw + ox, y0 - ux * hw + oy]);
             put({ t: 'p', P, x0: Math.min(P[0], P[2], P[4], P[6]), y0: Math.min(P[1], P[3], P[5], P[7]), x1: Math.max(P[0], P[2], P[4], P[6]), y1: Math.max(P[1], P[3], P[5], P[7]), top: h, bot: 0, H: h }, Math.min(P[0], P[2], P[4], P[6]), Math.min(P[1], P[3], P[5], P[7]), Math.max(P[0], P[2], P[4], P[6]), Math.max(P[1], P[3], P[5], P[7])); } }
         if (S.k === 2 && S.L > 30 * CU && S.W > 18 * CU) for (const e of [-1, 1]) { const d = S.L / 2 - 1.5 * CU, x = S.x + S.ux * e * d - ox, y = S.y + S.uy * e * d - oy; if (x < 0 || y < 0 || x >= CTS || y >= CTS) continue;
@@ -1802,13 +1803,36 @@
               const x0 = ax + (bx - ax) * q / n, y0 = ay + (by - ay) * q / n, x1 = ax + (bx - ax) * (q + 1) / n, y1 = ay + (by - ay) * (q + 1) / n, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
               if (mx < 0 || my < 0 || mx >= CTS || my >= CTS || onRoad(mx, my)) continue;
               T.fen.push(x0, y0, x1, y1, F.k, F.m, h);
-              const ux = (x1 - x0) / (L / n), uy = (y1 - y0) / (L / n), hw = .5 * CU, P = new Float64Array([x0 - uy * hw, y0 + ux * hw, x1 - uy * hw, y1 + ux * hw, x1 + uy * hw, y1 - ux * hw, x0 + uy * hw, y0 - ux * hw]);
+              const ux = (x1 - x0) / (L / n), uy = (y1 - y0) / (L / n), hw = (F.k === 2 ? .17 : F.k === 3 ? .5 : .08) * CU, P = new Float64Array([x0 - uy * hw, y0 + ux * hw, x1 - uy * hw, y1 + ux * hw, x1 + uy * hw, y1 - ux * hw, x0 + uy * hw, y0 - ux * hw]);   // твёрдая полоса — как нарисовано: стена 0,3 м, изгородь 1 м, забор — тонкая сетка/доски (раньше у всех 1 м: машина упиралась в воздух)
               let X0 = 1e9, Y0 = 1e9, X1 = -1e9, Y1 = -1e9; for (let e = 0; e < 8; e += 2) { P[e] += ox; P[e + 1] += oy; X0 = Math.min(X0, P[e]); X1 = Math.max(X1, P[e]); Y0 = Math.min(Y0, P[e + 1]); Y1 = Math.max(Y1, P[e + 1]); }
               put({ t: 'p', P, x0: X0, y0: Y0, x1: X1, y1: Y1, top: h, bot: 0, H: h }, X0, Y0, X1, Y1);
             }
           }
         }
       }
+    }
+    T.jmp = [];                                                // лестницы-трамплины: настоящие лестницы OSM (cars/chi/stairs.json). Въехал по ступеням — с верхней площадки взлетаешь, как в GTA
+    if (CHW.stairs) {
+      if (!CHW.stj) { CHW.stj = new Map(); for (const q of CHW.stairs) { const [ax, ay] = chwLL(q[0] / 1e6, q[1] / 1e6), [bx, by] = chwLL(q[2] / 1e6, q[3] / 1e6), k = Math.floor((ay + by) / 2 / CTS) * CHW.nx + Math.floor((ax + bx) / 2 / CTS); let L = CHW.stj.get(k); if (!L) CHW.stj.set(k, L = []); L.push([ax, ay, bx, by]); } }
+      const SL = CHW.stj.get(T.j * CHW.nx + T.i) || [], rdL = SL.length ? D.L.filter(l => isRoadK(l.k) && l.k !== 14 && !(l.fl & 2)) : [];
+      const rdD = (x, y) => { let b = 1e9; x -= ox; y -= oy;            // расстояние до края ближайшей проезжей части (внутри неё — меньше нуля)
+        for (const l of rdL) for (let k = 0; k + 3 < l.p.length; k += 2) { const ax = l.p[k], ay = l.p[k + 1], dx = l.p[k + 2] - ax, dy = l.p[k + 3] - ay, L2 = dx * dx + dy * dy; if (L2 < 1) continue;
+          const f = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * f - x, ay + dy * f - y) - l.w / 2; if (d < b) b = d; } return b; };
+      const inB = (x, y) => D.B.some(b => b.o && x >= b.o.x0 && x <= b.o.x1 && y >= b.o.y0 && y <= b.o.y1 && chwPip(b.o.P, x, y));
+      const wet = (x, y) => { const cx = Math.floor((x - ox) / CHM), cy = Math.floor((y - oy) / CHM); return cx < 0 || cy < 0 || cx >= CHMN || cy >= CHMN || T.mask[cy * CHMN + cx] === 1; };
+      for (const [ax, ay, bx, by] of SL) {
+        const len = Math.hypot(bx - ax, by - ay); if (len < 2 * CU) continue;
+        const H = Math.max(.9, Math.min(2.6, len / (CU * CHS) * .5)) * CU, Lg = Math.max(H / .34, Math.min(len, 16 * CU * CHS)), Wd = 3.8 * CU * CHS;
+        const da = rdD(ax, ay), db = rdD(bx, by), up = da <= db;          // низ — конец, что ближе к улице: подъезжаешь с дороги
+        const tx = up ? bx : ax, ty = up ? by : ay, ux = (up ? bx - ax : ax - bx) / len, uy = (up ? by - ay : ay - by) / len, cx = tx - ux * Lg / 2, cy = ty - uy * Lg / 2;
+        const pt = (u, v) => [cx + ux * u - uy * v, cy + uy * u + ux * v];
+        let bad = false;
+        for (const [u, v] of [[0, 0], [-Lg / 2, 0], [Lg / 2, 0], [-Lg / 2, -Wd / 2], [-Lg / 2, Wd / 2], [Lg / 2, -Wd / 2], [Lg / 2, Wd / 2], [0, -Wd / 2], [0, Wd / 2]]) {
+          const [x, y] = pt(u, v); if (Math.floor(x / CTS) !== T.i || Math.floor(y / CTS) !== T.j || inB(x, y) || wet(x, y) || rdD(x, y) < .3 * CU) { bad = true; break; } }
+        if (bad || T.jmp.some(r => Math.hypot(r.cx - cx, r.cy - cy) < (r.L + Lg) / 2 + 2 * CU)) continue;
+        T.jmp.push({ kick: true, stairs: 1, base: 0, cx, cy, ux, uy, L: Lg, H, Wd, minVz: 90, vzCap: 240, T, k0: T.j * CHW.nx + T.i });
+      }
+      chjPut(T);
     }
     T.jb = [];                                                 // бетонные отбойники «джерси» по левой кромке каждой проезжей части скоростных шоссе (разделитель направлений; места — по правилу)
     {
@@ -2059,7 +2083,7 @@
     }
     { const shl = D.P.filter(q => q.k === 13); if (shl.length) for (let i = D.P.length - 1; i >= 0; i--) { const q = D.P[i]; if (q.k === 1 && shl.some(s => Math.hypot(s.x - q.x, s.y - q.y) < 5 * CU)) D.P.splice(i, 1); } }   // дерево не растёт сквозь крышу павильона остановки
     for (const q of D.P) {
-      const r = q.k === 1 ? 3.5 : q.k === 2 ? (q.s ? Math.max(14, q.s / 4 * CU) : 24) : q.k === 3 || q.k === 4 ? 1.6 : q.k === 10 ? 1.8 : q.k === 11 ? 2.6 : q.k === 14 ? 1.2 : q.k === 15 ? .8 : 0; if (!r) continue;
+      const r = q.k === 1 ? 3.5 : q.k === 2 ? (q.s ? 0 : 24) : q.k === 3 || q.k === 4 ? 1.6 : q.k === 10 ? 1.8 : q.k === 11 ? 2.6 : q.k === 14 ? 1.2 : q.k === 15 ? .8 : 0; if (!r) continue;   // фонтан-бассейн из OSM (q.s) рисуется только струёй — круга-стены нет (был невидимый круг до 8 м)
       const x = q.x + ox, y = q.y + oy, o = { t: 'c', x, y, r, top: q.k === 2 ? 6 : q.k === 1 ? 200 : 60, bot: 0 };
       if (q.k === 3 || (q.k === 14 && !q.nm)) { o.q = q; q.pk = T.i + ',' + T.j + ',' + Math.round(q.x) + ',' + Math.round(q.y); if (POLE_GONE.has(q.pk)) o.gone = q.gone = 1; (T.brk ||= []).push(o); }   // фонарь и знак «стоп» на скорости сбиваются
       put(o, x - r, y - r, x + r, y + r);
@@ -2120,6 +2144,50 @@
           const nk = j * CHW.nx + i; let L = CHOVF.get(nk); if (!L) CHOVF.set(nk, L = []); L.push({ k0: key, T, b, o }); } } }
   }
   const CHOVF = new Map();                                     // квадрат → чужие дома, заходящие на него
+  const CHJG = new Map(), chjKey = (x, y) => Math.floor(x / 256) * 100000 + Math.floor(y / 256);   // лестницы-трамплины по клеткам 256 × 256 (могут заходить на соседний квадрат)
+  function chjPut(T) {                                         // зарегистрировать лестницы квадрата (старые записи этого квадрата — убрать)
+    const k0 = T.j * CHW.nx + T.i;
+    for (const r of T.jmp) {
+      const e = Math.hypot(r.L, r.Wd) / 2 + 4; r.ext = e;
+      for (let gy = Math.floor((r.cy - e) / 256); gy <= Math.floor((r.cy + e) / 256); gy++) for (let gx = Math.floor((r.cx - e) / 256); gx <= Math.floor((r.cx + e) / 256); gx++) {
+        const k = gx * 100000 + gy; let L = CHJG.get(k); if (!L) CHJG.set(k, L = []);
+        for (let q = L.length - 1; q >= 0; q--) if (L[q].k0 === k0 && L[q].T !== T) L.splice(q, 1);
+        L.push(r);
+      }
+    }
+  }
+  function chwJumpsAt(x, y, fn) {                              // лестница под точкой (только если квадрат жив и ступени уже нарисованы)
+    const L = CHJG.get(chjKey(x, y)); if (!L) return null;
+    for (const r of L) {
+      if (CHT.get(r.k0) !== r.T || r.T.fm === undefined || Math.abs(x - r.cx) > r.ext || Math.abs(y - r.cy) > r.ext) continue;
+      const dx = x - r.cx, dy = y - r.cy, u = dx * r.ux + dy * r.uy + r.L / 2, v = -dx * r.uy + dy * r.ux;
+      if (u >= 0 && u <= r.L && Math.abs(v) <= r.Wd / 2 && fn(r, u)) return r;
+    }
+    return null;
+  }
+  const chwStairH = (r, u) => r.H * Math.max(0, Math.min(1, u / r.L));   // высота склона лестницы (как у кикера)
+  function chwJumpWall(x, y, a, hl, hw, z) {                   // упирается ли кузов в бок или заднюю стенку лестницы (передом можно въехать)
+    if (!CHJG.size) return false;
+    const c = Math.cos(a), s = Math.sin(a), tol = typeof climbTol === 'number' ? climbTol : 12;
+    for (const [fu, fv] of [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw], [hl, 0], [-hl, 0], [0, hw], [0, -hw], [hl / 2, hw], [hl / 2, -hw], [-hl / 2, hw], [-hl / 2, -hw]])
+      if (chwJumpsAt(x + fu * c - fv * s, y + fu * s + fv * c, (r, u) => chwStairH(r, u) > z + tol && z < r.H)) return true;
+    const L = CHJG.get(chjKey(x, y));                          // верхний край лестницы внутри кузова (врезался в торец сзади)
+    if (L) for (const r of L) { if (CHT.get(r.k0) !== r.T || r.T.fm === undefined || r.H <= z + tol || z >= r.H) continue;
+      for (const sd of [-1, 1]) { const px = r.cx + r.ux * r.L / 2 - r.uy * sd * r.Wd / 2, py = r.cy + r.uy * r.L / 2 + r.ux * sd * r.Wd / 2, dx = px - x, dy = py - y;
+        if (Math.abs(dx * c + dy * s) < hl && Math.abs(-dx * s + dy * c) < hw) return true; } }
+    return false;
+  }
+  function chwTplCol(T) {                                     // дом, нарисованный подробной моделью (b.tpl, прямоугольник W × D), твёрд по этой модели, а не по контуру OSM: углы Г-образного контура были невидимыми стенами
+    for (const b of T.d.B) {
+      const tp = b.tpl, o = b.o; if (!tp || !o || b.tplc) continue; b.tplc = 1;
+      const dx = o.P[0] - b.p[0], dy = o.P[1] - b.p[1], cx = tp.cx + dx, cy = tp.cy + dy, fx = tp.fx, fy = tp.fy, hw = tp.W / 2, hd = tp.D / 2;
+      const P = new Float64Array([cx + fx * hd - fy * hw, cy + fy * hd + fx * hw, cx + fx * hd + fy * hw, cy + fy * hd - fx * hw, cx - fx * hd + fy * hw, cy - fy * hd - fx * hw, cx - fx * hd - fy * hw, cy - fy * hd + fx * hw]);
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < 8; k += 2) { x0 = Math.min(x0, P[k]); x1 = Math.max(x1, P[k]); y0 = Math.min(y0, P[k + 1]); y1 = Math.max(y1, P[k + 1]); }
+      Object.assign(o, { P, x0, y0, x1, y1 });
+      const ox = T.i * CTS, oy = T.j * CTS;
+      for (let gy = Math.max(0, Math.floor((y0 - oy) / CHCS)); gy <= Math.min(CHC - 1, Math.floor((y1 - oy) / CHCS)); gy++) for (let gx = Math.max(0, Math.floor((x0 - ox) / CHCS)); gx <= Math.min(CHC - 1, Math.floor((x1 - ox) / CHCS)); gx++) { const L = T.cells[gy * CHC + gx]; if (!L.includes(o)) L.push(o); }
+    }
+  }
   function chwOvf(px, py, fn) {                                // дома соседних квадратов, заходящие в эту точку
     const L = CHOVF.get(Math.floor(py / CTS) * CHW.nx + Math.floor(px / CTS)); if (!L) return null;
     for (const e of L) { const o = e.o; if (px < o.x0 || px > o.x1 || py < o.y0 || py > o.y1 || CHT.get(e.k0) !== e.T || !e.T.bm || !chwPip(o.P, px, py)) continue; const r = fn(e); if (r) return r; }
@@ -2181,6 +2249,55 @@
     return !!chwObsAt(px, py, z, o => !o.gone && !(z >= o.top || z + 18 <= o.bot));
   }
   function chwRoof(x, y, z) { let b = 0; chwObsAt(x, y, z, o => { if (o.t === 'p' && o.top <= z + 14 && o.top > b) b = o.top; return false; }); return b; }
+  // Точная проверка машины: прямоугольник кузова против настоящих форм препятствий (дом — многоугольник, столб и дерево — круг, забор — тонкая полоса).
+  // Раньше брались 8 точек по краю кузова: тонкий забор или угол дома проходили между точками, а толстые «запасы» вокруг заборов давали невидимые стены.
+  let chwHitSt = 0;
+  function chwSegBox(u0, v0, u1, v1, hl, hw) {                 // отрезок (в системе машины) задевает прямоугольник |u| ≤ hl, |v| ≤ hw?
+    let t0 = 0, t1 = 1; const du = u1 - u0, dv = v1 - v0;
+    for (const [p, q] of [[-du, u0 + hl], [du, hl - u0], [-dv, v0 + hw], [dv, hw - v0]]) {
+      if (p === 0) { if (q < 0) return false; continue; }
+      const r = q / p; if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+    }
+    return true;
+  }
+  function chwShapeHit(o, x, y, c, s, hl, hw, K) {             // o — препятствие (круг или многоугольник), K — углы кузова
+    if (o.t === 'c') { const dx = o.x - x, dy = o.y - y, u = dx * c + dy * s, v = -dx * s + dy * c, cu = Math.max(-hl, Math.min(hl, u)), cv = Math.max(-hw, Math.min(hw, v)); return (u - cu) ** 2 + (v - cv) ** 2 < o.r * o.r; }
+    const P = o.P, n = P.length / 2;
+    for (let k = 0; k < 8; k += 2) if (chwPip(P, K[k], K[k + 1])) return true;   // угол машины внутри
+    let pu = 0, pv = 0;
+    for (let k = 0; k <= n; k++) {
+      const dx = P[(k % n) * 2] - x, dy = P[(k % n) * 2 + 1] - y, u = dx * c + dy * s, v = -dx * s + dy * c;
+      if (k < n && Math.abs(u) < hl && Math.abs(v) < hw) return true;              // угол препятствия внутри машины
+      if (k > 0 && chwSegBox(pu, pv, u, v, hl, hw)) return true;                    // стена пересекает кузов
+      pu = u; pv = v;
+    }
+    return false;
+  }
+  function chwCarHit(x, y, a, hl, hw, z) {                     // во что упирается машина в этом положении (или null)
+    const c = Math.cos(a), s = Math.sin(a), ex = Math.abs(c) * hl + Math.abs(s) * hw, ey = Math.abs(s) * hl + Math.abs(c) * hw, st = ++chwHitSt;
+    const X0 = x - ex, X1 = x + ex, Y0 = y - ey, Y1 = y + ey;
+    const K = [x + c * hl - s * hw, y + s * hl + c * hw, x + c * hl + s * hw, y + s * hl - c * hw, x - c * hl + s * hw, y - s * hl - c * hw, x - c * hl - s * hw, y - s * hl + c * hw];
+    const test = o => {
+      if (o._hs === st) return false; o._hs = st;
+      if (o.gone || z >= o.top || z + 18 <= o.bot) return false;
+      if (o.t === 'c') { if (o.x + o.r < X0 || o.x - o.r > X1 || o.y + o.r < Y0 || o.y - o.r > Y1) return false; }
+      else if (o.x1 < X0 || o.x0 > X1 || o.y1 < Y0 || o.y0 > Y1) return false;
+      return chwShapeHit(o, x, y, c, s, hl, hw, K);
+    };
+    for (const o of CHLM) if (test(o)) return o;
+    for (let j = Math.floor(Y0 / CTS); j <= Math.floor(Y1 / CTS); j++) for (let i = Math.floor(X0 / CTS); i <= Math.floor(X1 / CTS); i++) {
+      const T = CHT.get(j * CHW.nx + i);
+      if (T && T.cells && T.bm) {                              // дома квадрата ещё не нарисованы — и врезаться не во что (иначе невидимая стена)
+        const ox = T.i * CTS, oy = T.j * CTS, furn = T.fm !== undefined;   // уличные мелочи и заборы твёрдые, только когда они уже нарисованы
+        for (let cy = Math.max(0, Math.floor((Y0 - oy) / CHCS)); cy <= Math.min(CHC - 1, Math.floor((Y1 - oy) / CHCS)); cy++)
+          for (let cx = Math.max(0, Math.floor((X0 - ox) / CHCS)); cx <= Math.min(CHC - 1, Math.floor((X1 - ox) / CHCS)); cx++)
+            for (const o of T.cells[cy * CHC + cx]) { if (!furn && !o.b) continue; if (test(o)) return o; }
+      }
+      const L = CHOVF.get(j * CHW.nx + i);
+      if (L) for (const e of L) if (CHT.get(e.k0) === e.T && e.T.bm && test(e.o)) return e.o;
+    }
+    return null;
+  }
   // ЧИКАГО: центр города построен по настоящей карте OpenStreetMap (© участники OpenStreetMap, ODbL).
   // Улицы игры — это настоящие улицы: с запада на восток Clinton, Canal, Wacker, Franklin, Wells, LaSalle, Clark, Dearborn, State, Wabash, Michigan, Columbus;
   // с севера на юг Ontario, Grand, Hubbard, Kinzie, Wacker, Lake, Randolph, Washington, Madison, Monroe, Adams, Jackson. Здания — по контурам и высотам из OSM.
@@ -3706,7 +3823,15 @@ vec3 cwarp( vec3 p ) {
   }
   // край карты не считаем стеной для машины (от него отскакиваем отдельно в edgeBounce) — так машина не застревает и может развернуться
   const edgeCx = v => Math.max(GX0 + 3, Math.min(GX1 - 3, v)), edgeCy = v => Math.max(GY0 + 3, Math.min(GY1 - 3, v));
-  const collides = (x, y, a) => corners(x, y, a).some(([px, py]) => solidAtZ(edgeCx(px), edgeCy(py)));
+  const collides = (x, y, a) => {
+    if (CHIW) {                                              // Чикаго: кузов против настоящих форм препятствий (chwCarHit); в комнате и на базе — по-старому, точками
+      const rb = window.__roomBox; if (rb && Math.abs(x - rb[0]) < 760 && Math.abs(y - rb[1]) < 660) return corners(x, y, a).some(([px, py]) => solidAtZ(px, py));
+      const z = car.z || 0, H = carHalf();
+      if (WMOBS.size && corners(x, y, a).some(([px, py]) => { const L = WMOBS.get(wmObsKey(px, py)); if (L) for (const o of L) if (px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < o.top && z + 18 > o.bot) return true; return false; })) return true;
+      return !!chwCarHit(x, y, a, H[0], H[1], z) || !!chwJumpWall(x, y, a, H[0], H[1], z);
+    }
+    return corners(x, y, a).some(([px, py]) => solidAtZ(edgeCx(px), edgeCy(py)));
+  };
   // мягкий отскок от края карты: выталкиваем машину внутрь и немного отбрасываем назад
   function edgeBounce() {
     const cs = corners(car.x, car.y, car.angle), M = 4, B = .35;
@@ -6584,7 +6709,7 @@ vec3 cwarp( vec3 p ) {
   function rampHeight(r, x, y) { const [u] = rampLocal(r, x, y); return rampH(r, u); }
   // трамплин под машиной (только тот, до которого она достаёт по высоте)
   function rampAt(x, y, z = car.z) {
-    if (CHIW) return null;
+    if (CHIW) return chwJumpsAt(x, y, (r, u) => { const h = chwStairH(r, u); return h <= z + 14 && h >= z - 30; });   // в Чикаго трамплины — настоящие лестницы
     for (const r of RAMPS) {
       const e = r.ext ??= Math.hypot(r.L, r.Wd) / 2 + 4; if (Math.abs(x - r.cx) > e || Math.abs(y - r.cy) > e) continue;
       const [u, v] = rampLocal(r, x, y);
@@ -6596,7 +6721,7 @@ vec3 cwarp( vec3 p ) {
   }
   // высота «земли» под машиной: самая высокая поверхность, на которую она может встать
   function groundHeight(x, y, z = car.z) {
-    if (CHIW) { const rb = window.__roomBox; if (!(rb && Math.abs(x - rb[0]) < 600 && Math.abs(y - rb[1]) < 500)) return 0; const sh = window.__roomH?.(x, y, z); return sh ?? rb[2]; }   // в Чикаго пол есть только в комнате, куда зашёл
+    if (CHIW) { const rb = window.__roomBox; if (!(rb && Math.abs(x - rb[0]) < 600 && Math.abs(y - rb[1]) < 500)) { let g = 0; chwJumpsAt(x, y, (r, u) => { const h = chwStairH(r, u); if (h <= z + 14 && h > g) g = h; return false; }); return g; }   // улица — 0, на лестнице — её склон const sh = window.__roomH?.(x, y, z); return sh ?? rb[2]; }   // в Чикаго пол есть только в комнате, куда зашёл
     if (TUNNELS.length) { const tf = tunnelAt(x, y, z); if (tf !== null) return tf; }   // в секретном проходе — его пол
     let best = (x < 0 || y < 0 || x > WORLD || y > WORLD) ? terrainH(x, y) : cityHillH(x, y);   // за городом — холмы, горы, пляж; в городе — свои холмы
     for (const r of RAMPS) { const e = r.ext ??= Math.hypot(r.L, r.Wd) / 2 + 4; if (Math.abs(x - r.cx) > e || Math.abs(y - r.cy) > e) continue; const [u, v] = rampLocal(r, x, y); if (inside(r, u, v)) { const h = rampH(r, u); if (h <= z + 14 && h > best) best = h; } }
@@ -7242,7 +7367,7 @@ vec3 cwarp( vec3 p ) {
   let prevAirKeys = {}, slopePitch = 0;
   window.__resetRide = () => {            // всё, что осталось от прошлой машины: прыжок, трюк, авария, петля, занос
     if (car.air || car.loop || car.crashFly) car.z = isAirSpec(spec) || isBoatSpec(spec) ? car.z : groundHeight(car.x, car.y, car.z);
-    Object.assign(car, { air: false, stun: 0, loop: null, crashFly: false, ramp: null, rampRising: false, airT: 0, vz: 0, drifting: false, dLock: 0 });
+    Object.assign(car, { air: false, stun: 0, loop: null, crashFly: false, ramp: null, rampRising: false, airT: 0, vz: 0, drifting: false, dLock: 0, spinT: 0, spinV: 0 });
     Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 }); prevAirKeys = {}; slopePitch = 0;
     drift.t = drift.score = drift.off = 0;
   };
@@ -7298,21 +7423,22 @@ vec3 cwarp( vec3 p ) {
     if (Math.hypot(car.vx, car.vy) < 15) { car.vx = car.vy = 0; E.lie += dt; }
     if (E.lie > 1.4) { foot.eject = null; footReset(); showMsg(t('ejectUp'), 2200); }   // встал, отряхнулся — байк лежит рядом
   }
-  function crashFly(J, nx, ny) {
-    const sp = Math.hypot(car.vx, car.vy) || 1, ux = car.vx / sp, uy = car.vy / sp;
-    let lx = nx - (nx * ux + ny * uy) * ux, ly = ny - (nx * ux + ny * uy) * uy, ll = Math.hypot(lx, ly);   // вбок — в сторону от того, во что врезался
-    if (ll < .15) { const sg = Math.random() < .5 ? -1 : 1; lx = -uy * sg; ly = ux * sg; ll = 1; }
-    lx /= ll; ly /= ll;
-    const keep = Math.min(1, sp / 420);
-    car.vx = ux * sp * (.45 + .15 * keep) + lx * sp * .4; car.vy = uy * sp * (.45 + .15 * keep) + ly * sp * .4;
-    launch(Math.min(170, 80 + (J - 270) * .22));
-    car.crashFly = true;
-    const side = Math.sign(lx * -uy + ly * ux) || 1;                              // кувыркается через бок в сторону заноса
-    trick.rollT = -side * (TAU * .75 + Math.random() * TAU * .6); trick.pitchT = (Math.random() - .5) * 2.2;
-    hitCar(Math.min(55, (J - 200) * .12), HIT_CAP, ux, uy);
-    shake = 10; drift.t = drift.score = 0;
-    showMsg(t('crashBig'), 1800);
-    for (let i = 0; i < 26; i++) emit(car.x + ux * 20, (car.z || 0) + 8, car.y + uy * 20, i % 3 ? '#ffd27a' : '#cfe8ff', 1.6, .5, (Math.random() - .5) * 260 + car.vx * .3, Math.random() * 140, (Math.random() - .5) * 260 + car.vy * .3, 120, 1);   // искры и осколки стекла
+  // сильный удар на скорости (в машину или углом в стену): как в жизни — машину разворачивает и тащит юзом, она не взлетает.
+  // Вращение — от точки удара: тот край кузова, что ударился, и толчок вдоль нормали n (от препятствия к машине). k — доля силы (стена — меньше).
+  function crashSpin(J, nx, ny, k) {
+    const fx = Math.cos(car.angle), fy = Math.sin(car.angle), [hl, hw] = carHalf(), ux = car.vx, uy = car.vy, sp = Math.hypot(ux, uy) || 1;
+    const fr = fx * nx + fy * ny < 0 ? 1 : -1;                                  // удар передом (нормаль против хода) или задом
+    const lr = (-fy * nx + fx * ny) < 0 ? 1 : -1;                               // каким боком к препятствию
+    const rx = fx * hl * fr - fy * hw * lr * .6, ry = fy * hl * fr + fx * hw * lr * .6;   // точка удара от центра машины
+    let tq = (rx * ny - ry * nx) / Math.hypot(hl, hw);                          // момент: куда закрутит
+    if (Math.abs(tq) < .12) tq = (Math.random() < .5 ? -1 : 1) * .25;           // лоб в лоб — всё равно чуть уводит
+    const w = Math.sign(tq) * Math.min(9, 2.4 + J / 75) * (.35 + .65 * Math.min(1, Math.abs(tq))) * k;
+    if (car.spinT > 0 && Math.sign(car.spinV) === Math.sign(w)) car.spinV += w * .4; else car.spinV = w;
+    car.spinT = Math.min(2.6, .7 + J / 380 * k);
+    hitCar(Math.min(45, Math.max(0, J - 180) * .1 * k), HIT_CAP, ux / sp, uy / sp);
+    shake = Math.min(10, 4 + J / 80); drift.t = drift.score = 0;
+    if (k >= 1) showMsg(t('crashBig'), 1600);
+    for (let i = 0; i < 18; i++) emit(car.x + fx * hl * fr, (car.z || 0) + 6, car.y + fy * hl * fr, i % 3 ? '#ffd27a' : '#cfe8ff', 1.5, .45, (Math.random() - .5) * 220 + car.vx * .25, Math.random() * 90, (Math.random() - .5) * 220 + car.vy * .25, 140, 1);   // искры и осколки стекла
   }
   function moveWithCollisions(dt) {
     const nx = car.x + car.vx * dt, ny = car.y + car.vy * dt;
@@ -7569,6 +7695,12 @@ vec3 cwarp( vec3 p ) {
     const perf = carPerf();                                    // разбитая машина едет медленнее, горящая — без мотора
     const maxSpeed = (offroad ? spec.max * .5 : spec.max) * Math.max(.05, perf);
 
+    const spin = car.spinT > 0;                                // после сильного удара машину крутит юзом (crashSpin): руль и газ почти не слушаются, кузов вращается, а едет она по инерции
+    if (spin) {
+      car.spinT -= dt; car.spinV *= Math.exp(-(Math.hypot(fwd, lat) < 40 ? 6 : 1.4) * dt);
+      const s0 = Math.hypot(fwd, lat), k = s0 > 1 ? Math.max(0, s0 - 250 * dt) / s0 : 0; fwd *= k; lat *= k;   // шины скользят: трение гасит скорость
+      if (Math.abs(car.spinV) < .35) car.spinT = 0;
+    } else {
     if (up && perf > 0) fwd += (fwd < 0 ? 520 * perf : spec.accel * perf * (1 - .5 * Math.max(0, fwd) / maxSpeed)) * dt;
     if (down) fwd -= (fwd > 0 ? 420 : 140) * dt;
     if (!up && !down) fwd -= fwd * Math.min(1, (offroad ? 1.5 : .55) * dt);
@@ -7576,12 +7708,13 @@ vec3 cwarp( vec3 p ) {
     if (fwd > maxSpeed && !(boostT > 0 && spec.rocketBoost)) fwd = Math.max(maxSpeed, fwd - 300 * dt);
     fwd = Math.max(-110, fwd);
     if (boostT > 0 && spec.rocketBoost) fwd = Math.min(Math.max(spec.max, 1185), fwd + 1100 * dt);   // ракетный ускоритель — но не быстрее ~390 км/ч: машин 400+ не бывает
+    }
 
     // Руль: плавный, на скорости поворачивает мягче, без газа сам выравнивается
     const target = (left ? -1 : 0) + (right ? 1 : 0) + carPull();   // кривой руль у разбитой машины
     car.steer += (target - car.steer) * Math.min(1, (target ? 5 : 9) * dt);
     const sp = Math.abs(fwd);
-    const turn = car.steer * spec.turn * Math.min(1, sp / 50) * (1 - (spec.f1 ? .28 : .45) * Math.min(1, sp / 300)) * Math.sign(fwd || 1) * (brake ? 1.9 : car.drifting ? 1.35 : 1);
+    const turn = spin ? car.spinV + car.steer * .25 : car.steer * spec.turn * Math.min(1, sp / 50) * (1 - (spec.f1 ? .28 : .45) * Math.min(1, sp / 300)) * Math.sign(fwd || 1) * (brake ? 1.9 : car.drifting ? 1.35 : 1);
     car.angle += turn * dt;
     {   // скорость не поворачивается вместе с машиной мгновенно — так появляется занос
       const vx0 = fx * fwd - fy * lat, vy0 = fy * fwd + fx * lat, ax = Math.cos(car.angle), ay = Math.sin(car.angle);
@@ -7594,8 +7727,9 @@ vec3 cwarp( vec3 p ) {
     if (brake && sp > 60) { grip = 1.2; car.dLock = .8; }
     else if (car.dLock > 0 && car.drifting && Math.abs(car.steer) > .25) grip = 3;
     if (!offroad && up && Math.abs(car.steer) > .55 && sp > 170 && !spec.f1) grip = Math.min(grip, 3.6);   // болид Ф-1 держит дорогу в повороте
+    if (spin) grip = .6;                                         // юзом: колёса почти не держат
     const latBefore = lat;
-    car.drifting = Math.abs(latBefore) > 45 && sp > 80 && !offroad;
+    car.drifting = !spin && Math.abs(latBefore) > 45 && sp > 80 && !offroad;   // авария — не дрифт, денег за неё нет
     if (car.drifting && up) fwd += 70 * dt;                    // газ в заносе держит скорость
     if (car.drifting) { drift.t += dt; drift.score += Math.abs(latBefore) * dt * .3; drift.off = 0; }
     else if (drift.t > 0) {
@@ -7627,11 +7761,13 @@ vec3 cwarp( vec3 p ) {
         if (impact > 140) shake = Math.min(6, impact / 60);
         for (let i = 0; i < 10; i++) emit(car.x + nfx * 24, 8, car.y + nfy * 24, '#ffd27a', 1.5, .35, (Math.random() - .5) * 160, Math.random() * 80, (Math.random() - .5) * 160, 0, 1);
       }
-      if (!collides(nx, car.y, car.angle)) { car.x = nx; car.vy *= -.25; }
-      else if (!collides(car.x, ny, car.angle)) { car.y = ny; car.vx *= -.25; }
-      else { car.vx *= -.25; car.vy *= -.25; }
+      let wnx, wny;                                            // нормаль стены (от стены к машине)
+      if (!collides(nx, car.y, car.angle)) { car.x = nx; car.vy *= -.25; wnx = 0; wny = -Math.sign(hvy); }
+      else if (!collides(car.x, ny, car.angle)) { car.y = ny; car.vx *= -.25; wnx = -Math.sign(hvx); wny = 0; }
+      else { car.vx *= -.25; car.vy *= -.25; const hs = Math.hypot(hvx, hvy) || 1; wnx = -hvx / hs; wny = -hvy / hs; }
       if (collides(car.x, car.y, car.angle)) car.angle -= turn * dt;
       const hitN = Math.hypot(car.vx - hvx, car.vy - hvy) / 1.25;   // скорость удара в стену (скольжение вдоль стены не считается)
+      if (hitN > 170 && impact > 200 && !spec.tank) crashSpin(hitN, wnx, wny, .6);   // задел стену углом на скорости — разворачивает
       if (hitN > 150) { const hs = Math.hypot(hvx, hvy) || 1; hitCar((hitN - 150) * .05, HIT_CAP, hvx / hs, hvy / hs); }   // вмятина там, куда ударился
     }
 
@@ -10083,8 +10219,8 @@ vec3 cwarp( vec3 p ) {
           if (vn < -110) setTimeout(() => { if (traffic.includes(o) && !(Math.random() < .5 && window.__encCrash?.(o))) startRoadRage(o); }, 2200);   // потом водитель выходит: разбираться или (в Чикаго, иногда) предложить денег
         } else { car.vx -= 1.5 * vn * nx; car.vy -= 1.5 * vn * ny; o.v *= .3; }
         if (!car.onFoot && vn < -150) hitCar((-vn - 150) * .035, HIT_CAP, -nx, -ny);   // своя машина тоже мнётся, но от ударов не горит
-        if (!car.onFoot && !car.air && !(car.stun > 0) && vn < -270 && sp0 > 230 && !spec.flipper && !spec.tank) {   // лобовой удар на скорости: машину подбрасывает и кувыркает, её уводит вбок — с автострады вылетаешь вниз
-          car.vx = vx0; car.vy = vy0; if (spec.kind === 'moto') ejectRider(-vn); else crashFly(-vn, nx, ny);
+        if (!car.onFoot && !car.air && !(car.stun > 0) && (spec.kind === 'moto' ? vn < -270 && sp0 > 230 : vn < -160 && sp0 > 150) && !spec.flipper && !spec.tank) {   // лобовой удар на скорости: машину подбрасывает и кувыркает, её уводит вбок — с автострады вылетаешь вниз
+          if (spec.kind === 'moto') { car.vx = vx0; car.vy = vy0; ejectRider(-vn); } else crashSpin(-vn, nx, ny, 1);
           if (traffic.includes(o)) { o.kvz = Math.max(o.kvz || 0, 140 + -vn * .25); o.rollV = (Math.random() < .5 ? -1 : 1) * (5 + Math.random() * 4); }   // и ту машину переворачивает
         }
         if (vn < -110) {
@@ -25599,7 +25735,7 @@ vec3 cwarp( vec3 p ) {
     }
     function buildBuildings(T, lod) {
       if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; ghLod(T, lod); return; }   // сменили детализацию
-      const D = T.d; houseFronts(D); buildRoadMesh(T); buildStreetArt(T); buildRails(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod); T.bl = lod;
+      const D = T.d; houseFronts(D); chwTplCol(T); buildRoadMesh(T); buildStreetArt(T); buildRails(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod); T.bl = lod;
       { const bl = geo.userData.bush, nb = bl.length / 4; if (nb) {   // кусты у домов: те же карточки листвы, что у деревьев, только низко и плотно
         const im = new THREE.InstancedMesh(TREE.bush, TREE.crownM, nb), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
         for (let k = 0; k < nb; k++) { const s = bl[k * 4 + 2], hh = bl[k * 4 + 3]; q.setFromAxisAngle(Y_AX, hh * 1.7); m4.compose(ps.set(bl[k * 4], 0, bl[k * 4 + 1]), q, sc.set(s, s * (.8 + (hh % 3) * .15), s)); im.setMatrixAt(k, m4); im.setColorAt(k, col.set(TREE.bushC[hh % TREE.bushC.length])); }
@@ -25928,6 +26064,31 @@ vec3 cwarp( vec3 p ) {
       const inst = (list, geo, mat, rot, shadow) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
         list.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, rot ? -(t.a || 0) : (t.x * 7 + t.y) % 6.28), one); im.setMatrixAt(k, m4); });
         im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); };
+      if (T.jmp && T.jmp.length) {   // лестницы-трамплины (настоящие лестницы OSM): бетонный марш со ступенями, щёки по бокам, перила; физика — гладкий склон под ступенями (chwJumpsAt)
+        const P = [], N = [], C = [], ox = T.i * CTS, oy = T.j * CTS, cc = new THREE.Color(), RP = [], RN = [];
+        const q4 = (A, B, Cq, Dq, n, col, pp = P, nn = N) => { for (const p of [A, B, Cq, A, Cq, Dq]) { pp.push(p[0], p[1], p[2]); nn.push(n[0], n[1], n[2]); if (pp === P) C.push(col.r, col.g, col.b); } };
+        for (const r of T.jmp) {
+          const n = Math.max(4, Math.round(r.H / (.17 * CU))), hw = r.Wd / 2, ux = r.ux, uy = r.uy;
+          const W3 = (u, v, h) => [r.cx - ox + ux * (u - r.L / 2) - uy * v, h, r.cy - oy + uy * (u - r.L / 2) + ux * v];
+          const sd = Math.abs(Math.sin(r.cx * 1.3 + r.cy * .7)) % 1, tread = cc.set(sd < .5 ? '#b9b3a8' : '#aaa59c').clone(), riser = tread.clone().multiplyScalar(.82), cheek = tread.clone().multiplyScalar(.9);
+          for (let i = 0; i < n; i++) {
+            const u0 = r.L * i / n, u1 = r.L * (i + 1) / n, h0 = r.H * i / n, h1 = r.H * (i + 1) / n;
+            q4(W3(u0, -hw, h1), W3(u0, hw, h1), W3(u1, hw, h1), W3(u1, -hw, h1), [0, 1, 0], tread);                       // ступень
+            q4(W3(u0, hw, h0), W3(u0, -hw, h0), W3(u0, -hw, h1), W3(u0, hw, h1), [-ux, 0, -uy], riser);                    // подступенок
+            for (const s of [-1, 1]) q4(W3(u0, s * hw, 0), W3(u1, s * hw, 0), W3(u1, s * hw, h1), W3(u0, s * hw, h1), [-uy * s, 0, ux * s], cheek);   // боковая щека
+          }
+          q4(W3(r.L, -hw, 0), W3(r.L, hw, 0), W3(r.L, hw, r.H), W3(r.L, -hw, r.H), [ux, 0, uy], riser);                    // задняя стенка верхней площадки
+          for (const s of [-1, 1]) {                                                                                          // перила: поручень над краем и стойки
+            const v = s * (hw - .12 * CU), rh = .95 * CU, t = .05 * CU;
+            q4(W3(0, v, rh), W3(r.L, v, r.H + rh), W3(r.L, v, r.H + rh - t * 2), W3(0, v, rh - t * 2), [-uy * s, 0, ux * s], null, RP, RN);
+            for (let k = 0; k <= 3; k++) { const u = r.L * k / 3, h = r.H * k / 3; q4(W3(u - t, v, h), W3(u + t, v, h), W3(u + t, v, h + rh), W3(u - t, v, h + rh), [-uy * s, 0, ux * s], null, RP, RN); }
+          }
+        }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+        const me = new THREE.Mesh(g, STAIR_M.con); me.castShadow = true; me.receiveShadow = true; me.position.set(ox, 0, oy); scene.add(me); T.fm.push(me);
+        const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(RP, 3)); g2.setAttribute('normal', new THREE.Float32BufferAttribute(RN, 3));
+        const m2 = new THREE.Mesh(g2, STAIR_M.rail); m2.position.set(ox, 0, oy); scene.add(m2); T.fm.push(m2);
+      }
       {   // таблички с названиями улиц на столбах светофоров (зелёные, как в Чикаго): две пластины — по улицам перекрёстка
         const sp = D.P.filter(t => t.k === 4 && t.cx !== undefined), names = new Map(), items = [];
         const SUF = { Avenue: 'Ave', Street: 'St', Boulevard: 'Blvd', Road: 'Rd', Drive: 'Dr', Parkway: 'Pkwy', Place: 'Pl', Court: 'Ct', Terrace: 'Ter', Highway: 'Hwy', Lane: 'Ln' };
@@ -27538,6 +27699,7 @@ vec3 cwarp( vec3 p ) {
         if (now - (e.hit || 0) > 1500) { e.hit = now; if (sp > 60) shake = Math.max(shake, Math.min(2.5, sp / 150)); } }
     });
     lmTicks.push(() => { for (const im of SIGM) { if (!im.parent) { SIGM.delete(im); continue; } im.visible = im.userData.ped ? pedCell(im.userData.ped[0]) === im.userData.ped[1] : sigState(im.userData.sig[0]) === im.userData.sig[1]; } });
+    const STAIR_M = { con: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, side: THREE.DoubleSide }), rail: new THREE.MeshStandardMaterial({ color: '#3b3f44', metalness: .6, roughness: .45, side: THREE.DoubleSide }) };   // лестницы-трамплины
     const FONT = {   // мелкие фонтаны из OSM: чаша, вода, струя
       basin: new THREE.CylinderGeometry(M_(2.8), M_(3), M_(.7), 20).translate(0, M_(.35), 0),
       water: new THREE.CircleGeometry(M_(2.5), 20).rotateX(-Math.PI / 2).translate(0, M_(.62), 0),
