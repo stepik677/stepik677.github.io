@@ -7,7 +7,9 @@
 //  3. Заменяет ссылки вида "cars/" на "cars/index.html" — внутри приложения
 //     адреса без имени файла открывают главную страницу, а не игру.
 //  4. Подключает app/app-shell.js ко всем страницам (в браузере он ничего не делает).
-//  5. Записывает версию сборки в www/app-version.json.
+//  5. Сжимает код внутри <script> в HTML (esbuild: без пробелов и комментариев, короткие
+//     имена внутри функций) — файл игры меньше и быстрее скачивается. NO_MINIFY=1 — без сжатия.
+//  6. Записывает версию сборки в www/app-version.json.
 //
 // Версия = 1.0.<время последнего коммита в секундах>. Можно задать вручную: BUNDLE_VERSION=1.0.123 npm run build
 
@@ -15,6 +17,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { transformSync } from 'esbuild';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'www');
@@ -67,6 +70,27 @@ function copyThree(rel) {
 }
 copyThree('build/three.module.js');
 
+// --- 5. Сжатие кода внутри <script>. Глобальные имена обычных скриптов не меняются (на них ссылаются
+// onclick и другие скрипты страницы); внутри модуля и функций имена укорачиваются. Если esbuild не
+// смог разобрать скрипт — он остаётся как был, сборка пишет предупреждение.
+const minStat = { before: 0, after: 0 };
+function minifyScripts(html, name) {
+  return html.replace(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi, (all, attrs = '', code) => {
+    if (/\bsrc\s*=/i.test(attrs) || /type\s*=\s*["']?(importmap|application\/(ld\+)?json)/i.test(attrs) || code.trim().length < 200) return all;
+    const mod = /type\s*=\s*["']?module/i.test(attrs);
+    try {
+      const r = transformSync(code, { minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: true,
+        format: mod ? 'esm' : undefined, target: 'esnext', charset: 'utf8', legalComments: 'none', logLevel: 'silent' });
+      const min = r.code.replace(/<\/script/gi, '<\\/script');
+      minStat.before += code.length; minStat.after += min.length;
+      return `<script${attrs}>${min}</script>`;
+    } catch (e) {
+      console.warn(`Не сжат скрипт в ${name}: ${e.message.split('\n')[0]}`);
+      return all;
+    }
+  });
+}
+
 // --- 3–4. Правка HTML-страниц
 walk(out, (file) => {
   if (!file.endsWith('.html') || file.includes(`${path.sep}vendor${path.sep}`)) return;
@@ -87,6 +111,8 @@ walk(out, (file) => {
   if (!html.includes('app-shell.js')) {
     html = html.replace(/<\/body>/i, `<script src="${up}app-shell.js"></script>\n</body>`);
   }
+  // сжатие кода внутри <script> (внешние файлы, importmap и JSON не трогаем)
+  if (!process.env.NO_MINIFY) html = minifyScripts(html, path.relative(out, file));
   fs.writeFileSync(file, html);
 });
 for (const a of neededAddons) copyThree(`examples/jsm/${a}`);
@@ -98,7 +124,8 @@ walk(out, (file) => {
   if (bad) throw new Error(`Внешняя зависимость в ${path.relative(out, file)}: ${bad.join(', ')}`);
 });
 
-// --- 5. Версия
+// --- 6. Версия
 const v = version();
 fs.writeFileSync(path.join(out, 'app-version.json'), JSON.stringify({ version: v }) + '\n');
+if (minStat.before) console.log(`скрипты сжаты: ${(minStat.before / 1e6).toFixed(2)} → ${(minStat.after / 1e6).toFixed(2)} млн символов`);
 console.log(`www/ собран, версия ${v}; дополнения three.js: ${[...neededAddons].join(', ') || 'нет'}`);
