@@ -4283,7 +4283,7 @@ vec3 cwarp( vec3 p ) {
       g.computeBoundingSphere(); const m = new THREE.Mesh(g, e.mk()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; target.add(m);
     }
   }
-  if (CHI) buildChi(scene, () => true);
+  if (CHI && !CHIW) buildChi(scene, () => true);   // во «всём Чикаго» старый город всё равно убирается со сцены — не строим (быстрее загрузка)
   // объекты ниже заданы в координатах «север вверх» (как карта Чикаго); город повёрнут — восток Чикаго смотрит на море (юг игры)
   const chiG = new THREE.Group(); chiG.rotation.y = -Math.PI / 2; chiG.position.x = WORLD; if (CHI) scene.add(chiG);
   const chiR = (x, y) => [WORLD - y, x];
@@ -4490,7 +4490,7 @@ vec3 cwarp( vec3 p ) {
   }
   meshTarget = secGroup;                                     // тайный город: те же дома, что в центре главного
   for (const o of tall) if ((o.k === 'b' || o.k === 'h') && inSecSrc(o.x, o.y) && inSecSrc(o.x + o.w, o.y + o.h)) meshTall(o);
-  if (CHI) buildChi(secGroup, o => inSecSrc(o.x, o.y) && inSecSrc(o.x + o.w, o.y + o.h));
+  if (CHI && !CHIW) buildChi(secGroup, o => inSecSrc(o.x, o.y) && inSecSrc(o.x + o.w, o.y + o.h));
   meshTarget = scene;
   function meshTall(o) {
     if (o.chi) return;                                           // кварталы Чикаго — общими сетками ниже
@@ -6789,7 +6789,7 @@ vec3 cwarp( vec3 p ) {
 
   WTAG = 1;
   // ---------- 3D: трамплины — красные, с большой белой стрелкой ----------
-  {
+  if (!CHIW) {                                                 // во «всём Чикаго» трамплинов старого города нет (RAMPS/LOOPS очищаются) — не строим
     // поверхность склона: красный металл с рифлением, белые полосы по краям и большая стрелка вверх
     function rampTex(len, w, flip) {
       const W = 512, H = Math.max(128, Math.min(2048, Math.round(W * w / len)));
@@ -12270,7 +12270,7 @@ vec3 cwarp( vec3 p ) {
   const noiseFill = (g, w, h, base, cols, n) => { g.fillStyle = base; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { g.fillStyle = cols[i % cols.length]; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } };
   // --- земля острова: холмы, гора, пляж, дно моря ---
   {
-    const SEG = IS_TOUCH ? 560 : 700, geo = new THREE.PlaneGeometry(FS, FS, SEG, SEG); geo.rotateX(-Math.PI / 2);
+    const SEG0 = IS_TOUCH ? 560 : 700, SEG = CHIW ? 14 : SEG0, geo = new THREE.PlaneGeometry(FS, FS, SEG, SEG); geo.rotateX(-Math.PI / 2);   // во «всём Чикаго» землю старого острова всё равно убирают со сцены — строим крошечную (быстрее загрузка)
     const pos = geo.attributes.position, cols = new Float32Array(pos.count * 3), col = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i) + F0 + FS / 2, y = pos.getZ(i) + F0 + FS / 2;
@@ -12306,7 +12306,7 @@ vec3 cwarp( vec3 p ) {
     const terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grassDetail, roughness: 1 }));
     terrain.receiveShadow = true; scene.add(terrain);
     // карта мира огромная — землю за пределами старой карты строим кусками вокруг тебя
-    const NCH = 14, CH = FS / NCH, CSEG = SEG / NCH, chunks = new Map(), seaCol = new THREE.Color('#c9b27a'), seaCol2 = new THREE.Color('#8f7f58'), rockC = new THREE.Color('#7d776c');
+    const NCH = 14, CH = FS / NCH, CSEG = SEG0 / NCH, chunks = new Map(), seaCol = new THREE.Color('#c9b27a'), seaCol2 = new THREE.Color('#8f7f58'), rockC = new THREE.Color('#7d776c');
     function buildChunk(ci, cj) {
       const g2 = new THREE.PlaneGeometry(CH, CH, CSEG, CSEG); g2.rotateX(-Math.PI / 2);
       const P = g2.attributes.position, C2 = new Float32Array(P.count * 3), c = new THREE.Color(), x0 = F0 + ci * CH + CH / 2, y0 = F0 + cj * CH + CH / 2;
@@ -14093,7 +14093,9 @@ vec3 cwarp( vec3 p ) {
     shake = Math.max(shake, 4); car.vx -= ca * 40; car.vy -= sa * 40;
   }
   window.__tankTick = dt => { tankCd -= dt; };
+  let PP_SKIP = false;                                          // во «всём Чикаго» самолёты старого аэропорта и баз не нужны (их всё равно убирают со сцены)
   function placeParked(id, x, y, angle, zone, over) {
+    if (PP_SKIP) return;
     const sp0 = CARS.find(c => c.id === id); if (!sp0) return;
     const sp = over ? { ...sp0, ...over } : sp0;                                   // over — своя раскраска (цвет авиакомпании)
     const m = buildVehicle(sp), z = inCity(x, y) ? 0 : Math.max(0, terrainH(x, y));
@@ -14101,6 +14103,7 @@ vec3 cwarp( vec3 p ) {
     parkedVeh.push({ spec: sp, x, y, z, angle, model: m, zone });
     if (zone === 'military') addWings(parkedVeh[parkedVeh.length - 1]);
   }
+  PP_SKIP = CHIW;                                               // до PP_SKIP = false — только старый мир
   placeParked('kukuruznik', AP.x0 + 700, GC - 900, 0, 'airport');
   placeParked('kukuruznik', AP.x0 + 700, GC + 1500, 0, 'airport');
   placeParked('strela', AP.x0 + 800, GC - 250, 0, 'airport');
@@ -15844,6 +15847,7 @@ vec3 cwarp( vec3 p ) {
   placeParked('strela', 4600, MB_TAXI_Y + 120, 0, 'military');
   placeParked('kasatka', 6800, -1800, Math.PI / 2, 'military');
   placeParked('kasatka', 7250, -1800, Math.PI / 2, 'military');
+  PP_SKIP = false;
   function nearParked() {
     if (!car.onFoot) return null;
     let best = null, bd = Infinity;
