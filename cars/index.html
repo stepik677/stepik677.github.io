@@ -1292,6 +1292,15 @@
   import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
   window.__gameLoaded = true;
   try {                                                        // ошибка при запуске игры — сообщение и кнопка «попробовать ещё раз» (window.__initFail), а не вечная «Загрузка»
+  // готовое тело персонажа из памяти (IndexedDB, см. heroGeo): отпечаток кода и чтение базы начинаются сразу,
+  // параллельно со скачиванием карт, чтобы не задерживать загрузку
+  window.__hgPre = (async () => {
+    if (!window.indexedDB || !window.crypto?.subtle || /[?&]nohgcache/.test(location.search)) return null;
+    const src = [...document.scripts].map(sc => sc.text).join('\n');
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(src)));
+    const key = 'hg1:' + (IS_TOUCH ? 't:' : 'd:') + [...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
+    return { key, data: await hgIdb('get', key) };
+  })().catch(() => null);
 
   // 2D-холст, на котором один раз рисуется земля (дороги, газоны, разметка) — потом это текстура
   const groundCanvas = document.createElement('canvas');
@@ -10869,9 +10878,43 @@ vec3 cwarp( vec3 p ) {
     const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
     out.setAttribute('aAO', new THREE.BufferAttribute(new Float32Array(nv).fill(.8), 1)); out.setIndex(new THREE.BufferAttribute(I, 1)); return out;
   }
+  // ---- готовое тело персонажа в памяти браузера (IndexedDB): строится ~2 с, из памяти — сразу.
+  // Ключ — отпечаток (SHA-256) кода страницы: поменялся код игры — тело строится заново и
+  // перезаписывается. Любая ошибка или нет IndexedDB — просто строим, как раньше.
+  const HGDB = { key: null, data: null };
+  function hgIdb(op, key, val) {
+    return new Promise((res, rej) => {
+      const rq = indexedDB.open('mashinki_cache', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+      rq.onerror = () => rej(rq.error);
+      rq.onsuccess = () => {
+        const db = rq.result, tx = db.transaction('kv', op === 'get' ? 'readonly' : 'readwrite'), st = tx.objectStore('kv');
+        if (op === 'get') { const g = st.get(key); g.onsuccess = () => res(g.result || null); }
+        else { const k = st.getAllKeys(); k.onsuccess = () => { for (const o of k.result) if (String(o).startsWith('hg') && o !== key) st.delete(o); st.put(val, key); }; }
+        tx.oncomplete = () => { db.close(); if (op !== 'get') res(true); };
+        tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); };
+      };
+    });
+  }
+  const hgPack = v => v == null ? v : v.isBufferGeometry ? { $g: 1, a: Object.fromEntries(Object.entries(v.attributes).map(([k, x]) => [k, [x.array, x.itemSize, x.normalized]])), i: v.index ? v.index.array : null, gr: v.groups.map(g => [g.start, g.count, g.materialIndex]) }
+    : Array.isArray(v) ? v.map(hgPack) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, hgPack(x)]));
+  const hgUnpack = v => {
+    if (v == null) return v;
+    if (v.$g) { const g = new THREE.BufferGeometry(); for (const k in v.a) { const [a, n, nm] = v.a[k]; g.setAttribute(k, new THREE.BufferAttribute(a, n, nm)); }
+      if (v.i) g.setIndex(new THREE.BufferAttribute(v.i, 1)); for (const [a, c, m] of v.gr) g.addGroup(a, c, m); return g; }
+    return Array.isArray(v) ? v.map(hgUnpack) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, hgUnpack(x)]));
+  };
+  const hgT0 = performance.now();
+  try { const r = await Promise.race([window.__hgPre, new Promise(res => setTimeout(() => res(null), 1500))]);   // зависла база — не ждём
+    if (r) { HGDB.key = r.key; HGDB.data = r.data; } } catch (e) { HGDB.data = null; }
+  HGDB.wait = Math.round(performance.now() - hgT0);
+  window.__hgCache = () => ({ key: HGDB.key, hit: !!HGDB.hit, wait: HGDB.wait, build: HGDB.ms });   // для проверок: взято ли тело из памяти
+
   let HG = null;
   function heroGeo() {
     if (HG) return HG;
+    const hgT1 = performance.now();
+    if (HGDB.data) { try { HG = hgUnpack(HGDB.data); HGDB.ms = Math.round(performance.now() - hgT1); HGDB.data = null; HGDB.hit = true; return HG; } catch (e) { HG = null; HGDB.data = null; } }
     const S = HSDF, q = typeof IS_TOUCH !== 'undefined' && IS_TOUCH ? 1.25 : 1;   // на телефоне сетка чуть крупнее
     // тело + веса костей: каждая точка кожи тянется за ближайшими костями, на сгибах — плавно за двумя
     const B = bodySDF(), bm = S.mesh(B.f, [-2.4, .3, -4.4, 2.6, 23.2, 4.4], .19 * q);
@@ -10982,6 +11025,8 @@ vec3 cwarp( vec3 p ) {
     })();
     HG = { lashes, body, head, headFine,
  handL, handR, shoeL, shoeR, brows };
+    HGDB.ms = Math.round(performance.now() - hgT1);
+    if (HGDB.key) try { hgIdb('put', HGDB.key, hgPack(HG)).catch(() => {}); } catch (e) {}   // в следующий раз — из памяти
     return HG;
   }
   function hairGeo(style, flat) {                            // под шапкой — приглаженные волосы
