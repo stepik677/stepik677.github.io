@@ -6486,6 +6486,11 @@ vec3 cwarp( vec3 p ) {
     const tc = new THREE.PerspectiveCamera(30, 300 / 170, 1, 500);
     tc.position.set(62, 38, 78); tc.lookAt(0, 7, 0);
     const tEnv = studioEnv(tr);
+    // этот второй рендерер вешает на детали машины свои «слушатели» dispose; часть деталей общая с игрой —
+    // через них в памяти навсегда оставались все нарисованные машины и сам рендерер. Запоминаем, что он
+    // добавил, и в конце снимаем только это (картинки рисуются как раньше)
+    const trL = [], disp = o => (o._listeners && o._listeners.dispose) || [];
+    const grab = root => { const S = new Set(); root.traverse(o => { if (o.geometry) S.add(o.geometry); for (const m of [].concat(o.material || [])) { S.add(m); for (const k in m) { const v = m[k]; if (v && v.isTexture) S.add(v); } } }); return [...S].map(o => [o, disp(o).slice()]); };
     for (const c of THUMB_LIST) {
       const m = buildVehicle(c);
       m.root.rotation.y = -0.15;
@@ -6495,13 +6500,16 @@ vec3 cwarp( vec3 p ) {
       else if (c.design && !c.design.auto) { tc.position.set(50, 27, 62); tc.lookAt(0, 6, 0); }   // суперкары низкие — камера ближе
       else { tc.position.set(62, 38, 78); tc.lookAt(0, 7, 0); }
       m.root.position.set(-90000, 0, -90000); tc.position.x -= 90000; tc.position.z -= 90000; dl.position.set(-90000 + 40, 60, -90000 + 50); dl.target.position.set(-90000, 0, -90000); dl.target.updateMatrixWorld();   // далеко от города: там он не изгибается
+      const was = grab(m.root);
       ts.add(m.root); const restore = swapEnv(m.root, tEnv);
       tr.render(ts, tc);
       thumbs[c.id] = tr.domElement.toDataURL();
       ts.remove(m.root); restore();
+      for (const [o, prev] of was) for (const fn of disp(o)) if (!prev.includes(fn)) trL.push([o, fn]);
       yield;
     }
-    tr.dispose();
+    for (const [o, fn] of trL) o.removeEventListener('dispose', fn);
+    trL.length = 0; tEnv.dispose(); tr.dispose(); tr.forceContextLoss();   // второй WebGL-контекст и его видеопамять — освободить сразу (iPhone/iPad)
   })();
   let thumbsDone = false;
   const thumbStep = () => { if (thumbsDone) return; if (thumbGen.next().done) thumbsDone = true; };
