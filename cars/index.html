@@ -24507,7 +24507,10 @@ vec3 cwarp( vec3 p ) {
     }
     function drawGround(T, R) {                               // текстура земли: участки, парки, вода, тротуары, дороги, разметка, рельсы
       const c = document.createElement('canvas'); c.width = c.height = R; const g = c.getContext('2d'), s = R / CTS, D = T.d;
+      if (!g) { c.width = c.height = 0; return null; }
       g.fillStyle = '#a3ad89'; g.fillRect(0, 0, R, R);
+      // iPhone/iPad: когда кончается память холстов, Safari отдаёт пустой холст — земля вышла бы чёрной. Проверяем одну точку.
+      const px = g.getImageData(0, 0, 1, 1).data; if (px[3] < 250 || Math.abs(px[0] - 163) > 8 || Math.abs(px[1] - 173) > 8) { c.width = c.height = 0; return null; }
       const byK = {}; for (const a of D.A) (byK[a.k] ||= []).push(a);
       for (const l of D.L) if (l.k === 30 && !(l.fl & 2)) { g.strokeStyle = AC[1]; g.lineWidth = Math.max(1, l.w * s); g.lineCap = g.lineJoin = 'round'; g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       for (const k of AORD) for (const a of byK[k] || []) {   // вода — дыра в земле: под ней настоящая вода на 3 м ниже, вдоль берега — набережная
@@ -24894,8 +24897,14 @@ vec3 cwarp( vec3 p ) {
       const m = new THREE.Mesh(g, QUAYM); m.position.set(ox, 0, oy); m.receiveShadow = true; scene.add(m); return m;
     }
     const planeGeo = new THREE.PlaneGeometry(CTS, CTS, 32, 32).rotateX(-Math.PI / 2);   // сетка ~16 м — земля повторяет рельеф
+    let gFailLogged = 0;
     function setGround(T, R) {
       const c = drawGround(T, R);
+      if (!c) {                                                // холст не получился: старую землю не трогаем, пробуем снова через 3 с
+        T.gfail = performance.now();
+        if (gFailLogged++ < 3) try { const L = JSON.parse(localStorage.getItem('mashinki_errlog') || '[]'); L.push([new Date().toISOString(), 'ground canvas empty ' + R]); localStorage.setItem('mashinki_errlog', JSON.stringify(L.slice(-30))); } catch (e) {}
+        return;
+      }
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
       if (!T.gm) {
         T.gm = new THREE.Mesh(planeGeo, groundMat(tex)); T.gm.position.set(T.i * CTS + CTS / 2, 0, T.j * CTS + CTS / 2); T.gm.receiveShadow = true; scene.add(T.gm);
@@ -27293,7 +27302,7 @@ vec3 cwarp( vec3 p ) {
       const t0 = performance.now();
       for (const w of want) {
         if (performance.now() - t0 > (window.__tpBusy ? 60 : 7)) break;   // под шторкой телепорта строим быстрее
-        if (w.gr && w.T.gr !== w.gr) { setGround(w.T, w.gr); continue; }
+        if (w.gr && w.T.gr !== w.gr && !(performance.now() - (w.T.gfail || -1e9) < 3000)) { setGround(w.T, w.gr); continue; }
         if (w.b && (!w.T.bm || w.T.bl !== w.lod)) { buildBuildings(w.T, w.lod); continue; }
         if (w.b && w.T.bm && CHW.poi && !(w.T.tm && w.T.tm.shop)) { buildShops(w.T); continue; }   // настоящие магазины
         if (w.d <= 1 && w.T.pm === undefined && w.T.pk) { buildParked(w.T); continue; }
@@ -27316,7 +27325,7 @@ vec3 cwarp( vec3 p ) {
         else if (d > RB + 1 && T.bm) { dropMesh(T.bm); T.bm = null; if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; }
         if (d > 2 && T.pm !== undefined) dropParked(T);
         if (d > 1 && T.fm !== undefined) { T.fm.forEach(dropMesh); T.fm = undefined; }
-        if (d > RG + 4 && T.d) CHT.delete(key);
+        if (d > RG + 4 && T.d) { if (T.mc) { T.mc.width = T.mc.height = 0; T.mc = null; } CHT.delete(key); }   // картинку квадрата для карты освобождаем сразу (на iPhone/iPad память холстов ограничена)
       }
     }
     // карта-навигатор (тёмная, как в играх): общий вид — картинка chi/mapg.jpg, вблизи — квадраты, нарисованные тем же стилем
