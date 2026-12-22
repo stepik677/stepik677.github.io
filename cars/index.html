@@ -473,9 +473,9 @@
   /* коллаж */
   #intro .icol { position: absolute; inset: 0; z-index: 1; display: grid; gap: max(4px, .7vmin); padding: max(4px, .7vmin); background: #07040c; transform-origin: 0 0; opacity: 0;
     grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(4, 1fr);
-    grid-template-areas: "a a a b c c" "a a a d c c" "e f f d g h" "e f f i g h"; }
+    grid-template-areas: "a a a b c c" "a a a d c c" "e f g d h i" "e j g k l i"; }
   @media (orientation: portrait) { #intro .icol { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(6, 1fr);
-    grid-template-areas: "a a b" "a a c" "d f c" "d f e" "g h e" "g h i"; } }
+    grid-template-areas: "a a b" "a a c" "d e c" "d e f" "g h i" "j k l"; } }
   #intro .ip { position: relative; overflow: hidden; border-radius: 3px; background: linear-gradient(160deg, #3a0f4d, #c2185b 60%, #ff8a3d); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
   #intro .ip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   #intro .ip::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(10, 0, 25, .45) 100%); pointer-events: none; }
@@ -10513,37 +10513,77 @@ vec3 cwarp( vec3 p ) {
   // их «под картину» (iPaint: фильтр Кувахары, контур, закатная цветокоррекция). После нажатия ~9,5 с: быстрый монтаж
   // кадров во весь экран → камера отъезжает от главного кадра, и он оказывается частью коллажа из 9 картинок → логотип.
   // Пропустить — кнопка или любая клавиша.
-  const INTRO = { on: false, run: false, want: false, t0: 0, el: null, dur: 9.6, h0: null, cap: null, img: [] };
+  const INTRO = { on: false, run: false, want: false, t0: 0, el: null, dur: 9.6, h0: null, cap: null, img: [], cast: null };
   const LOOP_PT = [298200, 184800];                         // центр делового района (Луп) — на него смотрит дрон
   const INTRO_TXT = {
     ru: { tap: 'НАЖМИ, ЧТОБЫ НАЧАТЬ', wait: 'ГОТОВИМ ГОРОД…', skip: 'Пропустить ▸', city: 'ЧИКАГО', hi: 'Добро пожаловать, {n}', end: 'Степан Банан одобряет 🍌' },
     en: { tap: 'TAP TO START', wait: 'LOADING THE CITY…', skip: 'Skip ▸', city: 'CHICAGO', hi: 'Welcome, {n}', end: 'Stepan Banan approves 🍌' },
   };
   const iEsc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const iEase = p => p * p * (3 - 2 * p);
-  function introNear(list, R) {                               // ближайшая к машине движущаяся цель (машина трафика или прохожий)
-    let best = null, bd = R;
-    for (const o of list) { if (!o || !Number.isFinite(o.x) || o.dead > 0 || o.inactive) continue; const d = Math.hypot(o.x - car.x, o.y - car.y); if (d > 25 && d < bd) { bd = d; best = o; } }
-    return best;
-  }
-  // Кадры: слот в коллаже (a — главный), время суток, цель, камера [px, py, pz, lx, ly, lz, fov, крен, сверху?]
-  // f — вперёд по машине, s — вбок (на сторону без высокого дома), z0 — высота машины.
+
+  // Кадры: слот в коллаже (a — главный), время суток h, палитра pal, кто в кадре (set — расставить актёров),
+  // камера cam → [px, py, pz, lx, ly, lz, fov, крен]; top — строго сверху. f — вперёд по машине, s — вбок (на
+  // сторону без высокого дома), z0 — высота машины. Актёры (INTRO.cast): P — герой игрока (в его одежде, с
+  // пистолетом), F[0…3] — горожане (случайные из 150, грузятся за экраном «нажми»). Кадры с горожанами — в конце.
+  const iAt = (c, f, s, a, b) => [c.x + f[0] * a + s[0] * b, c.y + f[1] * a + s[1] * b];
   const I_SHOTS = [
-    { s: 'c', h: 19.7, cam: (f, s, z0) => { const dL = Math.hypot(LOOP_PT[0] - car.x, LOOP_PT[1] - car.y), ux = dL > 2500 ? (LOOP_PT[0] - car.x) / dL : f[0], uy = dL > 2500 ? (LOOP_PT[1] - car.y) / dL : f[1];
+    { s: 'c', h: 19.8, pal: 'violet', cam: (f, s, z0) => { const dL = Math.hypot(LOOP_PT[0] - car.x, LOOP_PT[1] - car.y), ux = dL > 2500 ? (LOOP_PT[0] - car.x) / dL : f[0], uy = dL > 2500 ? (LOOP_PT[1] - car.y) / dL : f[1];
       return [car.x - ux * 420 - uy * 160, car.y - uy * 420 + ux * 160, z0 + 900, car.x + ux * 1100, car.y + uy * 1100, z0, 48]; } },              // дрон над кварталом → небоскрёбы
-    { s: 'b', h: 19.3, cam: (f, s, z0) => [car.x + f[0] * 25 + s[0] * 16, car.y + f[1] * 25 + s[1] * 16, z0 + 3.5, car.x + f[0] * 8 + s[0] * 8, car.y + f[1] * 8 + s[1] * 8, z0 + 5, 62] },   // колесо у асфальта
-    { s: 'f', h: 13, tg: () => introNear(traffic, 900), cam: (f, s, z0, o) => { if (!o) return [car.x - f[0] * 70 + s[0] * 35, car.y - f[1] * 70 + s[1] * 35, z0 + 6, car.x + f[0] * 20, car.y + f[1] * 20, z0 + 6, 38];
-      const h = o.h || 0, ox = -Math.sin(h), oy = Math.cos(h); return [o.x + ox * 160 - Math.cos(h) * 60, o.y + oy * 160 - Math.sin(h) * 60, (o.z || 0) + 14, o.x, o.y, (o.z || 0) + 8, 24]; } },   // машина трафика, днём, длиннофокусный
-    { s: 'd', h: 7.2, tg: () => introNear(people, 700), cam: (f, s, z0, o) => { if (!o) return [car.x + f[0] * 70 + s[0] * 30, car.y + f[1] * 70 + s[1] * 30, z0 + 4, car.x - s[0] * 150 + f[0] * 90, car.y - s[1] * 150 + f[1] * 90, z0 + 100, 62];
-      const an = (car.angle || 0) + 1.2; return [o.x + Math.cos(an) * 40, o.y + Math.sin(an) * 40, (o.z || 0) + 5, o.x, o.y, (o.z || 0) + 12, 40]; } },   // прохожий, утро
-    { s: 'e', h: 22.6, cam: (f, s, z0) => [car.x - f[0] * 30 + s[0] * 10, car.y - f[1] * 30 + s[1] * 10, z0 + 4, car.x + f[0] * 200, car.y + f[1] * 200, z0 + 190, 70] },   // небоскрёбы снизу, ночь
-    { s: 'h', h: 23, top: 1, cam: (f, s, z0) => { const an = (car.angle || 0) + .6; return [car.x + Math.cos(an) * 6, car.y + Math.sin(an) * 6, z0 + 200, car.x, car.y, z0, 50, an]; } },   // строго сверху, ночь
-    { s: 'g', h: 6.4, cam: (f, s, z0) => [car.x - f[0] * 45 + s[0] * 6, car.y - f[1] * 45 + s[1] * 6, z0 + 10, car.x + f[0] * 600, car.y + f[1] * 600, z0 + 4, 32] },   // дорога вдаль, рассвет
-    { s: 'i', h: 18.6, cam: (f, s, z0, o, sd) => [car.x + s[0] * 55 - f[0] * 15, car.y + s[1] * 55 - f[1] * 15, z0 + 9, car.x, car.y, z0 + 8, 55, .22 * sd] },   // наклонная камера сбоку
-    { s: 'a', h: 19.5, cam: (f, s, z0) => [car.x + f[0] * 48 + s[0] * 30, car.y + f[1] * 48 + s[1] * 30, z0 + 7, car.x - f[0] * 4, car.y - f[1] * 4, z0 + 6, 42] },   // машина игрока спереди, закат
+    { s: 'b', h: 19.3, pal: 'gold', cam: (f, s, z0) => [car.x + f[0] * 25 + s[0] * 16, car.y + f[1] * 25 + s[1] * 16, z0 + 3.5, car.x + f[0] * 8 + s[0] * 8, car.y + f[1] * 8 + s[1] * 8, z0 + 5, 62] },   // колесо у асфальта
+    { s: 'e', h: 22.6, pal: 'night', cam: (f, s, z0) => [car.x - f[0] * 30 + s[0] * 10, car.y - f[1] * 30 + s[1] * 10, z0 + 4, car.x + f[0] * 200, car.y + f[1] * 200, z0 + 190, 70] },   // небоскрёбы снизу, ночь
+    { s: 'h', h: 23, pal: 'neon', top: 1, cam: (f, s, z0) => { const an = (car.angle || 0) + .6; return [car.x + Math.cos(an) * 6, car.y + Math.sin(an) * 6, z0 + 200, car.x, car.y, z0, 50, an]; } },   // строго сверху, ночь
+    { s: 'i', h: 6.4, pal: 'dawn', cam: (f, s, z0) => [car.x - f[0] * 45 + s[0] * 6, car.y - f[1] * 45 + s[1] * 6, z0 + 10, car.x + f[0] * 600, car.y + f[1] * 600, z0 + 4, 32] },   // дорога вдаль, рассвет
+    { s: 'j', h: 18.6, pal: 'violet', cam: (f, s, z0, sd) => [car.x + s[0] * 55 - f[0] * 15, car.y + s[1] * 55 - f[1] * 15, z0 + 9, car.x, car.y, z0 + 8, 55, .22 * sd] },   // наклонная камера сбоку
+    // --- с героем ---
+    { s: 'a', h: 19.5, pal: 'dusk', set: (A, f, s) => { const [x, y] = iAt(car, f, s, 8, 19); return [[A.P, x, y, 'idle', iAt(car, f, s, 60, 40)]]; },   // герой у своей машины, закат
+      cam: (f, s, z0) => { const [x, y] = iAt(car, f, s, 60, 40), [lx, ly] = iAt(car, f, s, 4, 10); return [x, y, z0 + 10, lx, ly, z0 + 11, 38]; } },
+    { s: 'd', h: 20.1, pal: 'gold', set: (A, f, s) => { const [x, y] = iAt(car, f, s, 42, 15); return [[A.P, x, y, 'walk', iAt(car, f, s, 140, 15), 'gun']]; },   // идёт на камеру с пистолетом
+      cam: (f, s, z0) => { const [x, y] = iAt(car, f, s, 140, 12), [lx, ly] = iAt(car, f, s, 42, 15); return [x, y, z0 + 13, lx, ly, z0 + 14, 18]; } },
+    { s: 'l', h: 22, pal: 'night', set: (A, f, s) => { const [x, y] = iAt(car, f, s, -6, 18); return [[A.P, x, y, 'aim', iAt(car, f, s, 90, 18)]]; },   // целится ночью, снизу
+      cam: (f, s, z0) => { const [x, y] = iAt(car, f, s, 12, 44), [lx, ly] = iAt(car, f, s, 2, 18); return [x, y, z0 + 3, lx, ly, z0 + 17, 48]; } },
+    // --- с горожанами ---
+    { s: 'f', h: 12.5, pal: 'mint', folk: 1, set: (A, f, s) => { const [x1, y1] = iAt(car, f, s, -6, 42), [x2, y2] = iAt(car, f, s, 6, 42);   // двое болтают, день
+      return [[A.F[0], x1, y1, 'talk', [x2, y2]], [A.F[1], x2, y2, 'idle', [x1, y1]]]; },
+      cam: (f, s, z0) => { const [x, y] = iAt(car, f, s, 10, 13), [lx, ly] = iAt(car, f, s, 0, 42); return [x, y, z0 + 15, lx, ly, z0 + 15, 40]; } },
+    { s: 'g', h: 23.2, pal: 'neon', folk: 1, set: (A, f, s) => { const [x, y] = iAt(car, f, s, -40, 22); return [[A.F[2], x, y, 'idle', iAt(car, f, s, -22, 22)]]; },   // портрет крупно, неон
+      cam: (f, s, z0) => { const k = INTRO.cast?.F[2]?.kind, hz = z0 + (REAL[k]?.hm || 1.7) * 13.5 * .9, [x, y] = iAt(car, f, s, -24, 24), [lx, ly] = iAt(car, f, s, -40, 22);
+        return [x, y, hz + 1, lx, ly, hz - .5, 30]; } },
+    { s: 'k', h: 7.4, pal: 'day', folk: 1, set: (A, f, s) => [[A.F[3], ...iAt(car, f, s, 95, -14), 'walk', iAt(car, f, s, 95, 60), 0, .3],   // трое переходят улицу, утро
+      [A.F[0], ...iAt(car, f, s, 102, 4), 'walk', iAt(car, f, s, 102, 60), 0, 2.1], [A.F[1], ...iAt(car, f, s, 90, 20), 'walk', iAt(car, f, s, 90, 70), 0, 4]],
+      cam: (f, s, z0) => { const [x, y] = iAt(car, f, s, 30, 2), [lx, ly] = iAt(car, f, s, 96, 4); return [x, y, z0 + 7, lx, ly, z0 + 13, 28]; } },
   ];
-  const I_MONT = [0, 1, 2, 3, 4, 5, 6, 8];                  // порядок монтажа (последний — главный кадр, из него вырастает коллаж)
-  const I_CUT = [0, .5, .95, 1.4, 1.85, 2.3, 2.75, 3.2, 4.1];   // начала планов монтажа, с
+  const I_MONT = [0, 7, 9, 2, 10, 11, 3, 8, 6];             // порядок монтажа (последний — главный кадр, из него вырастает коллаж)
+  const I_CUT = [0, .42, .84, 1.26, 1.68, 2.1, 2.52, 2.94, 3.36, 4.2];   // начала планов монтажа, с
+  function introCast() {                                      // актёры: герой игрока и 4 горожанина
+    const P = buildHero(save.outfit, true, 'remy'), F = [];
+    const g = new THREE.Group(); g.add(GUN3D('pistol')); g.position.set(0, 7.6, 0); g.visible = false; P.hand.add(g); P.gun = g;
+    const ks = FOLK_KINDS.slice().sort(() => Math.random() - .5).slice(0, 4);
+    for (const k of ks) { realLoad(k); F.push(buildHero(null, true, k)); }
+    return { P, F, all: [P, ...F] };
+  }
+  function introCastFree() {
+    const A = INTRO.cast; if (!A) return; INTRO.cast = null;
+    const L = NIGHT.heroMats || [];
+    for (const h of A.all) {
+      scene.remove(h.root); const R = REAL[h.kind]; if (R) { const j = R.heroes.indexOf(h); if (j >= 0) R.heroes.splice(j, 1); }
+      for (const m of [...Object.values(h.M), ...(h.remy ? Object.values(h.remy.mats || {}) : [])]) { const e = L.indexOf(m); if (e >= 0) L.splice(e, 1); }
+    }
+  }
+  function introPose(sh, f, s) {                              // расставить актёров кадра (остальных спрятать)
+    const A = INTRO.cast; if (!A) return;
+    for (const h of A.all) h.root.visible = false;
+    if (!sh.set) return;
+    const z0 = car.z || 0, t = performance.now() / 1000;
+    for (const [h, x, y, pose, to, gun, ph] of sh.set(A, f, s)) {
+      if (h.folk && !h.looked && h.remy) { h.looked = 1; try { lookApply(h, folkLook(h.kind)); } catch (e) {} }
+      h.root.visible = true; h.root.position.set(x, z0, y); h.root.rotation.set(0, -Math.atan2(to[1] - y, to[0] - x), 0);
+      animHero(h, { spd: pose === 'walk' ? 55 : 0, ph: ph ?? 1.2, t }, 1);
+      if (h.gun) h.gun.visible = !!gun || pose === 'aim';
+      if (pose === 'aim') { h.limbs[3].rotation.z = 1.5; h.limbs[3].rotation.x = 0; h.elbows[1].rotation.z = 0; }   // рука с пистолетом вытянута
+      else if (gun) { h.limbs[3].rotation.z = .12; h.elbows[1].rotation.z = .25; }                                  // пистолет опущен
+      else if (pose === 'talk') { h.limbs[3].rotation.z = .95; h.elbows[1].rotation.z = 1.4; h.limbs[2].rotation.z = .35; h.elbows[0].rotation.z = .9; }   // жестикулирует
+    }
+  }
   function introStart() {
     if (!CHIW || INTRO.on || /[?&]nointro\b/.test(location.search)) return;
     const L = INTRO_TXT[LANG] || INTRO_TXT.en, el = document.createElement('div'); el.id = 'intro';
@@ -10551,7 +10591,8 @@ vec3 cwarp( vec3 p ) {
       '<button id="introSkip">' + L.skip + '</button>';
     document.body.appendChild(el); document.documentElement.classList.add('introOn'); INTRO.el = el; INTRO.on = true; INTRO.run = INTRO.want = false; INTRO.img = [];
     INTRO.h0 = NIGHT.hour; window.__introHold = true;       // время суток прыгает — аукцион на это время не смотрит
-    INTRO.cap = { k: 0, f: 0, tgt: null, sd: 1, t0: performance.now() };   // съёмка кадров за экраном «нажми» (через 1,2 с — пусть догрузятся кварталы вокруг)
+    try { INTRO.cast = introCast(); } catch (e) { logErr(e); INTRO.cast = null; }
+    INTRO.cap = { k: 0, f: 0, sd: 1, t0: performance.now() };   // съёмка кадров за экраном «нажми» (через 1,2 с — пусть догрузятся кварталы вокруг)
     el.querySelector('#introSkip').addEventListener('click', e => { e.stopPropagation(); introEnd(); });
     el.querySelector('.igate').addEventListener('click', introRun);
     const tick = () => { if (!INTRO.on) return; if (!menuOpen || (INTRO.run && (performance.now() - INTRO.t0) / 1000 > INTRO.dur)) { introEnd(); return; } requestAnimationFrame(tick); };
@@ -10562,8 +10603,9 @@ vec3 cwarp( vec3 p ) {
     if (C) {                                                  // съёмка: кадр k держим 3 кадра игры (свет, тени, детали успевают)
       const sh = I_SHOTS[C.k], a = car.angle || 0, fx = Math.cos(a), fy = Math.sin(a);
       if (C.k === 0 && C.f === 0) C.sd = solidTallAt(car.x - fy * 70, car.y + fx * 70) ? -1 : 1;
-      if (C.f === 0) { C.tgt = sh.tg ? sh.tg() : null; NIGHT.hour = sh.h; }
-      const sd = C.sd, P = sh.cam([fx, fy], [-fy * sd, fx * sd], car.z || 0, C.tgt, sd), roll = P[7] || 0;
+      if (C.f === 0) NIGHT.hour = sh.h;
+      const sd = C.sd, f = [fx, fy], s = [-fy * sd, fx * sd], P = sh.cam(f, s, car.z || 0, sd), roll = P[7] || 0;
+      introPose(sh, f, s);
       if (sh.top) camera.up.set(Math.cos(roll), 0, Math.sin(roll));
       else if (roll) camera.up.set(Math.sin(roll) * fx, Math.cos(roll), Math.sin(roll) * fy);
       else camera.up.set(0, 1, 0);
@@ -10577,18 +10619,20 @@ vec3 cwarp( vec3 p ) {
   }
   function introGrab() {                                      // сразу после отрисовки кадра (renderFrame): забрать картинку с холста
     const C = INTRO.cap; if (!C || !INTRO.on) return;
-    if (performance.now() - C.t0 < 1200) { C.f = 0; return; }
+    const now = performance.now(), sh = I_SHOTS[C.k];
+    if (now - C.t0 < 1200) { C.f = 0; return; }
+    if ((sh.set && !(INTRO.cast?.P.remy) || sh.folk && INTRO.cast?.F.some(h => !h.remy)) && now - C.t0 < 6000) { C.f = 0; return; }   // люди ещё грузятся — ждём (не дольше 6 с)
     if (++C.f < 3) return;
     try {
       const W = Math.min(IS_TOUCH ? 960 : 1280, canvas.width), H = Math.round(W * canvas.height / canvas.width);
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       cv.getContext('2d', { willReadFrequently: true }).drawImage(canvas, 0, 0, W, H);
-      iPaint(cv, I_SHOTS[C.k].h); INTRO.img[C.k] = cv.toDataURL('image/jpeg', .86);
+      iPaint(cv, sh.pal); INTRO.img[C.k] = cv.toDataURL('image/jpeg', .86);
     } catch (e) { logErr(e); }
     C.k++; C.f = 0;
     const pb = INTRO.el?.querySelector('.gprog i'); if (pb) pb.style.width = Math.round(100 * C.k / I_SHOTS.length) + '%';
-    if (C.k >= I_SHOTS.length) {                              // всё снято: обратно закат, камера кружит, буферы фильтра — освободить
-      INTRO.cap = null; I_BUF = null; NIGHT.hour = 19.4; camera.up.set(0, 1, 0);
+    if (C.k >= I_SHOTS.length) {                              // всё снято: актёров убрать, обратно закат, камера кружит, буферы фильтра — освободить
+      INTRO.cap = null; I_BUF = null; introCastFree(); NIGHT.hour = 19.4; camera.up.set(0, 1, 0);
       if (INTRO.want) introPlay();
     }
   }
@@ -10600,9 +10644,13 @@ vec3 cwarp( vec3 p ) {
     day: { sh: [-12, 0, 20], hi: [12, 8, -8], sky: [[20, 110, 230], [70, 190, 255], [170, 235, 255]] },
     dawn: { sh: [0, -6, 22], hi: [28, 12, -6], sky: [[120, 80, 170], [255, 140, 140], [255, 215, 160]] },
     night: { sh: [-4, -8, 22], hi: [24, 0, 34], sky: null },
+    violet: { sh: [0, -14, 36], hi: [28, -2, 22], sky: [[40, 10, 95], [165, 60, 225], [255, 120, 185]] },
+    gold: { sh: [-18, 6, 26], hi: [36, 14, -26], sky: [[255, 110, 40], [255, 165, 60], [255, 225, 150]] },   // тени бирюзовые, света янтарные
+    mint: { sh: [-16, 10, 12], hi: [22, 12, -12], sky: [[25, 165, 190], [110, 225, 210], [225, 255, 230]] },
+    neon: { sh: [-22, 8, 44], hi: [44, -12, 40], sky: null, sat: 1.75 },                                  // ночь: тени циан, света маджента
   };
-  function iPaint(cv, hr) {
-    const PL = I_PAL[hr >= 21 || hr < 5.5 ? 'night' : hr < 9 ? 'dawn' : hr < 17.5 ? 'day' : 'dusk'];
+  function iPaint(cv, pal) {
+    const PL = I_PAL[pal] || I_PAL.dusk, SAT = PL.sat || 1.45;
     const W = cv.width, H = cv.height, c = cv.getContext('2d', { willReadFrequently: true }), im = c.getImageData(0, 0, W, H), d = im.data;
     const W1 = W + 1, S = W1 * (H + 1);
     if (!I_BUF || I_BUF.S !== S) I_BUF = { S, r: new Uint32Array(S), g: new Uint32Array(S), b: new Uint32Array(S), l: new Uint32Array(S), q: new Uint32Array(S), o: new Uint8ClampedArray(W * H * 4) };
@@ -10640,7 +10688,7 @@ vec3 cwarp( vec3 p ) {
         ink = Math.min(1, Math.max(0, (e - 70) / 170)) * .6;
       }
       const l = r * .299 + g * .587 + b * .114, t = l / 255, mx = Math.max(r, g, b), sat = mx ? (mx - Math.min(r, g, b)) / mx : 0;
-      r = l + (r - l) * 1.45; g = l + (g - l) * 1.45; b = l + (b - l) * 1.45;
+      r = l + (r - l) * SAT; g = l + (g - l) * SAT; b = l + (b - l) * SAT;
       r = (r - 128) * 1.1 + 130 + PL.sh[0] * (1 - t) + PL.hi[0] * t; g = (g - 128) * 1.1 + 128 + PL.sh[1] * (1 - t) + PL.hi[1] * t; b = (b - 128) * 1.1 + 128 + PL.sh[2] * (1 - t) + PL.hi[2] * t;
       if (PL.sky) {                                           // светлое бесцветное наверху — небо: красим в градиент палитры
         const yy = y / H, w = Math.min(1, Math.max(0, (t - .55) / .25)) * Math.max(0, 1 - sat * 2.5) * Math.max(0, 1 - yy / .75);
@@ -10658,7 +10706,7 @@ vec3 cwarp( vec3 p ) {
     INTRO.want = true;
     if (!INTRO.cap) { introPlay(); return; }
     const L = INTRO_TXT[LANG] || INTRO_TXT.en, b = INTRO.el.querySelector('.gtap'); b.classList.add('wait'); b.textContent = L.wait;
-    setTimeout(() => { if (INTRO.on && !INTRO.run) { INTRO.cap = null; I_BUF = null; NIGHT.hour = 19.4; introPlay(); } }, 7000);   // съёмка зависла — играем с тем, что есть
+    setTimeout(() => { if (INTRO.on && !INTRO.run) { INTRO.cap = null; I_BUF = null; introCastFree(); NIGHT.hour = 19.4; introPlay(); } }, 10000);   // съёмка зависла — играем с тем, что есть
   }
   function introPlay() {                                      // монтаж → коллаж → логотип
     if (!INTRO.on || INTRO.run) return;
@@ -10667,7 +10715,7 @@ vec3 cwarp( vec3 p ) {
     const pic = k => im[k] ? `<img src="${im[k]}" alt="">` : '<div class="iph"></div>';
     let h = '<div class="icol">';
     I_SHOTS.forEach((s, k) => { h += `<div class="ip" style="grid-area:${s.s}" data-k="${k}">${pic(k)}` +
-      (s.s === 'c' ? `<div class="itag">📍 ${iEsc(st || L.city)}<small>${L.city}</small></div>` : s.s === 'h' ? '<div class="itag st">★★★★★★</div>' : '') + '</div>'; });
+      (s.s === 'c' ? `<div class="itag">📍 ${iEsc(st || L.city)}<small>${L.city}</small></div>` : s.s === 'l' ? '<div class="itag st">★★★★★★</div>' : '') + '</div>'; });
     h += '</div><div class="imont">' + I_MONT.map(k => im[k] ? `<img src="${im[k]}" alt="">` : '<div class="iph" style="background:linear-gradient(160deg,#3a0f4d,#c2185b 60%,#ff8a3d)"></div>').join('') + '</div>' +
       `<div class="iscrim"></div><div class="ilogo"><div class="l1">GRAND HERITAGE</div><div class="l2">AUTO</div><div class="l3">${L.city}</div><div class="l4">${L.end}</div></div>` +
       (save.nick ? `<div class="ihi">${iEsc(L.hi.replace('{n}', save.nick))}</div>` : '') + '<div class="iflash"></div>';
@@ -10713,7 +10761,7 @@ vec3 cwarp( vec3 p ) {
     INTRO.dur = T3 + 3.1;
   }
   function introEnd() {
-    if (!INTRO.on) return; INTRO.on = false; INTRO.cap = null; I_BUF = null; const el = INTRO.el; INTRO.el = null; document.documentElement.classList.remove('introOn');
+    if (!INTRO.on) return; INTRO.on = false; INTRO.cap = null; I_BUF = null; introCastFree(); const el = INTRO.el; INTRO.el = null; document.documentElement.classList.remove('introOn');
     el.classList.add('out'); setTimeout(() => el.remove(), 900);
     if (INTRO.h0 != null) { NIGHT.hour = INTRO.h0; INTRO.h0 = null; NIGHT.k = -1; }
     camera.up.set(0, 1, 0); window.__introHold = false;
