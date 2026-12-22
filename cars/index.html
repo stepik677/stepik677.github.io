@@ -16590,7 +16590,7 @@ vec3 cwarp( vec3 p ) {
     const seatZ = moto ? Math.max(0, bx.min.y + H * .62 - 10) : Math.max(bx.min.y - 7, Math.min(bx.min.y + 2, dTop - 20.6));
     const recl = moto || !roofY ? 0 : Math.min(.75, Math.acos(Math.max(0, Math.min(1, (roofY - 3.2 - (seatZ + 10)) / 8.3))));   // в низкой машине откидывается на спинку — голова под крышей   // на какой высоте сидит: макушка — под крышей, ноги — под панелью
     Object.assign(jack, { on: true, o, m, moto, door, recl, roofY, npcFig, outfit, handed: false, t: 0, ph: 'walk', x0: car.x, y0: car.y, dX, dY, seatX, seatY, Dx, Dy, ca, sa, W, sx, sz, path, dist, seatZ, dTop, by0: bx.min.y, bH: H, pose: null,
-      rev: !!o.exit, tw: Math.max(.15, Math.min(2.4, dist / 170)), to: moto ? 0 : .5, tp: o.npc ? (moto ? .5 : .7) : 0, te: moto ? .6 : .9, tc: moto ? 0 : .28, ts: .05, punched: false, slam: false, e0: null, legL: null });
+      rev: !!o.exit, tw: Math.max(.15, Math.min(2.4, dist / 170)), to: moto ? 0 : .5, tp: o.npc ? (moto ? .5 : .7) : 0, te: moto ? .6 : .9, tc: moto ? 0 : .28, ts: moto ? .5 : .75, punched: false, slam: false, eng: false, e0: null, legL: null });
     if (o.exit) jack.e0 = [dX, dY, Math.atan2(Dy, Dx)];                 // выходит: встаёт у двери, лицом наружу
   }
   function updateJack(dt) {
@@ -16663,6 +16663,8 @@ vec3 cwarp( vec3 p ) {
     if (J.t < T5) { const k = (J.t - T4) / J.tc; jackEnter(J, 1, k); doorA(1 - k * k); return; }   // тянет дверь на себя и захлопывает — с разгона
     if (!J.slam && J.door) { J.slam = true; shake = Math.max(shake, .35); doorThud(); }
     jackEnter(J, 1, 1); doorA(0);
+    if (!J.eng && J.t > T5 + .08) { J.eng = true; engineStartSnd(J.moto ? 'moto' : 'car'); }   // поворот ключа: стартер, мотор схватил
+    if (J.t > T5 + J.ts * .6) shake = Math.max(shake, .25);                                     // машина вздрогнула — завелась
     if (J.t < T5 + J.ts) return;
     foot.root.visible = false; if (J.m.driver) J.m.driver.visible = true;
     endJack(true);
@@ -16699,6 +16701,25 @@ vec3 cwarp( vec3 p ) {
   window.__jackPose = () => jack.on ? jack.pose : pb.on ? pb.pose : null;
   window.__jackPoseApply = (h, P) => {                       // поверх animHero (sit уже передан)
     const inner = h.limbs[0].position.z > 0 ? 0 : 1, outer = 1 - inner;   // ближняя к середине машины нога / рука
+    if (P.mount) {                                           // на крыло по пояс: ладони на крыло, присел, толчок руками, колено на крыло, встаёт
+      const { a, b, c } = P, push = Math.sin(b * Math.PI), kn = b * (1 - c), st = 1 - c;
+      for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.z = (.95 * a * (1 - b) + .25 * b) * st; h.limbs[i + 2].rotation.x = (i ? -1 : 1) * .12 * a * st; h.elbows[i].rotation.z = (.35 * a * (1 - b) + .05 * b) * st; }   // руки вперёд-вниз, на толчке — прямые
+      h.body.rotation.z = -(.5 * a * (1 - b) + .75 * push + .45 * kn * (1 - push)) * st;   // наклон к крылу, на толчке — сильнее
+      h.head.rotation.z = .2 * a * st;                       // смотрит на крыло
+      h.limbs[inner].rotation.z = (.45 * a * (1 - b) + 1.55 * b) * st; h.knees[inner].rotation.z = -(.7 * a * (1 - b) + 1.75 * b) * st;   // ближняя нога: присел, потом колено на крыло
+      h.limbs[outer].rotation.z = (.45 * a * (1 - b) - .45 * push - .1 * kn) * st; h.knees[outer].rotation.z = -(.7 * a * (1 - b) + .5 * push + 1.1 * kn * (1 - push)) * st;   // вторая — толкается и подтягивается
+      h.limbs[0].rotation.x = h.limbs[1].rotation.x = 0;
+      h.hips.position.y = h.hipH - 1.6 * a * (1 - b) * st;
+      return;
+    }
+    if (P.canopy) {                                          // фонарь: рука к краю, поднимает его вверх, отпускает
+      const { r, lift, rel } = P, i = outer + 2, on = 1 - rel;
+      h.limbs[i].rotation.z = (1.25 * r + 1.15 * lift) * on; h.limbs[i].rotation.x = (outer ? 1 : -1) * .25 * r * on; h.elbows[outer].rotation.z = (.65 * r * (1 - lift) + .1) * on;
+      h.limbs[inner + 2].rotation.z = .5 * r * (1 - lift) * on; h.elbows[inner].rotation.z = .35 * r * on;   // другой рукой опирается на борт
+      h.body.rotation.z = -(.2 * r - .15 * lift) * on; h.head.rotation.z = .25 * lift * on;   // тянется, потом откидывается и смотрит вверх на фонарь
+      if (P.kneel) { h.limbs[inner].rotation.z = 1.55; h.knees[inner].rotation.z = -1.75; h.limbs[outer].rotation.z = -.1; h.knees[outer].rotation.z = -1.1; h.limbs[0].rotation.x = h.limbs[1].rotation.x = 0; }   // на колене на борту
+      return;
+    }
     if (P.open) {                                            // у двери: тянется к ручке, тянет на себя, откидывается назад; водителя — двумя руками
       const r = P.reach, pl = P.pull, y = P.yank || 0;
       for (const i of P.two ? [0, 1] : [1]) { const a = h.limbs[i + 2]; a.rotation.z = .2 + .45 * r + .2 * pl * r + .15 * y; a.rotation.x = (i ? -1 : 1) * .15 * r; h.elbows[i].rotation.z = .2 + .75 * pl * r; }
@@ -16738,8 +16759,36 @@ vec3 cwarp( vec3 p ) {
     }
     if (P.ext) for (let i = 0; i < 2; i++) { h.knees[i].rotation.z += (-.2 - h.knees[i].rotation.z) * P.ext; h.limbs[i].rotation.z += (1.5 - h.limbs[i].rotation.z) * P.ext; }   // в кабине самолёта ноги вытянуты вперёд к педалям
     if (P.wheel > 0) for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.z = (.95 - (P.recl || 0)) * P.wheel + h.limbs[i + 2].rotation.z * (1 - P.wheel); h.elbows[i].rotation.z = .55; h.limbs[i + 2].rotation.x = (i ? -1 : 1) * .12 * P.wheel; }   // руки на руль
+    if (P.stick > 0) for (let i = 0; i < 2; i++) { h.limbs[i + 2].rotation.z = .3 * P.stick + h.limbs[i + 2].rotation.z * (1 - P.stick); h.elbows[i].rotation.z = 1.35 * P.stick + h.elbows[i].rotation.z * (1 - P.stick); h.limbs[i + 2].rotation.x = (i ? -1 : 1) * .1 * P.stick; }   // ручка между коленей и рычаг газа — руки внизу, в кабине
+    if (P.pullUp > 0) { const i = outer + 2; h.limbs[i].rotation.z = 2.5 * P.pullUp + h.limbs[i].rotation.z * (1 - P.pullUp); h.elbows[outer].rotation.z = .5 * P.pullUp; h.limbs[i].rotation.x = 0; }   // сидя тянет фонарь вниз над головой
     if (P.reach > 0) { const i = outer + 2; h.limbs[i].rotation.z = .55 + .25 * P.reach - (P.recl || 0); h.limbs[i].rotation.x = (outer ? 1 : -1) * 1.0 * P.reach; h.elbows[outer].rotation.z = .35 + .9 * (1 - P.reach); }   // тянет дверь — рука в сторону, не вверх
   };
+  function engineStartSnd(kind) {                            // запуск мотора: реактивный — нарастающий свист и рёв; винтовой — стартер, чихи, рокот; машина — стартер и «врум»
+    const ctx = window.__sndCtx?.(); if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime, out = ctx.createGain(); out.gain.value = .55; out.connect(ctx.destination);
+      const noise = dur => { const n = Math.floor(ctx.sampleRate * dur), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; const s = ctx.createBufferSource(); s.buffer = b; return s; };
+      const env = (g, pts) => { g.gain.setValueAtTime(pts[0][1], t0 + pts[0][0]); for (const [tt, v] of pts.slice(1)) g.gain.linearRampToValueAtTime(v, t0 + tt); };
+      if (kind === 'jet') {
+        const n = noise(3.2), bp = ctx.createBiquadFilter(), g = ctx.createGain(); bp.type = 'bandpass'; bp.Q.value = .8;
+        bp.frequency.setValueAtTime(250, t0); bp.frequency.exponentialRampToValueAtTime(2600, t0 + 2); env(g, [[0, 0], [.4, .08], [1.9, .45], [2.6, .3], [3.2, 0]]);
+        n.connect(bp); bp.connect(g); g.connect(out); n.start(t0);
+        const o = ctx.createOscillator(), g2 = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(160, t0); o.frequency.exponentialRampToValueAtTime(1150, t0 + 1.9);
+        env(g2, [[0, 0], [.3, .04], [1.8, .07], [3, 0]]); o.connect(g2); g2.connect(out); o.start(t0); o.stop(t0 + 3.2);
+      } else {
+        const car = kind === 'car' || kind === 'moto', st = car ? .55 : .8;
+        const o = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain(); o.type = 'sawtooth'; lp.type = 'lowpass'; lp.frequency.value = 500;
+        o.frequency.setValueAtTime(22, t0); o.frequency.linearRampToValueAtTime(30, t0 + st);                    // стартер: «вжик-вжик»
+        const am = ctx.createOscillator(), amg = ctx.createGain(); am.frequency.value = car ? 9 : 6; amg.gain.value = .5; am.connect(amg); amg.connect(g.gain);
+        env(g, [[0, 0], [.05, .5], [st, .5], [st + .05, 0]]); o.connect(lp); lp.connect(g); g.connect(out); o.start(t0); o.stop(t0 + st + .1); am.start(t0); am.stop(t0 + st + .1);
+        if (!car) for (const c of [.82, 1.02, 1.18]) { const n = noise(.12), f = ctx.createBiquadFilter(), gg = ctx.createGain(); f.type = 'lowpass'; f.frequency.value = 700; gg.gain.setValueAtTime(.7, t0 + c); gg.gain.exponentialRampToValueAtTime(.01, t0 + c + .12); n.connect(f); f.connect(gg); gg.connect(out); n.start(t0 + c); }   // чихает
+        const r = ctx.createOscillator(), rl = ctx.createBiquadFilter(), rg = ctx.createGain(), s1 = t0 + st + (car ? .02 : .5); r.type = 'sawtooth'; rl.type = 'lowpass'; rl.frequency.value = 650;
+        r.frequency.setValueAtTime(car ? 45 : 38, s1); r.frequency.linearRampToValueAtTime(car ? (kind === 'moto' ? 150 : 115) : 70, s1 + .35); r.frequency.linearRampToValueAtTime(car ? 62 : 58, s1 + 1);   // «врум» и ровный рокот
+        rg.gain.setValueAtTime(0, s1); rg.gain.linearRampToValueAtTime(.42, s1 + .12); rg.gain.linearRampToValueAtTime(.25, s1 + .9); rg.gain.linearRampToValueAtTime(0, s1 + 1.8);
+        r.connect(rl); rl.connect(rg); rg.connect(out); r.start(s1); r.stop(s1 + 1.9);
+      }
+    } catch (e) {}
+  }
   function doorThud() {                                      // хлопок двери: глухой удар
     const ctx = window.__sndCtx?.(); if (!ctx) return;
     try { const t0 = ctx.currentTime, n = Math.floor(ctx.sampleRate * .16), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
@@ -16802,20 +16851,22 @@ vec3 cwarp( vec3 p ) {
     // на какой высоте сидит: макушка — там же, где шлем пилота
     let up = 10.6;                                                    // от таза до макушки — по голове (габариты всей фигуры нельзя: к ней цепляются луч прицела и т.п.)
     if (foot.head) { foot.root.updateMatrixWorld(true); const hv = foot.head.getWorldPosition(new THREE.Vector3()), q = hv.y - foot.root.position.y + 2.2 - foot.hipH; if (Number.isFinite(q) && q > 6 && q < 20) up = q; }
-    const seatZ = Z0 + I.top + .3 - (10 + up);
+    const seatZ = Z0 + I.top - 1 - (10 + up);                          // макушка чуть ниже шлема пилота — под закрытым фонарём
     Object.assign(pb, { on: true, done, m, I, W, Z0, a, can, can0: can && { y: can.position.y, rz: can.rotation.z }, path, dist, t: 0, pose: null, seatZ, thud: 0,
       tw: Math.max(.3, Math.min(4, dist / 165)),                  // дойти
-      tcl: I.hWing ? 1.05 : 0, tww: I.hWing ? Math.max(.25, Math.abs(I.uEdge - 3 - I.su) / 90) : 0,   // залезть на крыло и дойти по нему до кабины
-      to: can ? .7 : .25,                                       // фонарь поднимается
+      low: I.hWing > 0 && I.hWing < 17,                         // крыло ниже пояса — упирается руками и запрыгивает, а не подтягивается
+      tcl: I.hWing ? (I.hWing < 17 ? 1.6 : 1.05) : 0, tww: I.hWing ? Math.max(.35, Math.abs(I.uEdge - 3 - I.su) / 70) : 0,   // залезть на крыло и дойти по нему до кабины
+      to: can ? 1.2 : .25,                                      // рукой поднимает фонарь
       tup: I.hWing ? 0 : 1.05,                                  // без крыла — подтягивается на борт
-      tin: .95, tc: can ? .5 : .15 });
+      tin: 1.25, tc: can ? 1.4 : .15,                           // садится; фонарь медленно опускается
+      teng: 2.1, jet: !(m.props && m.props.length), engS: 0, glow: null });   // запуск мотора
     return true;
   }
   function pbUpdate(dt) {
     const P = pb, I = P.I; P.t += dt; car.vx = car.vy = 0;
     if (!car.onFoot || foot.ko > 0) { pbEnd(false); return; }
     const sm = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); }, lerp = (x, y, q) => x + (y - x) * q;
-    const T1 = P.tw, T2 = T1 + P.tcl, T3 = T2 + P.tww, T4 = T3 + P.to, T5 = T4 + P.tup, T6 = T5 + P.tin, T7 = T6 + P.tc;
+    const T1 = P.tw, T2 = T1 + P.tcl, T3 = T2 + P.tww, T4 = T3 + P.tup, T5 = T4 + P.to, T6 = T5 + P.tin, T7 = T6 + P.tc, T8 = T7 + P.teng;   // сначала залезает (на крыло или на борт), потом открывает фонарь
     const at = (u, v, z) => { [car.x, car.y] = P.W(u, v); car.z = z; };
     const faceIn = P.a + (I.side > 0 ? -Math.PI / 2 : Math.PI / 2);     // лицом к фюзеляжу
     const canK = k => { if (P.can) { P.can.position.y = P.can0.y + k * 3.5; P.can.rotation.z = P.can0.rz - k * .9; } };
@@ -16827,6 +16878,14 @@ vec3 cwarp( vec3 p ) {
       const A = P.path[i - 1], B = P.path[i], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, k = Math.min(1, s / L);
       car.x = A[0] + (B[0] - A[0]) * k; car.y = A[1] + (B[1] - A[1]) * k; car.z = P.Z0;
       const sp = P.dist / T1; if (L > .5) { car.angle = Math.atan2(B[1] - A[1], B[0] - A[0]); car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp; }
+      return;
+    }
+    if (P.t < T2 && P.low) {                                            // крыло по пояс: ладони на крыло, присел, оттолкнулся руками, колено на крыло, встал
+      const k = (P.t - T1) / P.tcl, a = sm(k / .3), b = sm((k - .3) / .3), c = sm((k - .72) / .28);
+      at(lerp(lerp(I.uEdge + 6.5, I.uEdge + 5, a), I.uEdge - 3.5, b), I.vSt, P.Z0 + (zW - 3.4 - P.Z0) * b + 3.4 * c);
+      car.angle = foot.yaw = P.a + Math.PI;                             // лицом к кромке крыла
+      if (!P.thud && k > .58) { P.thud = 1; vaultThud(.45); }
+      P.pose = { mount: 1, a, b, c };
       return;
     }
     if (P.t < T2) {                                                     // залезает на крыло спереди: руки на кромку, подтягивается, колено на крыло, встаёт
@@ -16843,43 +16902,66 @@ vec3 cwarp( vec3 p ) {
       const sp = Math.abs(I.uEdge - 4 - uSt) / P.tww; car.angle = P.a + Math.PI; car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp;
       return;
     }
-    if (P.t < T4) {                                                     // поворачивается к кабине и поднимает фонарь
-      const k = (P.t - T3) / P.to; at(uSt, I.vSt, zW);
-      car.angle = foot.yaw = faceIn; canK(sm((k - .25) / .75));
-      P.pose = { open: 1, reach: Math.sin(Math.min(1, k * 1.3) * Math.PI * .5) * (1 - sm((k - .8) / .2)), pull: sm((k - .3) / .5), back: 0 };
-      return;
-    }
-    canK(1);
-    if (P.t < T5) {                                                     // без крыла: хватается за борт и подтягивается
-      const k = (P.t - T4) / P.tup, ph = k < .3 ? 0 : k < .75 ? 1 : 2, u = ph === 0 ? k / .3 : ph === 1 ? (k - .3) / .45 : (k - .75) / .25;
+    const zK = P.Z0 + I.zRim - 3.4, vK = I.side * (I.hw + .8), lowRim = I.zRim < 24;   // без крыла: стоит на колене на борту у кабины
+    if (P.t < T4) {                                                     // без крыла: ладони на борт, толчок руками, колено на борт (высокий борт — подтягивается)
+      const k = (P.t - T3) / P.tup; car.angle = foot.yaw = faceIn;
+      if (lowRim) {
+        const a = sm(k / .32), b = sm((k - .32) / .4);
+        at(uSt, lerp(lerp(I.vSt, I.side * (I.hw + 4.5), a), vK, b), P.Z0 + (zK - P.Z0) * b);
+        if (!P.thud && k > .6) { P.thud = 1; vaultThud(.45); }
+        P.pose = { mount: 1, a, b, c: 0 };
+        return;
+      }
+      const ph = k < .3 ? 0 : k < .75 ? 1 : 2, u = ph === 0 ? k / .3 : ph === 1 ? (k - .3) / .45 : (k - .75) / .25;
       const vv = ph === 0 ? lerp(I.vSt, I.side * (I.hw + 3), sm(u)) : ph === 1 ? I.side * (I.hw + 3 - 2 * sm(u)) : I.side * (I.hw + 1 - 1.5 * sm(u));
-      at(uSt, vv, ph === 0 ? P.Z0 : ph === 1 ? lerp(P.Z0, P.Z0 + I.zRim - 3, sm(u)) : lerp(P.Z0 + I.zRim - 3, P.Z0 + I.zRim, sm(u)));
-      car.angle = foot.yaw = faceIn;
+      at(uSt, vv, ph === 0 ? P.Z0 : ph === 1 ? lerp(P.Z0, zK, sm(u)) : zK);
       if (!P.thud && ph >= 1) { P.thud = 1; vaultThud(.6); }
       foot.vault = { k: 'c', p: ph, u, side: I.side };
       return;
     }
-    if (P.t < T6) {                                                     // перешагивает через борт в кабину, опускается на сиденье, поворачивается вперёд
-      const k = (P.t - T5) / P.tin, a1 = sm(k / .5), b1 = sm((k - .4) / .6);
-      const z0 = I.hWing ? zW : P.Z0 + I.zRim, v0 = I.hWing ? I.vSt : I.side * (I.hw - .5);
-      const v = lerp(lerp(v0, I.side * (I.hw - 1), a1), I.sv, b1), z = lerp(lerp(z0, Math.max(z0, P.Z0 + I.zRim + 1), Math.sin(a1 * Math.PI)), P.seatZ, b1);
-      at(uSt, v, z);
-      car.angle = foot.yaw = faceIn + angDiff(P.a, faceIn) * b1;
-      P.pose = k < .45 ? { inLeg: sm(k / .4), lean: .3 * Math.sin(Math.min(1, k / .45) * Math.PI), duck: .2 }   // ногу через борт
-        : { sit: true, outLeg: sm((k - .45) / .45), lean: .15 * (1 - b1), wheel: sm((k - .7) / .3), ext: sm((k - .55) / .45) };          // садится, вторая нога, руки на ручку
+    if (P.t < T5) {                                                     // поворачивается к кабине и рукой поднимает фонарь (на крыле — стоя, на борту — с колена)
+      const k = (P.t - T4) / P.to;
+      if (I.hWing) at(uSt, I.vSt, zW); else at(uSt, vK, zK);
+      car.angle = foot.yaw = faceIn;
+      const r = sm(k / .32), lift = sm((k - .3) / .6); canK(P.can ? lift : 0);   // рука к краю фонаря, потом поднимает его вверх
+      P.pose = { canopy: 1, r, lift, rel: sm((k - .88) / .12), kneel: !I.hWing };
       return;
     }
-    at(uSt, I.sv, P.seatZ); car.angle = foot.yaw = P.a;
-    const k = Math.min(1, (P.t - T6) / P.tc); canK(1 - sm(k));                  // фонарь закрывается
-    P.pose = { sit: true, outLeg: 1, wheel: 1, ext: 1, reach: P.can ? Math.sin(Math.min(1, k * 1.2) * Math.PI) * .6 : 0 };
-    if (P.t < T7) return;
-    if (P.can) doorThud();
+    canK(1);
+    if (P.t < T6) {                                                     // перешагивает через борт в кабину, опускается на сиденье, поворачивается вперёд
+      const k = (P.t - T5) / P.tin, a1 = sm(k / .5), b1 = sm((k - .4) / .6);
+      const z0 = I.hWing ? zW : zK, v0 = I.hWing ? I.vSt : vK;
+      const v = lerp(lerp(v0, I.side * (I.hw - 1), a1), I.sv, b1), z = lerp(lerp(z0, Math.max(z0, P.Z0 + I.zRim + 1), Math.sin(a1 * Math.PI)), P.seatZ, b1);
+      at(uSt, v, z); legsIn(b1 > .8);                                 // сел — ноги ушли под приборную доску (узкий нос: иначе ступни торчат сквозь обшивку)
+      car.angle = foot.yaw = faceIn + angDiff(P.a, faceIn) * b1;
+      P.pose = k < .42 ? { inLeg: sm(k / .38), lean: .3 * Math.sin(Math.min(1, k / .42) * Math.PI), duck: .25 }   // ногу через борт
+        : { sit: true, outLeg: sm((k - .42) / .3), lean: .15 * (1 - b1), stick: sm((k - .72) / .28), ext: sm((k - .45) / .25), duck: .2 * (1 - b1) };   // садится: ноги сразу вперёд в кабину (не сквозь днище), руки на ручку
+      return;
+    }
+    at(uSt, I.sv, P.seatZ); car.angle = foot.yaw = P.a; legsIn(true); P.seated = true;   // камера начинает отъезжать (updateCamera)
+    if (P.t < T7) {                                                     // тянется вверх, берёт фонарь и медленно опускает его над собой
+      const k = (P.t - T6) / P.tc; canK(1 - sm((k - .18) / .82));
+      P.pose = { sit: true, outLeg: 1, ext: 1, stick: sm((k - .8) / .2), pullUp: P.can ? Math.sin(Math.min(1, k / .9) * Math.PI) : 0 };
+      return;
+    }
+    canK(0);
+    if (P.can && !P.shut) { P.shut = 1; doorThud(); }
+    const k = Math.min(1, (P.t - T7) / P.teng);                         // запуск мотора: стартер, винт чихает и раскручивается / турбина свистит, из сопла огонь
+    if (!P.engS) { P.engS = 1; engineStartSnd(P.jet ? 'jet' : 'prop'); }
+    P.pose = { sit: true, outLeg: 1, ext: 1, stick: 1 };
+    const ps = P.jet ? 0 : k < .4 ? (Math.sin(k * 55) > .3 ? .25 : .05) : sm((k - .38) / .5);   // винт: дёргается стартером, потом схватил
+    for (const pr of P.m.props || []) pr.rotation.x += dt * 34 * ps;
+    P.glow = P.jet ? .3 + 2.4 * Math.sin(Math.min(1, k * 1.15) * Math.PI) * (.85 + .15 * Math.sin(P.t * 40)) : null;
+    shake = Math.max(shake, (P.jet ? .12 : .2) * sm((k - .35) / .3));      // самолёт дрожит — мотор работает
+    if (P.t < T8) return;
     pbEnd(true);
   }
+  function legsIn(v) { for (let i = 0; i < 2; i++) if (foot.limbs[i]) foot.limbs[i].scale.setScalar(v ? .02 : 1); }   // ноги на костях: сжимаем бедро — вся нога уходит в таз
   function pbEnd(ok) {
-    const P = pb; if (!P.on) return; P.on = false; P.pose = null; foot.vault = null;
+    const P = pb; if (!P.on) return; P.on = false; P.pose = null; foot.vault = null; legsIn(false);
     if (P.can) { P.can.position.y = P.can0.y; P.can.rotation.z = P.can0.rz; }
-    if (ok) P.done(); else { car.z = P.Z0; }
+    P.glow = null; P.seated = false;
+    if (ok) { P.done(); if (car.fly) car.fly.rotor = 1; } else { car.z = P.Z0; }   // мотор уже заведён — винт сразу крутится
   }
   function stealTank(o) {
     const tk = o.tk; let x = tk.x, y = tk.y, z = 0, a = 0;
@@ -21055,14 +21137,14 @@ vec3 cwarp( vec3 p ) {
       if (!dest.taxi && Math.hypot(car.x - dest[0], car.y - dest[1]) < 110) { dest = null; showMsg(t('arrived'), 2500); }
     }
     // подсказка «сесть в машину»
-    const near = car.onFoot && Math.hypot(car.x - vstate.x, car.y - vstate.y) < 60, tk = window.__ticketHere?.();
+    const near = car.onFoot && !window.__jackOn?.() && Math.hypot(car.x - vstate.x, car.y - vstate.y) < 60, tk = window.__ticketHere?.();
     promptEl.classList.toggle('on', (near || tk) && !menuOpen && !mapOpen);
     const ptx = tk ? t('tkPrompt', { p: fmt(TICKET_PRICE) }) : t('enter');
     if ((near || tk) && promptEl.textContent !== ptx) promptEl.textContent = ptx;
   }
 
   // ================== Камера (сзади и чуть сверху) ==================
-  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(); let camFK = 0;
   // поворот камеры: тяни мышкой или пальцем по экрану, Z / X — крутить, C — посмотреть назад, колёсико — ближе/дальше
   const camOff = { yaw: 0, pitch: 0, zoom: 1, idle: 99, drag: null, moved: 0, keyL: false, keyR: false, back: false };
   canvas.addEventListener('pointerdown', e => {
@@ -21095,7 +21177,9 @@ vec3 cwarp( vec3 p ) {
     let d = car.angle - camAng; d = Math.atan2(Math.sin(d), Math.cos(d));
     camAng += d * (snap ? 1 : Math.min(1, 3.2 * dt));
     const speed = Math.hypot(car.vx, car.vy);
-    const footK = car.onFoot ? .55 : isFly() ? 1.55 * Math.max(1, (spec.colL || 40) / 60) : isBoatSpec(spec) ? Math.max(1, (spec.colL || 30) / 55) : 1;
+    const footK0 = car.onFoot && pb.on && pb.seated ? 1.55 * Math.max(1, (spec.colL || 40) / 60) : car.onFoot ? .55 : isFly() ? 1.55 * Math.max(1, (spec.colL || 40) / 60) : isBoatSpec(spec) ? Math.max(1, (spec.colL || 30) / 55) : 1;
+    if (snap || !camFK) camFK = footK0; else camFK += (footK0 - camFK) * Math.min(1, 1.4 * dt);   // сел в машину/самолёт — камера плавно отъезжает, а не прыгает
+    const footK = camFK;
     let dist = (96 + speed * .02) * CAM_K * footK, height = (45 + speed * .01) * CAM_K * footK;
     // своя камера: держим поворот, пока трогаешь; потом (когда едешь) она плавно возвращается назад за машину
     if (camOff.keyL) camOff.yaw += 2.2 * dt; if (camOff.keyR) camOff.yaw -= 2.2 * dt;
@@ -21221,7 +21305,7 @@ vec3 cwarp( vec3 p ) {
     if (player.anim) player.anim(curFwd * dt);                                  // велосипедист крутит педали
     tuneAnim(player, performance.now());
     for (const pv of player.pivots) if (pv.position.x > 0) pv.rotation.y = -car.steer * .5;
-    { const nk = Math.max(0, NIGHT.k || 0); player.tailMat.emissiveIntensity = (keys.down || keys.brake) ? 2.5 + 1.5 * nk : .3 + 1.4 * nk; }   // ночью габариты горят ярче
+    { const nk = Math.max(0, NIGHT.k || 0); player.tailMat.emissiveIntensity = pb.on && pb.glow != null ? pb.glow : (keys.down || keys.brake) ? 2.5 + 1.5 * nk : .3 + 1.4 * nk; }   // ночью габариты горят ярче
 
     window.__abuseFrame?.(t); window.__tokenFrame?.(t); window.__zoneFrame?.();
     for (const c of coins) if (!c.taken) {
