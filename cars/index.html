@@ -414,6 +414,19 @@
   .compact #padL { bottom: calc(16px + var(--sb)); }
   .compact #padR { right: calc(16px + var(--sr)); bottom: calc(16px + var(--sb)); }
   .compact .pad { gap: clamp(8px, 2vmin, 14px); }
+  /* рычаг газа самолёта (thrTick): справа между спидометром и кнопками; тянешь вверх — быстрее, вниз — медленнее */
+  #thr { position: fixed; right: calc(14px + var(--sr)); top: calc(110px + var(--st)); bottom: calc(36px + var(--speedo) + var(--sb)); width: 74px; min-height: 120px;
+    z-index: 5; display: none; touch-action: none; user-select: none; -webkit-user-select: none; cursor: ns-resize; }
+  .compact #thr { top: calc(84px + var(--speedo) + var(--st)); bottom: calc(30px + var(--btn) + var(--sb)); }
+  html.inPlane #thr { display: block; }
+  html.onFoot #thr, .menuOpen #thr { display: none !important; }
+  #thr .trk { position: absolute; right: 14px; top: 22px; bottom: 12px; width: 14px; border-radius: 7px; background: rgba(15,20,28,.6); border: 1px solid rgba(255,255,255,.3); }
+  #thr .fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 7px; background: linear-gradient(#ff5252, #ffd54f 45%, #4fc3f7); background-size: 100% var(--h, 100px); background-position: bottom; }
+  #thr .knob { position: absolute; left: -13px; width: 40px; height: 22px; margin-top: -11px; border-radius: 6px; background: linear-gradient(#f5f5f5, #9e9e9e);
+    border: 1px solid #222; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  #thr .knob::after { content: ''; position: absolute; left: 6px; right: 6px; top: 10px; height: 2px; background: #c62828; }
+  #thr .lab { position: absolute; right: 34px; text-align: right; font: 600 11px 'Segoe UI', sans-serif; color: rgba(255,255,255,.85); text-shadow: 0 1px 2px #000; transform: translateY(-50%); white-space: nowrap; }
+  #thr .val { position: absolute; right: 0; top: 0; font: 800 14px 'Segoe UI', sans-serif; color: #fff; text-shadow: 0 1px 3px #000; white-space: nowrap; }
   @media (orientation: portrait) { .touch #rotateHint { display: block; } }
   #rotateHint { margin: 10px auto 0; padding: 8px 14px; border-radius: 12px; background: rgba(255,213,79,.18); color: #ffe082; font-size: 14px; max-width: 360px; }
   /* маленькие экраны */
@@ -622,6 +635,7 @@
   </div>
 </div>
 <canvas id="speedo"></canvas>
+<div id="thr"><div class="val"></div><div class="trk"><div class="fill"></div><div class="knob"></div></div></div>
 <div class="pad" id="padL">
   <button data-act="left">◀</button>
   <button data-act="right">▶</button>
@@ -6554,7 +6568,7 @@ vec3 cwarp( vec3 p ) {
         const sp = nearestLand(V.x, V.y) || [V.x, SHORE - 260];
         Object.assign(V, { x: sp[0], y: sp[1], z: inCity(sp[0], sp[1]) ? 0 : terrainH(sp[0], sp[1]) }); car.vx = car.vy = 0;
       } }
-    if (car.fly) { car.fly.pitch = car.fly.bank = car.fly.vz = 0; car.fly.spd = 0; }
+    if (car.fly) { car.fly.pitch = car.fly.bank = car.fly.vz = 0; car.fly.spd = 0; car.fly.thr = 0; car.fly.dead = 0; }
     car.flyMode = false;
     if (car.onFoot && player.driver) player.driver.visible = false;
     scene.add(player.root);
@@ -7690,6 +7704,43 @@ vec3 cwarp( vec3 p ) {
   // ================== Полёт: вертолёты и самолёты ==================
   const isFly = () => isAirSpec(spec) || !!(spec.flycar && car.flyMode);
   const airFloor = (x, y, z) => Math.max(groundHeight(x, y, z), roofAt(x, y, z), !inCity(x, y) && terrainH(x, y) < SEA ? SEA : -1e9);   // на воде самолёт держится на поверхности
+  // ---------- рычаг газа самолёта: F.thr 0…1 — заданная скорость (доля spec.max); подписи в км/ч (× 0,33, как на спидометре) ----------
+  const THR = { el: document.getElementById('thr'), id: null, drag: null, shown: false, last: '' };
+  THR.trk = THR.el.querySelector('.trk'); THR.fill = THR.el.querySelector('.fill'); THR.knob = THR.el.querySelector('.knob'); THR.val = THR.el.querySelector('.val');
+  {
+    const set = e => { const F = car.fly; if (!F) return; const r = THR.trk.getBoundingClientRect(); F.thr = Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height)); };
+    THR.el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); THR.drag = e.pointerId; try { THR.el.setPointerCapture(e.pointerId); } catch (_) {} set(e); });
+    THR.el.addEventListener('pointermove', e => { if (THR.drag === e.pointerId) { e.preventDefault(); set(e); } });
+    const up = e => { if (THR.drag === e.pointerId) THR.drag = null; };
+    THR.el.addEventListener('pointerup', up); THR.el.addEventListener('pointercancel', up);
+  }
+  function thrTick() {                                            // каждый кадр: показать рычаг в самолёте, подвинуть ручку
+    const on = !car.onFoot && spec.kind === 'plane' && !!car.fly && !(car.fly.dead > 0);
+    if (on !== THR.shown) { THR.shown = on; document.documentElement.classList.toggle('inPlane', on); }
+    if (!on) return;
+    const km = Math.round(spec.max * .33);
+    if (THR.id !== spec.id) {                                     // шкала под этот самолёт: 0 … максимум
+      THR.id = spec.id; THR.el.querySelectorAll('.lab').forEach(l => l.remove());
+      for (let i = 0; i <= 4; i++) { const l = document.createElement('div'); l.className = 'lab'; l.textContent = Math.round(km * i / 4 / 10) * 10; l.style.top = `calc(22px + (100% - 34px) * ${1 - i / 4})`; THR.el.appendChild(l); }
+    }
+    const k = car.fly.thr || 0, h = THR.trk.clientHeight, key = Math.round(k * 500) + '|' + h;
+    if (key === THR.last) return; THR.last = key;
+    THR.knob.style.top = (h * (1 - k)) + 'px'; THR.fill.style.height = (h * k) + 'px'; THR.fill.style.setProperty('--h', h + 'px');
+    THR.val.textContent = Math.round(k * km) + ' ' + t('kmh');
+  }
+  window.__thr = v => { if (car.fly) car.fly.thr = v; return car.fly && car.fly.thr; };
+  // самолёт или вертолёт на скорости врезался в дом (или рухнул на землю) — взрыв, WASTED, домой
+  function planeCrash() {
+    const F = car.fly; if (!player || player.wreck || F.dead > 0) return;
+    const x = car.x, y = car.y, z = car.z;
+    blowPlayerCar(player, x, y, z);                  // остов, огонь, взрыв (без звёзд розыска — это авария)
+    for (let k = 1; k <= 3; k++) setTimeout(() => explode(x + (Math.random() - .5) * 70, y + (Math.random() - .5) * 70, z + Math.random() * 40, 'enemy'), 140 * k);
+    shake = 8; car.vx = car.vy = 0; F.spd = 0; F.thr = 0; F.vz = Math.min(F.vz, 0); F.dead = 2.8; F.dnT = 0;
+    const wEl = document.getElementById('wasted'); wEl.classList.remove('on'); void wEl.offsetWidth; wEl.classList.add('on'); document.documentElement.classList.add('isWasted');   // снимается в flyUpdate вместе с возвратом домой (и запасной таймер)
+    setTimeout(() => { if (!(car.fly && car.fly.dead > 0)) { wEl.classList.remove('on'); document.documentElement.classList.remove('isWasted'); } }, 6000);
+    if (chase.active) endChase();
+  }
+  window.__planeCrash = () => planeCrash();
   function flyUpdate(dt) {
     const F = car.fly || (car.fly = { pitch: 0, bank: 0, vz: 0, spd: 0, rotor: 0 });
     if (keys.down) F.dnT = (F.dnT || 0) + dt;                                // быстрое нажатие тормоза — бомба
@@ -7697,6 +7748,13 @@ vec3 cwarp( vec3 p ) {
     const { up, down, left, right, brake, run } = keys;
     car.air = false; car.ramp = null; car.stun = 0; car.loop = null;
     const floor = airFloor(car.x, car.y, car.z), onGround = car.z <= floor + .6;
+    if (F.dead > 0) {                                                       // разбился: остов падает, на экране WASTED, потом домой
+      F.dead -= dt; FLY.on = true; car.vx = car.vy = 0; F.vz -= 700 * dt; car.z = Math.max(floor, car.z + F.vz * dt); if (car.z <= floor) F.vz = 0;
+      roll = pitch = lean = 0; curFwd = 0; shake *= .9;
+      if (F.dead <= 0) { F.dead = 0; foot.hp = 100; setCar(save.owned.includes(spec.id) ? spec.id : save.current); goHome();
+        setTimeout(() => { document.getElementById('wasted').classList.remove('on'); document.documentElement.classList.remove('isWasted'); }, 500); }
+      return;
+    }
     const steerIn = (right ? 1 : 0) - (left ? 1 : 0);
     car.steer = steerIn;
     let tvx, tvy;
@@ -7717,7 +7775,12 @@ vec3 cwarp( vec3 p ) {
     } else {
       // самолёт: W — газ, S/▼ — на земле тормоз, в воздухе вниз; пробел — вверх
       F.rotor = Math.min(1, F.rotor + dt * .6);
-      if (up) F.spd += spec.accel * dt; else if (down && onGround) F.spd -= spec.accel * 1.4 * dt; else F.spd -= (onGround ? 60 : 12) * dt;   // в воздухе тормоз — снижение
+      // скорость тянется к рычагу газа F.thr (W — двигает рычаг вверх, S на земле — тормоз и рычаг вниз)
+      if (F.thr === undefined) F.thr = Math.min(1, F.spd / spec.max);
+      if (up) F.thr = Math.min(1, F.thr + .45 * dt);
+      if (down && onGround) { F.spd -= spec.accel * 1.4 * dt; F.thr = Math.min(F.thr, Math.max(0, F.spd) / spec.max); }
+      { const want = F.thr * spec.max, d = want - F.spd;
+        F.spd += d > 0 ? Math.min(d, spec.accel * dt) : Math.max(d, -(onGround ? Math.max(60, spec.accel * .5) : spec.accel * .3) * dt); }
       F.spd = Math.max(0, Math.min(spec.max, F.spd));
       const TAKEOFF = Math.min(spec.max * .45, 850);                         // взлёт — как у настоящих: не быстрее ~280 км/ч
       car.angle += steerIn * spec.turn * dt * (onGround ? Math.min(1, F.spd / 80) * .7 : 1);
@@ -7725,9 +7788,12 @@ vec3 cwarp( vec3 p ) {
       if (onGround) tvz = brake && F.spd > TAKEOFF ? 120 : 0;
       else if (F.spd < TAKEOFF * .7) tvz = -200;                                 // слишком медленно — падает
       else tvz = brake ? 150 : (run || down) ? -170 : -22;
-      F.vz += (tvz - F.vz) * Math.min(1, 2.5 * dt);
+      const dive = !onGround && down && F.dnT > .7 ? Math.min(1, (F.dnT - .7) / .9) : 0;   // тормоз держишь долго — нос вниз, самолёт камнем идёт к земле
+      if (dive) tvz = -170 - 630 * dive;
+      F.vz += (tvz - F.vz) * Math.min(1, (2.5 + 3 * dive) * dt);
       car.vx = Math.cos(car.angle) * F.spd; car.vy = Math.sin(car.angle) * F.spd;
-      F.pitch += (Math.max(-.35, Math.min(.35, F.vz / 420)) - F.pitch) * Math.min(1, 4 * dt);
+      const pmax = .35 + .55 * dive;
+      F.pitch += (Math.max(-pmax, Math.min(.35, F.vz / 420)) - F.pitch) * Math.min(1, 4 * dt);
       F.bank += ((onGround ? 0 : steerIn * .55) - F.bank) * Math.min(1, 3 * dt);
     }
     // движение и столкновения (дома имеют высоту — над ними можно пролететь)
@@ -7739,12 +7805,13 @@ vec3 cwarp( vec3 p ) {
     if (!hitAt(nx, ny, nz)) { car.x = nx; car.y = ny; }
     else {
       const imp = Math.hypot(car.vx, car.vy);
+      if (!spec.flycar && imp > (onGround ? 260 : 150)) { planeCrash(); return; }   // на скорости в дом — не застревает, а взрывается
       if (imp > 120) { shake = Math.min(6, imp / 70); for (let i = 0; i < 10; i++) emit(car.x + ca * hl, car.z + 10, car.y + sa * hl, '#ffd27a', 1.6, .35, (Math.random() - .5) * 160, Math.random() * 80, (Math.random() - .5) * 160, 0, 1); }
       car.vx *= -.3; car.vy *= -.3; F.spd *= .25;
       if (hitAt(car.x, car.y, nz)) { nz = car.z; F.vz = Math.min(F.vz, 0); }
     }
     const fl = airFloor(car.x, car.y, Math.max(nz, car.z));
-    if (nz <= fl) { if (F.vz < -260) shake = 4; nz = fl; F.vz = Math.max(0, F.vz); }
+    if (nz <= fl) { if (!spec.flycar && F.vz < -330) { car.z = fl; planeCrash(); return; } if (F.vz < -260) shake = 4; nz = fl; F.vz = Math.max(0, F.vz); }   // рухнул в пике — взрыв
     car.z = Math.min(1600, nz);
     if (spec.flycar) {                                                     // летающая машина садится на землю — снова едет
       if (nz <= fl + .5 && F.vz <= 1 && !keys.brake) { F.landT = (F.landT || 0) + dt; if (F.landT > .35) { car.flyMode = false; F.landT = 0; } } else F.landT = 0;
@@ -12260,6 +12327,7 @@ vec3 cwarp( vec3 p ) {
     if (!car.onFoot) {
       if (spec.rocketBoost && !car.air && !car.loop && Math.hypot(car.vx, car.vy) > 45) { window.__boost?.(); return; }   // машина с ракетой: на ходу кнопка двери — ракетный ускоритель
       if (car.air || car.loop || Math.hypot(car.vx, car.vy) > 45) return;          // на ходу не выпрыгнешь
+      if (car.fly && car.fly.dead > 0) return;                                  // разбился на самолёте — ждём WASTED и возврат домой
       if (isFly() && car.z > groundHeight(car.x, car.y, car.z) + 3) { showMsg(t('flyLand'), 1800); return; }   // в воздухе не выпрыгнешь
       if (isBoatSpec(spec)) {                                                    // с лодки — только на берег
         let land = null; const maxR = Math.max(260, (spec.colL || 30) / 2 + 120);
@@ -32025,7 +32093,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     coinsEl.textContent = collected;
     { const j = (save.coinsTotal || 0) % 150; if (jackpotEl.dataset.v !== '' + j) { jackpotEl.dataset.v = '' + j; jackpotEl.textContent = '🏆 ' + j + '/150'; } }   // до приза 500 000 €
     moneyEl.textContent = fmt(save.money);
-    drawSpeedo();
+    drawSpeedo(); thrTick();
   }
   requestAnimationFrame(loop);
   } catch (e) { window.__initFail(e); throw e; }
