@@ -1338,6 +1338,17 @@
   import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
   import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
   import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+  // Цвета «как в кино» (docs/overview.md, «Графика»): после тонмаппинга ACES — чуть сочнее и контрастнее, тени слегка холоднее,
+  // светлое теплее. Встроено в тот же кусок шейдера, что и тонмаппинг: отдельного прохода по экрану нет, работает и на телефоне.
+  {
+    const TM = THREE.ShaderChunk.tonemapping_pars_fragment, A = 'color = ACESOutputMat * color;';
+    if (TM.includes(A)) THREE.ShaderChunk.tonemapping_pars_fragment = TM.replace(A, A + `
+	color = saturate( color );
+	float gL = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
+	color = max( mix( vec3( gL ), color, 1.13 ), 0.0 );
+	color = mix( color, color * color * ( 3.0 - 2.0 * color ), 0.22 );
+	color += vec3( -0.012, 0.0, 0.022 ) * ( 1.0 - gL ) * ( 1.0 - gL ) + vec3( 0.022, 0.009, -0.016 ) * gL * gL;`);
+  }
   window.__gameLoaded = true; window.__ld?.(12, 18, 1500);   // полоска загрузки (docs/loading.md §4ж): дальше — карты и рельеф
   try {                                                        // ошибка при запуске игры — сообщение и кнопка «попробовать ещё раз» (window.__initFail), а не вечная «Загрузка»
   // готовое тело персонажа из памяти (IndexedDB, см. heroGeo): отпечаток кода и чтение базы начинаются сразу,
@@ -4017,17 +4028,32 @@ vec3 cwarp( vec3 p ) {
   // облака
   const cloudMats = [], cloudSpr = [];
   {
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const g = c.getContext('2d');
-    for (let i = 0; i < 26; i++) {
-      const x = 40 + Math.random() * 176, y = 90 + Math.random() * 80, r = 26 + Math.random() * 44;
-      const gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(.6, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
-    }
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    // кучевые облака: 3 разных рисунка (много мягких клубов, плоское дно, светлый верх, серое дно, рваные края)
+    const cloudTex = () => {
+      const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+      const gs = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5, base = H * (.66 + Math.random() * .06);
+      for (let i = 0; i < 90; i++) {
+        const x = W / 2 + gs() * W * .3, edge = 1 - Math.min(1, Math.abs(x - W / 2) / (W * .46));
+        const r = 10 + Math.random() * 40 * (.35 + edge), y = base - r * .55 - Math.random() * edge * H * .32;
+        const gr = g.createRadialGradient(x, y - r * .2, 0, x, y, r);
+        gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(.55, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      }
+      for (let i = 0; i < 260; i++) {                          // рваные края: мелкие клочки
+        const x = W / 2 + gs() * W * .36, y = base - Math.random() * H * .5, r = 3 + Math.random() * 9;
+        g.fillStyle = `rgba(255,255,255,${.12 + Math.random() * .25})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      }
+      g.globalCompositeOperation = 'source-atop';                // тень снизу: верх белый, дно серо-голубое
+      const sh = g.createLinearGradient(0, base - H * .45, 0, base); sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(.55, 'rgba(196,204,218,.35)'); sh.addColorStop(1, 'rgba(150,160,180,.75)');
+      g.fillStyle = sh; g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'destination-out';            // плоское дно
+      const fl = g.createLinearGradient(0, base - 6, 0, base + 14); fl.addColorStop(0, 'rgba(0,0,0,0)'); fl.addColorStop(1, 'rgba(0,0,0,1)');
+      g.fillStyle = fl; g.fillRect(0, base - 6, W, H);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    };
+    const cloudTexs = [cloudTex(), cloudTex(), cloudTex()];
     for (let i = 0; i < 40; i++) {
-      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: .55 + Math.random() * .35, color: '#ffffff' })); cloudMats.push(m.material); cloudSpr.push(m);
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTexs[i % 3], transparent: true, depthWrite: false, fog: false, opacity: .7 + Math.random() * .3, color: '#ffffff' })); cloudMats.push(m.material); cloudSpr.push(m);
       const sc = (700 + Math.random() * 900) * (CHIW ? 2.6 : 1);
       m.scale.set(sc, sc * .5, 1);
       m.position.set(WORLD / 2 - 7000 + Math.random() * 14000, CHIW ? 4800 + Math.random() * 1400 : 900 + Math.random() * 500, WORLD / 2 - 7000 + Math.random() * 14000);
@@ -4061,7 +4087,14 @@ vec3 cwarp( vec3 p ) {
     const m = new THREE.Points(g, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
     m.visible = false; scene.add(m); return m;
   })();
-  const moon = new THREE.Mesh(new THREE.SphereGeometry(90, 20, 14), new THREE.MeshBasicMaterial({ color: '#f4f1e0', fog: false, transparent: true, opacity: 0 }));
+  const moonTex = (() => {                                     // луна с «морями» и кратерами (рисунок на холсте, один раз)
+    const W = 256, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    g.fillStyle = '#e9e6da'; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 9; i++) { const x = Math.random() * W, y = 25 + Math.random() * 70, r = 12 + Math.random() * 26; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(120,122,128,.55)'); gr.addColorStop(1, 'rgba(120,122,128,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    for (let i = 0; i < 70; i++) { const x = Math.random() * W, y = Math.random() * H, r = 1 + Math.random() * 4; g.strokeStyle = 'rgba(90,90,96,.35)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); g.fillStyle = 'rgba(255,255,250,.25)'; g.beginPath(); g.arc(x - .6, y - .6, r * .6, 0, 7); g.fill(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(90, 20, 14), new THREE.MeshBasicMaterial({ color: '#f4f1e0', map: moonTex, fog: false, transparent: true, opacity: 0 }));
   moon.visible = false; scene.add(moon);
   const C_ = (c) => new THREE.Color(c);
   const DAYC = { sun: C_('#fff0d4'), sky: C_('#dceeff'), gnd: C_('#55683f'), fog: HORIZON.clone() };
@@ -4102,7 +4135,7 @@ vec3 cwarp( vec3 p ) {
     for (const m of envMats) m.envMapIntensity = m.userData.env0 * (.12 + .88 * day);
     for (const m of cityEnvMats) m.envMapIntensity = .12 + .88 * day;
     for (const m of NIGHT.heroMats || []) m.envMapIntensity = m.userData.env0 * (.12 + .88 * day);   // человечек
-    stars.material.opacity = sstep(.5, 1, night) * (CHW ? .08 : 1); stars.visible = night > .5;   // над Чикаго звёзд почти не видно — засветка большого города
+    stars.material.opacity = sstep(.5, 1, night) * (CHW ? .2 : 1); stars.visible = night > .5;   // над Чикаго звёзд почти не видно — засветка большого города
     moon.material.opacity = sstep(.4, 1, night); moon.visible = night > .4;
     headSpot.intensity = 6000 * sstep(.25, .8, night); carGlow.intensity = 1.6 * sstep(.25, .8, night);
     {   // дождь: пасмурно, солнце за тучами, серая дымка, тёмные облака
@@ -10337,12 +10370,56 @@ vec3 cwarp( vec3 p ) {
     sun.position.x += sdx; sun.position.y += sh; sun.position.z += sdy; st.x += sdx; st.y += sh; st.z += sdy; sun.target.updateMatrixWorld();
     sky.position.copy(camera.position);                      // небо всегда вокруг камеры
     window.__waterRefl?.();
+    carRefl();
     if (settings.gfx === 'high') getComposer().render();
     else renderer.render(scene, camera);
     sun.position.x -= sdx; sun.position.y -= sh; sun.position.z -= sdy; st.x -= sdx; st.y -= sh; st.z -= sdy; sun.target.updateMatrixWorld();
     let li = 0; for (const L of WARP_LIGHTS) { L.position.copy(_lsave[li++]); if (L.isSpotLight) { L.target.position.copy(_lsave[li++]); L.target.updateMatrixWorld(); } }
     camera.position.copy(_cp); camera.quaternion.copy(_cq); camera.updateMatrixWorld();
   }
+  // ---------- Живые отражения на машинах (docs/cars.md «Отражения»): кубическая карта вокруг игрока, одна грань за кадр ----------
+  // За рулём — центр в твоей машине (её саму на это время прячем), пешком — в 3 м перед тобой: в машинах рядом видно тебя, деревья, дома.
+  // Карту получают краска твоей машины, машины потока (tBodyMat) и припаркованные (CARREF_MATS). Готовая карта сглаживается (PMREM)
+  // один раз после всех граней. Телефон: 64 точки и грань раз в 3 кадра; грань «вниз» — один раз; «низкая» графика — выключено.
+  const CARREF_MATS = [];
+  const carRefl = (() => {
+    const SZ = IS_TOUCH ? 64 : 128, rt = new THREE.WebGLCubeRenderTarget(SZ, { generateMipmaps: false });
+    const cc = new THREE.CubeCamera(.5 * CU, 70 * CU, rt), cams = cc.children; scene.add(cc);   // дальше 70 м в краске всё равно не разглядеть
+    // в отражение попадают только свет, игрок, его машина, деревья и машины (слой 7) — без домов и земли, иначе это ещё 600 вызовов рисования на грань
+    for (const c of cams) c.layers.set(7);
+    const REFL_M = () => new Set([...(IS_TOUCH ? [] : [tBodyMat, tMat.glass, tDark, tChrome, tMat.tire]), ...CARREF_MATS, ...(window.__reflMats || [])]);   // на телефоне машины потока в отражение не рисуем (они рисуются всегда целиком — ~70 вызовов)
+    let mats = null, lastScan = -1e9;
+    const scan = () => {
+      mats = mats || REFL_M();
+      scene.traverse(o => { if (o.isLight || (o.isMesh && mats.has(o.material))) o.layers.enable(7); });
+      for (const r of [foot.root, player && player.root]) if (r) r.traverse(o => o.layers.enable(7));
+    };
+    const live = new Set(); let face = 0, tick = 0, ready = false, own = null;
+    const use = (m, on) => { if (!m || !m.envMap && !on) return; const e = on ? rt.texture : scene.userData.env; if (m.envMap !== e) { m.envMap = e; m.needsUpdate = true; } };
+    const v = new THREE.Vector3(), f = new THREE.Vector3();
+    const fn = () => {
+      const on = settings.gfx !== 'low' && !window.__roomBox && !window.__shopIn;
+      const want = on && ready ? [tBodyMat, ...CARREF_MATS, ...(player ? [player.paint, player.glass] : [])] : [];
+      for (const m of live) if (!want.includes(m)) { use(m, false); live.delete(m); }
+      for (const m of want) if (m && !live.has(m)) { use(m, true); live.add(m); }
+      if (!on || (IS_TOUCH && (tick++ % 3))) return;
+      if (face === 3 && ready) face = 4;   // грань «вниз» — только асфальт: её рисуем один раз
+      { const now = performance.now(); if (now - lastScan > 2000) { lastScan = now; mats = null; try { scan(); } catch (e) { } } }   // новые деревья, машины и игрок — раз в 2 с
+      if (cc.coordinateSystem !== renderer.coordinateSystem) { cc.coordinateSystem = renderer.coordinateSystem; cc.updateCoordinateSystem(); }
+      const drive = player && !car.onFoot;
+      if (drive) v.set(car.x, 1.1 * CU, car.y);
+      else if (player && player.root.visible && Math.hypot(player.root.position.x - car.x, player.root.position.z - car.y) < 25 * CU) v.set(player.root.position.x, 1.1 * CU, player.root.position.z);   // стоишь у своей машины — она отражает тебя
+      else { f.set(0, 0, -1).applyQuaternion(_cq); f.y = 0; f.normalize(); v.set(car.x + f.x * 3 * CU, 1.1 * CU, car.y + f.z * 3 * CU); }
+      warpV(v); cc.position.copy(v); cc.updateMatrixWorld(true);
+      const hide = drive && player.root.visible ? player.root : null; if (hide) hide.visible = false;
+      const bg = scene.background, cur = renderer.getRenderTarget(), sv = sky.visible; scene.background = scene.userData.env; sky.visible = false;
+      const sau = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;   // тени уже посчитаны для кадра — второй раз не считаем
+      renderer.setRenderTarget(rt, face); renderer.render(scene, cams[face]);
+      renderer.setRenderTarget(cur); renderer.shadowMap.autoUpdate = sau; scene.background = bg; sky.visible = sv; if (hide) hide.visible = true;
+      if (++face === 6) { face = 0; ready = true; rt.texture.needsPMREMUpdate = true; }
+    };
+    fn.cc = cc; return fn;
+  })();
   // длинные предметы (эстакады, мосты, земля) режем на кусочки, чтобы они изгибались вместе с городом
   function tessellateCity() {
     scene.updateMatrixWorld(true);
@@ -24639,6 +24716,23 @@ vec3 cwarp( vec3 p ) {
         }
         g.lineCap = 'round';
       }
+      if (R >= 1024) {                                          // трещины в асфальте — только на подробной земле (рядом с машиной)
+        g.strokeStyle = 'rgba(20,20,22,.34)'; g.lineWidth = 1; g.lineJoin = 'round'; g.beginPath();
+        for (const l of roads) {
+          if (l.k > 7 || (l.fl & 1)) continue;
+          for (let k = 0; k + 3 < l.p.length; k += 2) {
+            const ax = l.p[k], ay = l.p[k + 1], bx = l.p[k + 2], by = l.p[k + 3], L2 = Math.hypot(bx - ax, by - ay); if (L2 < 1) continue;
+            const ux = (bx - ax) / L2, uy = (by - ay) / L2;
+            for (let d = Math.random() * 18 * CU; d < L2; d += 18 * CU) {
+              if (Math.random() > .45) continue;
+              const off = (Math.random() - .5) * l.w * .8; let x = ax + ux * d - uy * off, y = ay + uy * d + ux * off, a = Math.atan2(uy, ux) + (Math.random() - .5) * 2.4;
+              g.moveTo(x * s, y * s);
+              for (let n = 4 + Math.random() * 7 | 0; n > 0; n--) { a += (Math.random() - .5) * 1.1; const st = (.5 + Math.random()) * CU; x += Math.cos(a) * st; y += Math.sin(a) * st; g.lineTo(x * s, y * s); }
+            }
+          }
+        }
+        g.stroke();
+      }
       if (R >= 512) {                                           // разметка: двойная жёлтая по центру, белые пунктиры полос, зебры
         for (const l of roads) {
           if (l.k === 14) { g.strokeStyle = 'rgba(245,245,240,.9)'; g.lineWidth = lw(l.w * .9); g.setLineDash([.5 * CU * s, .6 * CU * s]); g.lineCap = 'butt'; g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); g.setLineDash([]); g.lineCap = 'round'; continue; }
@@ -24670,6 +24764,12 @@ vec3 cwarp( vec3 p ) {
         g.fillStyle = AC[4]; g.beginPath(); for (const a of D.A) if (a.isl && a.k === 4) chwRingPath(g, a.R, s); g.fill();
         g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.beginPath(); for (const a of D.A) if (a.isl && a.k === 16) chwRingPath(g, a.R, s); g.fill();
         g.globalCompositeOperation = 'source-over';
+      }
+      if (D.B && D.B.length) {                                  // тень у стен: земля у домов чуть темнее (как от рассеянного света), один размытый контур на весь квадрат
+        g.save(); g.globalCompositeOperation = 'source-atop'; g.shadowColor = 'rgba(18,20,26,.55)'; g.shadowBlur = Math.max(2, 2.6 * CU * s);
+        g.fillStyle = 'rgba(18,20,26,.35)'; g.beginPath();
+        for (const b of D.B) { if (b.mh > 3 * CU) continue; const p = b.p; g.moveTo(p[0] * s, p[1] * s); for (let k = 2; k < p.length; k += 2) g.lineTo(p[k] * s, p[k + 1] * s); g.closePath(); }
+        g.fill(); g.restore();
       }
       return c;
     }
@@ -27072,17 +27172,36 @@ vec3 cwarp( vec3 p ) {
       conc: new THREE.MeshStandardMaterial({ color: '#a29d93', roughness: .9 }), steel: new THREE.MeshStandardMaterial({ color: '#3f5249', roughness: .55, metalness: .4 }),
       light: new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffe2a8', emissiveIntensity: 0, roughness: .5 }) };
     const LGEO = { deck: L => new THREE.BoxGeometry(L, 4, 38), girder: L => new THREE.BoxGeometry(L, 9, 2.5), col: new THREE.CylinderGeometry(.8, .8, 50, 8), mat: new THREE.MeshStandardMaterial({ color: '#4d5a52', roughness: .7, metalness: .35 }) };
+    const TREE_WIND = { value: 0 };                               // время для качания крон на ветру (растёт каждый кадр)
     const TREE_FADE = { value: new THREE.Vector2(1e9, 1e9) }, TREE_FAR = CTS * 1.9, TREE_NEAR = CTS * 1.45;   // деревья строятся на 2 квадрата вокруг — дальше их нет; у края плавно растут
     const TREE = (() => {                                       // деревья: крона из нескольких облаков листвы, ветки, кора; три породы
-      const leaf = (() => {                                     // пучок листьев: круглое облачко с рваным краем (прозрачный фон)
-        const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
-        for (let q = 0; q < 1500; q++) {
-          const a = Math.random() * 7, d = Math.pow(Math.random(), .6) * S * .46, x = S / 2 + Math.cos(a) * d, y = S / 2 + Math.sin(a) * d * .9 + S * .02;
-          const top = 1 - (y / S), l = 22 + top * 30 + Math.random() * 18 - d / S * 10, r = 5 + Math.random() * 6;
-          g.fillStyle = `hsl(${82 + Math.random() * 26},${30 + Math.random() * 25}%,${l}%)`;
-          g.save(); g.translate(x, y); g.rotate(Math.random() * 7); g.beginPath(); g.ellipse(0, 0, r, r * .5, 0, 0, 7); g.fill(); g.restore();
+      const leaf = (() => {                                     // пучок листьев: веточки и настоящие заострённые листья с прожилкой (прозрачный фон, просветы между листьями)
+        const S = IS_TOUCH ? 256 : 512, k = S / 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+        const twigs = [];
+        g.lineCap = 'round';
+        for (let q = 0; q < 9; q++) {                             // веточки от центра к краям
+          const a = q / 9 * 6.283 + Math.random() * .5, L = (70 + Math.random() * 45) * k;
+          let x = S / 2 + (Math.random() - .5) * 20 * k, y = S / 2 + 20 * k, an = a;
+          g.strokeStyle = `rgba(${70 + Math.random() * 20},${55 + Math.random() * 15},40,.9)`; g.lineWidth = 2.2 * k; g.beginPath(); g.moveTo(x, y);
+          for (let t = 0; t < 6; t++) { an += (Math.random() - .5) * .5; x += Math.cos(an) * L / 6; y += Math.sin(an) * L / 6 * .85; g.lineTo(x, y); twigs.push([x, y, an]); }
+          g.stroke();
         }
-        const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+        const leafAt = (x, y, an, r, l) => {                     // один лист: два изгиба к острому кончику, светлая прожилка
+          g.save(); g.translate(x, y); g.rotate(an);
+          g.fillStyle = `hsl(${84 + Math.random() * 28},${32 + Math.random() * 26}%,${l}%)`;
+          g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(r * .5, -r * .42, r, 0); g.quadraticCurveTo(r * .5, r * .42, 0, 0); g.fill();
+          g.strokeStyle = `hsla(80,30%,${l + 14}%,.55)`; g.lineWidth = .6 * k; g.beginPath(); g.moveTo(0, 0); g.lineTo(r * .9, 0); g.stroke();
+          g.restore();
+        };
+        for (let q = 0; q < 1100; q++) {                          // листья гуще у веточек; верх светлее, внутри и снизу темнее
+          let x, y, an;
+          if (q % 3 && twigs.length) { const t = twigs[Math.random() * twigs.length | 0]; x = t[0] + (Math.random() - .5) * 22 * k; y = t[1] + (Math.random() - .5) * 22 * k; an = t[2] + (Math.random() - .5) * 2.2; }
+          else { const a = Math.random() * 7, d = Math.pow(Math.random(), .7) * S * .44; x = S / 2 + Math.cos(a) * d; y = S / 2 + Math.sin(a) * d * .9; an = Math.random() * 7; }
+          const dc = Math.hypot(x - S / 2, y - S / 2) / (S * .5); if (dc > .97) continue;
+          const top = 1 - y / S, l = 18 + top * 30 + dc * 8 + Math.random() * 14;
+          leafAt(x, y, an, (7 + Math.random() * 7) * k, l);
+        }
+        const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = maxAniso; return tx;
       })();
       const bark = (() => {
         const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d');
@@ -27091,7 +27210,7 @@ vec3 cwarp( vec3 p ) {
         const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; return tx;
       })();
       const hash = (x, y, z) => { const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return s - Math.floor(s); };
-      function crown(blobs, nCards, seed) {                     // крона: пучки листьев (повёрнуты к камере) на поверхности облаков листвы
+      function crown(blobs, nCards, seed, szk = 1) {                     // крона: пучки листьев (повёрнуты к камере) на поверхности облаков листвы
         let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
         const P = [], N = [], C = [], U = [], Q = [], I = []; let cy = 0, y0 = 1e9, y1 = -1e9, tot = 0;
         for (const b of blobs) { cy += b[1] / blobs.length; y0 = Math.min(y0, b[1] - b[3]); y1 = Math.max(y1, b[1] + b[3]); tot += b[3] * b[3]; }
@@ -27100,7 +27219,7 @@ vec3 cwarp( vec3 p ) {
           const u = rnd() * 2 - 1, a = rnd() * 6.283, sq = Math.sqrt(1 - u * u), rr = b[3] * (.45 + .45 * rnd());
           const x = b[0] + Math.cos(a) * sq * rr, y = b[1] + u * rr * .9, z = b[2] + Math.sin(a) * sq * rr;
           const dl = Math.hypot(x, (y - cy) * 1.3, z) || 1, nx = x / dl, ny = (y - cy) * 1.3 / dl + .25, nz = z / dl, nl = Math.hypot(nx, ny, nz);
-          const ao = .45 + .4 * (y - y0) / (y1 - y0) + .25 * Math.min(1, Math.hypot(x, z) / 20), sz = b[3] * (.55 + .25 * rnd()), rot = rnd() * 6.283, base = P.length / 3;
+          const ao = .45 + .4 * (y - y0) / (y1 - y0) + .25 * Math.min(1, Math.hypot(x, z) / 20), sz = b[3] * (.55 + .25 * rnd()) * szk, rot = rnd() * 6.283, base = P.length / 3;
           for (const [cx, cz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
             P.push(x, y, z); N.push(nx / nl, ny / nl, nz / nl); C.push(ao, ao, ao); U.push((cx + 1) / 2, (cz + 1) / 2);
             const c = Math.cos(rot), sn = Math.sin(rot); Q.push((cx * c - cz * sn) * sz, (cx * sn + cz * c) * sz);
@@ -27112,10 +27231,10 @@ vec3 cwarp( vec3 p ) {
         geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('cnr', new THREE.Float32BufferAttribute(Q, 2));
         geo.setIndex(I); geo.computeBoundingSphere(); geo.boundingSphere.radius += 20; return geo;
       }
-      const growVS = sh => { sh.uniforms.uTreeC = TREE_FADE; return sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uTreeC;\nfloat treeGrow( mat4 im ) { vec4 w = modelMatrix * vec4( im[ 3 ].xyz, 1.0 ); return smoothstep( ' + TREE_FAR.toFixed(1) + ', ' + TREE_NEAR.toFixed(1) + ', distance( w.xz, uTreeC ) ); }'); };   // дальние деревья не появляются разом, а вырастают из земли
+      const growVS = sh => { sh.uniforms.uTreeC = TREE_FADE; sh.uniforms.uWind = TREE_WIND; return sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uTreeC;\nuniform float uWind;\nfloat treeGrow( mat4 im ) { vec4 w = modelMatrix * vec4( im[ 3 ].xyz, 1.0 ); return smoothstep( ' + TREE_FAR.toFixed(1) + ', ' + TREE_NEAR.toFixed(1) + ', distance( w.xz, uTreeC ) ); }'); };   // дальние деревья не появляются разом, а вырастают из земли
       const cardVS = sh => {                                      // карточки разворачиваются к камере (и к солнцу — в тени)
         sh.vertexShader = growVS(sh).replace('#include <common>', '#include <common>\nattribute vec2 cnr;').replace('#include <project_vertex>',
-          'vec4 mvPosition = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nfloat tgf = treeGrow( instanceMatrix );\nmvPosition = instanceMatrix * vec4( transformed * tgf, 1.0 );\nfloat isc = length( instanceMatrix[ 0 ].xyz ) * tgf;\n#else\nfloat isc = 1.0;\n#endif\nmvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * mvPosition ).xyz ), 1.0 );\nmvPosition.xy += cnr * isc;\ngl_Position = projectionMatrix * mvPosition;');
+          'vec4 mvPosition = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nfloat tgf = treeGrow( instanceMatrix );\nmvPosition = instanceMatrix * vec4( transformed * tgf, 1.0 );\nfloat isc = length( instanceMatrix[ 0 ].xyz ) * tgf;\n#else\nfloat isc = 1.0;\n#endif\nmvPosition = viewMatrix * vec4( cwarp( ( modelMatrix * mvPosition ).xyz ), 1.0 );\n#ifdef USE_INSTANCING\nfloat wph = instanceMatrix[ 3 ].x * .013 + instanceMatrix[ 3 ].z * .011;\nmvPosition.x += sin( uWind * 1.3 + wph ) * .035 * transformed.y * isc;\nfloat wfl = sin( uWind * 3.7 + wph * 5.0 + position.x * .3 + position.z * .2 ) * .12;\nvec2 cn = mat2( cos( wfl ), sin( wfl ), -sin( wfl ), cos( wfl ) ) * cnr;\n#else\nvec2 cn = cnr;\n#endif\nmvPosition.xy += cn * isc;\ngl_Position = projectionMatrix * mvPosition;');
       };
       function trunkGeo(h, forks) {                              // ствол сужается кверху, у кроны расходится на ветки
         const parts = [[new THREE.CylinderGeometry(1.1, 2.3, h, 7, 1, true).translate(0, h / 2, 0), new THREE.Matrix4()]];
@@ -27126,7 +27245,7 @@ vec3 cwarp( vec3 p ) {
         { blobs: [[0, 52, 0, 19], [12, 46, 5, 14], [-12, 47, -5, 15], [4, 60, -9, 14], [-6, 58, 10, 14], [8, 54, 12, 12]], trunk: trunkGeo(36, [[0, .55, 16], [2.1, .6, 15], [4.2, .5, 14]]) },
         { blobs: [[0, 62, 0, 17], [15, 58, 2, 14], [-15, 57, 3, 14], [2, 55, 14, 13], [-2, 56, -14, 13], [0, 68, 0, 12]], trunk: trunkGeo(40, [[0, .75, 20], [2.1, .8, 19], [4.2, .7, 20]]) },
         { blobs: [[0, 47, 0, 14], [0, 59, 0, 13], [7, 42, 5, 11], [-7, 43, -5, 11], [0, 68, 2, 9]], trunk: trunkGeo(32, [[0, .35, 14], [3.1, .4, 13]]) },
-      ].map(K => ({ ...K, crown: [crown(K.blobs, 34, 7 + K.blobs.length), crown(K.blobs, 14, 3 + K.blobs.length)] }));
+      ].map(K => ({ ...K, crown: [crown(K.blobs, 56, 7 + K.blobs.length, .78), crown(K.blobs, 24, 3 + K.blobs.length, .8)] }));   // больше мелких пучков: край кроны рваный, а не круглый (площадь листвы та же)
       return {
         KINDS, trunkM: (() => { const m = new THREE.MeshStandardMaterial({ map: bark, color: '#a8968a', roughness: 1 }); m.onBeforeCompile = sh => { sh.vertexShader = growVS(sh).replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\ntransformed *= treeGrow( instanceMatrix );\n#endif'); }; m.customProgramCacheKey = () => 'treeTrunk'; return m; })(),
         crownM: (() => { const m = new THREE.MeshStandardMaterial({ map: leaf, vertexColors: true, roughness: .85, envMap: scene.userData.env, envMapIntensity: .35, alphaTest: .45, side: THREE.DoubleSide }); m.onBeforeCompile = cardVS; m.customProgramCacheKey = () => 'treeCard'; return m; })(),
@@ -27137,6 +27256,70 @@ vec3 cwarp( vec3 p ) {
       };
     })();
     cityEnvMats.push(TREE.crownM);
+    (window.__reflMats = window.__reflMats || []).push(TREE.crownM, TREE.trunkM);   // деревья видны в отражениях на машинах
+    // ---------- трава: пучки травинок рядом с камерой, только на газонах и в парках (маска 3); дальше — обычная земля ----------
+    const GRASS = (() => {
+      const RAD = (IS_TOUCH ? 24 : 38) * CU, CELL = (IS_TOUCH ? 1.15 : 1.05) * CU, MAX = IS_TOUCH ? 1400 : 3600;
+      const tex = (() => {                                       // травинки: изогнутые, сужаются к кончику, светлее сверху
+        const W = 128, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+        for (let q = 0; q < 75; q++) {
+          const x0 = 6 + Math.random() * (W - 12), h = H * (.45 + Math.random() * .53), lean = (Math.random() - .5) * 34, w = 1.6 + Math.random() * 1.8, l = 34 + Math.random() * 16;
+          const gr = g.createLinearGradient(0, H, 0, H - h); gr.addColorStop(0, `hsl(${92 + Math.random() * 16},45%,${l - 10}%)`); gr.addColorStop(1, `hsl(${76 + Math.random() * 22},50%,${l + 14}%)`);
+          g.fillStyle = gr; g.beginPath(); g.moveTo(x0 - w, H); g.quadraticCurveTo(x0 - w * .5 + lean * .3, H - h * .55, x0 + lean, H - h); g.quadraticCurveTo(x0 + w * .5 + lean * .3, H - h * .55, x0 + w, H); g.fill();
+        }
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+      })();
+      const geo = (() => {                                       // пучок — три пересекающиеся пластинки
+        const P = [], N = [], U = [], I = [], w = 2.6, h = 2.4;   // пучок ~40 см в ширину и 30 см в высоту
+        for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3, cx = Math.cos(a) * w, cz = Math.sin(a) * w, b = P.length / 3;
+          P.push(-cx, 0, -cz, cx, 0, cz, cx, h, cz, -cx, h, -cz); for (let n = 0; n < 4; n++) N.push(0, 1, 0); U.push(0, 0, 1, 0, 1, 1, 0, 1); I.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+        const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); gg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); gg.setIndex(I); return gg;
+      })();
+      const U = { uGT: { value: 0 }, uGC: { value: new THREE.Vector2(1e9, 1e9) } };
+      const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: .5, side: THREE.DoubleSide });
+      mat.onBeforeCompile = sh => {
+        Object.assign(sh.uniforms, U);
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uGT; uniform vec2 uGC;').replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+vec3 gp = instanceMatrix[ 3 ].xyz; float gph = gp.x * .05 + gp.z * .04;
+transformed.y *= smoothstep( ${RAD.toFixed(1)}, ${(RAD * .7).toFixed(1)}, distance( gp.xz, uGC ) );
+transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT * 1.6 + gph * 1.3 ) * uv.y * .35;
+#endif`);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));   // обе стороны травинки освещены одинаково (иначе обратная сторона чёрная)
+      };
+      mat.customProgramCacheKey = () => 'grassTuft';
+      const im = new THREE.InstancedMesh(geo, mat, MAX); im.count = 0; im.frustumCulled = false; im.receiveShadow = true; scene.add(im);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), col = new THREE.Color();
+      const hh = (x, y) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+      const onPave = (x, y) => {                                  // дороги, тротуары и дорожки квадрата — картинкой 1 пиксель = 2 м (один раз на квадрат); на них травы нет
+        const T = chwTileAt(x, y); if (!T || !T.d) return true;
+        if (!T.pave) { const N = CHMN, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true }), k = N / CTS;
+          if (!g) return true; g.strokeStyle = '#fff'; g.lineCap = g.lineJoin = 'round';
+          for (const l of T.d.L) { const p = l.p; g.lineWidth = Math.max(1, (chwWiden(l.k, l.w) + 2 * CU) * k); g.beginPath(); g.moveTo(p[0] * k, p[1] * k); for (let q = 2; q < p.length; q += 2) g.lineTo(p[q] * k, p[q + 1] * k); g.stroke(); }
+          const d = g.getImageData(0, 0, N, N).data, b = new Uint8Array(N * N); for (let q = 0; q < b.length; q++) b[q] = d[q * 4] > 40 ? 1 : 0; T.pave = b; }
+        const N = CHMN, cx = Math.min(N - 1, Math.floor((x - T.i * CTS) / CTS * N)), cy = Math.min(N - 1, Math.floor((y - T.j * CTS) / CTS * N));
+        return T.pave[cy * N + cx] === 1;
+      };
+      let lx = 1e9, ly = 1e9, lt = 0;
+      return {
+        update() {
+          const cx = camera.position.x, cy = camera.position.z, now = performance.now();
+          U.uGT.value = now / 1000; U.uGC.value.set(cx, cy);
+          if (Math.hypot(cx - lx, cy - ly) < 5 * CU && now - lt < 1500) return;   // переставляем пучки, когда камера сдвинулась на 5 м (или раз в 1,5 с — догрузились квадраты)
+          lx = cx; ly = cy; lt = now; let n = 0;
+          const i0 = Math.floor((cx - RAD) / CELL), i1 = Math.floor((cx + RAD) / CELL), j0 = Math.floor((cy - RAD) / CELL), j1 = Math.floor((cy + RAD) / CELL);
+          for (let j = j0; j <= j1 && n < MAX; j++) for (let i = i0; i <= i1 && n < MAX; i++) {
+            const r = hh(i, j); if (r < .25) continue;
+            const x = (i + hh(j, i)) * CELL, y = (j + hh(i + 7, j - 3)) * CELL; if (Math.hypot(x - cx, y - cy) > RAD) continue;
+            if (chwMaskAt(x, y) !== 3 || onPave(x, y)) continue;
+            const s = .7 + r * .6; q.setFromAxisAngle(Y_AX, r * 40); m4.compose(ps.set(x, 0, y), q, sc.set(s, s * (.8 + hh(j, i + 3) * .5), s));
+            im.setMatrixAt(n, m4); im.setColorAt(n, col.setHSL(.24 + r * .05, .3 + r * .15, .72 + hh(i, j + 9) * .22)); n++;
+          }
+          im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        },
+        im,
+      };
+    })();
     const PARK = (() => {                                     // припаркованные машины: седан, кроссовер, хэтчбек, пикап — силуэт, стёкла, фары, диски; цвет машины красит только кузов
       const BODY = [1, 1, 1], GLASS = [.1, .12, .15], TIRE = [.05, .05, .055], HUB = [.55, .56, .6], TRIM = [.08, .08, .09], HEAD = [1, .97, .88], TAIL = [.7, .04, .04], PLATE = [.92, .92, .88];
       const TYPES = [   // профиль кузова до линии окон, профиль «стеклянной» части, колёса по x, ширина (единицы игры; машина ~40 = 5 м, как и раньше)
@@ -27173,7 +27356,7 @@ vec3 cwarp( vec3 p ) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
         g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('ctint', new THREE.Float32BufferAttribute(K, 1)); return g;
       };
-      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, metalness: .35, envMap: scene.userData.env, envMapIntensity: .7 });
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, metalness: .35, envMap: scene.userData.env, envMapIntensity: .7 }); CARREF_MATS.push(m);
       m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ctint;').replace('vColor.xyz *= instanceColor.xyz;', 'vColor.xyz *= mix( vec3( 1.0 ), instanceColor.xyz, ctint );'); };
       m.customProgramCacheKey = () => 'parkTint';
       const cols = Array.from({ length: 64 }, (_, k) => new THREE.Color(realCols[(k * 37) % realCols.length]).multiplyScalar(.92 + (k % 4) * .03));
@@ -27280,7 +27463,7 @@ vec3 cwarp( vec3 p ) {
     const TRY = new Map();                                   // квадрат не скачался или не разобрался — забываем его через 2, 4, 8, 16 с, и он грузится заново (до 4 раз)
     const tileRetry = (key, T) => { const n = TRY.get(key) || 0; if (n >= 4) return; TRY.set(key, n + 1); setTimeout(() => { if (CHT.get(key) === T) CHT.delete(key); }, 2000 << n); };
     function frame() {
-      TREE_FADE.value.set(camera.position.x, camera.position.z);
+      TREE_FADE.value.set(camera.position.x, camera.position.z); TREE_WIND.value = performance.now() / 1000; GRASS.update();
       for (let n = window.__tpBusy ? 8 : 1; n > 0 && PREP.length; n--) { const [T, b] = PREP.shift(); try { T.d = chwParse(b, T.i, T.j); chwPrepare(T); } catch (e) { T.bad = 1; T.d = null; console.error(e); tileRetry(T.j * CHW.nx + T.i, T); } }
       const ci = Math.floor(car.x / CTS), cj = Math.floor(car.y / CTS), RG = IS_TOUCH ? 2 : 3, RB = 2;
       const want = [];
@@ -30496,12 +30679,12 @@ vec3 cwarp( vec3 p ) {
 
     // ---- коробка комнаты: пол, стены (видны только изнутри — снаружи камера смотрит сквозь них), потолок, лепнина, окна со шторами ----
     function shell(R, o) {
-      const K = kit(R), { W, D } = R, H = o.H || 62, lux = o.lux;
+      const K = kit(R), { W, D } = R, H = o.H || 62, lux = o.lux; R.H = H; if (!R.lightY && H < 58) R.lightY = H - 8;   // в низких комнатах лампа под потолком, а не над ним (высокие залы — как раньше, на 50)
       K.box(W, 3, D, o.floorMat || floorMat(o.floor || 'parquet', W, D), 0, -3, 0);
       const wallM = o.brick ? (() => { const t2 = brickT.clone(); t2.needsUpdate = true; t2.repeat.set(4, 1.5); return new THREE.MeshStandardMaterial({ map: t2, roughness: .9, emissive: '#ffffff', emissiveMap: t2, emissiveIntensity: .1 }); })() : wallMat(o.wall || '#ece4d6');
       { const cl = o.coffer ?? lux ? 1 : o.spots ? 0 : -1, cm = cl >= 0 ? (() => { const [a, b] = ceilT(cl > 0), sz = cl > 0 ? 40 : 46; return new THREE.MeshStandardMaterial({ color: o.ceil || '#ffffff', map: rpt(a, W / sz, D / sz), emissive: '#ffffff', emissiveMap: rpt(b, W / sz, D / sz), emissiveIntensity: 1, roughness: .9 }); })() : Mt(o.ceil || '#f4f1ea', .18);
         const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), cm); ceil.rotation.x = Math.PI / 2; ceil.position.y = H; R.g.add(ceil); }   // потолок смотрит вниз — сверху его не видно
-      const trim = o.trim || '#5d4037', crown = o.crown ?? (lux || o.cornice), wain = o.wain && (lux || o.wainH), wH = o.wainH || Math.max(22, Math.min(32, H * .34)), bb = lux ? 6 : 4;
+      const trim = o.trim || '#5d4037', crown = o.crown ?? (lux || o.cornice), wain = o.wain && (lux || o.wainH), wH = o.wainH || Math.max(14, Math.min(32, H * .34)), bb = lux ? 6 : 4;
       const sides = [[0, -D / 2, W, 0, 'n'], [0, D / 2, W, Math.PI, 's'], [-W / 2, 0, D, Math.PI / 2, 'w'], [W / 2, 0, D, -Math.PI / 2, 'e']];
       const at = (sd, x, z, ry, f, off) => sd === 'n' || sd === 's' ? [f, z + Math.cos(ry) * off] : [x + Math.sin(ry) * off, f];
       for (const [x, z, L, ry, sd] of sides) {
@@ -30517,7 +30700,7 @@ vec3 cwarp( vec3 p ) {
           { const [a, b] = at(sd, x, z, ry, 0, .35); K.plane(L, bb, Mt(trim, .12), a, 0, b, ry); const [c2, d2] = at(sd, x, z, ry, 0, .6); K.plane(L, .8, Mt(shade(trim, .08), .14), c2, bb - .8, d2, ry); }   // плинтус с полочкой
           if (crown) { const [a, b] = at(sd, x, z, ry, 0, .3), cc = o.crownC || '#f8f5ef'; K.plane(L, 2.4, Mt(cc, .2), a, H - 5.6, b, ry); const [c2, d2] = at(sd, x, z, ry, 0, 1.9); const cr = K.plane(L, 4.4, Mt(cc, .22), c2, H - 3.6, d2, 0); cr.rotation.set(Math.PI / 4, ry, 0, 'YXZ'); }
           const wins = o.winAt ? (o.winAt[sd] || []) : (o.win || '').includes(sd) ? Array.from({ length: Math.max(1, Math.round(L / 90)) }, (_, k) => -L / 2 + (k + .5) * L / Math.max(1, Math.round(L / 90))) : [];
-          const ww = o.winW || 34, wh = o.winH || Math.min(H >= 80 ? 52 : 26, H - 26), wy = o.winY ?? (H >= 80 ? 14 : 14);
+          const wy = o.winY ?? (H >= 80 ? 14 : H < 50 ? 11 : 14), ww = o.winW || 34, wh = o.winH || Math.min(H >= 80 ? 52 : 26, H - wy - 6);   // при потолке 2,7 м окно от 0,8 м до 2,3 м
           for (const f of wins) { const [wx, wz] = at(sd, x, z, ry, f, .5), vt = viewTex(o.view || 'garden');
             K.plane(ww, wh, new THREE.MeshBasicMaterial({ map: vt }), wx, wy, wz, ry);
             const fm = Mt('#f7f5f0', .3), [fx, fz] = at(sd, x, z, ry, f, .8), tx2 = Math.cos(ry), tz = -Math.sin(ry);
@@ -30624,50 +30807,50 @@ vec3 cwarp( vec3 p ) {
       if (tv) K.hot(tv[0], tv[1], 'rTV', '📺', () => roomAct({ act: 'tv' }));
     };
     const STY = {
-      poor(R) { const K = shell(R, { floor: 'tile', wall: '#b9ad94', trim: '#4e3b2a', ceil: '#a89f8c', win: 'sn', H: 50, curt: '#8d8064' }), { F, box, cyl, sph } = K;
+      poor(R) { const K = shell(R, { floor: 'tile', wall: '#b9ad94', trim: '#4e3b2a', ceil: '#a89f8c', win: 'sn', H: 38, curt: '#8d8064' }), { F, box, cyl, sph } = K;
         box(30, 3, 24, '#8d8d7a', -R.W / 2 + 22, 0, -R.D / 2 + 20, .05); box(28, 2, 22, '#d7ccc8', -R.W / 2 + 22, 3, -R.D / 2 + 20, .1); K.solid(-R.W / 2 + 22, -R.D / 2 + 20, 30, 24, 5);   // матрас на полу
         F.sofa(-10, R.D / 2 - 16, Math.PI / 2, '#6d5a3a', 30); box(5, .3, 8, '#9e9e9e', -16, 6.2, R.D / 2 - 16, .05);   // старый диван, заклеен скотчем
         box(10, 8, 9, '#3e3e3e', -10, 0, -8); box(8, 7, 1, '#5d8a6a', -10, 8, -3.6, .6);   // телевизор-ящик
         F.kitchen(R.W / 2 - 50, -R.D / 2 + 6, 40, -Math.PI / 2, '#a1a1a1', '#7a6a55'); F.fridge(R.W / 2 - 22, -R.D / 2 + 8, -Math.PI / 2);
-        cyl(3, 2.6, 4, '#9e9e9e', 20, 0, 10, .05, 12, { metalness: .6 }); const drop = sph(.6, '#4fc3f7', 20, 40, 10, .6); R.anim.push(t2 => { drop.position.y = 40 - ((t2 * 30) % 36); });   // ведро — крыша течёт
-        { const st2 = new THREE.Mesh(new THREE.CircleGeometry(12, 20), Mt('#8a6d4a', .35)); st2.rotation.x = Math.PI / 2; st2.position.set(20, 49.8, 10); R.g.add(st2); }   // мокрое пятно на потолке
+        cyl(3, 2.6, 4, '#9e9e9e', 20, 0, 10, .05, 12, { metalness: .6 }); const drop = sph(.6, '#4fc3f7', 20, 36, 10, .6); R.anim.push(t2 => { drop.position.y = 36 - ((t2 * 30) % 34); });   // ведро — крыша течёт
+        { const st2 = new THREE.Mesh(new THREE.CircleGeometry(12, 20), Mt('#8a6d4a', .35)); st2.rotation.x = Math.PI / 2; st2.position.set(20, 37.8, 10); R.g.add(st2); }   // мокрое пятно на потолке
         box(14, .3, 9, '#5d5446', 25, 0, -20, .05); for (let k = 0; k < 4; k++) box(2 + k % 2, 1.5, 1.4, pick(k, ['#9e9e9e', '#c62828', '#ffffff']), 22 + k * 3, .3, -20, .1);   // коробки и бутылки на полу
         homeHots(K, R, [-R.W / 2 + 40, -R.D / 2 + 22], [R.W / 2 - 22, -R.D / 2 + 24], [-10, 8]); },
-      studio(R) { const K = shell(R, { floor: 'oak', wall: '#ece3d3', win: 'sn', H: 54, spots: true, cornice: true, trim: '#f2eee6', curt: '#a8b5a2' }), { F } = K;
+      studio(R) { const K = shell(R, { floor: 'oak', wall: '#ece3d3', win: 'sn', H: 39, spots: true, cornice: true, trim: '#f2eee6', curt: '#a8b5a2' }), { F } = K;
         F.bed(-R.W / 2 + 22, -R.D / 2 + 26, 0, '#5c6bc0'); F.rug(-5, 5, 44, 30, '#7b1f2a'); F.sofa(-5, R.D / 2 - 14, Math.PI / 2, '#546e7a', 32); F.tv(-5, -R.D / 2 + 8, Math.PI / 2, .8); F.ctable(-5, 18, 6);
         F.kitchen(R.W / 2 - 40, -R.D / 2 + 6, 36, -Math.PI / 2, '#eeeeee', '#55707a'); F.fridge(R.W / 2 - 14, -R.D / 2 + 8, -Math.PI / 2); F.table(40, 25, 16, 12, '#8d6e63', 10); F.chair(30, 25, 0); F.chair(50, 25, Math.PI); F.plant(R.W / 2 - 12, R.D / 2 - 12);
         F.lamp(-R.W / 2 + 10, R.D / 2 - 10); F.art(-R.W / 2 + 1, 18, 10, Math.PI / 2, 20, 14); F.art(30, 18, R.D / 2 - 1, Math.PI, 16, 12);
         homeHots(K, R, [-R.W / 2 + 46, -R.D / 2 + 26], [R.W / 2 - 14, -R.D / 2 + 24], [-5, -R.D / 2 + 26]); },
-      flat(R) { const K = shell(R, { floor: 'parquet', wall: R.tw ? '#f2efe9' : '#e8dcc8', glass: R.tw ? 'nsw' : '', win: R.tw ? '' : 'snw', H: 56, door: !R.tw, spots: true, cornice: true, trim: '#f2eee6', curt: '#c9b9a1' }), { F } = K;
+      flat(R) { const K = shell(R, { floor: 'parquet', wall: R.tw ? '#f2efe9' : '#e8dcc8', glass: R.tw ? 'nsw' : '', win: R.tw ? '' : 'snw', H: 40, door: !R.tw, spots: true, cornice: true, trim: '#f2eee6', curt: '#c9b9a1' }), { F } = K;
         F.bed(-R.W / 2 + 22, -R.D / 2 + 26, 0, '#3949ab', 1.5); F.rug(0, 10, 64, 42, '#8d2f2f'); F.sofa(0, R.D / 2 - 18, Math.PI / 2, '#455a64', 44); F.ctable(0, 14, 8); F.tv(0, -R.D / 2 + 9, Math.PI / 2); F.arm(-30, 10, 0, '#8d6e63');
         F.kitchen(R.W / 2 - 46, -R.D / 2 + 6, 48, -Math.PI / 2, '#f3f1ec', '#e9e4da'); F.fridge(R.W / 2 - 14, -R.D / 2 + 8, -Math.PI / 2); F.table(R.W / 2 - 46, 30, 24, 14, '#6d4c41', 10); for (const s of [-1, 1]) { F.chair(R.W / 2 - 46 + s * 7, 21, -Math.PI / 2); F.chair(R.W / 2 - 46 + s * 7, 39, Math.PI / 2); }
         F.shelf(-R.W / 2 + 4, R.D / 2 - 26, 0, 26); F.plant(-R.W / 2 + 12, 8); F.lamp(-26, R.D / 2 - 12); F.art(-R.W / 2 + 1, 18, -2, Math.PI / 2, 22, 14); F.side(28, R.D / 2 - 12); F.plant(R.W / 2 - 12, R.D / 2 - 12, 1.2);
         homeHots(K, R, [-R.W / 2 + 46, -R.D / 2 + 26], [R.W / 2 - 14, -R.D / 2 + 24], [0, -R.D / 2 + 28]);
         if (R.tw) K.hot(-R.W / 2 + 14, 0, 'reView', '🔭', () => showMsg(t('reViewMsg', { h: Math.round(R.z / CU) }), 3000)); },
-      loft(R) { const K = shell(R, { floor: 'conc', brick: true, win: 'snw', view: 'city', H: 70, ceil: '#5f5f5f', curt: '#5a5a5a' }), { F, box } = K;
-        for (let k = -2; k <= 2; k++) box(3, 3, R.D, MET('#37474f', .5, .05), k * R.W / 5, 66, 0);   // стальные балки
-        for (let k = -1; k <= 1; k++) { K.cyl(.1, .1, 14, '#111111', k * 60, 56, 10); K.cyl(1.2, 3.4, 4, '#1b1b1b', k * 60, 52, 10); K.cyl(3.1, 3.1, .3, GLOW('#ffe0a0'), k * 60, 51.9, 10); }
+      loft(R) { const K = shell(R, { floor: 'conc', brick: true, win: 'snw', view: 'city', H: 52, ceil: '#5f5f5f', curt: '#5a5a5a' }), { F, box } = K;
+        for (let k = -2; k <= 2; k++) box(3, 3, R.D, MET('#37474f', .5, .05), k * R.W / 5, 48, 0);   // стальные балки
+        for (let k = -1; k <= 1; k++) { K.cyl(.1, .1, 10, '#111111', k * 60, 42, 10); K.cyl(1.2, 3.4, 4, '#1b1b1b', k * 60, 38, 10); K.cyl(3.1, 3.1, .3, GLOW('#ffe0a0'), k * 60, 37.9, 10); }
         F.bed(-R.W / 2 + 24, -R.D / 2 + 26, 0, '#263238', 1.5); F.rug(10, 10, 74, 48, '#8a5a2b'); F.sofa(10, R.D / 2 - 18, Math.PI / 2, '#5d4037', 50); F.sofa(-25, 14, 0, '#5d4037', 36); F.tv(10, -R.D / 2 + 9, Math.PI / 2, 1.3); F.ctable(10, 14, 9);
         F.kitchen(R.W / 2 - 50, -R.D / 2 + 6, 56, -Math.PI / 2, '#212121', '#37474f'); F.fridge(R.W / 2 - 14, -R.D / 2 + 8, -Math.PI / 2); for (let k = 0; k < 3; k++) F.stool(R.W / 2 - 64 + k * 10, -R.D / 2 + 22);
         F.billiard(60, 40); F.shelf(-R.W / 2 + 4, 30, 0, 30);
         F.lamp(-R.W / 2 + 12, R.D / 2 - 12); F.plant(R.W / 2 - 12, R.D / 2 - 12, 1.3); F.art(-R.W / 2 + 1, 22, -20, Math.PI / 2, 30, 20); F.art(R.W / 2 - 1, 24, 50, -Math.PI / 2, 26, 18);
         homeHots(K, R, [-R.W / 2 + 48, -R.D / 2 + 26], [R.W / 2 - 14, -R.D / 2 + 24], [10, -R.D / 2 + 30]); },
-      house(R) { const K = shell(R, { floor: 'parquet', wall: '#efe3cf', win: 'snw', H: 60, cornice: true, wain: '#f4efe5', wainH: 20, trim: '#f2ede4', curt: '#9c7b5b' }), { F, box } = K;
-        box(3, 60, R.D * .45, '#e6d8bf', -R.W * .12, 0, -R.D * .275); K.solid(-R.W * .12, -R.D * .275, 4, R.D * .45, 60);   // перегородка спальни
+      house(R) { const K = shell(R, { floor: 'parquet', wall: '#efe3cf', win: 'snw', H: 42, cornice: true, wain: '#f4efe5', wainH: 14, trim: '#f2ede4', curt: '#9c7b5b' }), { F, box } = K;
+        box(3, 42, R.D * .45, '#e6d8bf', -R.W * .12, 0, -R.D * .275); K.solid(-R.W * .12, -R.D * .275, 4, R.D * .45, 42);   // перегородка спальни
         F.bed(-R.W / 2 + 22, -R.D / 2 + 26, 0, '#2e7d32', 1.5); F.shelf(-R.W / 2 + 4, -2, 0, 22);
         F.rug(20, 25, 64, 44, '#7b1f2a'); F.sofa(20, R.D / 2 - 18, Math.PI / 2, '#5d4037', 44); F.fire(R.W / 2 - 4, 46, Math.PI); F.tv(20, -10, Math.PI / 2); F.ctable(20, 24, 8); F.arm(55, 30, Math.PI, '#8d6e63');
-        F.kitchen(40, -R.D / 2 + 6, 46, -Math.PI / 2, '#f3f1ec', '#d9cbb3'); F.fridge(R.W / 2 - 30, -R.D / 2 + 8, -Math.PI / 2); F.plant(R.W / 2 - 12, R.D / 2 - 12); F.lamp(-8, R.D / 2 - 12); F.art(0, 22, R.D / 2 - 1, Math.PI, 22, 14); F.chand(20, 60, 25, .8);
-        { const x1 = -40, rs = Mt('#ece6db', .14), wd = GLS('#5a3a24', .3, .05, .7), zc = R.D / 2 - 12;   // лестница на второй этаж
-          for (let k = 0; k < 14; k++) { const h = 4 * (k + 1), cx = x1 - 6.4 * k - 3.2; box(6.4, h - .8, 20, rs, cx, 0, zc); box(6.9, .8, 20.6, wd, cx + .25, h - .8, zc); box(.3, 3, 20, Mt('#f7f3ea', .16), cx + 3.25, h - 4, zc); }
-          const P = railer(K); P.seg(x1, zc - 10.5, 4, x1 - 6.4 * 13, zc - 10.5, 56); P.post(x1 + 1.5, zc - 10.5, 0, true); P.done(); K.solid(x1 - 45, zc, 92, 22, 60); }
+        F.kitchen(40, -R.D / 2 + 6, 46, -Math.PI / 2, '#f3f1ec', '#d9cbb3'); F.fridge(R.W / 2 - 30, -R.D / 2 + 8, -Math.PI / 2); F.plant(R.W / 2 - 12, R.D / 2 - 12); F.lamp(-8, R.D / 2 - 12); F.art(0, 22, R.D / 2 - 1, Math.PI, 22, 14); F.chand(20, 42, 25, .55);
+        { const x1 = -R.W / 2 + 92, rs = Mt('#ece6db', .14), wd = GLS('#5a3a24', .3, .05, .7), zc = R.D / 2 - 12;   // лестница на второй этаж
+          for (let k = 0; k < 14; k++) { const h = 3 * (k + 1), cx = x1 - 6.4 * k - 3.2; box(6.4, h - .8, 20, rs, cx, 0, zc); box(6.9, .8, 20.6, wd, cx + .25, h - .8, zc); box(.3, 2.2, 20, Mt('#f7f3ea', .16), cx + 3.25, h - 3, zc); }
+          const P = railer(K); P.seg(x1, zc - 10.5, 3, x1 - 6.4 * 13, zc - 10.5, 42); P.post(x1 + 1.5, zc - 10.5, 0, true); P.done(); K.solid(x1 - 45, zc, 92, 22, 42); }
         homeHots(K, R, [-R.W / 2 + 46, -R.D / 2 + 26], [R.W / 2 - 30, -R.D / 2 + 24], [20, 6]);
         K.hot(R.W / 2 - 24, 46, 'reFire', '🔥', () => { heal(30); showMsg(t('reFireMsg'), 2200); }); },
-      pent(R) { const K = shell(R, { floor: 'marble', wall: '#f5f3ef', glass: 'nsw', H: 64, door: false, spots: true }), { F, box, cyl } = K;
+      pent(R) { const K = shell(R, { floor: 'marble', wall: '#f5f3ef', glass: 'nsw', H: 45, door: false, spots: true }), { F, box, cyl } = K;
         F.rug(-20, 10, 84, 56, '#37474f'); F.sofa(-20, 34, Math.PI / 2, '#eceff1', 56); F.sofa(-52, 10, 0, '#eceff1', 40); F.ctable(-20, 10, 10); F.arm(14, 0, Math.PI, '#b0bec5');
         F.piano(-R.W / 2 + 28, R.D / 2 - 30, -Math.PI / 4); F.bed(-R.W / 2 + 22, -R.D / 2 + 30, 0, '#b0bec5', 1.6); F.tv(-20, -18, Math.PI / 2, 1.3);
         F.kitchen(R.W / 2 - 60, -R.D / 2 + 6, 60, -Math.PI / 2, '#fafafa', '#263238'); F.island(R.W / 2 - 60, -R.D / 2 + 32, 44, -Math.PI / 2, '#fafafa', '#263238', 64); F.fridge(R.W / 2 - 22, -R.D / 2 + 8, -Math.PI / 2);
         F.table(R.W / 2 - 60, 46, 44, 16, '#3e2723', 10); for (let k = -1; k <= 1; k++) { F.chair(R.W / 2 - 60 + k * 13, 35, -Math.PI / 2, '#eceff1'); F.chair(R.W / 2 - 60 + k * 13, 57, Math.PI / 2, '#eceff1'); }
-        F.pool(40, R.D / 2 - 22, 60, 26); F.chand(R.W / 2 - 60, 64, 46); F.chand(-20, 64, 10); F.plant(R.W / 2 - 12, R.D / 2 - 12, 1.4); F.plant(-R.W / 2 + 12, 0, 1.4);
+        F.pool(40, R.D / 2 - 22, 60, 26); F.chand(R.W / 2 - 60, 45, 46, .6); F.chand(-20, 45, 10, .6); F.plant(R.W / 2 - 12, R.D / 2 - 12, 1.4); F.plant(-R.W / 2 + 12, 0, 1.4);
         cyl(.6, .6, 14, '#9e9e9e', -R.W / 2 + 12, 0, -10, .1); cyl(1.6, 1.2, 9, MET('#cfd8dc', .25), -R.W / 2 + 12, 14, -10, .2).rotation.z = .9;   // телескоп
         K.add(new THREE.TorusKnotGeometry(3.4, 1, 80, 10), MET('#c9a227', .2, .2), 20, 16, 34); K.box(6, 10, 6, Mt('#fafafa', .2), 20, 0, 34); K.solid(20, 34, 8, 8, 20);   // скульптура
         homeHots(K, R, [-R.W / 2 + 50, -R.D / 2 + 30], [R.W / 2 - 22, -R.D / 2 + 24], [-20, 0]);
@@ -30933,7 +31116,7 @@ vec3 cwarp( vec3 p ) {
     }
     function aptOf(p) {
       if (APT[p.id]) return APT[p.id];
-      const T = TW[p.tw], z = Math.round(Math.min(T.top - 110, T.top * p.f / T.fl)), R = mkRoom('apt_' + p.id, p.st === 'pent' ? T.w : Math.min(T.w, 300), p.st === 'pent' ? T.d : Math.min(T.d, 230), T.c[0], T.c[1], z);
+      const T = TW[p.tw], z = Math.round(Math.min(T.top - 110, T.top * p.f / T.fl)), R = mkRoom('apt_' + p.id, p.st === 'pent' ? T.w : Math.min(T.w, 170), p.st === 'pent' ? T.d : Math.min(T.d, 125), T.c[0], T.c[1], z);   // квартира в башне — 12×9 м, пентхаус — весь этаж
       R.door = false; R.tw = p.tw; R.f = p.f; APT[p.id] = R; STY[p.st](R);
       const K = kit(R); K.plane(22, 34, Mt('#b0bec5', .2, { metalness: .9, roughness: .25 }), R.W / 2 - .8, 0, 0, -Math.PI / 2); K.plane(.8, 34, Mt('#37474f', .1), R.W / 2 - .9, 0, 0, -Math.PI / 2); K.label('🛗 ' + t('reFloor', { f: p.f }), 32, 6, '#212121', '#ffd54f', R.W / 2 - 1.2, 38, 0, -Math.PI / 2);
       K.hot(R.W / 2 - 16, 0, 'reLiftDn', '🛗', () => liftDown(p));
@@ -30941,7 +31124,7 @@ vec3 cwarp( vec3 p ) {
     }
     function houseOf(p) {
       if (HOUSE[p.id]) return HOUSE[p.id];
-      const [x, y] = slot(), big = p.cat === 'celeb' || p.cat === 'mans', sz = big ? [460, 320] : p.st === 'loft' ? [300, 220] : p.st === 'house' ? [280, 210] : p.st === 'poor' ? [200, 150] : [220, 160];
+      const [x, y] = slot(), big = p.cat === 'celeb' || p.cat === 'mans', sz = big ? [460, 320] : p.st === 'loft' ? [240, 170] : p.st === 'house' ? [260, 190] : p.st === 'poor' ? [130, 100] : p.st === 'studio' ? [140, 105] : [170, 125];   // 14 ед. = 1 м: студия 10×7,5 м, квартира 12×9 м, лофт 17×12 м, дом 18,6×13,6 м
       const R = mkRoom('house_' + p.id, sz[0], sz[1], x, y, RM_Z); HOUSE[p.id] = R;
       (CELEB[p.st] || STY[p.st])(R);
       return R;
