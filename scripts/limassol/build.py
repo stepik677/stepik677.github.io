@@ -129,6 +129,9 @@ STONE = [(214, 194, 150), (204, 184, 142), (222, 204, 164)]; GREY = [(176, 178, 
 rb = [r for r in roads if r[0] <= 9 and not r[2] & 3]; rbuf = [r[5].buffer(half(r[0], r[1]) + .7, quad_segs=3) for r in rb]; rtree = STRtree(rbuf)
 BK = {'office': 4, 'retail': 4, 'commercial': 4, 'hotel': 4, 'supermarket': 4, 'industrial': 5, 'warehouse': 5, 'greenhouse': 5, 'roof': 8, 'carport': 8, 'garage': 3, 'shed': 3, 'hut': 3, 'service': 3, 'parking': 4}
 BS = {'commercial': 4, 'industrial': 5, 'religious': 7, 'education': 7, 'civic': 7, 'medical': 7, 'entertainment': 7, 'outbuilding': 3, 'transportation': 4}
+LLP = lambda la, lo: ((lo - LON0) * KX, (LAT0 - la) * KY)
+OLDT = Polygon([LLP(*p) for p in ((34.6702, 33.0395), (34.6722, 33.0372), (34.6765, 33.0398), (34.6795, 33.0432), (34.6788, 33.0478), (34.6755, 33.0482), (34.6712, 33.0438))])   # старый город
+SAND = [(222, 196, 146), (214, 188, 140), (230, 208, 164), (205, 178, 132), (240, 232, 214), (236, 222, 192), (246, 242, 232)]
 blds, st = [], collections.Counter()
 coastd = shapely.simplify(SEA, 15)
 hts = [(Point((lo - LON0) * KX, (LAT0 - la) * KY), rr, hh) for la, lo, rr, hh, _ in HEIGHT]
@@ -183,6 +186,7 @@ for x in raw + extra:
     for q, rr, hh in hts:
         if q.distance(g.centroid) < rr and h > 40: h = hh; st['высота из списка небоскрёбов'] += 1
     if not x['height'] and not x['num_floors'] and k not in (20, 24) and len(lowt.query(g.centroid, 'intersects')): h = min(h, 4); st['низкие: парк, зоопарк, раскопки'] += 1
+    if not x['height'] and not x['num_floors'] and k in (1, 2, 4) and OLDT.contains(g.centroid): h = min(h, r.choice((4.4, 4.4, 7.4, 7.4, 7.4, 10.6) if A < 420 else (7.4, 10.6, 10.6)))   # старый город: 1–3 этажа (панорамы Google)
     mh = x['min_height'] or 0
     if k == 8 and not mh: mh = max(0, h - .6)
     if h >= 45: k = 11
@@ -196,6 +200,7 @@ for x in raw + extra:
     pt = g.representative_point()
     if SEA.contains(pt): st['в море'] += 1; continue
     c = r.choice(GLASS if k == 11 else STONE if k in (7, 20, 24) else GREY if k in (3, 5, 8, 22) else CREAM)
+    if k != 11 and h <= 13 and OLDT.contains(pt): c = r.choice(SAND)   # старый город — песчаник и белёная штукатурка (панорамы Google: Агора, Сариполу, замок)
     ex = shapely.remove_repeated_points(g.exterior.simplify(.25), .15)
     blds.append((min(h, 400), mh, k, c, list(ex.coords)[:-1], g))
 print('здания', len(blds), dict(st), flush=True)
@@ -218,6 +223,12 @@ for x in land:
     if x['class'] == 'tree_row':
         for l in lines(x['g']):
             for d in np.arange(0, l.length, 9): q = l.interpolate(d); tree(q.x, q.y, 1 if 'alm' in json.dumps(tags(x)) or coastd.distance(q) < 250 else 0, .3)
+dual = [r for r in roads if 2 <= r[0] <= 5 and r[2] & 4 and not r[2] & 3]; du = unary_union([r[5].buffer(half(r[0], r[1]) + .25, quad_segs=2) for r in dual])   # разделительные полосы проспектов: просвет между двумя проезжими частями
+oth = unary_union([r[5].buffer(half(r[0], r[1]) + 1) for r in roads if r[0] <= 9 and not (2 <= r[0] <= 5 and r[2] & 4)])
+med = du.buffer(5, quad_segs=2).buffer(-5, quad_segs=2).difference(du).difference(oth).buffer(-.45).buffer(.45).simplify(.3); medt = []
+for p in polys(med):
+    if p.area > 45 and p.length > 40 and 4 * p.area / p.length < 18: areas.append((17, p, 'median')); medt.append(p)
+print('разделительные полосы', len(medt), 'м²', round(sum(p.area for p in medt)), flush=True)
 prom = unary_union([r[5].buffer(42) for r in roads if any(q in r[4] for q in ('28 Oktovriou', 'Araouzou', 'Chatzipavlou')) and r[0] <= 5])   # набережная: газон с соснами между дорогой и пляжем (панорамы Google у Энаэриоса)
 road_u = unary_union([r[5].buffer(half(r[0], r[1]) + 3) for r in roads if r[0] <= 9 and r[5].distance(prom) < 1])
 sandu = unary_union([a[1] for a in areas if a[0] in (4, 9, 5) and a[1].distance(prom) < 1]); bprom = unary_union([blds[n][5].buffer(4) for n in btree.query(prom, 'intersects')])
@@ -232,6 +243,10 @@ for k, p, cl in areas:                                   # парки, рощи,
     if n:
         xy = np.array([(rnd.uniform(x0, x1), rnd.uniform(y0, y1)) for _ in range(min(60000, int(n * (x1 - x0) * (y1 - y0) / max(p.area, 1)) + 4))]); ok = xy[shapely.contains_xy(p, xy[:, 0], xy[:, 1])][:n]
         for X, Y in ok: tree(X, Y, s if s is not None else rnd.choice((0, 0, 1, 2)))
+for p in medt:                                           # кусты и деревца на разделительной полосе
+    if 2 * p.area / p.length < 1.7: continue
+    ring = p.exterior
+    for d in np.arange(9, ring.length / 2, 24): z = ring.interpolate(d); o = p.buffer(-.8); z = o.exterior.interpolate(o.exterior.project(z)) if o.geom_type == 'Polygon' and not o.is_empty else z; pts.append((1, 3 if rnd.random() < .7 else 1, z.x, z.y))
 for k, w, fl, lay, nm, l in roads:                       # деревья и фонари вдоль улиц
     if fl & 3 or k > 7 or l.length < 25: continue
     hw = half(k, w); step = 38 if k == 7 else 30
