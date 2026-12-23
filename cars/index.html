@@ -12645,9 +12645,10 @@ vec3 cwarp( vec3 p ) {
   const vbbTmp = new THREE.Box3();
   function vehHalf(m, sp) {                                 // половина длины и ширины кузова — по модели, один раз
     if (!m || !m.root) return null; const u = m.root.userData;
-    if (!u.hb) { const r = m.root, p0 = r.position.clone(), q0 = r.quaternion.clone(); r.position.set(0, 0, 0); r.quaternion.identity(); r.updateMatrixWorld(true);
+    if (!u.hb) { const r = m.root, p0 = r.position.clone(), e0 = r.rotation.clone(); r.position.set(0, 0, 0); r.rotation.set(0, 0, 0);   // углы, а не кватернион: иначе при курсе больше 90° x и z станут по 180° и машина поедет боком
+      r.updateMatrixWorld(true);
       const b = new THREE.Box3(); r.traverse(q => { if (!q.isMesh || !q.visible || q.isSkinnedMesh) return; if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); vbbTmp.copy(q.geometry.boundingBox).applyMatrix4(q.matrixWorld); b.union(vbbTmp); });
-      r.position.copy(p0); r.quaternion.copy(q0); r.updateMatrixWorld(true);
+      r.position.copy(p0); r.rotation.copy(e0); r.updateMatrixWorld(true);
       u.hb = b.isEmpty() ? [21, 10, 14] : [Math.max(-b.min.x, b.max.x) * .94, Math.max(-b.min.z, b.max.z) * .92, b.max.y]; }
     return u.hb;
   }
@@ -16893,7 +16894,7 @@ vec3 cwarp( vec3 p ) {
   // всё меряется по самой модели: где пилот (его фигура), ширина фюзеляжа у кабины и есть ли под ногами крыло — лучами по деталям самолёта
   function startPlaneBoard(done) {
     const m = player, R = m.root, can = R.getObjectByName('canopy');
-    const p0 = R.position.clone(), q0 = R.quaternion.clone(), s0 = R.scale.clone();
+    const p0 = R.position.clone(), e0 = R.rotation.clone(), s0 = R.scale.clone();
     R.position.set(0, 0, 0); R.quaternion.identity(); R.updateMatrixWorld(true);   // меряем в системе самолёта: x — вперёд, y — вверх, z — вбок
     const skip = new Set(); for (const g of [m.driver, can]) if (g) g.traverse(o => skip.add(o));
     const meshes = []; R.traverse(o => { if (o.isMesh && o.visible && !skip.has(o) && !o.isSkinnedMesh) meshes.push(o); });
@@ -16926,7 +16927,7 @@ vec3 cwarp( vec3 p ) {
         const cands = [[S0, A], [S0, Q, A], [S0, [S0[0], side * info.Vout], Q, A], [S0, Fo, F, Q, A], [S0, Bo, B, Q, A]];
         info.route = cands.find(P => !P.some((q, i) => i && info.blocked(P[i - 1], q))) || cands.sort((x, y) => len(x) - len(y))[0]; }
     }
-    R.position.copy(p0); R.quaternion.copy(q0); R.scale.copy(s0); R.updateMatrixWorld(true);
+    R.position.copy(p0); R.rotation.copy(e0); R.scale.copy(s0); R.updateMatrixWorld(true);
     if (!ok) return false;
     const I = info, a = vstate.angle, ca = Math.cos(a), sa = Math.sin(a), Z0 = vstate.z || 0;
     const W = (u, v) => [vstate.x + ca * u - sa * v, vstate.y + sa * u + ca * v];   // точка самолёта → мир
@@ -21411,7 +21412,7 @@ vec3 cwarp( vec3 p ) {
       if (player.tailRotor) player.tailRotor.rotation.z += spin * 45;
       for (const pr of player.props || []) pr.rotation.x += spin * (8 + car.fly.spd * .12);
     }
-    player.root.rotation.y = -V.angle;
+    player.root.rotation.set(0, -V.angle, 0);
     player.body.rotation.x = spec.kind === 'moto' ? 0 : roll;
     player.body.rotation.z = pitch;
     for (const w of player.wheels) w.rotation.z -= curFwd * dt / player.r;
