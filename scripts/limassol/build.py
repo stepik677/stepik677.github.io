@@ -9,8 +9,10 @@ from shapely import wkb, STRtree
 from shapely.geometry import box, LineString, Point, Polygon
 from shapely.ops import substring, unary_union, voronoi_diagram
 RAW, OUT = sys.argv[1], sys.argv[2]
-LON0, LAT0, TS, NX, NY = 32.94, 34.745, 500.0, 43, 25
-KY = 110940.0; KX = 111320.0 * math.cos(math.radians(34.69)); W, H = NX * TS, NY * TS
+sys.path.insert(0, os.path.dirname(__file__)); from names import EL, BEACH, HEIGHT, NOWHERE, EXTRA
+TS, NX, NY = 500.0, 61, 48
+KY = 110940.0; KX = 111320.0 * math.cos(math.radians(34.69)); LON0, LAT0 = 32.94 - 18 * TS / KX, 34.745 + 4 * TS / KY   # карта расширена на запад на 18 и на север на 4 целых квадрата
+W, H = NX * TS, NY * TS
 rnd = random.Random(677)
 def load(n):
     out = pickle.load(open(f'{RAW}/{n}.pkl', 'rb')); g = shapely.from_wkb([x.pop('geometry') for x in out])
@@ -28,6 +30,10 @@ def translit(s):                                         # ELOT 743 (упрощ�
     if not any(ch.lower() in GR for ch in s): return s
     for a, b in (('ου', 'ou'), ('Ου', 'Ou'), ('ού', 'ou'), ('Ού', 'Ou'), ('ευ', 'ef'), ('αυ', 'af'), ('γγ', 'ng'), ('Μπ', 'B'), ('μπ', 'mp'), ('ΟΥ', 'OU')): s = s.replace(a, b)
     return ''.join((GR[c.lower()].capitalize() if c != c.lower() else GR[c]) if c.lower() in GR else c for c in s)
+def real(x):                                             # имя как на настоящей табличке: [первая строка, вторая строка] — греческая и английская, если обе есть
+    n = x.get('names') or {}; c = dict(n.get('common') or []); a = n.get('primary') or ''; a = ' '.join(a.split())
+    g = EL.get(a) or (c.get('el') or a); e = c.get('en') or (a if a != g else ''); e = ' '.join((e or '').split()); g = ' '.join(g.split())
+    return [g, e if e.lower() != g.lower() else '']
 def polys(g):
     if g.is_empty: return []
     if g.geom_type == 'Polygon': return [g]
@@ -63,7 +69,12 @@ for x in use + land:
 for x in infra:
     if x['class'] == 'parking' and x['g'].geom_type != 'Point':
         for p in polys(clean(x['g']).intersection(WORLD).difference(SEA)): areas.append((5, p, 'parking'))
+for x in use:                                            # скейт-парк — бетонная площадка
+    if x['class'] == 'pitch' and 'skateboard' in tags(x).get('sport', '') and x['g'].geom_type == 'Polygon' and WORLD.contains(x['g']) and x['g'].area < 9000: areas.append((9, clean(x['g']), 'skate'))
 for p in polys(pier.intersection(WORLD)): areas.append((9, p, 'pier'))
+for x in infra:
+    if x['class'] in ('apron', 'helipad') and x['g'].geom_type in ('Polygon', 'MultiPolygon'):
+        for p in polys(clean(x['g']).intersection(WORLD)): areas.append((9, p, 'apron'))
 for x in water:
     if x['class'] in ('lake', 'pond', 'reservoir', 'lagoon', 'water', 'basin') and x['g'].geom_type in ('Polygon', 'MultiPolygon'):
         for p in polys(clean(x['g']).intersection(WORLD).difference(SEA)): areas.append((1, p, 'water'))
@@ -76,7 +87,8 @@ def half(k, w):                                          # половина ши
 def rng(rules, val):                                     # участки [a, b] отрезка, где действует правило
     return [tuple(r['between']) if r.get('between') else (0.0, 1.0) for r in rules or [] if val(r)]
 roads, nodes, edges = [], {}, []                         # roads: (k, w, fl, lay, имя, линия)
-for x in load('seg'):
+segs = load('seg')
+for x in segs:
     if x['subtype'] != 'road' or x['class'] not in CLS: continue
     if rng(x['road_flags'], lambda r: 'is_abandoned' in r['values'] or 'is_under_construction' in r['values']): continue
     k, w = CLS[x['class']]; link = bool(rng(x['road_flags'], lambda r: 'is_link' in r['values'])) or x['subclass'] == 'link'
@@ -119,12 +131,36 @@ BK = {'office': 4, 'retail': 4, 'commercial': 4, 'hotel': 4, 'supermarket': 4, '
 BS = {'commercial': 4, 'industrial': 5, 'religious': 7, 'education': 7, 'civic': 7, 'medical': 7, 'entertainment': 7, 'outbuilding': 3, 'transportation': 4}
 blds, st = [], collections.Counter()
 coastd = shapely.simplify(SEA, 15)
-for x in load('buildings'):
+hts = [(Point((lo - LON0) * KX, (LAT0 - la) * KY), rr, hh) for la, lo, rr, hh, _ in HEIGHT]
+parts = [x for x in load('parts') if (x['height'] or x['num_floors']) and x['g'].geom_type in ('Polygon', 'MultiPolygon')]; ptr = STRtree([x['g'] for x in parts])
+raw = load('buildings'); extra = []
+for x in raw:                                            # дом из частей разной высоты: сам контур — по самой низкой части, части — сверху
+    if x['g'].geom_type not in ('Polygon', 'MultiPolygon'): continue
+    L = [parts[i] for i in ptr.query(clean(x['g']), 'intersects') if clean(parts[i]['g']).intersection(clean(x['g'])).area > .7 * parts[i]['g'].area and not parts[i].get('used')]
+    if not L: continue
+    hh = [p['height'] or p['num_floors'] * 3.2 + 1 for p in L]
+    if sum(p['g'].area for p in L) < .3 * x['g'].area and max(hh) <= (x['height'] or 0): continue
+    if sum(p['g'].area for p in L) > .8 * x['g'].area or not x['height']: x['height'] = min(hh) if not x['height'] and not x['num_floors'] else min(min(hh), x['height'] or x['num_floors'] * 3.2 + 1)
+    for p, q in zip(L, hh): p['used'] = 1; extra.append({**x, 'g': p['g'], 'height': q, 'min_height': p['min_height'], 'num_floors': p['num_floors'], 'names': None}); st['части домов'] += 1
+_lu = load('land_use'); edu = [clean(x['g']) for x in _lu if x['class'] in ('school', 'kindergarten', 'university', 'college') and x['g'].geom_type in ('Polygon', 'MultiPolygon')]; edt = STRtree(edu)
+ind = [clean(x['g']) for x in _lu if x['class'] == 'industrial' and x['g'].geom_type in ('Polygon', 'MultiPolygon')]; idt = STRtree(ind)
+_ll = lambda la0, lo0, la1, lo1: box((lo0 - LON0) * KX, (LAT0 - la1) * KY, (lo1 - LON0) * KX, (LAT0 - la0) * KY)
+lowt = STRtree([clean(x['g']) for x in _lu if x['class'] in ('zoo', 'water_park', 'park', 'garden', 'playground') and x['g'].geom_type in ('Polygon', 'MultiPolygon')] + [_ll(34.6622, 32.8800, 34.6692, 32.8908), _ll(34.6712, 32.8605, 34.6748, 32.8662), _ll(34.6700, 32.8745, 34.6712, 32.8780), _ll(34.7105, 33.1405, 34.7135, 33.1470)])   # раскопки Куриона, святилище Аполлона, стадион, Аматус: навесы, а не многоэтажки
+def kind(x, g):                                          # вид дома для движка: 20 — церковь, 24 — мечеть, 21 — школа, 22 — торговый зал; остальное — как в Чикаго
+    A, c, s = g.area, x['class'], x['subtype']; nm = str((x['names'] or {}).get('primary') or '').lower(); q = g.representative_point()
+    if s == 'religious' or c in ('church', 'chapel', 'cathedral', 'mosque'): return 24 if c == 'mosque' or 'mosque' in nm or 'τζαμ' in nm else 20
+    if s == 'education' or c in ('school', 'kindergarten', 'university', 'college'): return 21
+    if (c in ('retail', 'supermarket') and A > 900) or 'mall' in nm: return 22
+    k = BK.get(c) or BS.get(s) or 2
+    if k == 2 and A > 90 and len(edt.query(q, 'intersects')): return 21
+    if k == 2 and A > 150 and len(idt.query(q, 'intersects')): return 5
+    return k
+for x in raw + extra:
     g = clean(x['g']); ps = polys(g)
     if not ps: continue
     g = max(ps, key=lambda p: p.area)
     if g.area < 9 or not WORLD.contains(g.centroid): continue
-    A = g.area; k = BK.get(x['class']) or BS.get(x['subtype']) or 2
+    A = g.area; k = kind(x, g); st[f'вид {k}'] += 1
     if k == 2 and A < 38: k = 3
     r = random.Random(int(g.centroid.x * 10) * 7919 + int(g.centroid.y * 10))
     if x['height']: h = x['height']; st['высота из данных'] += 1
@@ -137,10 +173,16 @@ for x in load('buildings'):
         elif x['class'] == 'apartments': h = 3.2 * r.choice((3, 4, 4, 5)) + 1
         elif x['class'] == 'hotel': h = 3.2 * r.choice((5, 6, 7)) + 1
         elif k == 7: h = r.choice((7, 8, 10))
+        elif k in (20, 24): h = 4.4 if A < 90 else 6.4 if A < 260 else 8.4
+        elif k == 21: h = 4.4 if A < 160 else 7.8
+        elif k == 22: h = 8 if A < 5000 else 11
         elif k == 4: h = r.choice((5, 8, 11))
         elif x['class'] in ('house', 'detached', 'semidetached_house', 'terrace') or A < 230: h = r.choice((4, 7, 7, 7.5))
         elif A < 650: h = 3.2 * r.choice((3, 4, 5) if near else (2, 3, 4)) + 1
         else: h = r.choice((7, 8, 10))
+    for q, rr, hh in hts:
+        if q.distance(g.centroid) < rr and h > 40: h = hh; st['высота из списка небоскрёбов'] += 1
+    if not x['height'] and not x['num_floors'] and k not in (20, 24) and len(lowt.query(g.centroid, 'intersects')): h = min(h, 4); st['низкие: парк, зоопарк, раскопки'] += 1
     mh = x['min_height'] or 0
     if k == 8 and not mh: mh = max(0, h - .6)
     if h >= 45: k = 11
@@ -153,7 +195,7 @@ for x in load('buildings'):
             d = d.simplify(.4); g = d if d.geom_type == 'Polygon' and d.is_valid else g; st['подрезано'] += 1
     pt = g.representative_point()
     if SEA.contains(pt): st['в море'] += 1; continue
-    c = r.choice(GLASS if k == 11 else STONE if k == 7 else GREY if k in (3, 5, 8) else CREAM)
+    c = r.choice(GLASS if k == 11 else STONE if k in (7, 20, 24) else GREY if k in (3, 5, 8, 22) else CREAM)
     ex = shapely.remove_repeated_points(g.exterior.simplify(.25), .15)
     blds.append((min(h, 400), mh, k, c, list(ex.coords)[:-1], g))
 print('здания', len(blds), dict(st), flush=True)
@@ -255,7 +297,8 @@ PLACES = {'castle': (34.67238, 33.04178), 'oldport': (34.6712, 33.0425), 'marina
           'trilogy': (34.6860, 33.0622), 'oval': (34.68995, 33.0704), 'ajax': (34.6956, 33.0640), 'dasoudi': (34.6936, 33.0840), 'germ': (34.7097, 33.0874), 'dam': (34.7430, 33.0835), 'hotels': (34.7093, 33.1281),
           'amathus': (34.7118, 33.1430), 'raphael': (34.7143, 33.1675), 'ypsonas': (34.6880, 32.9600), 'tsirio': (34.7000, 33.0226), 'mymall': (34.6520, 32.9960), 'casino': (34.6478, 32.9950), 'newport': (34.6556, 33.0205),
           'waterpark': (34.6512, 32.9735), 'hospital': (34.7062, 32.9830), 'saripolou': (34.6757, 33.0431), 'heroes': (34.6792, 33.0458), 'police': (34.6783, 33.0382), 'gladstonos': (34.6800, 33.0380),
-          'sea1': (34.6777, 33.0515), 'sea2': (34.6826, 33.0580), 'sea3': (34.6905, 33.0745), 'sea4': (34.6975, 33.0935), 'sea5': (34.7035, 33.1100)}
+          'sea1': (34.6777, 33.0515), 'sea2': (34.6826, 33.0580), 'sea3': (34.6905, 33.0745), 'sea4': (34.6975, 33.0935), 'sea5': (34.7035, 33.1100),
+          'kourion': (34.6655, 32.8895), 'kolossi': (34.6660, 32.9348), 'ladysmile': (34.6300, 33.0060), 'akrotiri': (34.6012, 32.9560), 'alphamega': (34.6935, 32.9370), 'skate': (34.7030, 33.1020), 'episkopi': (34.6700, 32.9010), 'icon': (34.6972, 33.0903), 'delmar': (34.7008, 33.1030)}
 main = [r for r in roads if 3 <= r[0] <= 7 and not r[2] & 3 and r[5].length > 25]; hwy = [r for r in roads if r[0] == 1 and not r[2] & 3 and r[5].length > 25]
 HWY = {}                                                 # точки на шоссе A1 через ~1,8 км: где оно пересекает меридиан
 for n in range(9):
@@ -322,13 +365,34 @@ CAT = [(0, 'restaurant', 'casual_eatery', 'food_and_drink'), (1, 'coffee_shop', 
        (7, 'fashion_and_apparel_store',), (8, 'personal_or_beauty_service', 'personal_care_and_beauty_store', 'wellness_service'), (9, 'hotel', 'lodging'),
        (10, 'shopping', 'hardware_home_and_garden_store', 'flowers_and_gifts_store', 'sporting_goods_store', 'books_music_and_video_store', 'toys_and_games_store', 'animal_and_pet_store', 'vehicle_parts_store', 'specialty_store', 'arts_crafts_and_hobby_store', 'auto_dealer', 'vehicle_dealer', 'automotive_service'),
        (11, 'electronics_store', 'laundry_service', 'real_estate_service', 'travel_service', 'printing_service', 'shipping_or_delivery_service'), (12, 'theatre_venue', 'museum', 'art_gallery'), (13, 'gym', 'fitness_studio')]
-CAT = {c: q[0] for q in CAT for c in q[1:]}; SUB = {0: 'restaurant', 1: 'cafe', 2: 'fast_food', 3: 'bar', 4: 'bank', 5: 'pharmacy', 6: 'convenience', 7: 'clothes', 8: 'beauty', 9: 'hotel', 10: 'gift', 11: 'mobile_phone', 12: 'theatre', 13: 'fitness_centre'}
-poi, gas = collections.defaultdict(list), []; places = load('places')
-for x in places:
-    c, g = x['basic_category'], x['g']; nm = name(x)
-    if c == 'gas_station' and WORLD.contains(g): gas.append(g)
-    if c not in CAT or not nm or (x['confidence'] or 0) < .55 or not WORLD.contains(g) or SEA.contains(g): continue
-    i, j = int(g.x // TS), int(g.y // TS); poi[f'{i}_{j}'].append([round(U(g.x - i * TS), 1), round(U(g.y - j * TS), 1), CAT[c], nm[:34], SUB[CAT[c]]])
+MORE = [(1, 'smoothie_juice_bar', 'non_alcoholic_beverage_venue'), (3, 'winery', 'brewery', 'music_venue'), (5, 'hospital', 'physical_medicine_and_rehabilitation', 'diagnostics_imaging_or_lab_service', 'specialized_health_care', 'health_care', 'surgery', 'medical_service', 'primary_care_or_general_clinic', 'reproductive_perinatal_and_womens_care', 'complementary_and_alternative_medicine'),
+        (6, 'farmers_market'), (10, 'department_store', 'second_hand_store', 'vehicle_service', 'arcade', 'gaming_venue', 'musical_instrument_and_pro_audio_store', 'recreational_equipment_rental'),
+        (11, 'financial_service', 'professional_service', 'attorney_or_law_firm', 'corporate_or_business_office', 'legal_service', 'specialty_school', 'tutoring_service', 'preschool', 'animal_or_pet_service', 'rental_service', 'media_service', 'design_service', 'event_or_party_service', 'casino', 'educational_service', 'place_of_learning', 'home_service', 'building_or_construction_service', 'technical_service'),
+        (12, 'movie_theater', 'performing_arts_venue', 'cultural_center'), (13, 'sport_or_fitness_facility', 'sports_and_recreation'), (14, 'government_office', 'police_station', 'library', 'college_university', 'christian_place_of_worship', 'community_center', 'shopping_mall')]
+MORE = {c: q[0] for q in MORE for c in q[1:]}; CAT = {c: q[0] for q in CAT for c in q[1:]}
+SUB = {0: 'restaurant', 1: 'cafe', 2: 'fast_food', 3: 'bar', 4: 'bank', 5: 'pharmacy', 6: 'convenience', 7: 'clothes', 8: 'beauty', 9: 'hotel', 10: 'gift', 11: 'mobile_phone', 12: 'theatre', 13: 'fitness_centre', 14: 'plate'}
+poi, gas, cand = collections.defaultdict(list), [], []; places = load('places')
+for x in places:                                         # (уверенность, вид, имя, точка)
+    c, g = x['basic_category'], x['g']; nm = ' '.join(((x.get('names') or {}).get('primary') or '').split()); q = x['confidence'] or 0; ll = (round(LAT0 - g.y / KY, 4), round(LON0 + g.x / KX, 4))
+    if not nm or not WORLD.contains(g) or SEA.contains(g) or ll in NOWHERE: continue
+    if c in ('gas_station', 'fueling_station') and q > .5: gas.append((g, nm))
+    k = CAT.get(c); lim = .5
+    if k is None: k, lim = MORE.get(c), .6
+    if k is None or q < lim or nm.count('.com') or nm.count('.cy'): continue
+    cand.append((q, k, nm, g))
+BC2 = {'retail': 10, 'supermarket': 6, 'hotel': 9, 'office': 14, 'warehouse': 14, 'post_office': 14}
+for x in raw:                                            # имена, записанные в карте прямо на домах, — самые надёжные
+    nm, en = real(x); g = clean(x['g'])
+    if not nm or len(nm) < 3 or nm.isdigit() or x['subtype'] in ('religious', 'transportation') or x['class'] in ('roof', 'garage', 'service'): continue
+    q = g.representative_point(); near = [c for c in cand if c[3].distance(q) < 45 and (c[2].lower()[:6] in (nm + ' ' + en).lower() or nm.lower()[:6] in c[2].lower())]
+    if WORLD.contains(q) and not near: cand.append((1.1, BC2.get(x['class'], 9 if 'otel' in nm + en else 14), nm if not en or len(nm) + len(en) > 40 else nm + ' · ' + en, q))
+cand.sort(key=lambda c: -c[0]); kept = []; same = collections.defaultdict(list)
+for q, k, nm, g in cand:                                 # одно и то же заведение, записанное дважды
+    key = ''.join(ch for ch in translit(nm).lower() if ch.isalnum())[:9]
+    if any(o.distance(g) < 60 for o in same[key]): continue
+    same[key].append(g); kept.append((q, k, nm, g)); i, j = int(g.x // TS), int(g.y // TS)
+    poi[f'{i}_{j}'].append([round(U(g.x - i * TS), 1), round(U(g.y - j * TS), 1), k, nm if len(nm) <= 44 else nm[:43].rstrip() + '…', SUB[k]])
+print('заведения и таблички', len(kept), 'из них на домах из карты', sum(c[0] > 1 for c in kept), 'больше всего в квадрате', max(len(v) for v in poi.values()), flush=True)
 open(f'{OUT}/poi.bin', 'wb').write(gzip.compress(json.dumps(poi, ensure_ascii=False, separators=(',', ':')).encode(), 9, mtime=0))
 
 # ---------- мелочи ----------
@@ -338,10 +402,17 @@ for x in infra:
     c = x['g'].centroid; k = IP.get(x['class'])
     if not WORLD.contains(c) or SEA.contains(c): continue
     if k: p.append([k, *xy(c), 10 if k == 64 else 0, 0])
-    if x['class'] == 'bus_stop': p.append([7 if tags(x).get('shelter') == 'yes' else 8, *xy(c), 0, 0, 'EMEL'])
+    if x['class'] == 'bus_stop':                         # остановка: настоящие номера маршрутов (route_ref) и название
+        t = tags(x); p.append([7 if t.get('shelter') == 'yes' else 8, *xy(c), 0, 0, ','.join((t.get('route_ref') or '').replace(' ', '').split(';')) or 'EMEL', '|'.join(v for v in real(x) if v)])
     if x['class'] == 'communication_tower': p.append([75, *xy(c), 1, round(x['height'] or 35)])
     if x['class'] == 'storage_tank': p.append([20, *xy(c), round(U(math.sqrt(x['g'].area / math.pi) if x['g'].area else 6)), 0])
-for g in gas: p.append([24, *xy(g), 0, 9])
+FB = [('petrolina', 11), ('eko', 12), ('εκο', 12), ('esso', 13), ('shell', 2), ('agip', 14), ('total', 15), ('staroil', 16), ('fill', 17)]
+roofs = [(x['g'].centroid, real(x)[0]) for x in raw if real(x)[0] and x['class'] == 'roof']
+for g, nm in gas:
+    nm = next((q[1] for q in roofs if q[0].distance(g) < 60), nm); b = next((v for k, v in FB if k in nm.lower()), 9); p.append([24, *xy(g), 0, b])
+for g, nm in roofs:                                      # заправки, которые есть в карте только навесом с маркой
+    b = next((v for k, v in FB if k in nm.lower()), 0)
+    if b and WORLD.contains(g) and not any(g.distance(q[0]) < 80 for q in gas): p.append([24, *xy(g), 0, b])
 for x in use:
     c = x['g'].centroid
     if x['class'] == 'playground' and WORLD.contains(c): p.append([27, *xy(c), round(U(max(4, min(10, math.sqrt(x['g'].area / math.pi))))), 0])
@@ -356,6 +427,73 @@ for x in load('div'):
     nm = name(x)
     if not nm or 'Community' in nm or 'Municipality' in nm or 'lateia' in nm or 'Square' in nm or nm.lower() in seen or not WORLD.contains(x['g']) or SEA.contains(x['g']): continue
     big = x['subtype'] in ('locality', 'macrohood') or x['class'] == 'town'; seen.add(nm.lower()); hood.append((nm, x['g'], big)); p.append([11, *xy(x['g']), 2 if big else 1, 0, nm])
+# ---------- настоящие места: указатели, пляжи, скейт-парки, греческие названия улиц, забор базы ----------
+sgn, taken = [], []                                      # [вид, x, y, угол нормали, строка 1, строка 2, уровень на карте, x места, y места]
+SR = [r for r in roads if (r[0] in (3, 4, 5, 7, 8) or r[0] == 9) and not r[2] & 3 and r[5].length > 6]; stree = STRtree([r[5] for r in SR]); SW = {9: 60, 10: 90, 8: 14}
+def board(kind, L, g, lv, far=170, wet=False):           # указатель ставится у ближайшей улицы, между ней и местом, лицом к улице
+    if not L[0] or not WORLD.contains(g.centroid): return
+    c = g.representative_point(); ed = g.boundary if g.geom_type in ('Polygon', 'MultiPolygon') else g; best = None
+    for n in stree.query(g.buffer(far), 'intersects'):
+        r = SR[n]; d = r[5].distance(ed)
+        for s in {r[5].project(shapely.ops.nearest_points(r[5], ed)[0]), r[5].project(c)}:
+            for off in (0, 6, -6, 13, -13, 22, -22, 34, -34):
+                v = s + off
+                if not 1 <= v <= r[5].length - 1: continue
+                a, b, m = r[5].interpolate(v - 1), r[5].interpolate(v + 1), r[5].interpolate(v); ln = math.hypot(b.x - a.x, b.y - a.y) or 1; nx, ny = -(b.y - a.y) / ln, (b.x - a.x) / ln
+                if (c.x - m.x) * nx + (c.y - m.y) * ny < 0: nx, ny = -nx, -ny
+                h = half(r[0], r[1]) + 1.7; q = Point(m.x + nx * h, m.y + ny * h); D = q.distance(g) + SW.get(r[0], 0) + abs(off) * .6 + (0 if r[4] else 5)
+                if best and D >= best[0]: continue
+                if len(btree.query(q.buffer(1.2), 'intersects')) or len(allrd.query(q.buffer(.4), 'intersects')) or SEA.contains(q) or any(q.distance(o) < 5 for o in taken): continue
+                best = (D, q, math.atan2(-ny, -nx))
+    if not best: st['указатель некуда поставить'] += 1; return
+    taken.append(best[1]); sgn.append([kind, *xy(best[1]), round(best[2], 3), L[0], L[1], lv, *xy(c)]); st[f'указатель {kind}'] += 1
+seenb = []
+def once(L, g):
+    k = translit(L[0]).lower(); q = g.centroid
+    if any(a == k and q.distance(b) < 260 for a, b in seenb): return False
+    seenb.append((k, q)); return True
+for x in use:
+    L, c, g = real(x), x['class'], clean(x['g'])
+    if not L[0] or L[0].isdigit() or L[0] == 'ZP' or g.geom_type not in ('Polygon', 'MultiPolygon') or not WORLD.contains(g.centroid): continue
+    K = {'school': (1, 2), 'college': (1, 2), 'university': (1, 2), 'kindergarten': (1, 3), 'park': (3, 2 if g.area > 20000 else 3), 'garden': (3, 3), 'nature_reserve': (3, 1), 'hospital': (5, 1 if g.area > 40000 else 2), 'stadium': (7, 1 if g.area > 90000 else 2),
+         'zoo': (8, 2), 'water_park': (8, 1), 'marina': (8, 1), 'cemetery': (9, 3), 'industrial': (10, 2), 'pedestrian': (12, 3), 'plaza': (12, 3), 'recreation_ground': (3, 3), 'commercial': (10, 3), 'playground': (3, 3), 'religious': (4, 2), 'farmyard': (10, 3), 'pitch': (7, 3)}.get(c)
+    if K and once(L, g): board(K[0], L, g, K[1])
+for x in raw:                                            # церкви, школы, стадионы, музеи, записанные на здании
+    L, g = real(x), clean(x['g']); s, c = x['subtype'], x['class']
+    if not L[0] or not WORLD.contains(g.centroid): continue
+    K = (4, 2 if g.area > 500 else 3) if s == 'religious' else (1, 3) if s == 'education' and c != 'university' else (8, 2) if s == 'entertainment' else (6, 2) if s == 'civic' else None
+    if K and once(L, g): board(K[0], L, g, K[1])
+for x in places:                                         # школы и детские сады, у которых в карте нет ни участка, ни дома с именем
+    c = x['basic_category']; q = x['confidence'] or 0; ll = (round(LAT0 - x['g'].y / KY, 4), round(LON0 + x['g'].x / KX, 4)); nm = (x.get('names') or {}).get('primary') or ''
+    if c in ('elementary_school', 'high_school', 'middle_school') and q > .7 and ll not in NOWHERE and 'niversity' not in nm:
+        if not any(a[0] == 1 and math.hypot(a[7] / 8 - x['g'].x, a[8] / 8 - x['g'].y) < 200 for a in sgn): board(1, [nm, ''], x['g'], 3, 90)
+for x in infra:
+    if x['class'] == 'viewpoint' and real(x)[0] and not real(x)[0].startswith('ZP'): board(8, real(x), x['g'].centroid, 3)
+P_ = lambda la, lo: Point((lo - LON0) * KX, (LAT0 - la) * KY)
+for k, a_, b_, la, lo in EXTRA: board(k, [a_, b_], P_(la, lo), 2, 400)
+sand = [a[1] for a in areas if a[0] == 4 and a[2] in ('beach', 'sand')]; beds = 0; shore = SEA.boundary
+for a_, b_, la, lo, org in BEACH:                        # пляж: указатель у дороги, зонтики в два ряда и вышка спасателя (настоящие места шезлонгов в карте не отмечены)
+    c = P_(la, lo); board(2, [a_, b_], c, 1 if a_ in ('Παραλία Κουρίου', "Lady's Mile Beach", 'Dasoudi Beach') else 2, 420); n = 0
+    if not org: continue
+    A_ = unary_union([s_.intersection(c.buffer(190)) for s_ in sand if s_.distance(c) < 190])
+    if A_.is_empty: print('  нет песка в карте:', a_, b_); continue
+    for d in (8.5, 13.5):
+        for l in lines(shore.buffer(d).boundary.intersection(A_)):
+            for t in np.arange(3, l.length - 2, 5):
+                q = l.interpolate(t)
+                if n < 90 and free(q.x, q.y, 1.5): p.append([28, *xy(q), 0, 0]); n += 1
+            if d < 9 and l.length > 40: q = l.interpolate(l.length / 2 + 2.5); p.append([29, *xy(q), 0, 0])
+    beds += n
+print('указатели', len(sgn), 'зонтики', beds, dict(st), flush=True)
+sk = []
+for x in use:
+    if x['class'] == 'pitch' and 'skateboard' in tags(x).get('sport', '') and x['g'].geom_type == 'Polygon' and WORLD.contains(x['g']) and x['g'].area < 9000: sk.append([real(x)[0], ring(x['g'])])
+grn = {}                                                 # улица: как в файлах квадратов → греческая строка таблички
+for x in segs:
+    a_, L = name(x), real(x)
+    if a_ and L[0] and L[0] != a_: grn[a_] = L[0]
+base = next((clean(x['g']) for x in infra if x['class'] == 'military_airport'), None); mil = [ring(q) for q in polys(base.difference(SEA.buffer(6))) if q.area > 5e4]
+json.dump({'s': sgn, 'sk': sk, 'gr': grn, 'mil': mil}, open(f'{OUT}/real.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 json.dump({'p': p, 'a': a}, open(f'{OUT}/extras.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 json.dump({'p': [], 'a': [], 'f': []}, open(f'{OUT}/street.json', 'w'))
 ar = []                                                  # «въехал в район»: ближайшая подпись района (границ районов в данных нет)
@@ -373,6 +511,11 @@ for x in infra:
         V = [(round(U(q[0])), round(U(q[1]))) for q in l.simplify(.2).coords]; d = [*V[0]]
         for u, v in zip(V, V[1:]): d += [v[0] - u[0], v[1] - u[1]]
         if len(d) >= 4: fen.append([k, round((x['height'] or 0) * 10), d])
+for q in polys(base.difference(SEA.buffer(6))):          # забор базы по границе аэродрома (граница — из карты), с проёмами там, где её пересекают дороги
+    for l in lines(q.exterior.difference(SEA.buffer(9)).difference(unary_union([r[5].buffer(half(r[0], r[1]) + 1.5) for r in roads if r[0] <= 13 and r[0] != 10 and r[5].distance(q.exterior) < 1]))):
+        V = [(round(U(v[0])), round(U(v[1]))) for v in l.simplify(.5).coords]; d = [*V[0]]
+        for u, v in zip(V, V[1:]): d += [v[0] - u[0], v[1] - u[1]]
+        if len(d) >= 4 and l.length > 6: fen.append([10, 24, d])
 json.dump(fen, open(f'{OUT}/fences.json', 'w'), separators=(',', ':'))
 pit = []
 for x in use:
@@ -393,7 +536,13 @@ for x in infra:
 json.dump(pw, open(f'{OUT}/power.json', 'w'), separators=(',', ':'))
 stairs = [[round(v * 1e6) for q in (l.coords[0], l.coords[-1]) for v in (LAT0 - q[1] / KY, LON0 + q[0] / KX)] for r, l in ((r, r[5]) for r in roads if r[0] == 12 and r[1] == 2) if 2.5 <= l.length <= 40]
 json.dump({'src': 'OpenStreetMap highway=steps via Overture Maps (ODbL)', 's': stairs}, open(f'{OUT}/stairs.json', 'w'), separators=(',', ':'))
-json.dump([], open(f'{OUT}/aero.json', 'w')); json.dump({'s': [], 'jb': []}, open(f'{OUT}/stands.json', 'w'))
+ar = []                                                  # аэродром Акротири: полоса 10/28 (2745 × 45 м) и рулёжки
+for x in infra:
+    if x['class'] in ('runway', 'taxiway') and 'Line' in x['g'].geom_type:
+        t = tags(x); big = x['class'] == 'runway'
+        if big and not t.get('ref'): continue
+        for l in lines(x['g'].intersection(WORLD)): ar.append([1 if big else 2, 360 if big else 120, t.get('ref') or '', [v for q in l.simplify(.3).coords for v in (round(U(q[0])), round(U(q[1])))]])
+json.dump(ar, open(f'{OUT}/aero.json', 'w'), separators=(',', ':')); json.dump({'s': [], 'jb': []}, open(f'{OUT}/stands.json', 'w'))
 
 # ---------- рельеф: 25 м, сглажен; к краям карты спускается к морю (город — остров) ----------
 A = np.hstack([np.frombuffer(gzip.open(f'{RAW}/{t}.hgt.gz').read(), '>i2').reshape(3601, 3601)[:, :3600] for t in ('N34E032', 'N34E033')]).astype(float)

@@ -6,10 +6,11 @@ import io, os, pickle, re, sys
 from concurrent.futures import ThreadPoolExecutor as TP
 import pyarrow.compute as pc, pyarrow.parquet as pq, requests
 H, REL = 'https://overturemaps-us-west-2.s3.amazonaws.com/', os.environ.get('OVERTURE', '2026-12-16.0')
-X0, X1, Y0, Y1 = 32.93, 33.175, 34.625, 34.755
+X0, X1, Y0, Y1 = 32.83, 33.185, 34.535, 34.775
 s = requests.Session(); s.mount('https://', requests.adapters.HTTPAdapter(pool_maxsize=64, max_retries=4))
 LAYERS = {
  'buildings': ('buildings/type=building', 'names,height,min_height,num_floors,subtype,class,facade_color,sources,has_parts'),
+ 'parts': ('buildings/type=building_part', 'names,height,min_height,num_floors,facade_color,building_id'),
  'seg': ('transportation/type=segment', 'id,names,subtype,class,subclass,connectors,width_rules,level_rules,access_restrictions,road_flags,road_surface'),
  'places': ('places/type=place', 'names,basic_category,confidence,taxonomy,operating_status'),
  'land_use': ('base/type=land_use', 'names,subtype,class,source_tags'),

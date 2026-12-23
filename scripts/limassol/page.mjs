@@ -19,6 +19,7 @@ export function limassolPage(html) {
     .replace(/(<meta (?:name="description"|property="og:description"|name="twitter:description") content=")[^"]*/g, '$1Настоящий Лимассол в 3D: набережная Молос, Марина, порт и весь город с настоящими улицами. Бесплатно, без скачивания.');
   // сохранения, гараж и рекорды — отдельные от Чикаго (язык, кэш моделей и галерея снимков — общие)
   html = html.replace(/(['"`])mashinki_(?!lang\b|cache\b|gallery\b)/g, '$1lim_mashinki_');
+  rep("'lim_mashinki_resume'", "'lim_mashinki_resume2'", 1);   // карта расширена на запад и север — координаты сдвинулись, старое место выхода не годится
   // сетевая игра и перенос данных — свои комнаты: иначе друзья из Чикаго ездили бы по морю Лимассола
   html = html.replace(/(['"`])mashinki-(game|xfer)/g, '$1mashinki-lim-$2');
   rep("'chi/radio/' + key", "'../cars/chi/radio/' + key", 1);   // фразы полиции общие (названий улиц Лимассола среди них нет)
