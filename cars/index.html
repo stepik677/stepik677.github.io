@@ -166,7 +166,7 @@
   #cars .gSec small { font-size: 14px; color: #9fb0c4; font-weight: 400; }
   .card { background: #1f2835; border-radius: 16px; padding: 12px 14px 14px; display: flex; flex-direction: column; border: 2px solid transparent; }
   .card.cur { border-color: #ffd54f; }
-  .card img { width: 100%; border-radius: 10px; background: radial-gradient(circle at 50% 70%, #3a4a5e, #1f2835 70%); }
+  .card img { width: 100%; aspect-ratio: 300 / 170; border-radius: 10px; background: radial-gradient(circle at 50% 70%, #3a4a5e, #1f2835 70%); }
   .card h3 { margin: 8px 0 2px; font-size: 18px; }
   .card .price { color: #ffd54f; font-weight: 800; font-size: 16px; }
   .card p { margin: 6px 0 8px; font-size: 13px; opacity: .8; min-height: 34px; }
@@ -1718,7 +1718,7 @@
       }
     }
     const D = T.d, s = 1 / CHM, mk = () => { const c = document.createElement('canvas'); c.width = c.height = CHMN; return c; };
-    const c1 = mk(), g1 = c1.getContext('2d');
+    const c1 = mk(), g1 = c1.getContext('2d', { willReadFrequently: true });   // маски рисуются один раз и сразу читаются: холст в памяти, без чтения назад из видеокарты
     g1.fillStyle = '#ff0000'; for (const a of D.A) if (a.k === 16) { g1.beginPath(); chwRingPath(g1, a.R, s); g1.fill('evenodd'); }   // озеро и гавани
     g1.globalCompositeOperation = 'destination-out'; for (const a of D.A) if (a.k !== 1 && a.k !== 16 && a.k !== 11 && a.k !== 7) { g1.beginPath(); chwRingPath(g1, a.R, s); g1.fill('evenodd'); }   // пирсы, острова, парки — суша
     g1.lineCap = 'round'; for (const l of D.L) if (isRoadK(l.k) && !(l.fl & 1)) { g1.lineWidth = Math.max(2, l.w / CHM); g1.beginPath(); chwLinePath(g1, l.p, s); g1.stroke(); }   // улицы — тоже суша
@@ -1727,7 +1727,7 @@
     g1.fillStyle = '#00ff00'; for (const a of D.A) if (a.k === 11) { g1.beginPath(); chwRingPath(g1, a.R, s); g1.fill('evenodd'); }
     g1.globalCompositeOperation = 'destination-out'; g1.lineCap = 'round';
     for (const l of D.L) if ((l.fl & 1) && (isRoadK(l.k) || l.k === 10 || l.k === 11 || l.k >= 20 && l.k <= 22)) { g1.lineWidth = Math.max(2, l.w * s + 1); g1.beginPath(); chwLinePath(g1, l.p, s); g1.stroke(); }
-    const c2 = mk(), g2 = c2.getContext('2d');
+    const c2 = mk(), g2 = c2.getContext('2d', { willReadFrequently: true });
     g2.fillStyle = '#fff'; for (const a of D.A) if (a.k === 2 || a.k === 3 || a.k === 10 || a.k === 12 || a.k === 13 || a.k === 4) { g2.beginPath(); chwRingPath(g2, a.R, s); g2.fill('evenodd'); }
     g2.globalCompositeOperation = 'destination-out'; g2.lineCap = 'round';
     for (const l of D.L) if (l.k <= 14 && !(l.fl & 2)) { g2.lineWidth = Math.max(1.5, l.w * s); g2.beginPath(); chwLinePath(g2, l.p, s); g2.stroke(); }
@@ -1736,7 +1736,7 @@
     T.mask = M;
     if (ISL && ISL.isCoast(T.i, T.j)) for (let r = 0; r < CHMN; r++) for (let c = 0; c < CHMN; c++) if (ISL.wet(T.i * CTS + (c + .5) * CHM, T.j * CTS + (r + .5) * CHM)) M[r * CHMN + c] = 1;   // море у берега острова — вода, что бы ни рисовали парки
     {   // сетка проездов 64 × 64 (клетка ≈ 7,8 м) для поиска пути полиции: занято зданиями, водой и землёй за городом
-      const c3 = document.createElement('canvas'); c3.width = c3.height = NAVN; const g3 = c3.getContext('2d'), s3 = NAVN / CTS;
+      const c3 = document.createElement('canvas'); c3.width = c3.height = NAVN; const g3 = c3.getContext('2d', { willReadFrequently: true }), s3 = NAVN / CTS;
       g3.fillStyle = '#000'; for (const b of D.B) { if (b.mh > 3 * CU) continue; g3.beginPath(); const p = b.p; g3.moveTo(p[0] * s3, p[1] * s3); for (let k = 2; k < p.length; k += 2) g3.lineTo(p[k] * s3, p[k + 1] * s3); g3.closePath(); g3.fill(); }
       const d3 = g3.getImageData(0, 0, NAVN, NAVN).data, N = new Uint8Array(NAVN * NAVN), r = CHMN / NAVN;
       for (let cy = 0; cy < NAVN; cy++) for (let cx = 0; cx < NAVN; cx++) { const m = M[Math.floor((cy + .5) * r) * CHMN + Math.floor((cx + .5) * r)]; N[cy * NAVN + cx] = d3[(cy * NAVN + cx) * 4 + 3] > 140 || m === 1 || m === 2 ? 1 : 0; }
@@ -6675,10 +6675,10 @@ vec3 cwarp( vec3 p ) {
   })();
   let thumbsDone = false;
   const thumbStep = () => { if (thumbsDone) return; if (thumbGen.next().done) thumbsDone = true; };
-  const thumbsAll = () => { while (!thumbsDone) thumbStep(); };          // гараж открыли — дорисовываем всё сразу
   window.__thumbsIdle = () => {                                       // зовётся, когда игра готова: по одной машине в паузах
     const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 8 }), 60));
-    const tick = d => { if (thumbsDone) return; do thumbStep(); while (!thumbsDone && d.timeRemaining() > 12); idle(tick, { timeout: 1500 }); };
+    // только в меню и гараже (игра там стоит): во время езды каждая картинка — постройка машины и отрисовка вторым WebGL — давала рывок (на iPad нет requestIdleCallback, шло каждые 60 мс)
+    const tick = d => { if (thumbsDone) return; if (menuOpen || garageOpen) do thumbStep(); while (!thumbsDone && d.timeRemaining() > 12); idle(tick, { timeout: 1500 }); };
     idle(tick, { timeout: 1500 });
   };
 
@@ -6691,8 +6691,14 @@ vec3 cwarp( vec3 p ) {
   const carDesc = c => (I18N[LANG].cars || {})[c.id]?.[1] ?? c.desc;
   const TOP = { max: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.max)), accel: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.accel)), hand: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.turn * c.grip)) };
   function bar(label, v) { return `<div class="stat"><span>${label}</span><i><b style="width:${Math.round(Math.min(1, v) * 100)}%"></b></i></div>`; }
+  function thumbsFill() {                                   // гараж открыт: дорисовываем картинки по одной за кадр и сразу показываем (без долгой паузы при открытии)
+    if (!garageOpen) return;
+    const t0 = performance.now(); while (!thumbsDone && performance.now() - t0 < 24) thumbStep();
+    for (const im of gridEl.querySelectorAll('img[data-th]')) if (thumbs[im.dataset.th]) { im.src = thumbs[im.dataset.th]; im.removeAttribute('data-th'); }
+    if (!thumbsDone) requestAnimationFrame(thumbsFill);
+  }
   function renderGarage() {
-    thumbsAll();
+    if (!thumbsDone) requestAnimationFrame(thumbsFill);
     document.getElementById('gMoney').textContent = fmt(save.money);
     const secOf = c => c.skate || c.bicycle ? 'gsBike' : c.kind === 'moto' ? 'gsMoto' : c.kind === 'heli' || c.kind === 'plane' ? 'gsAir' : c.kind === 'boat' ? 'gsBoat' : 'gsCar';
     const shown = CARS.filter(c => !c.hidden || c.secret);
@@ -6707,7 +6713,7 @@ vec3 cwarp( vec3 p ) {
       else if (save.money >= c.price) btn = `<button class="buy" data-buy="${c.id}">${t('buyFor', { p: fmt(c.price) })}</button>`;
       else btn = `<button class="no" disabled>${t('needMore', { p: fmt(c.price - save.money) })}</button>`;
       return `<div class="card ${cur ? 'cur' : ''}">
-        <img src="${thumbs[c.id]}" alt="">
+        <img ${thumbs[c.id] ? `src="${thumbs[c.id]}"` : `data-th="${c.id}"`} alt="">
         <h3>${c.skate ? '🛹' : c.bicycle ? '🚲' : c.kind === 'moto' ? '🏍' : c.kind === 'heli' ? '🚁' : c.kind === 'plane' ? '✈️' : c.kind === 'boat' ? (c.style === 'ship' ? '🚢' : c.style === 'yacht' ? '🛥' : '🚤') : '🚗'} ${carName(c)}</h3>
         <div class="price">${c.vault ? '💎 ' + fmt(c.price) : c.secret ? '🎁 ' + t('secretCar') : c.price ? fmt(c.price) : t('free')}</div>
         <p>${carDesc(c)}</p>
@@ -25345,8 +25351,10 @@ vec3 cwarp( vec3 p ) {
         }
       }
     }
-    function drawGround(T, R) {                               // текстура земли: участки, парки, вода, тротуары, дороги, разметка, рельсы
-      const c = document.createElement('canvas'); c.width = c.height = R; const g = c.getContext('2d'), s = R / CTS, D = T.d;
+    // текстура земли: участки, парки, вода, тротуары, дороги, разметка, рельсы. Генератор: рисует по частям (yield между частями),
+    // setGround продолжает его в следующих кадрах — один квадрат земли больше не занимает 60–150 мс в одном кадре (рывок при езде)
+    function* drawGroundG(T, R, c) {
+      c.width = c.height = R; const g = c.getContext('2d'), s = R / CTS, D = T.d;
       if (!g) { c.width = c.height = 0; return null; }
       g.fillStyle = '#a3ad89'; g.fillRect(0, 0, R, R);
       // iPhone/iPad: когда кончается память холстов, Safari отдаёт пустой холст — земля вышла бы чёрной. Проверяем одну точку.
@@ -25358,8 +25366,10 @@ vec3 cwarp( vec3 p ) {
         g.fillStyle = cut ? '#000' : AC[k]; g.beginPath(); chwRingPath(g, a.R, s); g.fill('evenodd');
       }
       g.globalCompositeOperation = 'source-over';
+      yield;
       if (R >= 512) {                                           // в парках — дорожки и травяная фактура
         g.globalAlpha = .18; for (let q = 0; q < R * R / 900; q++) { g.fillStyle = q & 1 ? '#000' : '#fff'; g.fillRect(Math.random() * R, Math.random() * R, 1.5, 1.5); } g.globalAlpha = 1;
+        yield;
         for (const a of byK[6] || []) {                         // промзоны и ж/д парки: щебень, пятна мазута, бурьян
           const r0 = a.R[0]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
           for (let k = 0; k < r0.length; k += 2) { x0 = Math.min(x0, r0[k]); x1 = Math.max(x1, r0[k]); y0 = Math.min(y0, r0[k + 1]); y1 = Math.max(y1, r0[k + 1]); }
@@ -25371,7 +25381,7 @@ vec3 cwarp( vec3 p ) {
             g.fillStyle = t < .45 ? 'rgba(96,90,82,.12)' : t < .7 ? 'rgba(228,224,214,.12)' : t < .9 ? 'rgba(104,122,72,.2)' : 'rgba(40,38,36,.13)';
             g.beginPath(); g.ellipse(x, y, r, r * (.4 + Math.random() * .6), Math.random() * 3.1, 0, 7); g.fill();
           }
-          g.restore();
+          g.restore(); yield;
         }
       }
       { const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);       // спортплощадки: корты, футбольные поля, бейсбольные «ромбы» — разметка по размерам из OSM
@@ -25408,6 +25418,7 @@ vec3 cwarp( vec3 p ) {
             g.strokeStyle = 'rgba(60,50,40,.25)'; g.lineWidth = Math.max(1, .5 * CU * s); for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo((x0 + Math.random() * (x1 - x0)) * s, y0 * s); g.bezierCurveTo((x0 + Math.random() * (x1 - x0)) * s, ((y0 + y1) / 2) * s, (x0 + Math.random() * (x1 - x0)) * s, ((y0 + y1) / 2) * s, (x0 + Math.random() * (x1 - x0)) * s, y1 * s); g.stroke(); }
             g.restore(); continue; }
           g.beginPath(); chwLinePath(g, p, s); g.closePath(); g.fillStyle = '#4fb4d8'; g.fill(); g.strokeStyle = '#e4e0d6'; g.lineWidth = Math.max(1, 1.1 * CU * s); g.stroke(); } }
+      yield;
       if (CHW.aero.length) {                                    // аэропорты: взлётные полосы и рулёжки — асфальт и разметка (номера полос — настоящие, из OSM)
         const ox = T.i * CTS, oy = T.j * CTS, M = 70 * CU, AL = CHW.aero.filter(a => a.x1 > ox - M && a.x0 < ox + CTS + M && a.y1 > oy - M && a.y0 < oy + CTS + M);
         const loc = p => p.map((v, i) => v - (i & 1 ? oy : ox)), path = p => { g.beginPath(); chwLinePath(g, p, s); };
@@ -25435,6 +25446,7 @@ vec3 cwarp( vec3 p ) {
           }
         }
       }
+      yield;
       g.lineCap = 'round'; g.lineJoin = 'round';
       const L = D.L.filter(l => !(l.fl & 2));
       const lw = (w, min = 1) => Math.max(min, w * s);
@@ -25444,17 +25456,20 @@ vec3 cwarp( vec3 p ) {
       // тротуары вдоль улиц
       g.strokeStyle = '#c9c4b8';
       for (const l of roads) if (l.k <= 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + (l.k === 7 ? 7 : 5.5) * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
+      yield;
       houseFronts(D); g.lineCap = 'butt';                         // дорожки от крыльца к тротуару
       for (const b of D.B) if (b.walk) { const [x, y, fx, fy, run] = b.walk; g.strokeStyle = '#c4bfb3'; g.lineWidth = lw(1.25 * CU); g.beginPath(); g.moveTo(x * s, y * s); g.lineTo((x + fx * run) * s, (y + fy * run) * s); g.stroke(); }
       g.lineCap = 'round';
       g.strokeStyle = '#86a463';                                  // газонная полоса между бордюром и тротуаром
       for (const l of roads) if (l.k === 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + 3.6 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       for (const l of L) if (l.k >= 10 && l.k <= 13) { g.strokeStyle = l.k === 13 ? '#a89a7c' : '#d9d3c6'; g.lineWidth = lw(l.w); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
+      yield;
       for (const l of roads) {
         if (l.fl & 1) { g.strokeStyle = '#8d8a84'; g.lineWidth = lw(l.w + 1.4 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }   // парапет моста
         else if (l.k <= 7) { g.strokeStyle = '#d6d2c8'; g.lineWidth = lw(l.w + .5 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }   // бетонный бордюр
         g.strokeStyle = ROADC[l.k] || '#5b5d60'; g.lineWidth = lw(l.w); g.beginPath(); chwLinePath(g, l.p, s); g.stroke();
       }
+      yield;
       if (R >= 512) {                                           // асфальт живой: водосток у бордюра, тёмные колеи по полосам, пятна масла, заплатки
         g.lineCap = 'butt';
         for (const l of roads) {
@@ -25476,9 +25491,11 @@ vec3 cwarp( vec3 p ) {
               g.fillStyle = Math.random() < .5 ? 'rgba(25,25,28,.16)' : 'rgba(150,150,150,.10)'; g.fillRect(-w2 * s / 2, -h2 * s / 2, w2 * s, h2 * s); g.restore();
             }
           }
+          yield;
         }
         g.lineCap = 'round';
       }
+      yield;
       if (R >= 1024) {                                          // трещины в асфальте — только на подробной земле (рядом с машиной)
         g.strokeStyle = 'rgba(20,20,22,.34)'; g.lineWidth = 1; g.lineJoin = 'round'; g.beginPath();
         for (const l of roads) {
@@ -25496,13 +25513,15 @@ vec3 cwarp( vec3 p ) {
         }
         g.stroke();
       }
+      yield;
       if (R >= 512) {                                           // разметка: двойная жёлтая по центру, белые пунктиры полос, зебры
         for (const l of roads) {
           if (l.k === 14) { g.strokeStyle = 'rgba(245,245,240,.9)'; g.lineWidth = lw(l.w * .9); g.setLineDash([.5 * CU * s, .6 * CU * s]); g.lineCap = 'butt'; g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); g.setLineDash([]); g.lineCap = 'round'; continue; }
         }
         {   // линии, зебры и стоп-линии — те же, что вблизи геометрией (обрываются у перекрёстков)
-          const { Q } = roadMarks(D);
-          for (const c of [0, 1]) { g.fillStyle = c ? '#e3b53a' : 'rgba(240,240,235,.9)'; g.beginPath(); for (let k = 0; k < Q.length; k += 11) if (Q[k + 8] === c) { g.moveTo(Q[k] * s, Q[k + 1] * s); for (let q = 2; q < 8; q += 2) g.lineTo(Q[k + q] * s, Q[k + q + 1] * s); g.closePath(); } g.fill(); }
+          const { Q } = roadMarks(D); yield;
+          // тысячи полосок: порциями по 300 (одна огромная фигура рисовалась 60–120 мс за один кадр)
+          for (const c of [0, 1]) for (let k0 = 0; k0 < Q.length; k0 += 300 * 11) { g.fillStyle = c ? '#e3b53a' : 'rgba(240,240,235,.9)'; g.beginPath(); for (let k = k0; k < Math.min(Q.length, k0 + 300 * 11); k += 11) if (Q[k + 8] === c) { g.moveTo(Q[k] * s, Q[k + 1] * s); for (let q = 2; q < 8; q += 2) g.lineTo(Q[k + q] * s, Q[k + q + 1] * s); g.closePath(); } g.fill(); yield; }
         }
         const EB = CHW && CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i), BK = EB ? EB.p.filter(q => q[0] === 13).map(q => [q[1] - T.i * CTS, q[2] - T.j * CTS, Math.cos(q[3] / 1000), Math.sin(q[3] / 1000), q[4]]) : [];
         if (BK.length) {                                         // велополосы (OSM cycleway=lane): сплошная белая линия в 1,8 м от края проезжей части — с той стороны, где полоса
@@ -25514,6 +25533,7 @@ vec3 cwarp( vec3 p ) {
           g.stroke(); g.lineCap = 'round';
         }
       }
+      yield;
       for (const l of L) if (l.k >= 20 && l.k <= 22) {           // рельсы: щебень и две нитки
         g.strokeStyle = '#857a6c'; g.lineWidth = lw(3.6 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke();
         if (R >= 512) { g.strokeStyle = '#3a3633'; g.lineWidth = lw(.12 * CU, .6); g.lineCap = 'butt'; g.beginPath(); offsetLine(g, l.p, .72 * CU, s); offsetLine(g, l.p, -.72 * CU, s); g.stroke(); g.lineCap = 'round'; }
@@ -25528,6 +25548,7 @@ vec3 cwarp( vec3 p ) {
         g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.beginPath(); for (const a of D.A) if (a.isl && a.k === 16) chwRingPath(g, a.R, s); g.fill();
         g.globalCompositeOperation = 'source-over';
       }
+      yield;
       if (D.B && D.B.length) {                                  // тень у стен: земля у домов чуть темнее (как от рассеянного света), один размытый контур на весь квадрат
         g.save(); g.globalCompositeOperation = 'source-atop'; g.shadowColor = 'rgba(18,20,26,.55)'; g.shadowBlur = Math.max(2, 2.6 * CU * s);
         g.fillStyle = 'rgba(18,20,26,.35)'; g.beginPath();
@@ -25761,8 +25782,12 @@ vec3 cwarp( vec3 p ) {
     }
     const planeGeo = new THREE.PlaneGeometry(CTS, CTS, 32, 32).rotateX(-Math.PI / 2);   // сетка ~16 м — земля повторяет рельеф
     let gFailLogged = 0;
-    function setGround(T, R) {
-      const c = drawGround(T, R);
+    function setGround(T, R, t0 = performance.now(), budget = 1e9) {   // false — ещё не дорисовано (продолжим в следующем кадре)
+      if (T.gj && T.gj.R !== R) { T.gj.c.width = T.gj.c.height = 0; T.gj = null; }   // нужна другая подробность — бросаем начатое
+      if (!T.gj) { const cv = document.createElement('canvas'); T.gj = { R, c: cv, it: drawGroundG(T, R, cv) }; }
+      let r; do r = T.gj.it.next(); while (!r.done && performance.now() - t0 < budget);
+      if (!r.done) return false;
+      const c = r.value; T.gj = null;
       if (!c) {                                                // холст не получился: старую землю не трогаем, пробуем снова через 3 с
         T.gfail = performance.now();
         if (gFailLogged++ < 3) try { const L = JSON.parse(localStorage.getItem('mashinki_errlog') || '[]'); L.push([new Date().toISOString(), 'ground canvas empty ' + R]); localStorage.setItem('mashinki_errlog', JSON.stringify(L.slice(-30))); } catch (e) {}
@@ -25775,7 +25800,7 @@ vec3 cwarp( vec3 p ) {
         T.qm = buildQuay(T);
       }
       else { killTex(T.gm.material.map); T.gm.material.map = tex; T.gm.material.needsUpdate = true; }
-      T.gr = R;
+      T.gr = R; return true;
     }
     // ---------- фасады: настоящие материалы (кирпич, стекло, камень, обшивка, витрины) ----------
     // У каждого вида стены 4 карты: цвет, рельеф (normal map), ORM (R — красить ли в цвет дома, G — шероховатость, B — металл) и ночные окна.
@@ -27105,12 +27130,12 @@ vec3 cwarp( vec3 p ) {
       void t0;
     }
     function buildBuildings(T, lod) {
-      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; ghLod(T, lod); return; }   // сменили детализацию
-      const D = T.d; houseFronts(D); chwTplCol(T, ghFoot); buildRoadMesh(T); buildStreetArt(T); buildRails(T); const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod); T.bl = lod;
+      if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) { cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; cr.boundingSphere = null; } const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; ghLod(T, lod); return; }   // сменили детализацию
+      const D = T.d; if (!T.rs) { houseFronts(D); chwTplCol(T, ghFoot); buildRoadMesh(T); buildStreetArt(T); buildRails(T); T.rs = 1; if (!window.__tpBusy) return; }   /* дороги и мелочи — в этом кадре, дома — в следующем (вместе было до 80 мс за кадр) */ const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod); T.bl = lod;
       { const bl = geo.userData.bush, nb = bl.length / 4; if (nb) {   // кусты у домов: те же карточки листвы, что у деревьев, только низко и плотно
         const im = new THREE.InstancedMesh(TREE.bush, TREE.crownM, nb), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
         for (let k = 0; k < nb; k++) { const s = bl[k * 4 + 2], hh = bl[k * 4 + 3]; q.setFromAxisAngle(Y_AX, hh * 1.7); m4.compose(ps.set(bl[k * 4], 0, bl[k * 4 + 1]), q, sc.set(s, s * (.8 + (hh % 3) * .15), s)); im.setMatrixAt(k, m4); im.setColorAt(k, col.set(TREE.bushC[hh % TREE.bushC.length])); }
-        im.customDepthMaterial = TREE.crownD; im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); } }
+        im.customDepthMaterial = TREE.crownD; im.castShadow = im.receiveShadow = true; /* кусты квадрата проверяются «в кадре или нет» по общей сфере всех кустов (и для теней тоже) */ im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); (T.tm ||= []).push(im); } }
       const m = new THREE.Mesh(geo, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
       scene.add(m); T.bm = m; ghLod(T, lod);
       // деревья, фонари, светофоры — инстансами
@@ -27127,7 +27152,7 @@ vec3 cwarp( vec3 p ) {
         T.tm ||= [];
         by.forEach((L, ki) => { if (!L.length) return; const K = TREE.KINDS[ki], tr = new THREE.InstancedMesh(K.trunk, TREE.trunkM, L.length), cr = new THREE.InstancedMesh(K.crown[lod ? 1 : 0], TREE.crownM, L.length);
           L.forEach((t, k) => { const h = Math.abs(Math.sin(t.x * 1.7 + t.y * 2.3)), r = .75 + h * .5; q.setFromAxisAngle(Y_AX, h * 40); m4.compose(ps.set(t.x, 0, t.y), q, sc.set(r, r * (.9 + (Math.abs(t.y) % 3) / 10), r)); tr.setMatrixAt(k, m4); cr.setMatrixAt(k, m4); cr.setColorAt(k, col.set(TREE.cols[Math.floor(h * 997) % TREE.cols.length])); });
-          cr.userData.kind = ki; cr.customDepthMaterial = TREE.crownD; cr.frustumCulled = false; (T.tc ||= []).push(cr); for (const im of [tr, cr]) { im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.tm.push(im); } });
+          cr.userData.kind = ki; cr.customDepthMaterial = TREE.crownD; /* кроны квадрата за спиной и вне теней не рисуются (сфера по всем деревьям + запас на карточки) */ (T.tc ||= []).push(cr); for (const im of [tr, cr]) { im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.tm.push(im); } });
       }
       {   // надземка «L»: настил, балки по краям, рельсы и колонны
         const parts = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), ps = new THREE.Vector3();
@@ -28145,9 +28170,10 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     function dropParked(T) { if (T.pm) { scene.remove(T.pm); for (const im of T.pm.children) im.dispose(); } T.pm = undefined; }
     function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry)) && !(STF.ped && (STF.ped.box === m.geometry || STF.ped.face.includes(m.geometry)))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { killTex(m.material.map); m.material.dispose(); } }
     function unload(T, keepData) {
+      if (T.gj) { T.gj.c.width = T.gj.c.height = 0; T.gj = null; }   // недорисованная земля
       if (T.gm) { killTex(T.gm.material.map); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; dropMesh(T.qf); T.qf = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
-      if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null;
+      if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; T.rs = 0;
       dropParked(T);
       if (T.fm) { T.fm.forEach(dropMesh); T.fm = undefined; }
     }
@@ -28248,7 +28274,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       const t0 = performance.now();
       for (const w of want) {
         if (performance.now() - t0 > (window.__tpBusy ? 60 : 7)) break;   // под шторкой телепорта строим быстрее
-        if (w.gr && w.T.gr !== w.gr && !(performance.now() - (w.T.gfail || -1e9) < 3000)) { setGround(w.T, w.gr); continue; }
+        if (w.gr && w.T.gr !== w.gr && !(performance.now() - (w.T.gfail || -1e9) < 3000)) { if (!setGround(w.T, w.gr, t0, window.__tpBusy ? 60 : 7)) break; continue; }   // земля рисуется по частям в пределах бюджета кадра
         if (w.b && (!w.T.bm || w.T.bl !== w.lod)) { buildBuildings(w.T, w.lod); continue; }
         if (w.b && w.T.bm && CHW.poi && !(w.T.tm && w.T.tm.shop)) { buildShops(w.T); continue; }   // настоящие магазины
         if (w.d <= 1 && w.T.pm === undefined && w.T.pk) { buildParked(w.T); continue; }
@@ -28268,7 +28294,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       for (const [key, T] of CHT) {                            // далёкие квадраты выгружаем
         const d = Math.max(Math.abs(T.i - ci), Math.abs(T.j - cj));
         if (d > RG + 1 && (T.gm || T.bm)) unload(T);
-        else if (d > RB + 1 && T.bm) { dropMesh(T.bm); T.bm = null; if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; }
+        else if (d > RB + 1 && (T.bm || T.rs)) { dropMesh(T.bm); T.bm = null; if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; T.rs = 0; }
         if (d > 2 && T.pm !== undefined) dropParked(T);
         if (d > 1 && T.fm !== undefined) { T.fm.forEach(dropMesh); T.fm = undefined; }
         if (d > RG + 4 && T.d) { if (T.mc) { T.mc.width = T.mc.height = 0; T.mc = null; } CHT.delete(key); }   // картинку квадрата для карты освобождаем сразу (на iPhone/iPad память холстов ограничена)
