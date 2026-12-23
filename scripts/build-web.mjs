@@ -7,6 +7,7 @@
 //  3. Заменяет ссылки вида "cars/" на "cars/index.html" — внутри приложения
 //     адреса без имени файла открывают главную страницу, а не игру.
 //  4. Подключает app/app-shell.js ко всем страницам (в браузере он ничего не делает).
+//     Перед этим из cars/index.html делает страницу второй игры — limassol/index.html (scripts/limassol/page.mjs).
 //  5. Сжимает код внутри <script> в HTML (esbuild: без пробелов и комментариев, короткие
 //     имена внутри функций) — файл игры меньше и быстрее скачивается. NO_MINIFY=1 — без сжатия.
 //  6. Записывает версию сборки в www/app-version.json.
@@ -18,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
+import { limassolPage } from './limassol/page.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'www');
@@ -49,6 +51,8 @@ for (const e of fs.readdirSync(root, { withFileTypes: true })) {
   if (EXCLUDE.has(e.name) || e.name.startsWith('.')) continue;
   fs.cpSync(path.join(root, e.name), path.join(out, e.name), { recursive: true });
 }
+// страница «Лимассол» — тот же движок с другим городом (docs/limassol.md)
+fs.writeFileSync(path.join(out, 'limassol', 'index.html'), limassolPage(fs.readFileSync(path.join(out, 'cars', 'index.html'), 'utf8')));
 fs.copyFileSync(path.join(root, 'app', 'app-shell.js'), path.join(out, 'app-shell.js'));
 
 // --- 2. three.js локально: главный модуль + нужные дополнения со всеми их зависимостями

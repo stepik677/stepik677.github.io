@@ -2,13 +2,14 @@ const { chromium, devices } = require('playwright'); const http = require('http'
 // Проверка загрузки «Машинок»: игра стартует, гараж с картинками, телефон берёт уменьшенные карты,
 // и что происходит при сбоях сети (квадрат карты не скачался, index.json не ответил, 3D-библиотека не загрузилась,
 // ошибка при запуске, медленная сеть). Запуск: npm run build && node scripts/perf/verify.cjs [папка=www] [тесты через запятую]
+// Вторая игра: GAME=limassol node scripts/perf/verify.cjs
 // Нужен Playwright с Chromium. Ошибки WebSocket (мультиплеер) в изолированной сети — не ошибки игры.
 const dir = process.argv[2] || 'www', only = process.argv[3];
 const MT = { '.html':'text/html', '.js':'text/javascript', '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg', '.mp3':'audio/mpeg', '.glb':'model/gltf-binary', '.bin':'application/octet-stream' };
 const srv = http.createServer((q, r) => { const f = path.join(dir, decodeURIComponent(q.url.split('?')[0])); fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MT[path.extname(f)] || 'application/octet-stream' }); r.end(d); }); });
 const sleep = ms => new Promise(f => setTimeout(f, ms));
 srv.listen(0, async () => {
-  const U = `http://127.0.0.1:${srv.address().port}/cars/index.html`;
+  const U = `http://127.0.0.1:${srv.address().port}/${process.env.GAME || 'cars'}/index.html`;
   const b = await chromium.launch({ args: ['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
   async function page(ctxOpt = { viewport: { width: 1280, height: 720 } }, route) {
     const ctx = await b.newContext(ctxOpt); const p = await ctx.newPage(); const errs = [], reqs = [];

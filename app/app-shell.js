@@ -16,7 +16,7 @@
   var P = C.Plugins || {};
   var U = P.CapacitorUpdater;
   var VERSION_URL = 'https://stepik677.github.io/app/version.json';
-  var isMenu = !/\/(cars|football)\//.test(location.pathname);
+  var isMenu = !/\/(cars|football|limassol)\//.test(location.pathname);
 
   function log() { try { console.log.apply(console, ['[app]'].concat([].slice.call(arguments))); } catch (e) {} }
 

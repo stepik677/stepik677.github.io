@@ -1460,16 +1460,17 @@
     }
   };
   const CHW = await netGet('chi/index.json').then(r => r && r.ok ? r.json() : null).catch(() => null);
+  const LIM = !!CHW && CHW.city === 'limassol';               // отдельная игра «Лимассол» (docs/limassol.md): тот же движок, другой город; всё чикагское — только при !LIM
   const CHIW = !!CHW;                                          // весь Чикаго вместо старого мира
   const CHS = CHW ? 1.4 : 1;                                   // город растянут по горизонтали в 1,4 раза (улицы, кварталы, расстояния); высоты — настоящие
   const chS = a => { for (let k = 0; k < a.length; k++) a[k] *= CHS; return a; };   // координаты из файлов данных → растянутые
   const chwMvG = (x, y) => { const m = CHW && CHW.mv, T = CHW ? CHW.ts * 8 * CHS : 0; return m && x >= 0 && y >= 0 && x < m[0] * T && y < m[1] * T ? [x + m[2] * T, y + m[3] * T] : [x, y]; };   // О'Хара перенесена на юго-запад (scripts/move-ohare.py): точки, заданные широтой/долготой, едут вместе с ней
   const chBaseIn = (x, y, m = 0, strip = true) => {                          // точка на месте военной базы Чикаго (пустырь South Works) или подъезда к ней — там карту OSM не строим
-    if (!CHIW) return false; const bx = (-87.540 - CHW.lon0) * CHW.kx * 8 * CHS + 4000, by = (CHW.lat0 - 41.735) * CHW.ky * 8 * CHS + 875;
+    if (!CHIW || LIM) return false; const bx = (-87.540 - CHW.lon0) * CHW.kx * 8 * CHS + 4000, by = (CHW.lat0 - 41.735) * CHW.ky * 8 * CHS + 875;
     const [ax, ay] = chwMvG((-87.9048 - CHW.lon0) * CHW.kx * 8 * CHS + 400, (CHW.lat0 - 41.9786) * CHW.ky * 8 * CHS - 8750);   // и ангары с грузовым терминалом в О'Харе
     return (Math.abs(x - bx) < 3450 + m && Math.abs(y - by) < 3075 + m) || (strip && Math.abs(y - by + 1800) < 380 && x > bx - 3450 - 980 && x < bx) || (Math.abs(x - ax) < 2900 + m && Math.abs(y - ay) < 1050 + m);
   };
-  if (CHIW) { window.__usd = true; for (const el of document.querySelectorAll('.pill.money')) if (el.firstChild && el.firstChild.nodeType === 3) el.firstChild.textContent = '💵 '; }   // в Чикаго платят долларами
+  if (CHIW && !LIM) { window.__usd = true; for (const el of document.querySelectorAll('.pill.money')) if (el.firstChild && el.firstChild.nodeType === 3) el.firstChild.textContent = '💵 '; }   // в Чикаго платят долларами
   // настоящий рельеф Чикаго (USGS 3DEP через тайлы Terrarium): высота над уровнем озера Мичиган, сетка 25 м, шаг 0,2 м.
   // Русла рек, выемки шоссе и узкие насыпи сглажены — улицы остаются ровными поперёк, а город плавно поднимается к западу и к хребту Beverly
   window.__ldMain?.();                                         // полоска загрузки: главная часть, 18 → 97 %
@@ -1477,7 +1478,7 @@
     let im; for (let k = 0; ; k++) { im = new Image(); im.src = 'chi/hgt.png'; try { await im.decode(); break; } catch (e) { if (k >= 2) throw e; await new Promise(f => setTimeout(f, 800 * (k + 1))); } }
     const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
     const d = g.getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height, A = new Float32Array(W * H), U = new Uint16Array(W * H);
-    for (let i = 0; i < W * H; i++) { A[i] = d[i * 4] * .2 * 8; U[i] = THREE.DataUtils.toHalfFloat(A[i]); }
+    for (let i = 0; i < W * H; i++) { A[i] = CHW.h16 ? (d[i * 4] * 256 + d[i * 4 + 1]) * CHW.h16 * 8 : d[i * 4] * .2 * 8; U[i] = THREE.DataUtils.toHalfFloat(A[i]); }
     const tex = new THREE.DataTexture(U, W, H, THREE.RedFormat, THREE.HalfFloatType); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
     return { W, H, A, tex, C: 200 * CHS };
   } catch (e) { return null; } })() : null;
@@ -1666,7 +1667,7 @@
   function chwLinePath(g, p, s) { g.moveTo(p[0] * s, p[1] * s); for (let k = 2; k < p.length; k += 2) g.lineTo(p[k] * s, p[k + 1] * s); }
   const isRoadK = k => k <= 9 || k === 14;                     // проезжая часть (и пешеходные улицы)
   const TRC = 256;                                             // клетка сетки дорог для трафика (32 м)
-  const CTA_RT = [['NOT IN SERVICE', ''], ['9 Ashland', 'Ashland Avenue'], ['49 Western', 'Western Avenue'], ['53 Pulaski', 'Pulaski Road'], ['54 Cicero', 'Cicero Avenue'], ['8 Halsted', 'Halsted Street'],
+  const CTA_RT = LIM ? [['ΕΚΤΟΣ ΥΠΗΡΕΣΙΑΣ', ''], ['30 LE MERIDIEN', 'Leoforos Amathountos|Amathus Avenue|Vasileos Georgiou I|Vasileos Georgiou A|28 Oktovriou|Spyrou Araouzou|Christodoulou Chatzipavlou']] : [['NOT IN SERVICE', ''], ['9 Ashland', 'Ashland Avenue'], ['49 Western', 'Western Avenue'], ['53 Pulaski', 'Pulaski Road'], ['54 Cicero', 'Cicero Avenue'], ['8 Halsted', 'Halsted Street'],
     ['22 Clark', 'Clark Street'], ['36 Broadway', 'Broadway'], ['66 Chicago', 'Chicago Avenue'], ['72 North', 'North Avenue'], ['74 Fullerton', 'Fullerton Avenue'], ['77 Belmont', 'Belmont Avenue'],
     ['80 Irving Park', 'Irving Park Road'], ['81 Lawrence', 'Lawrence Avenue'], ['152 Addison', 'Addison Street'], ['76 Diversey', 'Diversey Avenue|Diversey Parkway'], ['73 Armitage', 'Armitage Avenue'],
     ['70 Division', 'Division Street'], ['65 Grand', 'Grand Avenue'], ['12 Roosevelt', 'Roosevelt Road'], ['21 Cermak', 'Cermak Road'], ['47 47th', '47th Street'], ['63 63rd', '63rd Street'],
@@ -2062,7 +2063,7 @@
           let first = true;
           for (const o of ap) {
             const ow = Math.max(...ap.filter(b => Math.abs(b.ux * o.ux + b.uy * o.uy) < .5).map(b => b.w), 8 * CU);
-            const along = ow / 2 + 1.8 * CU, side = o.w / 2 + 1.1 * CU, x = x0 + o.ux * along + o.uy * side, y = y0 + o.uy * along - o.ux * side;   // справа по ходу въезжающей машины
+            const along = ow / 2 + 1.8 * CU, side = (o.w / 2 + 1.1 * CU) * (LIM ? -1 : 1), x = x0 + o.ux * along + o.uy * side, y = y0 + o.uy * along - o.ux * side;   // справа по ходу въезжающей машины
             if (inBld(x, y) || onRoad(x, y)) continue;
             const crossNm = ap.find(b => b.nm !== o.nm)?.nm;
             D.P.push({ k: 14, s: 0, x, y, a: Math.atan2(o.uy, o.ux), nm: first ? [o.nm, crossNm] : null, ux: o.ux, uy: o.uy }); first = false;
@@ -2147,7 +2148,7 @@
             const x = ax + ux * d - uy * sd * off, y = ay + uy * d + ux * sd * off;
             if (x < 0 || y < 0 || x >= CTS || y >= CTS || nearRoad(x, y, li, 5 * CU) || inBld(x, y)) continue;
             if (T.hmp.some(e => Math.abs((x - e.x) * e.ux + (y - e.y) * e.uy) < 5 * CU && Math.abs((x - e.x) * -e.uy + (y - e.y) * e.ux) < e.w / 2 + CU)) continue;   // на «лежачем полицейском» не паркуются
-            const h = Math.atan2(uy, ux) + (sd > 0 ? 0 : Math.PI) + (rnd() - .5) * .06;
+            const h = Math.atan2(uy, ux) + (sd > 0 !== LIM ? 0 : Math.PI) + (rnd() - .5) * .06;
             parkAdd(x, y, h);
           }
           d -= L;
@@ -5886,7 +5887,11 @@ vec3 cwarp( vec3 p ) {
     const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
     DC_TX = {
       shadow: cv(128, 128, (g, w, h) => { const gr = g.createRadialGradient(64, 64, 8, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.75)'); gr.addColorStop(.55, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }),
-      plate: cv(256, 64, (g, w, h) => { if (CHW) {               // в Чикаго — номер штата Иллинойс: белый, красное «Illinois», тёмно-синие буквы, «Land of Lincoln»; формат 2 : 1 в тёмной нише
+      plate: cv(256, 64, (g, w, h) => { if (LIM) {               // Кипр: белый номер ЕС, синяя полоса с «CY»
+          g.fillStyle = '#f7f7f2'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1b1c1e'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4); g.fillStyle = '#123a9c'; g.fillRect(4, 4, 32, h - 8);
+          g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffd54f'; for (let k = 0; k < 12; k++) g.fillRect(19 + Math.cos(k * .5236) * 9, 20 + Math.sin(k * .5236) * 9, 2, 2);
+          g.fillStyle = '#fff'; g.font = 'bold 15px Arial, sans-serif'; g.fillText('CY', 20, 47); g.fillStyle = '#111'; g.font = 'bold 42px "Arial Narrow", Arial, sans-serif'; g.fillText('LMS 677', 146, 34, 206); return; }
+        if (CHW) {               // в Чикаго — номер штата Иллинойс: белый, красное «Illinois», тёмно-синие буквы, «Land of Lincoln»; формат 2 : 1 в тёмной нише
           g.fillStyle = '#1b1c1e'; g.fillRect(0, 0, w, h); g.fillStyle = '#f4f3ee'; g.fillRect(66, 1, 124, 62); g.strokeStyle = '#9aa3b0'; g.lineWidth = 2; g.strokeRect(67, 2, 122, 60);
           g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#c8102e'; g.font = 'italic bold 13px Georgia, serif'; g.fillText('Illinois', 128, 11);
           g.fillStyle = '#1d2a5c'; g.font = 'bold 30px "Arial Narrow", Arial, sans-serif'; g.save(); g.translate(128, 35); g.scale(.82, 1); g.fillText('AB 12345', 0, 0); g.restore();
@@ -7494,6 +7499,11 @@ vec3 cwarp( vec3 p ) {
 
   // ================== Игра ==================
   function resetCar() {
+    if (LIM) {                                               // старт: набережная Молос, левая полоса
+      const [mx, my, a, w] = CHW.pt.molos, k = w * .5;
+      Object.assign(car, { x: mx + Math.sin(a) * k, y: my - Math.cos(a) * k, angle: a, vx: 0, vy: 0, steer: 0, z: 0, vz: 0, air: false, ramp: null, stun: 0, loop: null });
+      Object.assign(trick, { pitch: 0, pitchT: 0, roll: 0, rollT: 0 }); camAng = car.angle; updateCamera(0, true); return;
+    }
     if (CHIW) {                                              // старт: Мичиган-авеню у Миллениум-парка, лицом на север
       const [sx, sy] = chwLL(41.8826, -87.62445);
       Object.assign(car, { x: sx, y: sy, angle: -Math.PI / 2, vx: 0, vy: 0, steer: 0, z: 0, vz: 0, air: false, ramp: null, stun: 0, loop: null });
@@ -8134,7 +8144,8 @@ vec3 cwarp( vec3 p ) {
   const BUS_SPEC = { id: 'ctabus', hidden: true, name: '', desc: '', price: 0, color: '#e9edf0', max: 303, accel: 150, turn: 1.25, grip: 12, width: 21, wheelR: 4.4, wheelX: 30, head: 9, tail: 11,
     body: [[-48, 3.4], [48, 3.4], [48.6, 9], [48.4, 15], [-48, 15], [-48.5, 9]], cabin: [[-47.9, 15], [48.4, 15], [48, 30.5], [-47.9, 30.5]] };   // городской автобус CTA (12 м)
   BUS_SPEC.design = autoDesign(BUS_SPEC, 'box');
-  const T_VARS = (CHW ? [['sedan', .3], ['zhuk', .05], ['nat_medved', .38], ['nat_texas', .14], ['nat_taiga', .13]]   // в Чикаго, как в США: больше половины — внедорожники, кроссоверы и пикапы
+  const T_VARS = (LIM ? [['sedan', .3], ['zhuk', .36], ['nat_medved', .22], ['nat_texas', .06], ['nat_taiga', .06]]   // Кипр: в основном небольшие машины
+    : CHW ? [['sedan', .3], ['zhuk', .05], ['nat_medved', .38], ['nat_texas', .14], ['nat_taiga', .13]]   // в Чикаго, как в США: больше половины — внедорожники, кроссоверы и пикапы
     : [['sedan', .3], ['zhuk', .25], ['nat_medved', .2], ['nat_texas', .1], ['nat_taiga', .15]]).map(([id, w]) => ({ spec: CARS.find(c => c.id === id), w }));
   T_VARS.push({ spec: VAN_SPEC, w: 0, van: true }, { spec: BUS_SPEC, w: 0, bus: true });
   const T_VAN = T_VARS.findIndex(V => V.van), T_BUS = T_VARS.findIndex(V => V.bus);
@@ -8174,7 +8185,7 @@ vec3 cwarp( vec3 p ) {
   {   // автобус CTA (низкопольный New Flyer, 12 м): коробка с вертикальным лобовым стеклом, ряд окон, синяя и красная полосы, табло маршрута, двери справа
     const V = T_VARS[T_BUS]; for (const P of [...V.parts, ...V.far]) { scene.remove(P.m); P.m.dispose(); }
     const I4 = new THREE.Matrix4(), G = { paint: [], glass: [], dark: [], blue: [], red: [], tire: [], chrome: [], head: [], tail: [], led: [] };
-    const bx = (k, x0, x1, y0, y1, z0, z1) => G[k].push([new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), I4]);
+    const bx = (k, x0, x1, y0, y1, z0, z1) => { if (LIM) [z0, z1] = [-z1, -z0]; G[k].push([new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), I4]); };
     const ARCH = [[-24.8, -13.2], [23.2, 34.8]], seg = (x0, x1, f) => { let a = x0; for (const [p, q] of ARCH) { if (q <= a || p >= x1) continue; f(a, p, true); f(p, q, false); a = q; } f(a, x1, true); };   // колёсные арки
     seg(-48, 48, (x0, x1, full) => bx('paint', x0, x1, full ? 2.6 : 9.2, 10.8, -10.2, 10.2));
     for (const [p, q] of ARCH) bx('dark', p, q, 2, 9.2, -9.9, 9.9);                                                    // ниши колёс
@@ -8263,7 +8274,7 @@ vec3 cwarp( vec3 p ) {
   function spawnTraffic(n) {
     if (CHIW) {                                               // в Чикаго машины появляются на улицах по мере подгрузки города
       while (traffic.length < n) { if (traffic.length % 12 === 5) { traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van: false, bus: true, hl: 48, color: '#e9edf0', vt: T_BUS }); continue; }   // каждый 12-й — автобус CTA
-        const van = Math.random() < .2, cab = !van && Math.random() < .12; traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van, cab, color: van ? pickR(['#eceff1', '#eceff1', '#eceff1', '#eceff1', '#141416', '#6b6e73', '#b9bdc2', '#1f3f78']) : cab ? '#f3c218' : pickR(realCols), vt: pickTrafficVar(van) }); }   // ~12% легковых — жёлтые такси
+        const van = Math.random() < .2, cab = !van && Math.random() < .12; traffic.push({ x: -1e6, y: -1e6, z: 0, h: 0, v: 0, vmax: 120, R: null, wait: 0, ghost: 0, van, cab, color: van ? pickR(['#eceff1', '#eceff1', '#eceff1', '#eceff1', '#141416', '#6b6e73', '#b9bdc2', '#1f3f78']) : cab && !LIM ? '#f3c218' : pickR(realCols), vt: pickTrafficVar(van) }); }   // ~12% легковых — жёлтые такси
       return;
     }
     let tries = 0;
@@ -8344,7 +8355,8 @@ vec3 cwarp( vec3 p ) {
   }
   function trSeg(tc) { const p = tc.R.p, i = tc.si * 2; return tc.dir > 0 ? [p[i], p[i + 1], p[i + 2], p[i + 3]] : [p[i + 2], p[i + 3], p[i], p[i + 1]]; }
   function trLanes(R) { return R.ow ? Math.max(1, Math.min(4, Math.floor((R.w - 30) / 28))) : Math.max(1, Math.min(3, Math.floor((R.w / 2 - 14) / 28))); }   // сколько полос в одну сторону
-  function trLane(R, ln = 0) {                                // смещение полосы от оси улицы: на широких улицах и магистралях полос несколько
+  function trLane(R, ln = 0) { return LIM ? -trLane0(R, ln) : trLane0(R, ln); }   // Кипр: левостороннее движение
+  function trLane0(R, ln = 0) {                                // смещение полосы от оси улицы: на широких улицах и магистралях полос несколько
     const n = trLanes(R), i = ln % n;
     if (n === 1) return R.ow ? (R.w > 70 ? R.w * .2 : 0) : Math.min(R.w * .25, 30);
     return R.ow ? R.w * .08 + (i - (n - 1) / 2) * 28 : 18 + 28 * i;
@@ -10181,7 +10193,7 @@ vec3 cwarp( vec3 p ) {
       if (on && sp > 40) { const dir = Math.abs(car.vx) > Math.abs(car.vy) ? (car.vx > 0 ? 'E' : 'W') : (car.vy < 0 ? 'N' : 'S'); return ['hdg' + dir, mk(on)]; }
       return nr ? ['near', mk(nr)] : null;
     }
-    function loadStreets() { if (!streets && CHIW) { streets = {}; fetch('chi/radio/streets.json').then(r => r.json()).then(j => { streets = j; }).catch(() => {}); } }
+    function loadStreets() { if (!streets && CHIW && !LIM) { streets = {}; fetch('chi/radio/streets.json').then(r => r.json()).then(j => { streets = j; }).catch(() => {}); } }
     function update() {                                         // по ходу погони — новые данные о подозреваемом
       if (!chase.active || busy) return;
       const v = vehKeys(), vk = car.onFoot ? 'foot' : spec.id;
@@ -10643,11 +10655,12 @@ vec3 cwarp( vec3 p ) {
   // кадров во весь экран → камера отъезжает от главного кадра, и он оказывается частью коллажа из 9 картинок → логотип.
   // Пропустить — кнопка или любая клавиша.
   const INTRO = { on: false, run: false, want: false, t0: 0, el: null, dur: 9.6, h0: null, cap: null, img: [], cast: null };
-  const LOOP_PT = [298200, 184800];                         // центр делового района (Луп) — на него смотрит дрон
+  const LOOP_PT = LIM ? CHW.pt.trilogy.slice(0, 2) : [298200, 184800];                         // центр делового района (Луп) — на него смотрит дрон
   const INTRO_TXT = {
     ru: { tap: 'НАЖМИ, ЧТОБЫ НАЧАТЬ', wait: 'ГОТОВИМ ГОРОД…', skip: 'Пропустить ▸', city: 'ЧИКАГО', hi: 'Добро пожаловать, {n}', end: 'Степан Банан одобряет 🍌' },
     en: { tap: 'TAP TO START', wait: 'LOADING THE CITY…', skip: 'Skip ▸', city: 'CHICAGO', hi: 'Welcome, {n}', end: 'Stepan Banan approves 🍌' },
   };
+  if (LIM) { INTRO_TXT.ru.city = 'ЛИМАССОЛ'; INTRO_TXT.en.city = 'LIMASSOL'; }
   const iEsc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
   // Кадры: слот в коллаже (a — главный), время суток h, палитра pal, кто в кадре (set — расставить актёров),
@@ -15297,7 +15310,7 @@ vec3 cwarp( vec3 p ) {
         const mc = document.createElement('canvas'); mc.width = 512; mc.height = 384; { const q = mc.getContext('2d'); q.fillStyle = '#d9c38f'; q.fillRect(0, 0, 512, 384); q.fillStyle = '#6fa3c7'; q.beginPath(); q.moveTo(360, 0); q.bezierCurveTo(330, 120, 400, 220, 350, 384); q.lineTo(512, 384); q.lineTo(512, 0); q.fill();
           q.strokeStyle = 'rgba(90,60,30,.6)'; q.lineWidth = 3; for (let i = 1; i < 6; i++) { q.beginPath(); q.moveTo(0, i * 64); q.lineTo(350, i * 64 + 8); q.stroke(); }
           q.strokeStyle = '#c62828'; q.lineWidth = 7; for (const [x, y] of [[120, 250], [260, 110]]) { q.beginPath(); q.moveTo(x - 14, y - 14); q.lineTo(x + 14, y + 14); q.moveTo(x + 14, y - 14); q.lineTo(x - 14, y + 14); q.stroke(); }
-          q.fillStyle = '#3e2723'; q.font = 'bold 34px Georgia, serif'; q.fillText('CHICAGO', 24, 46); q.strokeStyle = '#3e2723'; q.lineWidth = 6; q.strokeRect(6, 6, 500, 372); }
+          q.fillStyle = '#3e2723'; q.font = 'bold 34px Georgia, serif'; q.fillText(LIM ? 'LIMASSOL' : 'CHICAGO', 24, 46); q.strokeStyle = '#3e2723'; q.lineWidth = 6; q.strokeRect(6, 6, 500, 372); }
         const mt = new THREE.CanvasTexture(mc); mt.colorSpace = THREE.SRGBColorSpace;
         const map = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: mt, roughness: .9, emissive: '#ffffff', emissiveMap: mt, emissiveIntensity: .15 })); map.position.set(-20, 62, -D / 2 + 1); gi.add(map);
         hot(-W / 2 + 26, -40, 'rHSafe', '🔐', 'hsafe', { tx: -W / 2, tz: -40, pose: 'reach', dur: .5 }); R.hsafe = { sg, hinge, note, nc, nt, h: R.hot[R.hot.length - 1] }; R.hsafe.h.sp.position.y = 72;
@@ -15587,7 +15600,7 @@ vec3 cwarp( vec3 p ) {
         setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg(t('rSlept'), 2500); }, 2400); break;
       case 'loot': { const L = S.loot, sp = L && L.spots[h.i]; if (!sp || sp.done) break;
         sp.done = true; h.off = true; h.ring.visible = h.sp.visible = false;
-        if (L.home && !L.alarm) { L.alarm = 1; ROOM.pend += 6; window.__ledNews?.('СРОЧНО: в Чикаго ограбили дом — хозяин видел грабителя'); }   // хозяин дома — вызовет полицию
+        if (L.home && !L.alarm) { L.alarm = 1; ROOM.pend += 6; window.__ledNews?.('СРОЧНО: в ' + (LIM ? 'Лимассоле' : 'Чикаго') + ' ограбили дом — хозяин видел грабителя'); }   // хозяин дома — вызовет полицию
         if (sp.type === 'cash') roomPay(sp.v, 'rLootCash'); else if (sp.type === 'gun') lootGun(sp.id); else showMsg(t('rLootNone'), 1800);
         if (L.home && L.alarm === 1) { L.alarm = 2; setTimeout(() => showMsg(t('rOwnerCall'), 2800), 1900); }
         break; }
@@ -15758,6 +15771,21 @@ vec3 cwarp( vec3 p ) {
         hide: '🏃 Running through backyards… over a fence… through someone’s garden…',
         ya: ['We lost them! You’re fast.', 'That’ll be $20 for the tour 😏'], na: ['Run, then, run!'], done: '🏃 Lost the police through the alleys!' } },
   };
+  if (LIM) {                                                   // Лимассол: свои разговоры и евро вместо долларов
+    const eur = v => typeof v === 'string' ? v.replace(/\$(\d+)/g, '$1 €').replace('пары долларов', 'пары евро').replace('a couple bucks', 'a couple of euros') : Array.isArray(v) ? v.map(eur) : v;
+    for (const L of Object.values(STREET_TX)) for (const k in L) if (typeof L[k] === 'object') for (const f in L[k]) L[k][f] = eur(L[k][f]);
+    const set = (lg, o) => { for (const k in o) Object.assign(STREET_TX[lg][k], o[k]); };
+    set('ru', { beer: { ya: ['Вот это я понимаю! Держи, холодненькое 🍺', 'Вечером на набережной — самое то.', 'Я тут сорок лет живу. Летом жарко, зато море рядом!', 'Ладно, мне пора. Береги себя, друг!'] },
+      way: { q: 'Извини, не подскажешь, как пройти к старому порту?', ya: ['О, туда, к замку? Спасибо, дружище!', 'Держи пятёрку за помощь 🙂'] },
+      fan: { q: 'Слушай, ты за АЕЛ или за «Аполлон»? ⚽', a: 'АЕЛ!', b: '«Аполлон»', ya: ['Наш человек! Вперёд, львы! 🦁', 'В эту пятницу смотрим матч в баре на углу, приходи!'], na: ['«Аполлон»?! Ну ты даёшь… Ладно, город-то один 😄'] },
+      hotdog: { q: 'Сувлаки в пите! Сегодня угощаю бесплатно 🥙', ya: ['С луком, помидором и лимоном — как положено!', 'Ещё халлуми на гриле попробуй 😄'], done: '🥙 Вкуснотища! Здоровье +20' },
+      selfie: { ya: ['Скажи «халлу-у-ми»!', 'Ха, отлично вышло! Выложу в сеть!'] }, pizza: { ya: ['Прямо из печи! Осторожно, горячая.'] } });
+    set('en', { beer: { ya: ['That’s what I’m talking about! Here, ice cold 🍺', 'An evening on the seafront — perfect.', 'Forty years in this city. Hot summers, but the sea is right here!', 'Alright, gotta go. Take care, friend!'] },
+      way: { q: 'Excuse me, how do I get to the Old Port?', ya: ['Oh, toward the castle? Thanks, pal!', 'Here’s five euros for your help 🙂'] },
+      fan: { q: 'Hey, are you an AEL fan or an Apollon fan? ⚽', a: 'AEL!', b: 'Apollon', ya: ['My man! Go lions! 🦁', 'We’re watching the game Friday at the bar on the corner — come by!'], na: ['Apollon?! Wow… Well, it’s one city after all 😄'] },
+      hotdog: { q: 'Souvlaki in pita! Free today, on the house 🥙', ya: ['Onion, tomato and lemon — the right way!', 'Try the grilled halloumi too 😄'], done: '🥙 Delicious! Health +20' },
+      selfie: { ya: ['Say “hallou-u-mi”!', 'Ha, great shot! Posting it right now!'] }, pizza: { ya: ['Straight from the oven! Careful, it’s hot.'] } });
+  }
   const M8 = 8.08;
   const encMsg = (s, p) => s && showMsg(s.replace('{p}', '$' + p), 3500);
   const encGain = p => { save.money += p; persist(); };
@@ -20617,7 +20645,20 @@ vec3 cwarp( vec3 p ) {
     g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
   }
   // ---------- большая карта Чикаго: подписи интересных и важных мест (уровень 1 — видно всегда, 2 — если приблизить, 3 — ещё ближе) ----------
-  const CHW_POI = [
+  const CHW_POI = LIM ? [
+    [1, '🏰', 'Лимассольский замок', 'Limassol Castle', 34.67238, 33.04178, '#fff3c4'], [1, '⛵', 'Марина Лимассола', 'Limassol Marina', 34.66752, 33.03971, '#b3e5fc'],
+    [1, '🚢', 'Порт Лимассола', 'Limassol Port', 34.65143, 33.0143, '#90caf9'], [1, '🛍', 'My Mall', 'My Mall', 34.65276, 32.99698, '#ffe0b2'],
+    [1, '🎰', 'City of Dreams', 'City of Dreams', 34.64704, 32.99383, '#ffcc80'], [1, '🏛', 'Руины Аматуса', 'Ancient Amathus', 34.7118, 33.1420, '#fff3c4'],
+    [1, '🌳', 'Парк Дасуди', 'Dasoudi Park', 34.69222, 33.0812, '#c5e1a5'], [1, '💧', 'Водохранилище Гермасойя', 'Germasogeia Dam', 34.7436, 33.0841, '#b3e5fc'],
+    [2, '⛪', 'Собор Айя-Напа', 'Agia Napa Cathedral', 34.67375, 33.0444, '#fff3c4'], [2, '🌴', 'Набережная Молос', 'Molos Promenade', 34.67527, 33.04826, '#c5e1a5'],
+    [2, '🦁', 'Зоопарк', 'Limassol Zoo', 34.68305, 33.05588, '#c5e1a5'], [2, '🌺', 'Городской сад', 'Municipal Garden', 34.68336, 33.0548, '#c5e1a5'],
+    [2, '⚓', 'Старый порт', 'Old Port', 34.67126, 33.04314, '#b3e5fc'], [2, '🎭', 'Театр «Риальто»', 'Rialto Theatre', 34.67948, 33.04576, '#fff3c4'],
+    [2, '🏢', 'The Oval', 'The Oval', 34.68995, 33.07041, '#fff3c4'], [2, '🏙', 'Башня One', 'One Tower', 34.6874, 33.06482, '#fff3c4'], [2, '🏙', 'Trilogy', 'Trilogy', 34.68591, 33.06189, '#fff3c4'],
+    [2, '🏥', 'Больница Лимассола', 'Limassol General Hospital', 34.70687, 32.98357, '#ffcdd2'], [2, '🎢', 'Аквапарк «Фасури»', 'Fasouri Water Park', 34.65232, 32.97504, '#b3e5fc'],
+    [2, '⚽', 'Стадион Цирио', 'Tsirio Stadium', 34.70089, 33.02278, '#ffcc80'], [2, '⛵', 'Марина Сент-Рафаэль', 'St Raphael Marina', 34.71183, 33.16506, '#b3e5fc'],
+    [3, '🚓', 'Полиция', 'Central Police Station', 34.67828, 33.03821, '#90caf9'], [3, '🏛', 'Мэрия', 'Town Hall', 34.6748, 33.04403, '#fff3c4'], [3, '🍸', 'Площадь Сариполу', 'Saripolou Square', 34.67582, 33.04316, '#ffe0b2'],
+    [3, '🎖', 'Площадь Героев', 'Heroes Square', 34.67918, 33.04579, '#fff3c4'], [3, '🏖', 'Пляж Энаэриос', 'Enaerios Beach', 34.68418, 33.06074, '#b3e5fc'], [3, '🏺', 'Музей рожкового дерева', 'Carob Museum', 34.67222, 33.04072, '#fff3c4'],
+  ] : [
     [1, '🏙', 'Willis Tower', 'Willis Tower', 41.8789, -87.6359, '#fff3c4'], [1, '🎡', 'Нейви-Пир', 'Navy Pier', 41.8917, -87.6086, '#fff3c4'],
     [1, '⚾', 'Ригли-Филд', 'Wrigley Field', 41.9484, -87.6553, '#ffcc80'], [1, '🏈', 'Солджер-Филд', 'Soldier Field', 41.8623, -87.6167, '#ffcc80'],
     [1, '⚾', 'Guaranteed Rate Field', 'Guaranteed Rate Field', 41.8299, -87.6338, '#ffcc80'], [1, '🌳', 'Миллениум-парк', 'Millennium Park', 41.8826, -87.6226, '#c5e1a5'],
@@ -22913,7 +22954,7 @@ vec3 cwarp( vec3 p ) {
         }
         // ---------- ЧИКАГО: большая военная база на берегу озера (пустырь бывшего завода South Works, 87-я улица) ----------
         // КПП со шлагбаумами, штаб и плац, казармы, автопарк с танками, огромные ангары, перрон с истребителями, взлётная полоса, радары, зенитки, вышки
-        if (CHIW) { const [cx, cy] = chwLL(41.735, -87.540); WM_BASES.push({ chi: 1, x: cx + 4000, y: cy + 875, RX: 3450, RY: 3075, R: 3450, h: 0, tier: 3, nm: 'Fort', id: 901 }); }
+        if (CHIW && !LIM) { const [cx, cy] = chwLL(41.735, -87.540); WM_BASES.push({ chi: 1, x: cx + 4000, y: cy + 875, RX: 3450, RY: 3075, R: 3450, h: 0, tier: 3, nm: 'Fort', id: 901 }); }
         function buildChiBase(B) {
           const g = new THREE.Group(); scene.add(g);
           const o = { B, g, obs: [], parked: [], sol: [], tanks: [], shells: [], radar: null, alert: false, inT: 0, warned: false, mats: [], geos: [], bars: [], aa: [], flags: [], cells: [], guards: [], jeepT: 0 };
@@ -23231,7 +23272,7 @@ vec3 cwarp( vec3 p ) {
           ON.set(B, o);
         }
         // ---------- ЧИКАГО: аэропорт О'Хара — грузовой терминал и ангары техобслуживания у рулёжки (самолёты можно угнать, вокруг работает наземная техника) ----------
-        if (CHIW) { const [cx, cy] = chwLL(41.9786, -87.9048); WM_BASES.push({ chi: 1, apt: 1, x: cx + 400, y: cy - 8750, RX: 2900, RY: 1050, R: 2900, h: 0, tier: 0, nm: 'OHare', id: 902 }); }
+        if (CHIW && !LIM) { const [cx, cy] = chwLL(41.9786, -87.9048); WM_BASES.push({ chi: 1, apt: 1, x: cx + 400, y: cy - 8750, RX: 2900, RY: 1050, R: 2900, h: 0, tier: 0, nm: 'OHare', id: 902 }); }
         function buildChiApt(B) {
           const g = new THREE.Group(); scene.add(g);
           const o = { B, g, obs: [], parked: [], sol: [], tanks: [], shells: [], radar: null, alert: false, inT: 0, warned: true, mats: [], geos: [], bars: [], movers: [] };
@@ -24447,7 +24488,49 @@ vec3 cwarp( vec3 p ) {
       ncxS1: '📞 “Take the elevator to the skyscraper roof — the blue circle at the entrance.”', oNcxS1: 'Go up to the skyscraper roof', ncxS2: '📞 “Take the helicopter and fly to the bay bridge!”', oNcxS2: 'Fly to the bridge',
       ncxZ1: '📞 “Hot pizza to Chinatown! Hurry!”', ncxZ2: '📞 “Next order — Millionaire Hills.”', ncxZ3: '📞 “Now to the Ghetto — careful!”', ncxZ4: '📞 “Last one — Latin Quarter!”', oNcxZ: 'Deliver the pizza' } }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
   for (const m of MISSIONS) if (m.type === 'race' && !m.time) m.time = raceTime(m.cps) + 20;
-  if (CHIW) {                                                               // в Чикаго — своя миссия «Отмычка» первой в списке, остальные как были
+  if (LIM) {                                                                // Лимассол: свои миссии. Точки CHW.pt прижаты к дорогам при сборке данных (scripts/limassol/build.py)
+    const Q = Object.fromEntries(Object.entries(CHW.pt).map(([k, v]) => [k, v.slice(0, 2)])), tm = (...pts) => Math.round(pathLen(pts) / 260 + 40);
+    const race = (id, key, prize, ...pts) => ({ id, type: 'race', key, ...prize, cps: pts, time: tm(...pts), at: pts[0] }), go = (a, b, extra, say, obj) => ({ k: 'goto', at: b, time: tm(a, b) + extra, say, obj });
+    MISSIONS.length = 0; MISSIONS.push(
+      { id: 'lockpick', type: 'story', key: 'lkT', money: 2500, lpBox: Q.lpbox, how: ['lkH0', 'lkH1', 'lkH2', 'lkH3', 'lkH4', 'lkH5'], at: Q.sea1, steps: [
+        { k: 'goto', at: Q.saripolou, say: 'lk1', obj: 'oLk1' }, { k: 'fight', at: Q.saripolou, n: 4, boss: 3, r0: 90, r1: 210, say: 'lk2', obj: 'oLk2' }, { k: 'lpick', at: Q.lpbox, say: 'lk3', obj: 'oLk3' } ] },
+      race('lim_coast', 'lCoast', { reward: 'begemot' }, Q.oldport, Q.sea1, Q.sea2, Q.enaerios, Q.sea3, Q.dasoudi, Q.sea4, Q.sea5, Q.hotels, Q.raphael),
+      { id: 'lim_marina', type: 'story', key: 'lMar', money: 40000, weapon: 'shotgun', ammo: 32, at: Q.castle, steps: [
+        { k: 'goto', at: Q.marina, say: 'lMa1', obj: 'oLMa1' }, { k: 'fight', at: Q.marina, n: 6, boss: 4, r0: 110, r1: 280, say: 'lMa2', obj: 'oLFight' },
+        { k: 'lose', stars: 2, time: 120, say: 'lCops', obj: 'oQLose' }, go(Q.marina, Q.garden, 60, 'lMa4', 'oLMa4') ] },
+      race('lim_a1', 'lA1', { money: 60000 }, ...['ypsonas', 'a1_0', 'a1_1', 'a1_2', 'a1_7', 'a1_8'].map(k => Q[k]).filter(Boolean)),
+      { id: 'lim_souvlaki', type: 'story', key: 'lSou', money: 45000, at: Q.heroes, steps: [
+        go(Q.heroes, Q.trilogy, 25, 'lSo1', 'oLDel'), go(Q.trilogy, Q.ajax, 25, 'lSo2', 'oLDel'), go(Q.ajax, Q.germ, 25, 'lSo3', 'oLDel'), go(Q.germ, Q.heroes, 40, 'lSo4', 'oLSo4') ] },
+      { id: 'lim_casino', type: 'story', key: 'lCas', reward: 'raketa', at: Q.mymall, steps: [
+        { k: 'goto', at: Q.casino, say: 'lCa1', obj: 'oLCa1' }, { k: 'hold', at: Q.casino, r: 320, sec: 30, stars: 3, gang: 2, say: 'lCa2', obj: 'oLHold' },
+        { k: 'lose', stars: 4, time: 200, say: 'lCops', obj: 'oQLose' }, go(Q.casino, Q.waterpark, 90, 'lCa4', 'oLCa4') ] },
+      { id: 'lim_port', type: 'story', key: 'lPort', money: 90000, weapon: 'rocket', ammo: 6, at: Q.newport, steps: [
+        { k: 'fight', at: Q.newport, n: 10, boss: 8, r0: 120, r1: 320, say: 'lPo1', obj: 'oLFight' }, { k: 'lose', stars: 3, time: 150, say: 'lCops', obj: 'oQLose' }, go(Q.newport, Q.police, 60, 'lPo3', 'oLPo3') ] },
+      { id: 'lim_tricks', type: 'story', key: 'lTri', money: 35000, at: Q.dasoudi, steps: [{ k: 'tricks', n: 6, say: 'lTr1', obj: 'oQTricks' }] },
+      { id: 'lim_war', type: 'war', key: 'lWar', combat: true, money: 50000, weapon: 'ak47', ammo: 180, spot: Q.tsirio, at: Q.gladstonos },
+      { id: 'lim_ambush', type: 'ambush', key: 'lAmb', combat: true, money: 70000, weapon: 'smg', ammo: 180, spot: Q.dam, at: Q.germ },
+      { id: 'lim_med', type: 'story', key: 'lMed', reward: 'kometa', at: Q.hospital, steps: [
+        go(Q.hospital, Q.oval, 40, 'lMe1', 'oLDel'), go(Q.oval, Q.hotels, 40, 'lMe2', 'oLDel'), go(Q.hotels, Q.raphael, 40, 'lMe3', 'oLDel') ] },
+      { id: 'lim_amathus', type: 'story', key: 'lAma', money: 60000, weapon: 'sniper', ammo: 20, at: Q.hotels, steps: [
+        { k: 'goto', at: Q.amathus, say: 'lAm1', obj: 'oLAm1' }, { k: 'hold', at: Q.amathus, r: 380, sec: 45, gang: 3, say: 'lAm2', obj: 'oLHold' } ] });
+    const MT = {
+      ru: { oLFight: 'Победи врагов: осталось {n}', oLHold: 'Удержи место', oLDel: 'Доставь вовремя', lCops: '📞 «Полиция едет — уходи от погони!»', lCoast: '🏁 Гонка по набережной', lMar: '⛵ Контрабандисты в Марине', lA1: '🛣 Гонка по шоссе A1', lSou: '🥙 Горячие сувлаки', lCas: '🎰 Ограбление у казино',
+        lPort: '🚢 Разборка в порту', lTri: '🌴 Трюки у парка Дасуди', lWar: '🔫 Война банд у стадиона Цирио', lAmb: '💥 Засада у водохранилища', lMed: '💊 Лекарства на побережье', lAma: '🏛 Оборона Аматуса',
+        lMa1: '📞 «В Марине выгружают контрабанду. Езжай туда!»', oLMa1: 'Езжай в Марину', lMa2: '📞 «Вот они! Разберись с ними!»', lMa4: '📞 «Чисто. Встречаемся у городского сада.»', oLMa4: 'Езжай к городскому саду',
+        lSo1: '📞 «Первый заказ — к башням Trilogy. Вези, пока горячее!»', lSo2: '📞 «Теперь — в отель на горе!»', lSo3: '📞 «Последний — в Гермасойю!»', lSo4: '📞 «Отлично! Возвращайся за деньгами на площадь Героев.»', oLSo4: 'Вернись на площадь Героев',
+        lCa1: '📞 «Инкассаторы уже у казино. Езжай туда.»', oLCa1: 'Езжай к казино', lCa2: '📞 «Держи вход, пока мы грузим деньги!»', lCa4: '📞 «Оторвались! Прячемся у аквапарка.»', oLCa4: 'Езжай к аквапарку',
+        lPo1: '📞 «Банда захватила склад в порту. Выбей их оттуда!»', lPo3: '📞 «Отвези улики в центральный участок.»', oLPo3: 'Езжай к полицейскому участку', lTr1: '📞 «Покажи класс: 6 трюков — сальто, бочки, прыжки!»',
+        lMe1: '📞 «Срочно! Лекарства — к зданию The Oval.»', lMe2: '📞 «Теперь — к отелям на побережье.»', lMe3: '📞 «Последний адрес — марина Сент-Рафаэль.»', lAm1: '📞 «Чёрные копатели раскапывают древний город. Езжай к руинам Аматуса!»', oLAm1: 'Езжай к руинам Аматуса', lAm2: '📞 «Они идут! Не подпускай их к раскопкам!»' },
+      en: { oLFight: 'Beat the enemies: {n} left', oLHold: 'Hold the place', oLDel: 'Deliver in time', lCops: '📞 “The police are coming — lose them!”', lCoast: '🏁 Seafront race', lMar: '⛵ Smugglers at the Marina', lA1: '🛣 A1 highway race', lSou: '🥙 Hot souvlaki', lCas: '🎰 Casino heist',
+        lPort: '🚢 Showdown at the port', lTri: '🌴 Tricks by Dasoudi Park', lWar: '🔫 Gang war at Tsirio Stadium', lAmb: '💥 Ambush at the dam', lMed: '💊 Medicine for the coast', lAma: '🏛 Defence of Amathus',
+        lMa1: '📞 “Smugglers are unloading at the Marina. Go there!”', oLMa1: 'Drive to the Marina', lMa2: '📞 “There they are! Deal with them!”', lMa4: '📞 “Clear. Meet us at the Municipal Garden.”', oLMa4: 'Drive to the Municipal Garden',
+        lSo1: '📞 “First order — the Trilogy towers. Drive while it’s hot!”', lSo2: '📞 “Now the hotel on the hill!”', lSo3: '📞 “Last one — Germasogeia!”', lSo4: '📞 “Great! Come back to Heroes Square for your money.”', oLSo4: 'Return to Heroes Square',
+        lCa1: '📞 “The cash truck is at the casino. Go there.”', oLCa1: 'Drive to the casino', lCa2: '📞 “Hold the entrance while we load the cash!”', lCa4: '📞 “We lost them! Hide by the water park.”', oLCa4: 'Drive to the water park',
+        lPo1: '📞 “A gang took over a port warehouse. Kick them out!”', lPo3: '📞 “Take the evidence to the central police station.”', oLPo3: 'Drive to the police station', lTr1: '📞 “Show off: 6 tricks — flips, rolls, jumps!”',
+        lMe1: '📞 “Urgent! Medicine to The Oval building.”', lMe2: '📞 “Now to the hotels on the coast.”', lMe3: '📞 “Last address — St Raphael Marina.”', lAm1: '📞 “Looters are digging up the ancient city. Go to the ruins of Amathus!”', oLAm1: 'Drive to the ruins of Amathus', lAm2: '📞 “Here they come! Keep them away from the ruins!”' } };
+    for (const k in I18N) Object.assign(I18N[k], k === 'ru' || k === 'uk' ? MT.ru : MT.en);
+  }
+  if (CHIW && !LIM) {                                                       // в Чикаго — своя миссия «Отмычка» первой в списке, остальные как были
     const LK = chwLL(41.88655, -87.65215);                                  // мастерская слесаря в Фултон-маркет
     MISSIONS.unshift({ id: 'lockpick', type: 'story', key: 'lkT', money: 2500, lpBox: chwLL(41.8865503, -87.6521004),   /* тротуар North Morgan St у мастерской — проверено: не в доме */ how: ['lkH0', 'lkH1', 'lkH2', 'lkH3', 'lkH4', 'lkH5'], at: chwLL(41.8846, -87.6244), steps: [
       { k: 'goto', at: LK, say: 'lk1', obj: 'oLk1' },
@@ -24553,6 +24636,7 @@ vec3 cwarp( vec3 p ) {
       lk2: '📞 «¡Ahí están! Acaba con la banda — tienes una pistola.»', lk3: '📞 «La ganzúa está en la caja junto al taller. ¡Baja del coche y recógela!»', oLk3: 'Recoge la ganzúa 🗝 (a pie)',
       lkGot: '🗝 ¡La ganzúa es tuya! Ahora puedes abrir las puertas de casas ajenas (E en la puerta)' },
   }).forEach(([k, v]) => { if (I18N[k]) Object.assign(I18N[k], v); });
+  if (LIM) for (const k in I18N) if (I18N[k].lkH1) I18N[k].lkH1 = k === 'ru' || k === 'uk' ? '🚗 Езжай к мастерской слесаря у площади Сариполу: стрелка навигатора ведёт туда, на карте — метка.' : '🚗 Drive to the locksmith’s workshop by Saripolou Square: the navigator arrow leads there, the map has a marker.';
   Object.entries({
     ru: { qtSofa: '🛋 Квест: Диван на дереве', qtPiano: '🎹 Квест: Пианино на верёвках', qtFridge: '🧊 Квест: Холодильник на дереве', qtSafe: '🔐 Квест: Сейф на дереве',
       qs1: '📞 Незнакомец: «Ключ от секретного гаража спрятан. Но сначала нужна пушка — она в доме, на столе. Зайди внутрь.»', qs2: '📞 «Видишь дерево? Вещь висит на верёвках. Отстрели их все!»',
@@ -25209,6 +25293,8 @@ vec3 cwarp( vec3 p ) {
     if (!CHIW) return null;
     // промзоны — щебень с бурой примесью: такой цвет шейдер не принимает за бетонные плиты (иначе огромные промзоны выглядят как бескрайняя площадь в плитку)
     const AC = { 16: '#3f6e93', 11: '#9aa27f', 7: '#b4b49e', 6: '#aa9679', 8: '#c4bfb3', 15: '#8c8c88', 2: '#7fad5c', 13: '#8cc46a', 12: '#86a872', 3: '#5f8c48', 10: '#6aa553', 4: '#e2d3a2', 5: '#8f8f8c', 9: '#d6cfc0', 14: '#55575a', 1: '#3f6e93' };
+    if (LIM) Object.assign(AC, { 16: '#2f7fa3', 1: '#2f7fa3', 11: '#9ca378', 7: '#c3b99c', 6: '#aa9679', 2: '#8fa65c', 13: '#86b862', 12: '#a6a86c', 3: '#7c8c52', 10: '#8a9c5a', 4: '#e6d8ae' });   // сухая средиземноморская земля
+    const LAND = LIM ? [156, 163, 120] : [163, 173, 137];      // фон квадрата
     const AORD = [16, 11, 7, 6, 8, 15, 2, 13, 12, 3, 10, 4, 5, 9, 14, 1];
     const ROADC = { 1: '#5c5d5f', 2: '#5f6062', 3: '#626264', 4: '#656566', 5: '#686868', 6: '#5f6062', 7: '#6b6b6b', 8: '#6c6d6e', 9: '#cfc7b6', 14: '#5b5d60' };
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -25298,7 +25384,7 @@ vec3 cwarp( vec3 p ) {
           const sA = i * STEP, sB = Math.min(tot, j * STEP), cwA = zA && zA.k !== 6 && l.k !== 6 && (arterial || zA.k <= 5), cwB = zB && zB.k !== 6 && l.k !== 6 && (arterial || zB.k <= 5);
           const a = sA + (zA ? (cwA ? 5.2 : 1.2) * M : 0), b = sB - (zB ? (cwB ? 5.2 : 1.2) * M : 0);
           if (b - a > 2 * M) {
-            if (!oneway && l.k <= 5) for (const o of [-.2, .2]) line(l, S, a, b, o * M, .12 * M, 1);   // двойная жёлтая
+            if (!oneway && l.k <= 5) for (const o of [-.2, .2]) line(l, S, a, b, o * M, .12 * M, LIM ? 0 : 1);   // двойная жёлтая (на Кипре — белая)
             for (let q = 1; q < lanes; q++) { const o = (q - lanes / 2) * l.w / lanes; if (!oneway && Math.abs(o) < M) continue; line(l, S, a, b, o, .12 * M, 0, 3 * M, 9 * M); }   // пунктир между полосами: 3 м штрих, 9 м разрыв
             if (l.k <= 2) for (const o of [-1, 1]) line(l, S, a, b, o * (l.w / 2 - .45 * M), .14 * M, 0);
           }
@@ -25307,7 +25393,7 @@ vec3 cwarp( vec3 p ) {
             if (!z || sB - sA < 8 * M) continue;
             const s1 = s + dir * .5 * M, s2 = s + dir * 3.5 * M, lo = Math.min(s1, s2), hi = Math.max(s1, s2);
             if (cw) { const nb = Math.max(2, Math.floor(l.w / (1.2 * M))), sp = (2 * hw) / nb; for (let q = 0; q < nb; q++) line(l, S, lo, hi, -hw + sp * (q + .5), sp * .5, 0); }   // «зебра» из широких полос
-            const sl = s + dir * (cw ? 4.3 : 1.0) * M, o0 = oneway ? -hw : (dir > 0 ? -hw : 0), o1 = oneway ? hw : (dir > 0 ? 0 : hw);
+            const sl = s + dir * (cw ? 4.3 : 1.0) * M, ls = dir > 0 !== LIM, o0 = oneway ? -hw : (ls ? -hw : 0), o1 = oneway ? hw : (ls ? 0 : hw);
             if (z.k !== 6 && l.k !== 6 && (arterial || z.k <= 5)) if (!oneway || dir < 0) line(l, S, Math.min(sl, sl - dir * .5 * M), Math.max(sl, sl - dir * .5 * M), (o0 + o1) / 2, o1 - o0, 0);   // стоп-линия на своей половине
           }
           i = j + 1;
@@ -25356,9 +25442,9 @@ vec3 cwarp( vec3 p ) {
     function* drawGroundG(T, R, c) {
       c.width = c.height = R; const g = c.getContext('2d'), s = R / CTS, D = T.d;
       if (!g) { c.width = c.height = 0; return null; }
-      g.fillStyle = '#a3ad89'; g.fillRect(0, 0, R, R);
+      g.fillStyle = `rgb(${LAND})`; g.fillRect(0, 0, R, R);
       // iPhone/iPad: когда кончается память холстов, Safari отдаёт пустой холст — земля вышла бы чёрной. Проверяем одну точку.
-      const px = g.getImageData(0, 0, 1, 1).data; if (px[3] < 250 || Math.abs(px[0] - 163) > 8 || Math.abs(px[1] - 173) > 8) { c.width = c.height = 0; return null; }
+      const px = g.getImageData(0, 0, 1, 1).data; if (px[3] < 250 || Math.abs(px[0] - LAND[0]) > 8 || Math.abs(px[1] - LAND[1]) > 8) { c.width = c.height = 0; return null; }
       const byK = {}; for (const a of D.A) (byK[a.k] ||= []).push(a);
       for (const l of D.L) if (l.k === 30 && !(l.fl & 2)) { g.strokeStyle = AC[1]; g.lineWidth = Math.max(1, l.w * s); g.lineCap = g.lineJoin = 'round'; g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       for (const k of AORD) for (const a of byK[k] || []) {   // вода — дыра в земле: под ней настоящая вода на 3 м ниже, вдоль берега — набережная
@@ -25460,7 +25546,7 @@ vec3 cwarp( vec3 p ) {
       houseFronts(D); g.lineCap = 'butt';                         // дорожки от крыльца к тротуару
       for (const b of D.B) if (b.walk) { const [x, y, fx, fy, run] = b.walk; g.strokeStyle = '#c4bfb3'; g.lineWidth = lw(1.25 * CU); g.beginPath(); g.moveTo(x * s, y * s); g.lineTo((x + fx * run) * s, (y + fy * run) * s); g.stroke(); }
       g.lineCap = 'round';
-      g.strokeStyle = '#86a463';                                  // газонная полоса между бордюром и тротуаром
+      g.strokeStyle = LIM ? '#c9c1ae' : '#86a463';                                  // газонная полоса между бордюром и тротуаром
       for (const l of roads) if (l.k === 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + 3.6 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       for (const l of L) if (l.k >= 10 && l.k <= 13) { g.strokeStyle = l.k === 13 ? '#a89a7c' : '#d9d3c6'; g.lineWidth = lw(l.w); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       yield;
@@ -25847,6 +25933,7 @@ vec3 cwarp( vec3 p ) {
       P.gC.fillStyle = 'rgba(255,255,255,.07)'; P.gC.beginPath(); P.gC.moveTo(x, y + h * .55); P.gC.lineTo(x + w * .6, y); P.gC.lineTo(x + w * .85, y); P.gC.lineTo(x, y + h * .85); P.gC.fill();
     }
     function bricks(P, x0, y0, w, h, ch) {                    // кирпичная кладка: ряды со смещением, швы светлее и утоплены
+      if (LIM) { P.r(x0, y0, w, h, { c: '#f4f2ec', m: 1, r: .95, h: .5 }); P.noise(x0, y0, w, h, w * h / 30, .05, FX); return; }   // на Кипре — штукатурка
       P.r(x0, y0, w, h, { c: '#d9d6d0', m: 1, r: .92, h: .42 });
       const bw = ch * 2.6;
       for (let y = y0, row = 0; y < y0 + h; y += ch, row++) for (let x = x0 - (row & 1 ? bw / 2 : 0); x < x0 + w; x += bw) {
@@ -25856,7 +25943,20 @@ vec3 cwarp( vec3 p ) {
       P.noise(x0, y0, w, h, w * h / 60, .07, FX);
     }
     const KITS = {
-      res: { plinth: 1, nx: 4, ny: 4, bw: 3.0, bh: 3.1, glow: .8, kit: facadeKit(256 * FX, 256 * FX, P => {   // кирпичный жилой дом: подъёмные окна, каменные перемычки и подоконники
+      res: LIM ? { plinth: 1, nx: 4, ny: 4, bw: 3.2, bh: 3.1, glow: .8, kit: facadeKit(256 * FX, 256 * FX, P => {   // Лимассол: светлая штукатурка, балконные двери, окна со ставнями-жалюзи
+        const cw = P.W / 4, ch = P.H / 4, px = cw / 3.2; bricks(P, 0, 0, P.W, P.H);
+        const SHC = ['#6f8a9a', '#7a6a55', '#e6e2d8', '#5f7a66'];
+        for (let f = 0; f < 4; f++) for (let b = 0; b < 4; b++) {
+          const x = b * cw, y = f * ch, door = b === 1 || b === 2, ww = (door ? 2.1 : 1.25) * px, wh = (door ? 2.25 : 1.3) * px, wx = x + (cw - ww) / 2, wy = y + ch - (door ? .5 : .95) * px - wh, fr = .06 * px;
+          P.r(wx - .07 * px, wy - .07 * px, ww + .14 * px, wh + .1 * px, { c: '#e3dfd6', m: .6, r: .9, h: .42 });                                     // откос
+          P.r(wx, wy, ww, wh, { c: '#e9e9e6', m: 0, r: .45, me: .1, h: .25 });                                                                 // белая рама
+          const hw = (ww - 3 * fr) / 2; for (const e of [0, 1]) glassPane(P, wx + fr + e * (hw + fr), wy + fr, hw, wh - 2 * fr);
+          if (!door) { P.r(wx - .1 * px, wy + wh, ww + .2 * px, .08 * px, { c: '#d9d3c6', m: .2, r: .8, h: .75 });
+            const c = SHC[(f + b) % 4]; for (const e of [-1, 1]) { const sx = e < 0 ? wx - .62 * px : wx + ww + .04 * px; P.r(sx, wy, .58 * px, wh, { c, m: 0, r: .7, h: .65 }); P.gC.fillStyle = 'rgba(0,0,0,.18)'; for (let q = wy + 2 * FX; q < wy + wh; q += 3 * FX) P.gC.fillRect(sx + FX, q, .58 * px - 2 * FX, FX); } }
+          else if (Math.random() < .5) { P.r(wx - .1 * px, wy - .5 * px, ww + .2 * px, .34 * px, { c: pick(['#c9b48a', '#8fa9b8', '#b98a6a', '#dcd6c6']), m: 0, r: .9, h: .8 }); }   // свёрнутая маркиза
+          if (b === 3 && Math.random() < .7) { P.r(x + .1 * px, y + ch - .9 * px, .8 * px, .55 * px, { c: '#eceae4', m: 0, r: .6, h: .9 }); P.gC.fillStyle = '#8b8f92'; P.gC.beginPath(); P.gC.arc(x + .5 * px, y + ch - .62 * px, .2 * px, 0, 7); P.gC.fill(); }   // наружный блок кондиционера
+        }
+      }) } : { plinth: 1, nx: 4, ny: 4, bw: 3.0, bh: 3.1, glow: .8, kit: facadeKit(256 * FX, 256 * FX, P => {   // кирпичный жилой дом: подъёмные окна, каменные перемычки и подоконники
         const cw = P.W / 4, ch = P.H / 4, px = cw / 3.0;      // пикселей в метре
         bricks(P, 0, 0, P.W, P.H, Math.max(3, .077 * px));
         for (let f = 0; f < 4; f++) for (let b = 0; b < 4; b++) {
@@ -26058,7 +26158,7 @@ vec3 cwarp( vec3 p ) {
       const c = b.c, blu = c[2] > c[0] + 8, dark = c[0] + c[1] + c[2] < 290, light = c[0] > 165 && c[1] > 150 && Math.abs(c[0] - c[2]) < 45;
       if (b.k === 11 || b.h > 40 * CU) return (blu || dark || hs % 5 < 2) ? 1 : 4;
       if (b.k === 3 || b.k === 5 || b.k === 9) return 2;
-      if (b.h > 16 * CU) return light ? 4 : 0;
+      if (b.h > 16 * CU) return light && !LIM ? 4 : 0;
       if (b.k === 1 && b.h <= 9 * CU && hs % 7 < 3) return 5;
       return 0;
     }
@@ -26282,6 +26382,15 @@ vec3 cwarp( vec3 p ) {
         }
         if (!lod && mh === 0 && !store && h >= 12 * CU) { const pl = offPoly(p, n, sg, .12 * CU), pc = TR.office[0].clone().multiplyScalar(f === 2 ? .7 : .88); band(RB, p, n, sg, pl, pl, 0, .9 * CU, pc, true); ring(RB, p, pl, n, .9 * CU, 1, pc); }   // цоколь
         if (store && h > GF) { const pl = offPoly(p, n, sg, .25 * CU), pc = wallC.clone().multiplyScalar(.85); band(RB, p, n, sg, pl, pl, GF, GF + .45 * CU, pc, true); if (!lod) { ring(RB, p, pl, n, GF + .45 * CU, 1, pc); ring(RB, p, pl, n, GF, -1, pc.clone().multiplyScalar(.6)); } }   // навес-карниз над витринами
+        if (LIM && !lod && f === 0 && mh === 0 && h >= 8 * CU) {   // балконы: плита и светлое ограждение вдоль двух самых длинных стен
+          const E = []; for (let k = 0; k < n; k++) { const q = (k + 1) % n; E.push([Math.hypot(p[q * 2] - p[k * 2], p[q * 2 + 1] - p[k * 2 + 1]), k]); } E.sort((a, c) => c[0] - a[0]);
+          const wc = wallC.clone().lerp(new THREE.Color(1, 1, 1), .35), z0 = store ? GF : .5 * CU, open = hs % 3 === 0;
+          for (const [L, k] of E.slice(0, 2)) { if (L < 7 * CU) continue; const q = (k + 1) % n, ux = (p[q * 2] - p[k * 2]) / L, uy = (p[q * 2 + 1] - p[k * 2 + 1]) / L, nx = sg * uy, ny = -sg * ux, mx = (p[k * 2] + p[q * 2]) / 2, my = (p[k * 2 + 1] + p[q * 2 + 1]) / 2, hw = L * (.3 + (hs % 4) * .05), d = .65 * CU;
+            for (let z = z0 + (store ? 0 : 3.1 * CU); z < h - 2.4 * CU; z += 3.1 * CU) {
+              box(RB, mx + nx * d, my + ny * d, z - .1 * CU, hw, d, .2 * CU, ux, uy, wc);
+              if (open) { box(RB, mx + nx * (2 * d - .06 * CU), my + ny * (2 * d - .06 * CU), z + 1.0 * CU, hw, .04 * CU, .07 * CU, ux, uy, new THREE.Color(.3, .32, .34)); for (let e = -1; e <= 1; e += .5) box(RB, mx + ux * hw * e * .98 + nx * (2 * d - .06 * CU), my + uy * hw * e * .98 + ny * (2 * d - .06 * CU), z, .03 * CU, .03 * CU, 1.0 * CU, ux, uy, new THREE.Color(.3, .32, .34)); }
+              else box(RB, mx + nx * (2 * d - .06 * CU), my + ny * (2 * d - .06 * CU), z, hw, .06 * CU, 1.0 * CU, ux, uy, wc); } }
+        }
         // крыша
         const pts = []; for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(p[k * 2], p[k * 2 + 1]));
         let tri; try { tri = THREE.ShapeUtils.triangulateShape(pts, []); } catch (e) { tri = []; }
@@ -26314,7 +26423,12 @@ vec3 cwarp( vec3 p ) {
             const hw = 1.5 * CU, hd = 1.4 * CU, s0 = (rnd() - .5) * o.a, t0 = (rnd() - .5) * o.b;
             if (rectIn(p, n, o, s0, t0, hw, hd)) box(RB, o.cx + o.ux * s0 - o.uy * t0, o.cy + o.uy * s0 + o.ux * t0, h, hw, hd, 2.7 * CU, o.ux, o.uy, wallC.clone().multiplyScalar(.9), rc);
           }
-          if (h > 18 * CU && h < 100 * CU && (f === 0 || f === 4) && hs % 3 === 0) {   // бак для воды
+          if (LIM && f !== 1 && f !== 2 && h < 40 * CU) for (let q = 0; q < Math.min(4, 1 + Math.floor(area / (160 * CU * CU))); q++) {   // солнечный водонагреватель: тёмная панель и белый бак
+            const s0 = (rnd() * 2 - 1) * (o.a - 1.6 * CU), t0 = (rnd() * 2 - 1) * (o.b - 1.6 * CU); if (o.a < 2 * CU || o.b < 2 * CU || !rectIn(p, n, o, s0, t0, 1.1 * CU, 1.1 * CU)) continue;
+            const cx = o.cx + o.ux * s0, cy = o.cy + o.uy * s0, X = cx - o.uy * t0, Y = cy + o.ux * t0;
+            box(RB, X, Y + .5 * CU, h, 1 * CU, .7 * CU, .7 * CU, 1, 0, new THREE.Color(.05, .08, .14)); box(RB, X, Y - .45 * CU, h + 1.1 * CU, .9 * CU, .28 * CU, .55 * CU, 1, 0, new THREE.Color(.88, .88, .86)); box(RB, X, Y - .45 * CU, h, .06 * CU, .06 * CU, 1.1 * CU, 1, 0, dgrey);
+          }
+          if (!LIM && h > 18 * CU && h < 100 * CU && (f === 0 || f === 4) && hs % 3 === 0) {   // бак для воды
             const s0 = (rnd() - .5) * o.a * .8, t0 = (rnd() - .5) * o.b * .8;
             if (rectIn(p, n, o, s0, t0, 2.6 * CU, 2.6 * CU)) tank(RB, o.cx + o.ux * s0 - o.uy * t0, o.cy + o.uy * s0 + o.ux * t0, h, .9 + rnd() * .3);
           }
@@ -26441,7 +26555,7 @@ vec3 cwarp( vec3 p ) {
       const cans = [0, 1, 2, 3].map(v => { const c = mk(512, 256), q = c.getContext('2d'); q.fillStyle = '#3f5e4e'; q.fillRect(0, 0, 512, 256);
         for (let x = 0; x < 512; x += 16) { q.fillStyle = 'rgba(0,0,0,.25)'; q.fillRect(x, 0, 3, 236); q.fillStyle = 'rgba(255,255,255,.06)'; q.fillRect(x + 3, 0, 2, 236); }
         q.fillStyle = '#1b2721'; q.fillRect(0, 0, 512, 22); q.fillRect(0, 214, 512, 22); q.fillStyle = '#161616'; q.fillRect(0, 236, 512, 20);   // верх 20 px — тёмная крышка
-        q.font = 'bold 22px Arial, sans-serif'; q.fillStyle = 'rgba(235,235,225,.8)'; q.textAlign = 'center'; for (const x of [128, 384]) q.fillText('CITY OF CHICAGO', x, 60);
+        q.font = 'bold 22px Arial, sans-serif'; q.fillStyle = 'rgba(235,235,225,.8)'; q.textAlign = 'center'; for (const x of [128, 384]) q.fillText(LIM ? 'CITY OF LIMASSOL' : 'CITY OF CHICAGO', x, 60);
         const n = 5 + v * 2; for (let k = 0; k < n; k++) { const ci = Math.floor(R() * S.length), cl = cells[ci], sz = 56 + R() * 44, x = R() * 470, y = 74 + R() * 120;
           q.save(); q.translate(x, y); q.rotate((R() - .5) * .8); q.drawImage(A, cl.u0 * 1024, (1 - cl.v1) * 1024, 128, 128, -sz / 2, -sz / 2, sz, sz); q.restore(); }
         for (let k = 0; k < 400; k++) { q.fillStyle = `rgba(${R() < .5 ? '0,0,0' : '160,150,120'},${.05 + R() * .12})`; q.fillRect(R() * 512, R() * 236, 1 + R() * 4, 1 + R() * 4); }
@@ -27148,11 +27262,11 @@ vec3 cwarp( vec3 p ) {
       }
       if (trees.length) {
         const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), by = TREE.KINDS.map(() => []);
-        for (const t of trees) by[Math.floor(Math.abs(t.x * 7.31 + t.y * 3.17)) % 3].push(t);
+        for (const t of trees) { const q = Math.floor(Math.abs(t.x * 7.31 + t.y * 3.17)); by[LIM && t.st ? (q % 10 < 4 ? 3 : 5) : LIM && t.s === 1 ? 3 : LIM && t.s === 2 ? (q % 3 ? 4 : 2) : LIM && t.s === 3 ? 5 : q % 3].push(t); }   // Лимассол: 3 — пальма, 4 — кипарис, 5 — олива
         T.tm ||= [];
-        by.forEach((L, ki) => { if (!L.length) return; const K = TREE.KINDS[ki], tr = new THREE.InstancedMesh(K.trunk, TREE.trunkM, L.length), cr = new THREE.InstancedMesh(K.crown[lod ? 1 : 0], TREE.crownM, L.length);
-          L.forEach((t, k) => { const h = Math.abs(Math.sin(t.x * 1.7 + t.y * 2.3)), r = .75 + h * .5; q.setFromAxisAngle(Y_AX, h * 40); m4.compose(ps.set(t.x, 0, t.y), q, sc.set(r, r * (.9 + (Math.abs(t.y) % 3) / 10), r)); tr.setMatrixAt(k, m4); cr.setMatrixAt(k, m4); cr.setColorAt(k, col.set(TREE.cols[Math.floor(h * 997) % TREE.cols.length])); });
-          cr.userData.kind = ki; cr.customDepthMaterial = TREE.crownD; /* кроны квадрата за спиной и вне теней не рисуются (сфера по всем деревьям + запас на карточки) */ (T.tc ||= []).push(cr); for (const im of [tr, cr]) { im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.tm.push(im); } });
+        by.forEach((L, ki) => { if (!L.length) return; const K = TREE.KINDS[ki], tr = new THREE.InstancedMesh(K.trunk, TREE.trunkM, L.length), cr = new THREE.InstancedMesh(K.crown[lod ? 1 : 0], K.crownM || TREE.crownM, L.length), COLS = K.cols || TREE.cols;
+          L.forEach((t, k) => { const h = Math.abs(Math.sin(t.x * 1.7 + t.y * 2.3)), r = .75 + h * .5; q.setFromAxisAngle(Y_AX, h * 40); m4.compose(ps.set(t.x, 0, t.y), q, sc.set(r, r * (.9 + (Math.abs(t.y) % 3) / 10), r)); tr.setMatrixAt(k, m4); cr.setMatrixAt(k, m4); cr.setColorAt(k, col.set(COLS[Math.floor(h * 997) % COLS.length])); });
+          cr.userData.kind = ki; cr.customDepthMaterial = K.crownD || TREE.crownD; /* кроны квадрата за спиной и вне теней не рисуются (сфера по всем деревьям + запас на карточки) */ (T.tc ||= []).push(cr); for (const im of [tr, cr]) { im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.tm.push(im); } });
       }
       {   // надземка «L»: настил, балки по краям, рельсы и колонны
         const parts = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), ps = new THREE.Vector3();
@@ -27493,7 +27607,7 @@ vec3 cwarp( vec3 p ) {
           const lon = (x + T.i * CTS) / (CHW.kx * CU * CHS) + CHW.lon0, lat = CHW.lat0 - (y + T.j * CTS) / (CHW.ky * CU * CHS); let num = '';
           if (Math.abs(uy) > .94) { const n = Math.round((lon + 87.6278) / .01942 * 8) * 100; num = n ? Math.abs(n) + (n < 0 ? ' W' : ' E') : '0 E/W'; }        // улица с севера на юг
           else if (Math.abs(ux) > .94) { const n = Math.round((lat - 41.88205) / .014493 * 8) * 100; num = n ? Math.abs(n) + (n < 0 ? ' S' : ' N') : '0 N/S'; }   // с запада на восток
-          return short + '|' + num; };
+          return short + '|' + (LIM ? '' : num); };
         for (const t of D.P) if (t.k === 14 && t.nm) t.nm.forEach((nm, i) => { if (!nm) return; const ux = i ? -t.uy : t.ux, uy = i ? t.ux : t.uy, key = lab(nm, t.x, t.y, ux, uy); if (!names.has(key)) { if (names.size >= 48) return; names.set(key, names.size); }
           items.push({ x: t.x, y: t.y, ux, uy, h: 25.5 + i * 2.8, r: names.get(key), hl: 7, hh: 1.15 }); });
         for (const t of sp) {
@@ -28034,6 +28148,23 @@ vec3 cwarp( vec3 p ) {
         { blobs: [[0, 62, 0, 17], [15, 58, 2, 14], [-15, 57, 3, 14], [2, 55, 14, 13], [-2, 56, -14, 13], [0, 68, 0, 12]], trunk: trunkGeo(40, [[0, .75, 20], [2.1, .8, 19], [4.2, .7, 20]]) },
         { blobs: [[0, 47, 0, 14], [0, 59, 0, 13], [7, 42, 5, 11], [-7, 43, -5, 11], [0, 68, 2, 9]], trunk: trunkGeo(32, [[0, .35, 14], [3.1, .4, 13]]) },
       ].map(K => ({ ...K, crown: [crown(K.blobs, 56, 7 + K.blobs.length, .78), crown(K.blobs, 24, 3 + K.blobs.length, .8)] }));   // больше мелких пучков: край кроны рваный, а не круглый (площадь листвы та же)
+      if (LIM) {                                                // деревья Кипра: финиковая пальма, кипарис, олива
+        const fr = document.createElement('canvas'); fr.width = 64; fr.height = 256; { const g = fr.getContext('2d'); g.lineCap = 'round';
+          for (let y = 6; y < 250; y += 5) for (const sd of [-1, 1]) { const w = 29 * Math.min(1, (y + 8) / 70) * Math.min(1, (262 - y) / 60); g.strokeStyle = `hsl(${78 + Math.random() * 20},${34 + Math.random() * 18}%,${27 + Math.random() * 16}%)`; g.lineWidth = 3; g.beginPath(); g.moveTo(32, y); g.lineTo(32 + sd * w, y - 12); g.stroke(); }
+          g.strokeStyle = '#7d7a45'; g.lineWidth = 3; g.beginPath(); g.moveTo(32, 2); g.lineTo(32, 256); g.stroke(); }
+        const ft = new THREE.CanvasTexture(fr); ft.colorSpace = THREE.SRGBColorSpace; ft.anisotropy = maxAniso;
+        const palm = (n, seg, H) => { const P = [], N = [], U = [], I = []; for (let k = 0; k < n; k++) { const a = k * 2.39996, up = .95 - 1.25 * k / n, L = 27 + (k % 4) * 2, W = 6.2, ca = Math.cos(a), sa = Math.sin(a), b0 = P.length / 3;
+            let r0 = .6, y0 = H, an = up; for (let q = 0; q <= seg; q++) { for (const e of [-1, 1]) { P.push(ca * r0 - sa * W * e, y0 - Math.abs(e) * .6, sa * r0 + ca * W * e); N.push(ca * -Math.sin(an) * .5, .9, sa * -Math.sin(an) * .5); U.push(e < 0 ? 0 : 1, 1 - q / seg); }
+              if (q < seg) { const i = b0 + q * 2; I.push(i, i + 2, i + 1, i + 1, i + 2, i + 3); } r0 += Math.cos(an) * L / seg; y0 += Math.sin(an) * L / seg; an -= 1.75 / seg; } }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeBoundingSphere(); return g; };
+        const grow = sh => { sh.vertexShader = growVS(sh).replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\ntransformed *= treeGrow( instanceMatrix );\n#endif'); };
+        const pm = new THREE.MeshStandardMaterial({ map: ft, roughness: .8, alphaTest: .4, side: THREE.DoubleSide, envMap: scene.userData.env, envMapIntensity: .35 }); pm.onBeforeCompile = grow; pm.customProgramCacheKey = () => 'palm';
+        const pd = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: ft, alphaTest: .4, side: THREE.DoubleSide }); pd.onBeforeCompile = grow; pd.customProgramCacheKey = () => 'palmD';
+        const mk = (blobs, trunk, cols) => ({ blobs, trunk, cols, crown: [crown(blobs, 56, 11, .78), crown(blobs, 24, 5, .8)] });
+        KINDS.push({ trunk: mergeGeos([[new THREE.CylinderGeometry(1.7, 2.4, 62, 8, 1, true).translate(0, 31, 0), new THREE.Matrix4()], [new THREE.SphereGeometry(3.2, 8, 6).scale(1, 1.3, 1).translate(0, 61, 0), new THREE.Matrix4()]]), crown: [palm(24, 5, 63), palm(13, 3, 63)], crownM: pm, crownD: pd, cols: ['#ffffff', '#f2f0dc', '#e6ecd0'] },
+          mk([[0, 14, 0, 6], [0, 24, 0, 7.5], [0, 36, 0, 7.5], [0, 48, 0, 6.5], [0, 59, 0, 5], [0, 69, 0, 3.4]], trunkGeo(12, []), ['#4c6b3a', '#54733f', '#45633a']),
+          mk([[0, 30, 0, 12], [9, 27, 4, 9], [-9, 28, -4, 9], [3, 34, -8, 9], [-4, 33, 8, 9]], trunkGeo(19, [[0, .7, 12], [2.1, .75, 11], [4.2, .7, 12]]), ['#a9b88e', '#b4c096', '#9aac80', '#bcc6a2']));
+      }   // больше мелких пучков: край кроны рваный, а не круглый (площадь листвы та же)
       return {
         KINDS, trunkM: (() => { const m = new THREE.MeshStandardMaterial({ map: bark, color: '#a8968a', roughness: 1 }); m.onBeforeCompile = sh => { sh.vertexShader = growVS(sh).replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\ntransformed *= treeGrow( instanceMatrix );\n#endif'); }; m.customProgramCacheKey = () => 'treeTrunk'; return m; })(),
         crownM: (() => { const m = new THREE.MeshStandardMaterial({ map: leaf, vertexColors: true, roughness: .85, envMap: scene.userData.env, envMapIntensity: .35, alphaTest: .45, side: THREE.DoubleSide }); m.onBeforeCompile = cardVS; m.customProgramCacheKey = () => 'treeCard'; return m; })(),
@@ -28384,7 +28515,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     const lmPos = (lat, lon) => chwLL(lat, lon);
     const lmTicks = [], DAYEM = [];                             // DAYEM — материалы с подсветкой «от неба»: ночью она гаснет
     lmTicks.push(() => { const k = 1 - Math.max(0, Math.min(1, NIGHT.k || 0)); for (const m of DAYEM) m.emissiveIntensity = k; });
-    {   // Cloud Gate («Боб»): 20 × 13 × 10 м, зеркальная сталь, арка снизу
+    if (!LIM) {   // Cloud Gate («Боб»): 20 × 13 × 10 м, зеркальная сталь, арка снизу
       const [x, y] = lmPos(41.882686, -87.623339), [ax, ay] = lmPos(41.882624, -87.623448), [bx, by] = lmPos(41.882794, -87.623404);
       const ang = Math.atan2(by - ay, bx - ax), g = new THREE.SphereGeometry(1, 72, 36), p = g.attributes.position;
       for (let k = 0; k < p.count; k++) {
@@ -28400,7 +28531,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       bean.position.set(x, 0, y); bean.rotation.y = -ang; bean.castShadow = true; LMG.add(bean);
       for (const s of [-1, 1]) CHLM.push({ t: 'c', x: x + Math.cos(ang) * s * M_(6.5), y: y + Math.sin(ang) * s * M_(6.5), r: M_(4.2), top: M_(10), bot: 0 });
     }
-    {   // знаменитая уличная скульптура Лупа (координаты и пятна — OSM; формы — упрощённые силуэты)
+    if (!LIM) {   // знаменитая уличная скульптура Лупа (координаты и пятна — OSM; формы — упрощённые силуэты)
       const ST = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .6, ...o });
       const put = (G, geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(M_(x), M_(y), M_(z)); o.rotation.set(rx, ry, rz); o.castShadow = o.receiveShadow = true; G.add(o); return o; };
       const ATG = [], at = (la, lo, a = 0) => { const [x, y] = lmPos(la, lo), G = new THREE.Group(); G.position.set(x, 0, y); G.rotation.y = a; LMG.add(G); ATG.push(G); return G; };
@@ -28679,7 +28810,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         const M = mergeByMat(G); M.position.copy(G.position); M.rotation.copy(G.rotation); M.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); LMG.add(M); M.updateMatrixWorld(true);
         for (const o of keep) M.attach(o); LMG.remove(G); G.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
     }
-    {   // фонтан Букингема: розовый мрамор, три чаши, четыре морских конька, центральная струя
+    if (!LIM) {   // фонтан Букингема: розовый мрамор, три чаши, четыре морских конька, центральная струя
       const [x, y] = lmPos(41.875802, -87.618972), G = new THREE.Group(); G.position.set(x, 0, y); LMG.add(G);
       const marble = new THREE.MeshStandardMaterial({ color: '#e2bfae', roughness: .55 }), wat = new THREE.MeshStandardMaterial({ color: '#5f93ad', roughness: .08, metalness: .3, envMap: ENV }),
         spray = new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: .55, roughness: .2, depthWrite: false, emissive: '#bcd8e6', emissiveIntensity: .25 }),
@@ -28709,7 +28840,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       const dayC = new THREE.Color('#bcd8e6'), nC = new THREE.Color(); marble.emissive.set('#ffe6d2');   // вечером — цветная подсветка струй (по правилу: каждую ночь)
       lmTicks.push(t => { const k = NIGHT.k || 0; nC.setHSL((t * .00004) % 1, .75, .6); spray.emissive.copy(dayC).lerp(nC, k); spray.emissiveIntensity = .25 + k * 1.1; marble.emissiveIntensity = k * .18; });
     }
-    {   // колесо обозрения Centennial Wheel на Navy Pier: ~60 м, 42 кабинки, плоскость колеса — север-юг
+    if (!LIM) {   // колесо обозрения Centennial Wheel на Navy Pier: ~60 м, 42 кабинки, плоскость колеса — север-юг
       const [x, y] = lmPos(41.891702, -87.607475), R = M_(27.5), HC = M_(31.5), G = new THREE.Group(); G.position.set(x, 0, y); LMG.add(G);
       const wht = new THREE.MeshStandardMaterial({ color: '#eef1f3', roughness: .35, metalness: .6, envMap: ENV }), W = new THREE.Group(); W.position.y = HC; G.add(W);
       for (const s of [-1, 1]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(R, M_(.45), 6, 96), wht); rim.rotation.y = Math.PI / 2; rim.position.x = s * M_(2.2); W.add(rim);
@@ -28731,7 +28862,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         gon.instanceMatrix.needsUpdate = true;
       });
     }
-    {   // Crown Fountain: экраны с лицами на внутренних сторонах башен, тёмный гранитный бассейн
+    if (!LIM) {   // Crown Fountain: экраны с лицами на внутренних сторонах башен, тёмный гранитный бассейн
       const faceT = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d');
         g.fillStyle = '#bcd4e0'; g.fillRect(0, 0, 128, 256); g.fillStyle = '#d6a283'; g.beginPath(); g.ellipse(64, 120, 46, 68, 0, 0, 7); g.fill();
         g.fillStyle = '#3a2a20'; g.beginPath(); g.ellipse(64, 66, 48, 28, 0, Math.PI, 0); g.fill();
@@ -28950,7 +29081,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       const pc = document.createElement('canvas'); pc.width = pc.height = 32; const pg = pc.getContext('2d'), gr = pg.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.4, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); pg.fillStyle = gr; pg.fillRect(0, 0, 32, 32);
       const FW = new THREE.Points(g, new THREE.PointsMaterial({ size: 7 * CU, map: new THREE.CanvasTexture(pc), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
       FW.frustumCulled = false; FW.visible = false; FW.userData.keep = 1; scene.add(FW);
-      const [bx, by] = chwLL(41.8919, -87.5975), PAL = ['#ff3b30', '#ffd60a', '#34c759', '#0a84ff', '#ff9f0a', '#bf5af2', '#ffffff', '#ff2d55'].map(c => new THREE.Color(c));
+      const [bx, by] = LIM ? chwLL(34.6640, 33.0480) : chwLL(41.8919, -87.5975), PAL = ['#ff3b30', '#ffd60a', '#34c759', '#0a84ff', '#ff9f0a', '#bf5af2', '#ffffff', '#ff2d55'].map(c => new THREE.Color(c));
       const B = Array.from({ length: NB }, () => ({ t: -1 })), V = new Float32Array(N * 3); let fT = 0, nextB = 0;
       lmTicks.push(t => {
         const dt = Math.min(.05, fT ? (t - fT) / 1000 : 0); fT = t; const h = NIGHT.hour, on = h > 21.5 && h < 22.5;
@@ -28971,7 +29102,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       });
     }
     // ---------- самолёты: заходят на посадку в О'Хара и Мидуэй по глиссаде 3°, взлетают на запад (направления полос — примерные) ----------
-    const APT = [
+    const APT = LIM ? [] : [                                   // в Лимассоле своего аэропорта нет
       { c: chwLL(41.9786, -87.9048), hdg: 270, every: 55 },   // О'Хара: параллельные полосы 9/27 и 10/28, заход с востока над северной частью города
       { c: chwLL(41.7868, -87.7522), hdg: 313, every: 110 },  // Мидуэй: полоса 13C/31C, заход с юго-востока
     ];
@@ -29027,7 +29158,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       }
     });
     window.__chwPlanes = PLANES; window.__chwApt = APT;
-    {   // у гейтов — стоящие самолёты (нос — в конце линии стоянки из OSM), телетрапы — по линиям OSM
+    if (!LIM) {   // у гейтов — стоящие самолёты (нос — в конце линии стоянки из OSM), телетрапы — по линиям OSM
       const ST = { s: [], pool: [], used: new Map(), nose: 0, made: 0 }, NMAX = IS_TOUCH ? 8 : 18;
       const LIVS = [['#fafafa', '#1a3d8f'], ['#f2f2f2', '#c62828'], ['#ffffff', '#00897b'], ['#eceff1', '#5e35b1'], ['#fafafa', '#f9a825'], ['#e3f2fd', '#0d47a1'], ['#f5f5f5', '#37474f']];
       const newPlane = () => {
@@ -29419,7 +29550,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     {   // магазины Чикаго — у каждого своё здание: большие магазины, средние и маленькие киоски, все разного размера, в разных районах.
         // Места найдены заранее: свободный участок у улицы (не дом, не дорога, не вода), фасад смотрит на улицу
       SHOPS.length = 0; shopMarkers.length = 0;
-      const L = [
+      const L = LIM ? CHW.shops : [
         ['food', 255460, 151713, 1, 'mid'],
         ['food', 332918, 288167, 3, 'big'],
         ['food', 244646, 78311, 2, 'kiosk'],
@@ -29537,7 +29668,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         shopMarkers.push({ ico, ring, blip, base: bh, ph: cx * .01 });
       }
     }
-    {   // ================== United Center: настоящая арена «Чикаго Буллз» (контур здания — из карты OSM, в натуральную величину) и баскетбол внутри ==================
+    if (!LIM) {   // ================== United Center: настоящая арена «Чикаго Буллз» (контур здания — из карты OSM, в натуральную величину) и баскетбол внутри ==================
       const UCP = [257239, 187338, 257248, 187284, 257281, 187184, 257265, 187183, 257262, 186965, 257316, 186964, 257313, 186876, 257400, 186873, 257400, 186819, 257591, 186814, 257592, 186788, 258108, 186772, 258654, 186769, 258653, 186792, 258844, 186788, 258843, 186844, 258936, 186845, 258936, 186927, 258991, 186927, 258999, 187146, 258979, 187154, 259006, 187218, 259020, 187299, 259054, 187299, 259062, 187582, 259032, 187583, 259021, 187655, 258991, 187736, 259007, 187743, 259011, 187966, 258963, 187966, 258963, 188060, 258870, 188060, 258870, 188112, 258677, 188114, 258676, 188142, 257619, 188162, 257617, 188136, 257430, 188140, 257428, 188089, 257336, 188091, 257332, 188002, 257282, 188003, 257281, 187785, 257294, 187779, 257255, 187678, 257245, 187624, 257212, 187627, 257210, 187340];
       const N = UCP.length / 2, UCX = 258136, UCY = 187466, UH = 226;           // центр и высота (в данных OSM — 222, крыша чуть выше, чтобы накрыть старый дом)
       const cv = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const q = new THREE.CanvasTexture(c); q.colorSpace = THREE.SRGBColorSpace; q.anisotropy = 4; return q; };
@@ -30328,7 +30459,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       window.__arenaOn = () => A.on;
       window.__arena = A;
     }
-    {   // ================== тайники Чикаго: заброшенные лодки на пляжах, трейлеры, сараи, бункеры, контейнеры; внутри — сейф в стене и код рядом, на стенах — карты с другими тайниками ==================
+    if (!LIM) {   // ================== тайники Чикаго: заброшенные лодки на пляжах, трейлеры, сараи, бункеры, контейнеры; внутри — сейф в стене и код рядом, на стенах — карты с другими тайниками ==================
       const SPOTS = [["boat",305530,147373,5.93],["boat",396733,400215,2.09],["boat",263955,5478,3.37],["boat",338258,278136,4.48],["boat",284052,77998,0.42],["boat",371547,337478,4.31],["boat",320127,208383,3.21],["boat",276466,44405,3.47],["boat",351633,309863,3.28],["boat",320943,238447,5.92],["bunker",9446,63366,2.53],["bunker",145503,281889,6.22],["bunker",229471,439127,3.89],["bunker",145765,93420,0.1],["bunker",208502,197312,3.06],["bunker",237192,322622,0.21],["trailer",324602,482411,1.38],["trailer",306046,387152,4.44],["trailer",85011,47714,0.68],["trailer",176607,25265,3.27],["trailer",227137,128572,4.77],["trailer",397800,481006,3.59],["trailer",245130,254165,1.92],["trailer",293691,313462,3.45],["trailer",348388,431334,0.15],["shed",157087,157665,5.67],["shed",213504,70694,6.17],["shed",266555,198255,2.95],["shed",84277,113134,3.04],["shed",233088,373198,2.51],["shed",286586,434914,0.72],["shed",187663,311378,1.44],["shed",195072,265090,3.09],["shed",223869,23426,4.84],["container",39811,27623,2.46],["container",35717,100279,5.66],["container",330059,347389,1.65],["container",287022,266991,5.28],["container",354148,381555,0.88],["container",194914,107723,0.63],["container",144415,324465,5.59],["container",263734,144830,0.2]];                                      // [тип, x, y, поворот] — места выбраны по карте OSM: песок пляжей, парки, промзоны (вдали от домов, дорог и воды)
       const SV = () => { const v = save.sec || (save.sec = {}); for (const k of ['open', 'seen', 'maps']) v[k] ||= {}; v.items ||= []; return v; };
       const hsh = s => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h; };
@@ -30518,7 +30649,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
           q.strokeStyle = 'rgba(90,60,30,.6)'; q.lineWidth = 3; for (let i = 1; i < 6; i++) { q.beginPath(); q.moveTo(0, i * h / 6); q.lineTo(w * .7, i * h / 6 + 10); q.stroke(); q.beginPath(); q.moveTo(i * w / 8, 0); q.lineTo(i * w / 8 - 8, h); q.stroke(); }
           q.strokeStyle = '#c62828'; q.lineWidth = 4; q.setLineDash([10, 8]); q.beginPath(); q.moveTo(w * .12, h * .8); q.bezierCurveTo(w * .3, h * .5, w * .4, h * .7, w * .56, h * .28); q.stroke(); q.setLineDash([]);
           q.lineWidth = 7; for (const [x, y] of [[.56, .28], [.3, .62]]) { q.beginPath(); q.moveTo(w * x - 14, h * y - 14); q.lineTo(w * x + 14, h * y + 14); q.moveTo(w * x + 14, h * y - 14); q.lineTo(w * x - 14, h * y + 14); q.stroke(); }
-          q.fillStyle = '#3e2723'; q.font = 'bold 34px Georgia, serif'; q.fillText('CHICAGO', 24, 46); q.strokeStyle = '#3e2723'; q.lineWidth = 6; q.strokeRect(6, 6, w - 12, h - 12); });
+          q.fillStyle = '#3e2723'; q.font = 'bold 34px Georgia, serif'; q.fillText(LIM ? 'LIMASSOL' : 'CHICAGO', 24, 46); q.strokeStyle = '#3e2723'; q.lineWidth = 6; q.strokeRect(6, 6, w - 12, h - 12); });
         const mapM = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: mapT, roughness: .9, emissive: '#ffffff', emissiveMap: mapT, emissiveIntensity: .2 })); mapM.position.set(type === 'boat' ? -40 : -10, 32, -D / 2 + .6); g.add(mapM);
         for (const [x, y] of [[-17, 13], [17, 13], [-17, -13], [17, -13]]) { const p = new THREE.Mesh(new THREE.SphereGeometry(.8, 6, 4), M('#c62828')); p.position.set(mapM.position.x + x, 32 + y, -D / 2 + 1); g.add(p); }   // кнопки
         const ring = (x, z) => { const m = new THREE.Mesh(new THREE.RingGeometry(9, 12, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .5, depthWrite: false })); m.position.set(x, .8, z); g.add(m); return m; };
@@ -31094,7 +31225,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
   }
   // ---------- НЕДВИЖИМОСТЬ: агентство, квартиры в настоящих небоскрёбах (лобби → лифт → квартира на своём этаже, за стеклом — настоящий город),
   // дома в разных районах, особняки, дома знаменитостей (игровые версии) и вилла в горах (в Чикаго гор нет — туда летишь на вертолёте) ----------
-  if (CHIW) {
+  if (CHIW && !LIM) {
     const LLx = o => o ? (o[LANG] || (LANG === 'uk' ? o.ru : o.en) || o.ru) : '';
     Object.entries({
       ru: { reAg: '🏢 Агентство недвижимости', reAgP: 'Нажми {k} — агентство недвижимости', reIn: 'Нажми {k} — войти: {n}', reSale: '🏷 {n} — {p} · нажми {k}', reTitle: '🏙 Недвижимость Чикаго',

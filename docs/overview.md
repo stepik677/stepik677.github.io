@@ -14,7 +14,7 @@
 
 | Путь | Что это |
 |---|---|
-| `index.html` | Главная страница сайта «Stepik677 — игры в браузере»: две карточки — «Футбольный симулятор» (`football/`) и «Машинки» (`cars/`). Подключает `school.js`. |
+| `index.html` | Главная страница сайта «Stepik677 — игры в браузере»: три карточки — «Футбольный симулятор» (`football/`), «Машинки» (`cars/`) и «Лимассол» (`limassol/`). Подключает `school.js`. |
 | `cars/index.html` | Игра «Машинки» (3D, Three.js 0.160) — один файл ~29 600 строк. |
 | `cars/index_2d.html` | Старая 2D-версия игры на `<canvas>` (без Three.js). Ссылок на неё в коде сайта не найдено. |
 | `cars/chi/` | Данные «Всего Чикаго» (~43 МБ): `index.json` (описание сетки квадратов), `t/<i>_<j>.bin` (≈2 860 квадратов 500×500 м), `roads.bin`, `tall.bin`, `poi.bin`, `hgt.png` (рельеф), `map.jpg` / `mapg.jpg` (картинки карты), `areas.json`, `aero.json`, `extras.json`, `fences.json`, `pitches.json`, `power.json`, `street.json`, `stands.json`, `radio/` (mp3 для полицейской рации и `streets.json`). |
@@ -23,6 +23,7 @@
 | `cars/swim.json` | Анимации плавания Mixamo для Remy (`SWIMA`, `swimLoad`). |
 | `cars/manifest.json`, `icon-*.png`, `og-image.png`, `robots.txt` | PWA-манифест, иконки, картинка для соцсетей. |
 | `football/` | Игра «Серия пенальти — футбольный симулятор»: `index.html` + `game.js`, `intro.js`, `freekick.js`, `season.js`, `music.js`, `style.css`. Ещё два отдельных HTML «Серия пенальти*.html». |
+| `limassol/` | Игра «Лимассол»: только данные города `chi/` и `manifest.json`; страница собирается из `cars/index.html` ([limassol.md](limassol.md)). |
 | `school.js` | «Школьный режим»: при первом входе — окно согласия (ключ `stepik_school_consent_v1`), кнопка «Showbie» (`window.__openShowbie`). Подключён к главной, к `cars/` и `football/`. |
 | `app/` | Мобильное приложение: `app-shell.js` (код, работающий только внутри Capacitor), `update-config.json` (`paused`), `README.md`. |
 | `scripts/` | `build-web.mjs` — сборка `www/`; `perf/measure.cjs`, `perf/verify.cjs` — замер и проверка загрузки ([loading.md](loading.md)); `chi-street.py` — уличные мелочи из OpenStreetMap → `cars/chi/street.json`; `move-ohare.py` — разовый перенос аэропорта О'Хара в данных `cars/chi` (пишет `mv` в `index.json`). |
@@ -121,6 +122,7 @@
 | Режим | Когда | Что |
 |---|---|---|
 | **CHIW** («весь Чикаго») | `netGet('chi/index.json')` вернул данные (`CHW` не `null`) | Настоящий Чикаго по OSM, квадратами вокруг игрока (`CHR`). Город растянут по горизонтали в `CHS = 1.4`. Деньги в долларах (`window.__usd = true`, `t()` меняет `€` на `$`). |
+| **LIM** (вместе с `CHIW`) | в `chi/index.json` `city: 'limassol'` | Отдельная игра «Лимассол» на том же движке, см. [limassol.md](limassol.md). |
 | старый мир | `chi/index.json` не загрузился (после повторов) | Сгенерированный город `WORLD` + мир за городом, острова, «Карта мира». На 2026-12-10 не запускается: падает на `CHW.lon0`, игра показывает ошибку загрузки (см. [loading.md](loading.md)). |
 
 Параметр **`?flat`** в адресе: рельеф Чикаго не загружается (`TERR = null`, земля плоская).
