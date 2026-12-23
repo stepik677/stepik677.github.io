@@ -12039,6 +12039,15 @@ vec3 cwarp( vec3 p ) {
     const f = (t * 30) % c.n, i0 = f | 0, i1 = (i0 + 1) % c.n, u = f - i0, P = c.P;
     return out.set(P[i0 * 3] + (P[i1 * 3] - P[i0 * 3]) * u, P[i0 * 3 + 1] + (P[i1 * 3 + 1] - P[i0 * 3 + 1]) * u, P[i0 * 3 + 2] + (P[i1 * 3 + 2] - P[i0 * 3 + 2]) * u);
   }
+  // ---------- жесты в селфи — четыре знака с фото владельца (✌️ мир, 🤙 шака, 🤘 рок, 👍 класс); левая рука, правая держит телефон. f — пальцы: 0 — прямой, 1 — согнут в кулак; v — указательный и средний
+  // разведены буквой V; arm — поза руки старого скелета у лица: [плечо z, плечо x, локоть z, качание кистью]
+  const GESTS = {
+    peace: { ico: '✌️', f: { Index: 0, Middle: 0, Ring: 1, Pinky: 1, Thumb: 1 }, v: 1, arm: [1.25, .55, 2.15, 0] },
+    shaka: { ico: '🤙', f: { Index: 1, Middle: 1, Ring: 1, Pinky: 0, Thumb: 0 }, arm: [1.25, .55, 2.15, 0] },
+    rock:  { ico: '🤘', f: { Index: 0, Middle: 1, Ring: 1, Pinky: 0, Thumb: 1 }, arm: [1.25, .55, 2.15, 0] },
+    thumb: { ico: '👍', f: { Index: 1, Middle: 1, Ring: 1, Pinky: 1, Thumb: 0 }, arm: [1.1, .25, 1.5, 0] },
+  };
+  const GEST_K = [null, ...Object.keys(GESTS)], gq = new THREE.Quaternion();
   function remyAttach(h) {
     if (h.remy) return;
     const R = REAL[h.kind || 'remy'], model = cloneSkinned(R.src), rg = new THREE.Group();
@@ -12069,9 +12078,11 @@ vec3 cwarp( vec3 p ) {
       for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let j = 1; j <= 3; j++) {
         const b = bone[side + 'Hand' + f + j]; if (!b) continue;
         const cq = a => wq(b.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), pc * a)).multiply(wq(b));
-        fingers.push({ b, q0: cq(j === 1 ? .25 + .06 * ['Index', 'Middle', 'Ring', 'Pinky'].indexOf(f) : .45), q1: cq(j === 1 ? 1.35 : 1.5) });   // покой / кулак (держим оружие)
+        const sq = a => wq(b.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), pc * a)).multiply(wq(b));
+        fingers.push({ b, side, f, j, qs: b.quaternion.clone(), qv: j === 1 && (f === 'Index' || f === 'Middle') ? sq(f === 'Index' ? .2 : -.2) : null,   // прямой / прямой и разведён (V)
+          q0: cq(j === 1 ? .25 + .06 * ['Index', 'Middle', 'Ring', 'Pinky'].indexOf(f) : .45), q1: cq(j === 1 ? 1.35 : 1.5) });   // покой / кулак (держим оружие)
       }
-      for (let j = 1; j <= 3; j++) { const b = bone[side + 'HandThumb' + j]; if (b) fingers.push({ b, q0: b.quaternion.clone(), q1: wq(b.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), j === 1 ? .5 : .6)).multiply(wq(b)) }); }
+      for (let j = 1; j <= 3; j++) { const b = bone[side + 'HandThumb' + j]; if (b) fingers.push({ b, side, f: 'Thumb', j, qs: b.quaternion.clone(), q0: b.quaternion.clone(), q1: wq(b.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), j === 1 ? .5 : .6)).multiply(wq(b)) }); }
     }
     // таз: смещение старого таза → в систему Remy
     const hips = bone.Hips, hipsRest = hips.position.clone(), hipPar = new THREE.Matrix4().multiplyMatrices(rgInv, hips.parent.matrixWorld);
@@ -12118,6 +12129,9 @@ vec3 cwarp( vec3 p ) {
       let gr = 0; for (const c of handA.children) if (c.visible) gr = 1;
       h.remy.grip += (gr - h.remy.grip) * .25;
       for (const F of fingers) F.b.quaternion.slerpQuaternions(F.q0, F.q1, h.remy.grip);
+      { const X = h.remy, G = GESTS[h.gest]; X.gw = (X.gw || 0) + ((G ? 1 : 0) - (X.gw || 0)) * .3; if (G) X.gl = G;   // жест рукой (селфи): пальцы левой руки
+        if (X.gw > .01 && X.gl) for (const F of fingers) { if (F.side !== 'Left') continue; const c = X.gl.f[F.f] ?? 1;
+          gq.slerpQuaternions(c <= 0 && F.qv && X.gl.v ? F.qv : F.qs, F.q1, Math.max(0, c)); F.b.quaternion.slerp(gq, X.gw); } }
       tv.copy(h.bones.hips.position).sub(oldHip0).applyQuaternion(RQi).divideScalar(h.remy.sy).applyMatrix4(hipParInv);
       hips.position.copy(hipsRest).add(tv);
       const W = h.swimW || 0;
@@ -14953,12 +14967,12 @@ vec3 cwarp( vec3 p ) {
   }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   Object.entries({                                                       // телефон: новые приложения, камера, галерея
     ru: { phCam: 'Камера', phGal: 'Галерея', phMus: 'Музыка', phOpen: 'Нажми E — открыть', phNav: '▲▼ листать · ◀▶ приложения · E открыть · Пробел — домой', phNavT: '▲▼ листать · ◀▶ приложения · 🚪 открыть · ✋ домой',
-      camSelf: '🤳 Селфи', camBack: '📷 Камера', camHint: '▲▼ зум · ◀▶ приложения · E — снимок · Q — фильтр · Shift — селфи · мышью — повернуть', camHintT: '▲▼ зум · ◀▶ приложения · 🚪 — снимок · тяни экран — повернуть',
+      camSelf: '🤳 Селфи', camBack: '📷 Камера', camHint: '▲▼ зум · ◀▶ приложения · E — снимок · Q — фильтр · Shift — селфи · R — жест рукой ✌️🤘👍 · мышью — повернуть', camHintT: '▲▼ зум · ◀▶ приложения · 🚪 — снимок · ✌️ — жест рукой · тяни экран — повернуть',
       camSaved: '📸 Фото сохранено в галерее', camFail: '⚠ Не удалось сохранить фото', galEmpty: 'Фото пока нет. Открой 📷 Камеру и сделай снимок!', galSave: 'Сохранить на устройство', galDel: 'Удалить', galHint: '◀▶ другое фото · ▲▼ выбор · E — нажать',
       musOn: 'Радио играет — выключить', musOff: 'Радио выключено — включить', musNow: 'сейчас играет',
       fNone: 'Без фильтра', fVivid: 'Ярко', fSun: 'Закат', fNeon: 'Неон', fNoir: 'Нуар', fArt: 'Картина' },
     en: { phCam: 'Camera', phGal: 'Gallery', phMus: 'Music', phOpen: 'Press E to open', phNav: '▲▼ scroll · ◀▶ apps · E open · Space — home', phNavT: '▲▼ scroll · ◀▶ apps · 🚪 open · ✋ home',
-      camSelf: '🤳 Selfie', camBack: '📷 Camera', camHint: '▲▼ zoom · ◀▶ apps · E — photo · Q — filter · Shift — selfie · mouse — turn', camHintT: '▲▼ zoom · ◀▶ apps · 🚪 — photo · drag the screen — turn',
+      camSelf: '🤳 Selfie', camBack: '📷 Camera', camHint: '▲▼ zoom · ◀▶ apps · E — photo · Q — filter · Shift — selfie · R — hand sign ✌️🤘👍 · mouse — turn', camHintT: '▲▼ zoom · ◀▶ apps · 🚪 — photo · ✌️ — hand sign · drag the screen — turn',
       camSaved: '📸 Photo saved to the gallery', camFail: '⚠ Could not save the photo', galEmpty: 'No photos yet. Open the 📷 Camera and take one!', galSave: 'Save to device', galDel: 'Delete', galHint: '◀▶ another photo · ▲▼ choose · E — press',
       musOn: 'Radio is on — turn off', musOff: 'Radio is off — turn on', musNow: 'now playing',
       fNone: 'No filter', fVivid: 'Vivid', fSun: 'Sunset', fNeon: 'Neon', fNoir: 'Noir', fArt: 'Painting' },
@@ -17707,10 +17721,15 @@ vec3 cwarp( vec3 p ) {
   })();
   window.__phonePose = (h, dt) => {                           // после оружия: правая рука с телефоном перед грудью (селфи — вытянута)
     const on = phoneOpen && car.onFoot && !foot.swim && foot.ko <= 0;
+    (h.root.userData.hero || h).gest = on && PHN.cam === 'self' ? PHN.gest : null;   // жест пальцами — в remy.sync
     phMesh.visible = on && !(PHN.cam === 'self');
     if (!on) return;
     for (const k in wpnMesh) wpnMesh[k].visible = false;
-    if (PHN.cam === 'self') { h.limbs[3].rotation.z = 2.05; h.limbs[3].rotation.x = -.35; h.elbows[1].rotation.z = .2; h.head.rotation.z = .08; return; }
+    if (PHN.cam === 'self') {                                // рука с телефоном вытянута вверх-вперёд (камера чуть выше головы), смотрит в объектив
+      h.limbs[3].rotation.z = 2.45; h.limbs[3].rotation.x = -.35; h.elbows[1].rotation.z = .15; h.head.rotation.z = .2;
+      const G = GESTS[PHN.gest]; if (G) { const A = G.arm; h.limbs[2].rotation.z = A[0]; h.limbs[2].rotation.x = A[1]; h.elbows[0].rotation.z = A[2] + (A[3] ? Math.sin(performance.now() / 1000 * 9) * A[3] : 0); }
+      return;
+    }
     h.limbs[3].rotation.z = .55; h.limbs[3].rotation.x = .35; h.elbows[1].rotation.z = 1.95; h.head.rotation.z = -.32;   // смотрит в телефон
   };
 
@@ -17719,9 +17738,9 @@ vec3 cwarp( vec3 p ) {
     ['fNeon', 'saturate(2) hue-rotate(28deg) contrast(1.2)'], ['fNoir', 'grayscale(1) contrast(1.35) brightness(1.05)'], ['fArt', 'saturate(1.3)']];
   const camUI = document.createElement('div'); camUI.id = 'phCamUI';
   camUI.innerHTML = '<div class="pcFrame"></div><div class="pcTop"><b id="pcMode"></b><span id="pcFlt"></span><span id="pcZoom"></span></div>' +
-    '<div class="pcBot"><button data-pc="gal" id="pcGal"></button><button data-pc="flt">🎨</button><button data-pc="shot" class="pcShot"></button><button data-pc="flip">🔄</button><button data-pc="home">✖</button></div><div id="pcHint"></div><div class="pcFlash"></div>';
+    '<div class="pcBot"><button data-pc="gal" id="pcGal"></button><button data-pc="flt">🎨</button><button data-pc="shot" class="pcShot"></button><button data-pc="flip">🔄</button><button data-pc="gest" id="pcGest">✋</button><button data-pc="home">✖</button></div><div id="pcHint"></div><div class="pcFlash"></div>';
   document.body.appendChild(camUI);
-  camUI.addEventListener('click', e => { const b = e.target.closest('[data-pc]'); if (!b) return; e.stopPropagation(); phCamKey({ gal: 'gal', flt: 'punch', shot: 'exit', flip: 'run', home: 'brake' }[b.dataset.pc]); });
+  camUI.addEventListener('click', e => { const b = e.target.closest('[data-pc]'); if (!b) return; e.stopPropagation(); phCamKey({ gal: 'gal', flt: 'punch', shot: 'exit', flip: 'run', gest: 'reset', home: 'brake' }[b.dataset.pc]); });
   camUI.addEventListener('pointerdown', e => { if (e.target.closest('[data-pc]')) e.stopPropagation(); });
   function camStart() {
     phView = 'camera'; PHN.cam = car.onFoot ? 'self' : 'back'; PHN.zoom = 1; PHN.lastYaw = null; PHN.yaw = 0; PHN.pitch = 0; PHN.a0 = null;
@@ -17737,6 +17756,7 @@ vec3 cwarp( vec3 p ) {
     document.getElementById('pcZoom').textContent = '🔍 ×' + PHN.zoom.toFixed(1);
     document.getElementById('pcHint').textContent = t(IS_TOUCH ? 'camHintT' : 'camHint');
     canvas.style.filter = CAM_FLT[PHN.flt][1];
+    document.getElementById('pcGest').textContent = (GESTS[PHN.gest] || { ico: '✋' }).ico; document.getElementById('pcGest').style.display = car.onFoot ? '' : 'none';
     const last = PHN.list[0]; document.getElementById('pcGal').innerHTML = last ? `<img src="${galUrl(last)}" alt="">` : '🖼';
   }
   function phCamKey(a) {
@@ -17746,6 +17766,7 @@ vec3 cwarp( vec3 p ) {
     if (a === 'up' || a === 'down') { PHN.zoom = Math.max(1, Math.min(3, PHN.zoom * (a === 'up' ? 1.25 : .8))); camUpd(); return; }
     if (a === 'punch') { PHN.flt = (PHN.flt + 1) % CAM_FLT.length; camUpd(); return; }
     if (a === 'run') { PHN.cam = PHN.cam === 'self' ? 'back' : 'self'; camUpd(); return; }
+    if (a === 'reset') { PHN.gest = GEST_K[(GEST_K.indexOf(PHN.gest || null) + 1) % GEST_K.length]; if (PHN.cam !== 'self' && car.onFoot) PHN.cam = 'self'; camUpd(); return; }   // жест рукой — в селфи
     if (a === 'exit' || a === 'play') PHN.shot = true;          // снимок — после следующей отрисовки кадра (__phGrab)
   }
   window.__phCam = dt => {                                    // после обычной камеры: ставим камеру телефона
@@ -17759,7 +17780,7 @@ vec3 cwarp( vec3 p ) {
       const an = PHN.a0 + PHN.yaw, ux = Math.cos(an), uy = Math.sin(an), hz = z0 + 21.5;
       if (PHN.cam === 'self') {                                  // селфи: рука с телефоном вытянута, герой смотрит в камеру
         car.angle = an; foot.yaw = an;
-        const r = 13 + 5 * (PHN.zoom - 1); px = car.x + ux * r - uy * 3.5; py = car.y + uy * r + ux * 3.5; pz = hz + 3.5; lx = car.x; ly = car.y; lz = hz - 2.5;
+        const r = 12 + 6 * (PHN.zoom - 1); px = car.x + ux * r - uy * 3; py = car.y + uy * r + ux * 3; pz = hz + 6; lx = car.x; ly = car.y; lz = hz - 2.5;   // как в GTA: камера в вытянутой руке чуть выше головы, видно голову и плечи
         return camSet(px, py, pz, lx, ly, lz, 64);
       }
       car.angle = an; foot.yaw = an;                            // обычная камера: от лица героя, куда он смотрит
