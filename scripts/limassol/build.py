@@ -9,7 +9,7 @@ from shapely import wkb, STRtree
 from shapely.geometry import box, LineString, Point, Polygon
 from shapely.ops import substring, unary_union, voronoi_diagram
 RAW, OUT = sys.argv[1], sys.argv[2]
-sys.path.insert(0, os.path.dirname(__file__)); from names import EL, BEACH, HEIGHT, NOWHERE, EXTRA
+sys.path.insert(0, os.path.dirname(__file__)); from names import EL, BEACH, HEIGHT, NOWHERE, EXTRA, SHOPS, JOBS, HOMES
 TS, NX, NY = 500.0, 61, 48
 KY = 110940.0; KX = 111320.0 * math.cos(math.radians(34.69)); LON0, LAT0 = 32.94 - 18 * TS / KX, 34.745 + 4 * TS / KY   # карта расширена на запад на 18 и на север на 4 целых квадрата
 W, H = NX * TS, NY * TS
@@ -83,7 +83,7 @@ for x in water:
 CLS = {'motorway': (1, 8.5), 'trunk': (2, 8.5), 'primary': (3, 7.5), 'secondary': (4, 7.5), 'tertiary': (5, 7), 'unclassified': (7, 6.5), 'residential': (7, 6), 'living_street': (7, 5.5), 'service': (8, 4.5), 'unknown': (8, 4),
        'pedestrian': (9, 5), 'footway': (10, 1.8), 'cycleway': (11, 2), 'path': (12, 1.5), 'steps': (12, 2), 'bridleway': (12, 1.5), 'track': (13, 3)}
 def half(k, w):                                          # половина ширины проезжей части в метрах, как её рисует игра (chwWiden)
-    return (w * 1.5 if k <= 6 else max(w * 1.4, 9) if k == 7 else w * 1.3 if k == 8 else w) / 2
+    return (w * 1.15 if k <= 6 else max(w, 6) * 1.1 if k == 7 else w * 1.1 if k == 8 else w) / 2
 def rng(rules, val):                                     # участки [a, b] отрезка, где действует правило
     return [tuple(r['between']) if r.get('between') else (0.0, 1.0) for r in rules or [] if val(r)]
 roads, nodes, edges = [], {}, []                         # roads: (k, w, fl, lay, имя, линия)
@@ -200,8 +200,8 @@ for x in raw + extra:
     blds.append((min(h, 400), mh, k, c, list(ex.coords)[:-1], g))
 print('здания', len(blds), dict(st), flush=True)
 btree = STRtree([b[5] for b in blds])
-yard = unary_union([b[5].simplify(1).buffer(11, quad_segs=1) for b in blds if b[0] >= 9 or b[2] in (4, 11)]).buffer(-6, quad_segs=1)   # дворы многоэтажек и магазинов — замощены
-for p in polys(yard.difference(SEA).simplify(1.5)):
+yard = unary_union([b[5].simplify(1.5).buffer(14, quad_segs=1) for b in blds if b[5].area > 35]).buffer(-7, quad_segs=1)   # дворы — замощены: на панорамах Google между домами плитка, бетон и сухая земля, газонов нет
+for p in polys(yard.difference(SEA).simplify(2)):
     if p.area > 250: areas.append((8, p, 'yard'))
 
 # ---------- деревья, фонари, светофоры ----------
@@ -218,8 +218,15 @@ for x in land:
     if x['class'] == 'tree_row':
         for l in lines(x['g']):
             for d in np.arange(0, l.length, 9): q = l.interpolate(d); tree(q.x, q.y, 1 if 'alm' in json.dumps(tags(x)) or coastd.distance(q) < 250 else 0, .3)
+prom = unary_union([r[5].buffer(42) for r in roads if any(q in r[4] for q in ('28 Oktovriou', 'Araouzou', 'Chatzipavlou')) and r[0] <= 5])   # набережная: газон с соснами между дорогой и пляжем (панорамы Google у Энаэриоса)
+road_u = unary_union([r[5].buffer(half(r[0], r[1]) + 3) for r in roads if r[0] <= 9 and r[5].distance(prom) < 1])
+sandu = unary_union([a[1] for a in areas if a[0] in (4, 9, 5) and a[1].distance(prom) < 1]); bprom = unary_union([blds[n][5].buffer(4) for n in btree.query(prom, 'intersects')])
+near = SEA.simplify(8).buffer(75); lawn = prom.intersection(near).difference(unary_union([road_u, sandu, bprom, SEA.buffer(5)])).buffer(-2.5).buffer(2.5).simplify(.8); la_ = 0
+for p in polys(lawn):
+    if p.area > 260: areas.append((13, p, 'prom')); la_ += p.area
+print('газон набережной, м²', round(la_), flush=True)
 for k, p, cl in areas:                                   # парки, рощи, сады — деревья по площади
-    dens, s = {'park': (260, None), 'garden': (200, None), 'village_green': (260, None), 'cemetery': (260, 2), 'wood': (170, 2), 'forest': (170, 2), 'orchard': (150, 3), 'vineyard': (900, 3), 'scrub': (900, 3), 'fairway': (2500, 1), 'rough': (900, 2)}.get(cl, (0, 0))
+    dens, s = {'prom': (210, 2), 'park': (260, None), 'garden': (200, None), 'village_green': (260, None), 'cemetery': (260, 2), 'wood': (170, 2), 'forest': (170, 2), 'orchard': (150, 3), 'vineyard': (900, 3), 'scrub': (900, 3), 'fairway': (2500, 1), 'rough': (900, 2)}.get(cl, (0, 0))
     if not dens: continue
     n = min(1500, int(p.area / dens)); x0, y0, x1, y1 = p.bounds; shapely.prepare(p); got = t = 0
     if n:
@@ -231,9 +238,9 @@ for k, w, fl, lay, nm, l in roads:                       # деревья и ф�
     for d in np.arange(rnd.uniform(6, step), l.length - 4, step):
         a, b = l.interpolate(d - .5), l.interpolate(d + .5); L = math.hypot(b.x - a.x, b.y - a.y) or 1; nx, ny = -(b.y - a.y) / L, (b.x - a.x) / L; sd = 1 if int(d / step) & 1 else -1
         if k >= 2: X, Y = a.x + nx * sd * (hw + 1), a.y + ny * sd * (hw + 1); (free(X, Y, .3) and pts.append((3, 0, X, Y)))
-        if k >= 3 and k != 6 and rnd.random() < (.75 if k < 7 else .4):
+        if k >= 3 and k != 6 and rnd.random() < (.6 if k < 7 else .22):
             X, Y = l.interpolate(min(l.length, d + step / 2)).coords[0]; X, Y = X - nx * sd * (hw + 2.4), Y - ny * sd * (hw + 2.4)
-            tree(X, Y, 1 if coastd.distance(Point(X, Y)) < 260 else rnd.choice((0, 0, 3, 2, 1)), 1.5)
+            tree(X, Y, 1 if coastd.distance(Point(X, Y)) < 260 else rnd.choice((0, 0, 0, 3, 3, 2) if k == 7 else (0, 0, 0, 3, 1)), 1.5)
 for x in infra:
     if x['class'] == 'traffic_signals' and x['g'].geom_type == 'Point' and WORLD.contains(x['g']): pts.append((4, 0, x['g'].x, x['g'].y))
     if x['class'] == 'fountain': c = x['g'].centroid; WORLD.contains(c) and pts.append((2, min(40, int(max(3, math.sqrt(x['g'].area) * 1)) if x['g'].area else 3), c.x, c.y))
@@ -338,11 +345,36 @@ def plot(kind, at, size):                                # ближайшее к
                     best = (D, x, y, f)
         if best: SHP.append([kind, round(best[1] * G_), round(best[2] * G_), best[3], size]); return
     print('  нет места:', kind, at)
-for q in (('food', 'saripolou', 'mid'), ('food', 'dasoudi', 'big'), ('food', 'molos', 'kiosk'), ('food', 'hospital', 'mid'), ('food', 'hotels', 'mid'), ('food', 'ypsonas', 'mid'), ('clothes', 'heroes', 'mid'), ('clothes', 'mymall', 'big'),
-          ('clothes', 'ajax', 'mid'), ('clothes', 'raphael', 'kiosk'), ('paint', 'newport', 'big'), ('paint', 'tsirio', 'mid'), ('paint', 'germ', 'mid'), ('paint', 'casino', 'big'),
-          ('guns', 'gladstonos', 'mid'), ('guns', 'enaerios', 'kiosk'), ('guns', 'waterpark', 'mid'), ('guns', 'amathus', 'mid')): plot(*q)
+strm = [r for r in roads if 3 <= r[0] <= 8 and not r[2] & 3 and r[5].length > 8]; T3 = STRtree([r[5] for r in strm])
+def door(la, lo, a0=0, a1=1e9, hm=1e9, used=set()):      # дверь: у стены настоящего дома со стороны улицы → [x, y, угол наружу, широта и долгота нет]
+    q = Point((lo - LON0) * KX, (LAT0 - la) * KY); L = sorted((blds[n][5].distance(q), n) for n in btree.query(q.buffer(60 if not a0 else 700), 'intersects'))
+    for d, n in L:
+        h, g = blds[n][0], blds[n][5]
+        if n in used or not a0 <= g.area <= a1 or a0 and (h > hm or len(btree.query(g.buffer(-.5), 'intersects')) > 1): continue
+        best, cs = None, list(g.exterior.coords); sg = 1 if g.exterior.is_ccw else -1
+        for (ax, ay), (bx, by) in zip(cs, cs[1:]):
+            l = math.hypot(bx - ax, by - ay)
+            if l < 3.2: continue
+            nx, ny = sg * (by - ay) / l, -sg * (bx - ax) / l
+            for t in (.5, .3, .7):
+                wx, wy = ax + (bx - ax) * t, ay + (by - ay) * t; p = Point(wx + nx * 1.3, wy + ny * 1.3); f = Point(wx + nx * 4, wy + ny * 4)
+                if btree.query(p.buffer(.8), 'intersects').size or btree.query(f, 'intersects').size: continue
+                rd = strm[T3.nearest(p)][5].distance(p); s = rd + (0 if l > 6 else 4)
+                if best is None or s < best[0]: best = (s, p.x, p.y, math.atan2(ny, nx), rd)
+        if best and (best[4] < 45 or not a0):
+            if a0: used.add(n)
+            c = g.centroid; return [round(best[1] * G_), round(best[2] * G_), round(best[3], 3)], (d, best[4], g.area, h, LAT0 - c.y / KY, LON0 + c.x / KX)
+    return None, None
+for k, n, la, lo in SHOPS:
+    D, i = door(la, lo)
+    if D: SHP.append([k, *D, n])
+    print('  магазин', n, D, i and [round(v, 1) for v in i[:4]])
+HM = {}
+for k, q in HOMES.items():
+    HM[k], i = door(*q); print('  жильё', k, HM[k], i and [round(v, 5) for v in i])
+JB = [[k, *snapj[:2], n] for k, n, la, lo in JOBS for snapj in [(lambda p: (round(p.x * G_), round(p.y * G_)))(snap(la, lo, main, T1)[0])]]
 print('магазины', len(SHP), flush=True)
-json.dump({'city': 'limassol', 'ts': TS, 'nx': NX, 'ny': NY, 'lon0': LON0, 'lat0': LAT0, 'kx': KX, 'ky': KY, 'h16': .01, 'k': ''.join(kinds), 'pt': PT, 'shops': SHP}, open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
+json.dump({'city': 'limassol', 'ts': TS, 'nx': NX, 'ny': NY, 'lon0': LON0, 'lat0': LAT0, 'kx': KX, 'ky': KY, 'h16': .01, 'k': ''.join(kinds), 'pt': PT, 'shops': SHP, 'homes': HM, 'jobs': JB}, open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
 print('квадраты', collections.Counter(kinds), flush=True)
 
 # ---------- граф дорог, высотки ----------

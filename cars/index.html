@@ -1590,7 +1590,7 @@
   // дороги шире, чем в OSM: машины в игре крупнее настоящих (~в 1,3 раза), а жилая улица Чикаго от бордюра до бордюра ~9 м, а не 7 (+ припаркованные машины)
   const PARK_GONE = new Set();                                // угнанные припаркованные машины (до перезапуска игры): квадрат перестроится — их там не будет
   const POLE_GONE = new Set();                                // сбитые фонари и знаки (до перезапуска игры): квадрат перестроится — их там уже нет
-  const chwWiden = (k, w) => k >= 1 && k <= 6 ? w * 1.5 : k === 7 ? Math.max(w, 9 * CU) * 1.4 : k === 8 ? w * 1.3 : w;
+  const chwWiden = (k, w) => LIM ? (k >= 1 && k <= 6 ? w * 1.15 : k === 7 ? Math.max(w, 6 * CU * CHS) * 1.1 : k === 8 ? w * 1.1 : w) : k >= 1 && k <= 6 ? w * 1.5 : k === 7 ? Math.max(w, 9 * CU) * 1.4 : k === 8 ? w * 1.3 : w;
   function chwParse(buf, i, j) {                               // разбор двоичного тайла (формат CHT1, координаты в дециметрах от угла тайла)
     const dv = new DataView(buf); let o = 4;
     const nN = dv.getUint32(o, true), nA = dv.getUint32(o + 4, true), nL = dv.getUint32(o + 8, true), nB = dv.getUint32(o + 12, true), nP = dv.getUint32(o + 16, true); o += 20;
@@ -20264,7 +20264,7 @@ vec3 cwarp( vec3 p ) {
       const k = IS_TOUCH ? '🛒' : 'E';
       const mk = window.__nearMission?.();
       const rp = !mk && !shopHere() && !nearBed() ? window.__roomPrompt?.() : null;
-      if (mk) { txt = t('mStart', { k: IS_TOUCH ? '⭐' : 'E', n: t(mk.key) }); ico = '⭐'; }
+      if (mk) { txt = t('mStart', { k: IS_TOUCH ? '⭐' : 'E', n: mk.job ? window.__jobName(mk) : t(mk.key) }); ico = mk.job ? '💼' : '⭐'; }
       else if (rp) { txt = rp[0]; ico = rp[1]; }
       else if (shopHere()) { txt = t('shPromptShop', { k }); ico = '🛒'; }
       else if (nearBed()) { txt = t('shPromptSleep', { k: IS_TOUCH ? '💤' : 'E' }); ico = '💤'; }
@@ -20948,9 +20948,9 @@ vec3 cwarp( vec3 p ) {
   ];
   // ---------- значки важных мест (как в GTA): кружки на карте и список справа; нажми строку — метка к ближайшему такому месту ----------
   Object.entries({
-    ru: { bAgency: 'Агентство недвижимости — купить дом', bHome: 'Мой дом', bSale: 'Дома и квартиры на продажу', bBase: 'Военная база', bAirport: 'Аэропорт О’Хара', bAir: 'Вертолёты и самолёты', bMission: 'Задания', bTap: 'Нажми на строку или листай: ▲▼ — список, ◀▶ — другое такое место, 🚪 — поехать', bBaseS: 'Военная база', bAptS: 'Аэропорт', bAgS: 'Агентство недвижимости' },
-    en: { bAgency: 'Real estate agency — buy a home', bHome: 'My home', bSale: 'Houses and flats for sale', bBase: 'Military base', bAirport: 'O’Hare Airport', bAir: 'Helicopters and planes', bMission: 'Missions', bTap: 'Tap a row or browse: ▲▼ — list, ◀▶ — next place of this kind, 🚪 — go', bBaseS: 'Military base', bAptS: 'Airport', bAgS: 'Real estate agency' },
-    uk: { bAgency: 'Агентство нерухомості — купити дім', bHome: 'Мій дім', bSale: 'Будинки й квартири на продаж', bBase: 'Військова база', bAirport: 'Аеропорт О’Хара', bAir: 'Гелікоптери й літаки', bMission: 'Завдання', bTap: 'Натисни рядок або гортай: ▲▼ — список, ◀▶ — інше таке місце, 🚪 — поїхати', bBaseS: 'Військова база', bAptS: 'Аеропорт', bAgS: 'Агентство нерухомості' }
+    ru: { bAgency: 'Агентство недвижимости — купить дом', bHome: 'Мой дом', bSale: 'Дома и квартиры на продажу', bBase: 'Военная база', bAirport: 'Аэропорт О’Хара', bAir: 'Вертолёты и самолёты', bMission: 'Задания', bJob: 'Работы — заработать денег', bTap: 'Нажми на строку или листай: ▲▼ — список, ◀▶ — другое такое место, 🚪 — поехать', bBaseS: 'Военная база', bAptS: 'Аэропорт', bAgS: 'Агентство недвижимости' },
+    en: { bAgency: 'Real estate agency — buy a home', bHome: 'My home', bSale: 'Houses and flats for sale', bBase: 'Military base', bAirport: 'O’Hare Airport', bAir: 'Helicopters and planes', bMission: 'Missions', bJob: 'Jobs — earn money', bTap: 'Tap a row or browse: ▲▼ — list, ◀▶ — next place of this kind, 🚪 — go', bBaseS: 'Military base', bAptS: 'Airport', bAgS: 'Real estate agency' },
+    uk: { bAgency: 'Агентство нерухомості — купити дім', bHome: 'Мій дім', bSale: 'Будинки й квартири на продаж', bBase: 'Військова база', bAirport: 'Аеропорт О’Хара', bAir: 'Гелікоптери й літаки', bMission: 'Завдання', bJob: 'Роботи — заробити грошей', bTap: 'Натисни рядок або гортай: ▲▼ — список, ◀▶ — інше таке місце, 🚪 — поїхати', bBaseS: 'Військова база', bAptS: 'Аеропорт', bAgS: 'Агентство нерухомості' }
   }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   const shopsOf = k => SHOPS.filter(S => S.kind === k).map(S => [S.x0 + S.w / 2, S.y0 + S.h / 2, S.mx, S.my]);
   const BLIPS = [   // [ключ подписи, значок, цвет, где (список [x, y, вход x, вход y]), рисуем здесь (остальные уже рисуются своим кодом), короткая подпись на карте]
@@ -20964,6 +20964,7 @@ vec3 cwarp( vec3 p ) {
     ['bBase', '🪖', '#558b2f', () => WM_BASES.filter(b => b.chi && !b.apt).map(b => [b.x, b.y]), 1, 'bBaseS'],
     ['bAirport', '✈️', '#1565c0', () => WM_BASES.filter(b => b.chi && b.apt).map(b => [b.x, b.y]), 1, 'bAptS'],
     ['bAir', '🚁', '#00838f', () => parkedVeh.filter(p => p.zone && p.zone !== 'military').map(p => [p.x, p.y])],
+    ['bJob', '💼', '#00695c', () => (window.__jobPlaces?.() || []).map(p => p.at), 1],
     ['bMission', '⭐', '#ffd54f', () => (window.__missionList?.() || []).filter(m => !m.done && m.at).map(m => m.at)],
   ];
   function blipsDraw(g, s, full) {
@@ -25187,25 +25188,40 @@ vec3 cwarp( vec3 p ) {
   const jobBeam = new THREE.Group(); { const b = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 300, 18, 1, true).translate(0, 150, 0), new THREE.MeshBasicMaterial({ color: '#69f0ae', transparent: true, opacity: .28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); jobBeam.add(b); jobBeam.visible = false; scene.add(jobBeam); }
   const jobRing = new THREE.Mesh(new THREE.TorusGeometry(70, 7, 10, 40), jM('#69f0ae', 1.2)); jobRing.visible = false; scene.add(jobRing);
   const cityPt = () => { const i = Math.floor(Math.random() * (NB + 1)), j = Math.floor(Math.random() * (NB + 1)); return [nodeC(i) + (Math.random() < .5 ? 0 : 200 * (Math.random() < .5 ? 1 : -1)), nodeC(j)]; };
-  const farCityPt = (from, minD) => { for (let k = 0; k < 40; k++) { const p = cityPt(); if (Math.hypot(p[0] - from[0], p[1] - from[1]) > minD) return p; } return cityPt(); };
+  const jT = (a, b) => Math.round(70 + (Math.hypot(a[0] - car.x, a[1] - car.y) + Math.hypot(b[0] - a[0], b[1] - a[1])) / 110);   // время с запасом: около 36 км/ч по прямой
+  const JK = CHIW ? 5 : 1;                                    // города из карт — настоящего размера, расстояния работ больше, чем в старом городе
+  const roadPt = (from, d0, d1) => { for (let k = 0; k < 60; k++) { const a = Math.random() * 6.283, d = d0 + Math.random() * (d1 - d0), n = chrNear(from[0] + Math.cos(a) * d, from[1] + Math.sin(a) * d, 1500); if (n && Math.hypot(n.x - from[0], n.y - from[1]) > d0 * .7) return [n.x, n.y]; } const n = chrNear(from[0], from[1], 8000); return n ? [n.x, n.y] : [from[0], from[1]]; };   // точка на настоящей улице
+  const farCityPt = (from, minD) => { if (CHIW) return roadPt(from, minD * JK, minD * JK * 1.7); for (let k = 0; k < 40; k++) { const p = cityPt(); if (Math.hypot(p[0] - from[0], p[1] - from[1]) > minD) return p; } return cityPt(); };
   const groundAt = (x, y) => inCity(x, y) ? 0 : Math.max(SEA, terrainH(x, y));
   const lvl = () => save.jobs.n;
   const pay = base => Math.round((base + lvl() * 250) / 50) * 50;
-  const TOURS = () => { const P = goPlaces(); return [[CHI ? '🏙 Уиллис-тауэр' : '🏟 Сантьяго Бернабеу', P.stadium], ['✈ Аэропорт', P.airport], ['🏙 Горноград', P.gorograd], ['🚢 Порт', P.port], ['🏔 Гора Великан', P.giant], ['🌾 Деревня', P.village], ['🏜 Пустыня', P.desert]].filter(([, p]) => p); };
+  const TOURS = () => { if (CHIW) return CHW_POI.filter(q => q[0] <= 2).map(q => { const [x, y] = chwLL(q[4], q[5]), n = chrNear(x, y, 4000); return [q[1] + ' ' + (LANG === 'ru' || LANG === 'uk' ? q[2] : q[3]), n ? [n.x, n.y] : [x, y]]; }).filter(([, p]) => Math.hypot(p[0] - car.x, p[1] - car.y) > 4000); const P = goPlaces(); return [[CHI ? '🏙 Уиллис-тауэр' : '🏟 Сантьяго Бернабеу', P.stadium], ['✈ Аэропорт', P.airport], ['🏙 Горноград', P.gorograd], ['🚢 Порт', P.port], ['🏔 Гора Великан', P.giant], ['🌾 Деревня', P.village], ['🏜 Пустыня', P.desert]].filter(([, p]) => p); };
   const TYPES = ['taxi', 'deliver', 'race', 'collect', 'escape', 'air', 'drift', 'speed', 'tour', 'find'];
+  // места работ на карте (Лимассол): настоящие заведения, scripts/limassol/names.py, JOBS. Подъехал → E → работа этого вида
+  const JOBN = { taxi: ['🚕', 'Работа таксистом', 'Taxi job'], deliver: ['📦', 'Доставка', 'Delivery job'], tour: ['📸', 'Экскурсия', 'Tour guide job'], collect: ['🎁', 'Сбор посылок', 'Parcel pickup job'], find: ['🔎', 'Найти угнанную машину', 'Find a stolen car'], race: ['🏁', 'Уличная гонка', 'Street race'], drift: ['💨', 'Дрифт', 'Drift job'], speed: ['⚡', 'Гонка на скорость', 'Speed job'] };
+  const JOBP = (LIM && CHW.jobs || []).map(([k, x, y, nm]) => ({ job: k, at: [x, y], nm }));
+  const jobName = p => JOBN[p.job][0] + ' ' + JOBN[p.job][LANG === 'ru' || LANG === 'uk' ? 1 : 2] + ' — ' + p.nm;
+  window.__jobPlaces = () => JOBP;
+  for (const p of JOBP) { const g = new THREE.Group(); g.position.set(p.at[0], 0, p.at[1]); const m = new THREE.Mesh(new THREE.CylinderGeometry(34, 34, 5, 28, 1, true), new THREE.MeshBasicMaterial({ color: '#69f0ae', transparent: true, opacity: .4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); m.position.y = 2.5; g.add(m);
+    const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'); q.fillStyle = '#00695c'; q.beginPath(); q.arc(64, 64, 58, 0, 7); q.fill(); q.strokeStyle = '#fff'; q.lineWidth = 7; q.stroke(); q.font = '68px "Segoe UI Emoji", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(JOBN[p.job][0], 64, 70);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false })); sp.scale.set(34, 34, 1); sp.position.y = 62; g.add(sp); scene.add(g); p.g = g; }
+  const nearJob = () => { if (M || J.cur || !window.__started || !car.onFoot && Math.hypot(car.vx, car.vy) > 45) return null; return JOBP.find(p => Math.hypot(car.x - p.at[0], car.y - p.at[1]) < 50) || null; };
+  if (JOBP.length) { const n0 = window.__nearMission, s0 = window.__startMission; window.__nearMission = () => n0() || nearJob(); window.__startMission = m => m && m.job ? newJob(m.job) : s0(m); window.__jobName = jobName; }
   function newJob(force) {
+    if (CHIW && !RGR) { chrLoad(); showMsg('⏳ ' + (LANG === 'ru' ? 'Загружаю улицы…' : LANG === 'uk' ? 'Завантажую вулиці…' : 'Loading the streets…'), 1500); clearTimeout(newJob.w); newJob.n = (newJob.n || 0) + 1; if (newJob.n < 40) newJob.w = setTimeout(() => { if (!J.cur && !M) newJob(force); }, 500); return; }   // граф улиц грузится лениво: без него точки работ не на дороге
+    newJob.n = 0;
     const type = TYPES.includes(force) ? force : TYPES[Math.floor(Math.random() * TYPES.length)], L = lvl();
     const me = [car.x, car.y], j = { type, stage: 0, time: 0, prog: 0, objs: [] };
-    if (type === 'taxi') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 1800 + L * 120); j.time = 90 + L * 4; j.reward = pay(1500); const p = buildPerson(pickR(SHIRTS), '#212121', pickR(PANTS), pickR(SKIN)); p.root.visible = true; p.root.position.set(j.a[0], 0, j.a[1]); scene.add(p.root); j.person = p; p.temp = true; p.onKill = () => { if (J.cur === j && !j.stage) { j.person = null; endJob(false); showMsg(t('jbDead'), 2500); } }; }
-    else if (type === 'deliver') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 2200 + L * 150); j.time = 100 + L * 4; j.reward = pay(1800); const bx = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 16), jM('#ffb300', .6)); bx.position.set(j.a[0], 10, j.a[1]); scene.add(bx); j.objs.push(bx); }
-    else if (type === 'race') { const n = 5 + Math.min(5, Math.floor(L / 3)); j.cps = []; let p = me; for (let k = 0; k < n; k++) { p = farCityPt(p, 900); j.cps.push(p); } j.n = n; j.time = 35 + n * 14; j.reward = pay(2200); }
-    else if (type === 'collect') { const c = farCityPt(me, 500), n = 5 + Math.min(6, Math.floor(L / 2)); j.items = []; for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, r = 200 + Math.random() * 1100, x = c[0] + Math.cos(a) * r, y = c[1] + Math.sin(a) * r, m = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14), jM('#e040fb', .9)); m.position.set(x, groundAt(x, y) + 12, y); scene.add(m); j.objs.push(m); j.items.push({ x, y, m, got: false }); } j.n = n; j.c = c; j.time = 60 + n * 10; j.reward = pay(2000); }
+    if (type === 'taxi') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 1800 + L * 120); j.time = CHIW ? jT(j.a, j.b) : 90 + L * 4; j.reward = pay(1500); const p = buildPerson(pickR(SHIRTS), '#212121', pickR(PANTS), pickR(SKIN)); p.root.visible = true; p.root.position.set(j.a[0], 0, j.a[1]); scene.add(p.root); j.person = p; p.temp = true; p.onKill = () => { if (J.cur === j && !j.stage) { j.person = null; endJob(false); showMsg(t('jbDead'), 2500); } }; }
+    else if (type === 'deliver') { j.a = farCityPt(me, 600); j.b = farCityPt(j.a, 2200 + L * 150); j.time = CHIW ? jT(j.a, j.b) : 100 + L * 4; j.reward = pay(1800); const bx = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 16), jM('#ffb300', .6)); bx.position.set(j.a[0], 10, j.a[1]); scene.add(bx); j.objs.push(bx); }
+    else if (type === 'race') { const n = 5 + Math.min(5, Math.floor(L / 3)); j.cps = []; let p = me; for (let k = 0; k < n; k++) { p = farCityPt(p, 900); j.cps.push(p); } j.n = n; j.time = (35 + n * 14) * (CHIW ? 2.2 : 1); j.reward = pay(2200); }
+    else if (type === 'collect') { const c = farCityPt(me, 500), n = 5 + Math.min(6, Math.floor(L / 2)); j.items = []; for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, r = 200 + Math.random() * (CHIW ? 2600 : 1100), q = CHIW && chrNear(c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r, 1500), x = q ? q.x : c[0] + Math.cos(a) * r, y = q ? q.y : c[1] + Math.sin(a) * r, m = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14), jM('#e040fb', .9)); m.position.set(x, groundAt(x, y) + 12, y); scene.add(m); j.objs.push(m); j.items.push({ x, y, m, got: false }); } j.n = n; j.c = c; j.time = (60 + n * 10) * (CHIW ? 2 : 1); j.reward = pay(2000); }
     else if (type === 'escape') { j.time = 45 + Math.min(30, L * 2); j.reward = pay(2500); addWanted(Math.max(2, STAR_HEAT[2] - heat)); }
     else if (type === 'air') { j.n = 3 + Math.min(5, Math.floor(L / 3)); j.time = 120; j.reward = pay(1600); }
     else if (type === 'drift') { j.n = 6 + Math.min(10, L); j.time = 120; j.reward = pay(1500); }
     else if (type === 'speed') { j.n = Math.min(320, 140 + L * 8); j.time = 90; j.reward = pay(1200); }
-    else if (type === 'tour') { const T = TOURS(); const [w, p] = T[Math.floor(Math.random() * T.length)]; j.w = w; j.a = farCityPt(me, 500); j.b = [p[0], p[1]]; j.time = 120 + Math.hypot(j.b[0] - j.a[0], j.b[1] - j.a[1]) / 60; j.reward = pay(2500 + Math.hypot(j.b[0] - j.a[0], j.b[1] - j.a[1]) / 6); const pp = buildPerson('#ff7043', '#fff176', '#3949ab', pickR(SKIN)); pp.root.visible = true; pp.root.position.set(j.a[0], 0, j.a[1]); scene.add(pp.root); j.person = pp; }
-    else if (type === 'find') { j.a = farCityPt(me, 1500); j.b = farCityPt(j.a, 1500); j.time = 150; j.reward = pay(3000); const sp = CARS.filter(c => !c.kind && !c.hidden && c.id !== spec.id); j.car = sp[Math.floor(Math.random() * sp.length)].id; placeParked(j.car, j.a[0], j.a[1], 0, 'job'); }
+    else if (type === 'tour') { const T = TOURS(); const [w, p] = T[Math.floor(Math.random() * T.length)]; j.w = w; j.a = farCityPt(me, 500); j.b = [p[0], p[1]]; j.time = CHIW ? jT(j.a, j.b) : 120 + Math.hypot(j.b[0] - j.a[0], j.b[1] - j.a[1]) / 60; j.reward = pay(2500 + Math.hypot(j.b[0] - j.a[0], j.b[1] - j.a[1]) / 6); const pp = buildPerson('#ff7043', '#fff176', '#3949ab', pickR(SKIN)); pp.root.visible = true; pp.root.position.set(j.a[0], 0, j.a[1]); scene.add(pp.root); j.person = pp; }
+    else if (type === 'find') { j.a = farCityPt(me, 1500); j.b = farCityPt(j.a, 1500); j.time = CHIW ? jT(j.a, j.b) + 60 : 150; j.reward = pay(3000); const sp = CARS.filter(c => !c.kind && !c.hidden && c.id !== spec.id); j.car = sp[Math.floor(Math.random() * sp.length)].id; placeParked(j.car, j.a[0], j.a[1], 0, 'job'); }
     J.cur = j; renderJob(); showMsg(t('jbNew', { w: jobText(j) }), 3500);
   }
   const speedGoal = j => Math.max(40, Math.min(j.n, Math.round((spec.max || 300) * .33 * .9)));   // не быстрее, чем может твоя машина
@@ -25392,8 +25408,8 @@ vec3 cwarp( vec3 p ) {
     if (!CHIW) return null;
     // промзоны — щебень с бурой примесью: такой цвет шейдер не принимает за бетонные плиты (иначе огромные промзоны выглядят как бескрайняя площадь в плитку)
     const AC = { 16: '#3f6e93', 11: '#9aa27f', 7: '#b4b49e', 6: '#aa9679', 8: '#c4bfb3', 15: '#8c8c88', 2: '#7fad5c', 13: '#8cc46a', 12: '#86a872', 3: '#5f8c48', 10: '#6aa553', 4: '#e2d3a2', 5: '#8f8f8c', 9: '#d6cfc0', 14: '#55575a', 1: '#3f6e93' };
-    if (LIM) Object.assign(AC, { 16: '#2f7fa3', 1: '#2f7fa3', 11: '#9ca378', 7: '#c3b99c', 6: '#aa9679', 2: '#8fa65c', 13: '#86b862', 12: '#a6a86c', 3: '#7c8c52', 10: '#8a9c5a', 4: '#e6d8ae' });   // сухая средиземноморская земля
-    const LAND = LIM ? [156, 163, 120] : [163, 173, 137];      // фон квадрата
+    if (LIM) Object.assign(AC, { 16: '#2f7fa3', 1: '#2f7fa3', 11: '#b8ae90', 7: '#c3b99c', 8: '#c3b9a4', 6: '#aa9679', 2: '#8a9f5c', 13: '#86b862', 12: '#b3a67c', 3: '#7c8c52', 10: '#8a9c5a', 4: '#e6d8ae' });   // сухая средиземноморская земля
+    const LAND = LIM ? [184, 172, 142] : [163, 173, 137];      // фон квадрата
     const AORD = [16, 11, 7, 6, 8, 15, 2, 13, 12, 3, 10, 4, 5, 9, 14, 1];
     const ROADC = { 1: '#5c5d5f', 2: '#5f6062', 3: '#626264', 4: '#656566', 5: '#686868', 6: '#5f6062', 7: '#6b6b6b', 8: '#6c6d6e', 9: '#cfc7b6', 14: '#5b5d60' };
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -25461,7 +25477,8 @@ vec3 cwarp( vec3 p ) {
         }
         return null;
       };
-      const Q = [], K = [];                                    // Q — разметка: 4 угла, цвет (0 белый, 1 жёлтый), u вдоль; K — бордюр: отрезки x0,y0,x1,y1, сторона
+      const Q = [], K = [], KP = [];                           // KP: 1 — бордюр чёрно-белый, 2 — ещё и ограждение (набережная Лимассола)
+      // Q — разметка: 4 угла, цвет (0 белый, 1 жёлтый), u вдоль; K — бордюр: отрезки x0,y0,x1,y1, сторона
       const inT = (x, y) => x >= 0 && y >= 0 && x < CTS && y < CTS;
       const geo = l => { const S = [0]; for (let k = 0; k + 3 < l.p.length; k += 2) S.push(S[S.length - 1] + Math.hypot(l.p[k + 2] - l.p[k], l.p[k + 3] - l.p[k + 1])); return S; };
       const walk = (l, S, sa, sb, fn) => { for (let k = 0; k + 3 < l.p.length; k += 2) { const s0 = S[k / 2], s1 = S[k / 2 + 1], L = s1 - s0; if (L < .01 || s1 <= sa || s0 >= sb) continue; const ux = (l.p[k + 2] - l.p[k]) / L, uy = (l.p[k + 3] - l.p[k + 1]) / L; fn(l.p[k], l.p[k + 1], ux, uy, Math.max(sa, s0) - s0, Math.min(sb, s1) - s0, s0); } };
@@ -25475,16 +25492,17 @@ vec3 cwarp( vec3 p ) {
         const S = geo(l), tot = S[S.length - 1]; if (tot < 2 * M) return;
         const ns = Math.max(2, Math.ceil(tot / STEP) + 1), Z = new Array(ns), at = s => { let k = 0; while (k + 1 < S.length - 1 && S[k + 1] < s) k++; const L = S[k + 1] - S[k] || 1, f = (s - S[k]) / L, ux = (l.p[k * 2 + 2] - l.p[k * 2]) / L, uy = (l.p[k * 2 + 3] - l.p[k * 2 + 1]) / L; return [l.p[k * 2] + ux * f * L, l.p[k * 2 + 1] + uy * f * L, ux, uy]; };
         for (let i = 0; i < ns; i++) { const [x, y, ux, uy] = at(Math.min(tot, i * STEP)); Z[i] = zone(x, y, ri, ux, uy, .3 * M); }
-        const oneway = !!(l.fl & 4) || l.k === 6, lanes = Math.max(1, Math.round(l.w / (3.4 * M))), arterial = l.k <= 5;
+        const oneway = !!(l.fl & 4) || l.k === 6, lanes = Math.max(1, Math.round(l.w / ((LIM ? 4.7 : 3.4) * M))), arterial = l.k <= 5;
         for (let i = 0; i < ns;) {
           if (Z[i]) { i++; continue; }
           let j = i; while (j + 1 < ns && !Z[j + 1]) j++;
           const zA = i > 0 ? Z[i - 1] : null, zB = j < ns - 1 ? Z[j + 1] : null;
-          const sA = i * STEP, sB = Math.min(tot, j * STEP), cwA = zA && zA.k !== 6 && l.k !== 6 && (arterial || zA.k <= 5), cwB = zB && zB.k !== 6 && l.k !== 6 && (arterial || zB.k <= 5);
+          const sA = i * STEP, sB = Math.min(tot, j * STEP), CW = z => z && z.k !== 6 && l.k !== 6 && (LIM ? arterial && z.k <= 5 : arterial || z.k <= 5), cwA = CW(zA), cwB = CW(zB);
           const a = sA + (zA ? (cwA ? 5.2 : 1.2) * M : 0), b = sB - (zB ? (cwB ? 5.2 : 1.2) * M : 0);
           if (b - a > 2 * M) {
-            if (!oneway && l.k <= 5) for (const o of [-.2, .2]) line(l, S, a, b, o * M, .12 * M, LIM ? 0 : 1);   // двойная жёлтая (на Кипре — белая)
-            for (let q = 1; q < lanes; q++) { const o = (q - lanes / 2) * l.w / lanes; if (!oneway && Math.abs(o) < M) continue; line(l, S, a, b, o, .12 * M, 0, 3 * M, 9 * M); }   // пунктир между полосами: 3 м штрих, 9 м разрыв
+            if (LIM) { if (!oneway && l.k <= 5) line(l, S, a, b, 0, .13 * M, 0, l.k <= 4 ? 0 : 3 * M, 5 * M); }   // Лимассол: одна белая линия, в переулках разметки нет (так на панорамах Google)
+            else if (!oneway && l.k <= 5) for (const o of [-.2, .2]) line(l, S, a, b, o * M, .12 * M, 1);   // двойная жёлтая
+            for (let q = 1; q < lanes && !(LIM && l.k === 7); q++) { const o = (q - lanes / 2) * l.w / lanes; if (!oneway && Math.abs(o) < M) continue; line(l, S, a, b, o, .12 * M, 0, 3 * M, 9 * M); }   // пунктир между полосами: 3 м штрих, 9 м разрыв
             if (l.k <= 2) for (const o of [-1, 1]) line(l, S, a, b, o * (l.w / 2 - .45 * M), .14 * M, 0);
           }
           const hw = l.w / 2 - .25 * M;
@@ -25498,13 +25516,13 @@ vec3 cwarp( vec3 p ) {
           i = j + 1;
         }
         for (const sd of [-1, 1]) {                            // бордюр: по краю проезжей части, обрывается там, где край заходит на другую улицу
-          const e = sd * l.w / 2; let run = null;
-          const flush = () => { if (run && run[1] - run[0] > .5 * M) walk(l, S, run[0], run[1], (ax, ay, ux, uy, t0, t1) => { const x0 = ax + ux * t0 - uy * e, y0 = ay + uy * t0 + ux * e, x1 = ax + ux * t1 - uy * e, y1 = ay + uy * t1 + ux * e; if (inT((x0 + x1) / 2, (y0 + y1) / 2)) K.push(x0, y0, x1, y1, sd, ux, uy); }); run = null; };
+          const e = sd * l.w / 2, sea = !LIM ? 0 : /28 Oktovriou|Araouzou|Chatzipavlou|28ης|Αραούζου/.test(l.nm) ? 2 : /Vasileos Georgiou|Amathountos|Amathus/.test(l.nm) ? 1 : 0; let run = null;
+          const flush = () => { if (run && run[1] - run[0] > .5 * M) walk(l, S, run[0], run[1], (ax, ay, ux, uy, t0, t1) => { const x0 = ax + ux * t0 - uy * e, y0 = ay + uy * t0 + ux * e, x1 = ax + ux * t1 - uy * e, y1 = ay + uy * t1 + ux * e; if (inT((x0 + x1) / 2, (y0 + y1) / 2)) K.push(x0, y0, x1, y1, sd, ux, uy), KP.push(sea); }); run = null; };
           for (let s = 0; s <= tot; s += .5 * M) { const [x, y, ux, uy] = at(s), px = x - uy * e, py = y + ux * e, z = zone(px, py, ri, ux, uy, .15 * M); if (z) flush(); else if (!run) run = [s, s]; else run[1] = s; }
           flush();
         }
       });
-      return (D.rm = { Q, K });
+      return (D.rm = { Q, K, KP });
     }
     function houseFronts(D) {                                  // для каждого частного дома — направление к ближайшей улице (там крыльцо, дверь и дорожка)
       if (D.hf) return; D.hf = 1;
@@ -25544,6 +25562,11 @@ vec3 cwarp( vec3 p ) {
       g.fillStyle = `rgb(${LAND})`; g.fillRect(0, 0, R, R);
       // iPhone/iPad: когда кончается память холстов, Safari отдаёт пустой холст — земля вышла бы чёрной. Проверяем одну точку.
       const px = g.getImageData(0, 0, 1, 1).data; if (px[3] < 250 || Math.abs(px[0] - LAND[0]) > 8 || Math.abs(px[1] - LAND[1]) > 8) { c.width = c.height = 0; return null; }
+      if (LIM) for (let q = 0, n = R >= 512 ? 1500 : 260; q < n; q++) {   // пустыри: сухая трава, глина, низкий кустарник
+        const t = Math.random(), big = t > .86, r = (big ? 10 + Math.random() * 22 : .8 + Math.random() * 3.4) * CU * s;
+        g.fillStyle = big ? (q & 1 ? 'rgba(150,140,92,.20)' : 'rgba(168,138,100,.20)') : t < .4 ? 'rgba(134,132,74,.42)' : t < .62 ? 'rgba(92,106,58,.45)' : 'rgba(206,196,170,.45)';
+        g.beginPath(); g.ellipse(Math.random() * R, Math.random() * R, r, r * (.45 + Math.random() * .5), Math.random() * 3.1, 0, 7); g.fill();
+      }
       const byK = {}; for (const a of D.A) (byK[a.k] ||= []).push(a);
       for (const l of D.L) if (l.k === 30 && !(l.fl & 2)) { g.strokeStyle = AC[1]; g.lineWidth = Math.max(1, l.w * s); g.lineCap = g.lineJoin = 'round'; g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       for (const k of AORD) for (const a of byK[k] || []) {   // вода — дыра в земле: под ней настоящая вода на 3 м ниже, вдоль берега — набережная
@@ -25552,6 +25575,13 @@ vec3 cwarp( vec3 p ) {
       }
       g.globalCompositeOperation = 'source-over';
       yield;
+      if (LIM && R >= 512) for (const a of byK[8] || []) {      // дворы Лимассола: бетон с пятнами сухой земли и палисадников
+        g.save(); g.beginPath(); chwRingPath(g, a.R, s); g.clip('evenodd'); const r0 = a.R[0]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (let k = 0; k < r0.length; k += 2) { x0 = Math.min(x0, r0[k]); x1 = Math.max(x1, r0[k]); y0 = Math.min(y0, r0[k + 1]); y1 = Math.max(y1, r0[k + 1]); }
+        x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(CTS, x1); y1 = Math.min(CTS, y1); const n = x1 > x0 && y1 > y0 ? Math.min(900, (x1 - x0) * (y1 - y0) / (17 * CU) ** 2) : 0;
+        for (let q = 0; q < n; q++) { const t = Math.random(), w = (2 + Math.random() * 6) * CU * s, h = (1.5 + Math.random() * 3) * CU * s; g.save(); g.translate((x0 + Math.random() * (x1 - x0)) * s, (y0 + Math.random() * (y1 - y0)) * s); g.rotate(Math.random() * 3.1); g.fillStyle = t < .4 ? 'rgba(168,146,108,.55)' : t < .62 ? 'rgba(112,130,72,.6)' : 'rgba(150,146,138,.35)'; g.fillRect(-w / 2, -h / 2, w, h); g.restore(); }
+        g.restore(); yield;
+      }
       if (R >= 512) {                                           // в парках — дорожки и травяная фактура
         g.globalAlpha = .18; for (let q = 0; q < R * R / 900; q++) { g.fillStyle = q & 1 ? '#000' : '#fff'; g.fillRect(Math.random() * R, Math.random() * R, 1.5, 1.5); } g.globalAlpha = 1;
         yield;
@@ -25647,7 +25677,7 @@ vec3 cwarp( vec3 p ) {
       g.lineCap = 'round';
       g.strokeStyle = LIM ? '#c9c1ae' : '#86a463';                                  // газонная полоса между бордюром и тротуаром
       for (const l of roads) if (l.k === 7 && !(l.fl & 1)) { g.lineWidth = lw(l.w + 3.6 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
-      for (const l of L) if (l.k >= 10 && l.k <= 13) { g.strokeStyle = l.k === 13 ? '#a89a7c' : '#d9d3c6'; g.lineWidth = lw(l.w); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
+      for (const l of L) if (l.k >= 10 && l.k <= 13) { g.strokeStyle = l.k === 13 ? '#a89a7c' : LIM && l.k === 11 ? '#a9614c' : '#d9d3c6'; g.lineWidth = lw(l.w); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }
       yield;
       for (const l of roads) {
         if (l.fl & 1) { g.strokeStyle = '#8d8a84'; g.lineWidth = lw(l.w + 1.4 * CU); g.beginPath(); chwLinePath(g, l.p, s); g.stroke(); }   // парапет моста
@@ -25660,7 +25690,7 @@ vec3 cwarp( vec3 p ) {
         for (const l of roads) {
           if (l.k > 7 || (l.fl & 1)) continue;
           g.strokeStyle = 'rgba(30,28,26,.22)'; g.lineWidth = lw(.45 * CU, .6); g.beginPath(); offsetLine(g, l.p, l.w / 2 - .3 * CU, s); offsetLine(g, l.p, -l.w / 2 + .3 * CU, s); g.stroke();
-          const lanes = Math.max(1, Math.round(l.w / (3.4 * CU)));
+          const lanes = Math.max(1, Math.round(l.w / ((LIM ? 4.7 : 3.4) * CU)));
           g.strokeStyle = 'rgba(20,20,22,.10)'; g.lineWidth = lw(.7 * CU, .7); g.beginPath();
           for (let q = 0; q < lanes; q++) { const c0 = (q + .5 - lanes / 2) * l.w / lanes; offsetLine(g, l.p, c0 - .8 * CU, s); offsetLine(g, l.p, c0 + .8 * CU, s); }
           g.stroke();
@@ -25771,9 +25801,9 @@ vec3 cwarp( vec3 p ) {
           float grass = smoothstep( .015, .06, c.g - max( c.r, c.b ) );
           float asph = ( 1.0 - wm ) * ( 1.0 - grass ) * ( 1.0 - smoothstep( .14, .22, lum ) ) * ( 1.0 - smoothstep( .03, .08, sat ) );
           float conc = ( 1.0 - grass ) * smoothstep( .28, .45, lum ) * ( 1.0 - smoothstep( .12, .2, sat ) );
-          diffuseColor.rgb *= mix( 1.0, ( .45 + 1.1 * dA ) * ( .55 + .9 * dB ), asph );
+          diffuseColor.rgb *= mix( 1.0, ${LIM ? '( .84 + .32 * dA ) * ( .82 + .36 * dB )' : '( .45 + 1.1 * dA ) * ( .55 + .9 * dB )'}, asph );
           float fade = 1.0 - smoothstep( 150.0, 900.0, length( vViewPosition ) );
-          gGr = vec2( texture2D( gDet, ( wmt + vec2( .02, 0.0 ) ) / 4.0 ).r - dA, texture2D( gDet, ( wmt + vec2( 0.0, .02 ) ) / 4.0 ).r - dA ) * 9.0 * asph
+          gGr = vec2( texture2D( gDet, ( wmt + vec2( .02, 0.0 ) ) / 4.0 ).r - dA, texture2D( gDet, ( wmt + vec2( 0.0, .02 ) ) / 4.0 ).r - dA ) * ${LIM ? '2.2' : '9.0'} * asph
               + vec2( texture2D( gDet, ( wmt + vec2( .02, 0.0 ) ) / 3.0 ).g - dC, texture2D( gDet, ( wmt + vec2( 0.0, .02 ) ) / 3.0 ).g - dC ) * 6.0 * conc;
           gAs = fade;
           diffuseColor.rgb *= mix( 1.0, .55 + .82 * dC, conc );
@@ -26164,9 +26194,9 @@ vec3 cwarp( vec3 p ) {
     };
     const SHK = facadeKit(512, 512, P => {                     // кровельная черепица (битумная, «архитектурная»): ряды язычков разной ширины и оттенка, тень под кромкой ряда
       const rows = 32, rh = P.H / rows;
-      P.r(0, 0, P.W, P.H, { c: '#3a3a3a', r: .95, h: 0 });
+      P.r(0, 0, P.W, P.H, { c: LIM ? '#8a8a8a' : '#3a3a3a', r: .95, h: 0 });
       for (let r = 0; r < rows; r++) {
-        const y = r * rh, base = 150 + Math.random() * 40;
+        const y = r * rh, base = (LIM ? 205 : 150) + Math.random() * 40;
         for (let x = Math.random() * 20; x < P.W;) {
           const w = 14 + Math.random() * 30, s = base + (Math.random() - .5) * 38, wt = (Math.random() - .5) * 8;
           for (const ox of [0, -P.W]) {
@@ -26224,7 +26254,7 @@ vec3 cwarp( vec3 p ) {
     const partsMat = new THREE.MeshStandardMaterial({ map: PARTS.map, normalMap: PARTS.nrm, roughnessMap: PARTS.orm, metalnessMap: PARTS.orm, roughness: 1, metalness: 1, envMap: scene.userData.env, emissive: '#ffffff', emissiveMap: PARTS.emi, emissiveIntensity: 0 });
     partsMat.userData.glow = .9; nightFacades.push(partsMat); cityEnvMats.push(partsMat);
     const CUT = window.__CUT = { b: { value: new THREE.Vector4(0, 0, 0, 0) }, z: { value: new THREE.Vector2(1e9, -1e9) } };   // «вырез» стен небоскрёба вокруг купленной квартиры: изнутри виден город
-    const cutPatch = sh => { sh.uniforms.uCutB = CUT.b; sh.uniforms.uCutZ = CUT.z;
+    const cutPatch = window.__cutPatch = sh => { sh.uniforms.uCutB = CUT.b; sh.uniforms.uCutZ = CUT.z;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCW;\nuniform vec4 uCutB;\nuniform vec2 uCutZ;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif ( vCW.y > uCutZ.x && vCW.y < uCutZ.y && vCW.x > uCutB.x && vCW.x < uCutB.z && vCW.z > uCutB.y && vCW.z < uCutB.w ) discard;'); };
     function kitMat(K) {
@@ -26268,7 +26298,7 @@ vec3 cwarp( vec3 p ) {
       KITS.res2 = { plinth: 1, nx: 4, ny: 4, bw: 3.4, bh: 3.1, glow: .8, kit: facadeKit(256 * FX, 256 * FX, P => {   // современный дом: окна от пола до потолка в тёмных рамах, вставки под дерево и бетон
         const cw = P.W / 4, ch = P.H / 4; P.r(0, 0, P.W, P.H, { c: '#f7f6f3', m: 1, r: .85, h: .6 }); P.noise(0, 0, P.W, P.H, 1500, .04, FX);
         for (let f = 0; f < 4; f++) for (let b = 0; b < 4; b++) { const x = b * cw, y = f * ch;
-          if (b === 3) { P.r(x, y + ch * .08, cw, ch * .92, { c: '#8a6242', m: 0, r: .75, h: .7 }); P.gC.fillStyle = 'rgba(0,0,0,.22)'; for (let q = x; q < x + cw; q += 5 * FX) P.gC.fillRect(q, y + ch * .08, FX, ch * .92); P.r(x + cw * .32, y + ch * .26, cw * .36, ch * .56, { c: '#26292c', m: 0, r: .4, h: .4 }); glassPane(P, x + cw * .35, y + ch * .29, cw * .3, ch * .5); continue; }
+          if (b === 3) { P.r(x, y + ch * .08, cw, ch * .92, { c: '#c9b79c', m: 0, r: .75, h: .7 }); P.gC.fillStyle = 'rgba(0,0,0,.22)'; for (let q = x; q < x + cw; q += 5 * FX) P.gC.fillRect(q, y + ch * .08, FX, ch * .92); P.r(x + cw * .32, y + ch * .26, cw * .36, ch * .56, { c: '#26292c', m: 0, r: .4, h: .4 }); glassPane(P, x + cw * .35, y + ch * .29, cw * .3, ch * .5); continue; }
           P.r(x + cw * .05, y + ch * .16, cw * .9, ch * .8, { c: '#2a2d30', m: 0, r: .4, me: .3, h: .3 }); for (const e of [0, 1]) glassPane(P, x + cw * (.075 + e * .43), y + ch * .19, cw * .41, ch * .74); }
       }) };
     }
@@ -26305,7 +26335,7 @@ vec3 cwarp( vec3 p ) {
     function famOf(b, hs) {                                    // вид стены по типу здания, высоте и цвету
       const c = b.c, blu = c[2] > c[0] + 8, dark = c[0] + c[1] + c[2] < 290, light = c[0] > 165 && c[1] > 150 && Math.abs(c[0] - c[2]) < 45;
       if (LIM && b.k >= 20) return b.k === 22 ? 10 : b.k === 21 ? 11 : 9;
-      if (LIM && b.h > 11 * CU && b.h <= 40 * CU && b.k !== 5 && b.k !== 3 && hs % 5 < 2) return 12;
+      if (LIM && b.h > 11 * CU && b.h <= 40 * CU && b.k !== 5 && b.k !== 3 && hs % 7 < 1) return 12;
       if (b.k === 11 || b.h > 40 * CU) return (blu || dark || hs % 5 < 2) ? 1 : 4;
       if (b.k === 3 || b.k === 5 || b.k === 9) return 2;
       if (b.h > 16 * CU) return light && !LIM ? 4 : 0;
@@ -26474,6 +26504,7 @@ vec3 cwarp( vec3 p ) {
       box(RB, ox + fx * .8 * M, oy + fy * .8 * M, 2.75 * M, 1.5 * M, .95 * M, .18 * M, tx, ty, wallC); if (hs & 1) for (const e of [-1, 1]) box(RB, ox + tx * 1.35 * M * e + fx * 1.6 * M, oy + ty * 1.35 * M * e + fy * 1.6 * M, .15 * M, .1 * M, .1 * M, 2.6 * M, tx, ty, WHITE);
     }
     const TRIM = { res: ['#e4ddcf', '#d8d2c6', '#8a7a6a', '#ece6da', '#6e6258'], office: ['#e9e4d8', '#d6cfc1'], glass: ['#5d6268', '#3e4348', '#8b9096'], ind: ['#8f877c', '#7d766c'], siding: ['#f2f1ec'], store: ['#e4ddcf'], church: ['#d9c79c'], mall: ['#c9ccce', '#5d6268', '#c62828'], school: ['#2f68a8', '#e9e6de', '#b5532f'], res2: ['#f2f1ec', '#3a3e42', '#8a6242'] };
+    if (LIM) { TRIM.res = ['#efeae0', '#e6e0d3', '#f4f1ea', '#dcd4c4', '#ece6da']; TRIM.res2 = ['#f2f1ec', '#dedad0', '#c9c4b8']; }   // светлые карнизы и парапеты
     const TR = Object.fromEntries(Object.entries(TRIM).map(([k, v]) => [k, v.map(c => new THREE.Color(c))]));
     function bldGeo(list, lod = 1) {                          // lod 0 — вблизи, все детали; 1 — подальше, без мелочей                                    // стены (с окнами), карнизы, цоколи, крыши и всё на крышах — одна геометрия на квадрат
       const bufs = [...FAM, 'parts', 'shingle', ...FAM2].map(() => ({ p: [], n: [], c: [], u: [] })), RB = bufs[3], bush = [];
@@ -26837,7 +26868,7 @@ vec3 cwarp( vec3 p ) {
       for (const t of D.P) if (t.stk) { t.stkM = m; m.userData.lite = 1; }   // наклейки потом прячем, двигая вершины — массив вершин этой сетки нужен
     }
     function buildRoadMesh(T) {                                // разметка и бордюры квадрата — настоящей геометрией: чёткие вблизи
-      const { Q, K } = roadMarks(T.d), out = [];
+      const { Q, K, KP } = roadMarks(T.d), out = [];
       if (Q.length) {
         const n = Q.length / 11, P = new Float32Array(n * 18), C = new Float32Array(n * 18), U = new Float32Array(n * 12), y = .03 * CU;
         for (let k = 0; k < n; k++) { const b = k * 11, col = PAINT_C[Q[b + 8]], u0 = Q[b + 9], u1 = Q[b + 10];
@@ -26857,6 +26888,17 @@ vec3 cwarp( vec3 p ) {
           const O = (x, y, o, z) => [x + nx * o, z, y + ny * o];
           const fl = sd < 0;                                   // порядок вершин — лицом наружу
           const Aq = (a, b, c, d, n, c0, c1) => fl ? qd(a, b, c, d, n, c0, c1) : qd(b, a, d, c, n, c0, c1);
+          const kp = KP[k / 7];
+          if (kp) {                                            // набережная: бордюр полосами чёрный — белый по метру, дальше решётчатое ограждение
+            const L = Math.hypot(x1 - x0, y1 - y0), m1 = 1.1 * CU * CHS, n1 = Math.max(1, Math.round(L / m1)), W = [.8, .79, .75], B = [.045, .045, .05];
+            for (let q = 0; q < n1; q++) { const a = q / n1, b = (q + 1) / n1, ax = x0 + (x1 - x0) * a, ay = y0 + (y1 - y0) * a, bx = x0 + (x1 - x0) * b, by = y0 + (y1 - y0) * b, cc1 = (Math.floor((ax * ux + ay * uy) / m1) & 1) ? W : B;
+              Aq(O(ax, ay, 0, 0), O(bx, by, 0, 0), O(bx, by, 0, h), O(ax, ay, 0, h), [-nx, 0, -ny], cc1, cc1); Aq(O(ax, ay, 0, h), O(bx, by, 0, h), O(bx, by, w1 * 1.4, h), O(ax, ay, w1 * 1.4, h), [0, 1, 0], cc1, cc1); }
+            if (kp === 2) { const R = [.05, .055, .06], o = .75 * CU, t = .035 * CU, bar = (ax, ay, az, bx, by, bz, th) => { for (const f of [1, -1]) { const N = [nx * f, 0, ny * f], A = O(ax, ay, o + f * t, az), Bb = O(bx, by, o + f * t, bz), up = v => [v[0], v[1] + th, v[2]]; f * sd < 0 ? qd(Bb, A, up(A), up(Bb), N, R, R) : qd(A, Bb, up(Bb), up(A), N, R, R); } };
+              const n2 = Math.max(1, Math.round(L / (2 * CU * CHS)));
+              for (const z of [.18, 1.0]) bar(x0, y0, z * CU, x1, y1, z * CU, .07 * CU);
+              for (let q = 0; q < n2; q++) { const a = q / n2, b = (q + 1) / n2, ax = x0 + (x1 - x0) * a, ay = y0 + (y1 - y0) * a, bx = x0 + (x1 - x0) * b, by = y0 + (y1 - y0) * b; bar(ax, ay, .2 * CU, bx, by, .98 * CU, .05 * CU); bar(ax, ay, .98 * CU, bx, by, .2 * CU, .05 * CU); bar(ax, ay, 0, ax + ux * .09 * CU, ay + uy * .09 * CU, 0, 1.12 * CU); } }
+            Aq(O(x0, y0, w1, h), O(x1, y1, w1, h), O(x1, y1, w2, 0), O(x0, y0, w2, 0), [nx * .28, .96, ny * .28], cS, cS); continue;
+          }
           Aq(O(x0, y0, 0, 0), O(x1, y1, 0, 0), O(x1, y1, 0, h), O(x0, y0, 0, h), [-nx, 0, -ny], cB, cF);
           Aq(O(x0, y0, 0, h), O(x1, y1, 0, h), O(x1, y1, w1, h), O(x0, y0, w1, h), [0, 1, 0], cT, cT);
           Aq(O(x0, y0, w1, h), O(x1, y1, w1, h), O(x1, y1, w2, 0), O(x0, y0, w2, 0), [nx * .28, .96, ny * .28], cS, cS);
@@ -27040,11 +27082,12 @@ vec3 cwarp( vec3 p ) {
       if (tp.pl) return tp.pl;
       const seed = (tp.hs * 7919 + Math.round(X) * 31 + Math.round(Y) * 17) >>> 0, R = ghRng(seed), pick = a => a[R() * a.length | 0], ch = p => R() < p;
       const W = tp.W / CU, D = tp.D / CU, hh = tp.h / CU, w = ghWealth(X, Y) + (R() - .5) * .2, neglect = R() < .06;
-      let pv = Math.max(0, Math.min(1, (.36 - w) / .26)); if (!pv && neglect) pv = .3 + R() * .3; const rich = !pv && w > .66;
+      let pv = Math.max(0, Math.min(1, (.36 - w) / .26)); if (!pv && neglect) pv = .3 + R() * .3; if (LIM) pv = 0; const rich = !pv && w > .66;
       const narrow = W < 8.8, big = W >= 11 && D >= 10, T = [];
       const add = (t, k) => { if (k > 0) T.push([t, k]); };
       add('ranch', narrow ? .5 : 3); add('bung', narrow ? 3 : 1); add('cott', narrow ? 3 : .8); add('flat2', (narrow ? 1.5 : .5) + (hh > 6.5 ? 2.5 : 0) - (rich ? 1 : 0));
       add('cape', 1.4); add('four', W >= 8 && D >= 8 ? 1.5 : 0); add('span', rich ? 2.5 : pv ? .3 : 1.1); add('modern', rich && W >= 9 ? 3 : 0); add('stilt', rich && big ? 1.2 : 0);
+      if (LIM) { T.length = 0; add('span', 3); add('flat2', hh > 5 ? 3 : 1.5); add('modern', W >= 9 ? 1.6 : 0); }   // Кипр: черепица, плоские крыши с террасой и новые белые дома — без кирпича, вагонки и битумной кровли
       let tot = 0; for (const [, k] of T) tot += k; let r = R() * tot, t = T[0][0]; for (const [n, k] of T) { if ((r -= k) <= 0) { t = n; break; } }
       const P = { t, W, D, hW: W / 2, hD: D / 2, yd: tp.yd / CU, dX: Math.max(-W / 2 + 1.1, Math.min(W / 2 - 1.1, tp.dx / CU)), pv, rich, seed, w };
       const wm = { ranch: ['siding', 'siding', 'brick', 'brick', 'stucco'], bung: ['brick', 'brick', 'brick', 'brick', 'stucco'], cott: ['siding', 'siding', 'siding', 'wood', 'brick'], flat2: ['brick', 'brick', 'brick', 'stone'],
@@ -27052,6 +27095,7 @@ vec3 cwarp( vec3 p ) {
       P.wl = pick(wm); P.wc = pick(P.wl === 'brick' ? GHP.brick : P.wl === 'stone' ? GHP.stone : P.wl === 'stucco' ? GHP.stucco : P.wl === 'wood' ? ['#9a7a5a', '#8a6a4a', '#a88a6a', '#7a6a5a'] : GHP.siding);
       P.tc = pick(GHP.trim); if (P.wl === 'siding' && ch(.6)) P.tc = pick(['#f2f0ea', '#f6f4ee', '#ece6d8']);
       P.rl = t === 'span' || (rich && t === 'ranch' && ch(.4)) ? 'tile' : 'shingle'; P.rc = pick(P.rl === 'tile' ? GHP.tile : GHP.roof);
+      if (LIM) { P.wl = 'stucco'; P.wc = pick(['#f3efe4', '#efe6d2', '#f6f3ec', '#e9dcc0', '#f0e2c6', '#e6d6b8', '#f4eee0', '#ecd9bd', '#f7f5f0', '#e8d2b4']); P.tc = pick(['#f2f0ea', '#f6f4ee', '#ece6d8', '#d9cdb6', '#8a6242']); }
       P.dc = pick(GHP.door); P.fc = pick(['#a9a397', '#b4aea2', '#9d978c', '#8f8a80']);
       P.sh = 2.75 + R() * .35; P.ww = .85 + R() * .4; P.wh = 1.25 + R() * .35; P.wg = .9 + R() * .9; P.wv = [R() * 4 | 0, R() * 4 | 0];
       P.shut = ch({ cape: .7, ranch: .35, four: .2, cott: .15, span: .1 }[t] || 0) ? pick(['#2f3a2f', '#24324a', '#5a2a24', '#3a3a3a', '#f2f0ea', '#6a5a3a', '#2a4a4a']) : null;
@@ -27062,10 +27106,12 @@ vec3 cwarp( vec3 p ) {
       P.pitch = { ranch: .38 + R() * .2, bung: .45 + R() * .15, cott: .7 + R() * .3, flat2: 0, cape: .9 + R() * .25, four: .5 + R() * .15, span: .3 + R() * .1, modern: 0, stilt: 0 }[t];
       P.ov = t === 'bung' ? .7 + R() * .3 : t === 'span' ? .4 : .35 + R() * .3;
       P.porch = { ranch: pick(['stoop', 'inset', 'inset', 'none']), bung: 'stair', cott: P.ns > 1 ? (ch(.75) ? 'shed' : 'stoop') : 'inset', flat2: 'stair', cape: 'stoop', four: 'shed', span: 'stoop', modern: 'none', stilt: 'none' }[t];
+      if (LIM) { P.fh = .15 + R() * .2; P.chim = 0; P.ns = t === 'span' ? (hh > 5.2 ? 2 : 1) : t === 'flat2' ? (hh > 9.5 ? 3 : hh > 5 ? 2 : 1) : 2; if (t === 'flat2') P.porch = 'stoop'; P.shut = ch(.4) ? pick(['#6f8a9a', '#7a6a55', '#5f7a66', '#8a6242', '#f2f0ea']) : null; }
       P.gar = (t === 'ranch' || t === 'span') && W >= 11 && ch(.6) ? 1 : (t === 'cape' || t === 'four') && W >= 12.5 && ch(.3) ? 1 : 0;
       P.gside = P.dX < 0 ? 1 : -1; P.gw = Math.min(6, W * .4);
-      P.bay = (t === 'bung' && ch(.6)) || (t === 'flat2' && ch(.55)) || (t === 'ranch' && ch(.15)); P.dorm = t === 'cape' ? 2 + (W > 10 ? 1 : 0) : t === 'bung' && ch(.5) ? 1 : t === 'four' && ch(.7) ? 1 : 0;
+      P.bay = (t === 'bung' && ch(.6)) || (t === 'flat2' && !LIM && ch(.55)) || (t === 'ranch' && ch(.15)); P.dorm = t === 'cape' ? 2 + (W > 10 ? 1 : 0) : t === 'bung' && ch(.5) ? 1 : t === 'four' && ch(.7) ? 1 : 0;
       P.fence = !(P.yd > 1.6) ? 0 : rich ? pick([0, 0, 'hedge', 'iron', 'iron', 'wall']) : pv ? pick(['chain', 'chain', 'chain', 0, 'picket']) : pick([0, 0, 'picket', 'chain', 'iron', 'iron', 'wall', 'hedge']);
+      if (LIM) P.fence = P.yd > 1.6 ? pick(['wall', 'wall', 'wall', 'iron', 'hedge', 0]) : 0;
       P.fcol = P.fence === 'picket' ? (pv ? '#c9c2b0' : '#f4f4f0') : P.fence === 'iron' ? '#1e1e1e' : '#bbbbbb';
       if (pv) { const dirt = .1 + pv * .22; P.wc = ghMix(P.wc, '#8a8276', dirt); P.tc = ghMix(P.tc, '#9a9488', dirt * .8); P.rc = ghMix(P.rc, '#5b6048', pv * .3); P.dc = ghMix(P.dc, '#6a6458', dirt); P.shut = P.shut && ghMix(P.shut, '#6a6458', dirt); }
       return tp.pl = P;
@@ -27262,7 +27308,7 @@ vec3 cwarp( vec3 p ) {
       // кондиционер, тарелка, счётчик
       if (ch(rich ? .9 : .6)) { const x = (ch(.5) ? mx0 - .55 : mx1 + .55), z = mz0 + 1 + RD() * 2; box('plain', '#a9aeb0', x - .35, x + .35, 0, .75, z - .35, z + .35); box('metal', '#3a3d40', x - .3, x + .3, .76, .78, z - .3, z + .3); }
       if (ch(pv ? .55 : .3) && mainRoof !== 'flat') { const x = mx0 + 1 + RD() * (mx1 - mx0 - 2), y = yw + .2; E.beam('metal', '#9a9a9a', [x, y, mz0 + .5], [x, y + .5, mz0 + .5], .04); E.blob('plain', '#e8e8e4', x, y + .65, mz0 + .65, .38, .1, .38, 0, 1); }
-      if (t === 'flat2' && !lo) {                              // деревянные задние балконы-лестницы, как в чикагских двухквартирниках
+      if (t === 'flat2' && !lo && !LIM) {                              // деревянные задние балконы-лестницы, как в чикагских двухквартирниках
         const z0 = mz0 - 2.4, x0 = mx0 + .3, x1 = Math.min(mx1 - .3, mx0 + 4.5), wC = pv > .3 ? '#7d7062' : '#a88a64';
         for (let s = 1; s <= ns; s++) { const y = fh + (s - 1) * sh; box('wood', wC, x0, x1, y - .2, y, z0, mz0, 0); rq('rail', wC, x0, x1, y, y + 1, z0, 1.2); }
         for (const x of [x0, x1]) for (const z of [z0 + .1]) box('wood', wC, x - .08, x + .08, 0, fh + (ns - 1) * sh + 1, z - .08, z + .08);
@@ -27421,7 +27467,7 @@ vec3 cwarp( vec3 p ) {
       }
       if (trees.length) {
         const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), by = TREE.KINDS.map(() => []);
-        for (const t of trees) { const q = Math.floor(Math.abs(t.x * 7.31 + t.y * 3.17)); by[LIM && t.st ? (q % 10 < 4 ? 3 : 5) : LIM && t.s === 1 ? 3 : LIM && t.s === 2 ? (q % 3 ? 4 : 2) : LIM && t.s === 3 ? 5 : q % 3].push(t); }   // Лимассол: 3 — пальма, 4 — кипарис, 5 — олива
+        for (const t of trees) { const q = Math.floor(Math.abs(t.x * 7.31 + t.y * 3.17)); by[LIM && t.s === 1 ? 3 : LIM && t.s === 2 ? (q % 3 ? 4 : 2) : LIM && t.s === 3 ? 5 : q % 3].push(t); }   // Лимассол: 3 — пальма, 4 — кипарис, 5 — олива
         T.tm ||= [];
         by.forEach((L, ki) => { if (!L.length) return; const K = TREE.KINDS[ki], tr = new THREE.InstancedMesh(K.trunk, TREE.trunkM, L.length), cr = new THREE.InstancedMesh(K.crown[lod ? 1 : 0], K.crownM || TREE.crownM, L.length), COLS = K.cols || TREE.cols;
           L.forEach((t, k) => { const h = Math.abs(Math.sin(t.x * 1.7 + t.y * 2.3)), r = .75 + h * .5; q.setFromAxisAngle(Y_AX, h * 40); m4.compose(ps.set(t.x, 0, t.y), q, sc.set(r, r * (.9 + (Math.abs(t.y) % 3) / 10), r)); tr.setMatrixAt(k, m4); cr.setMatrixAt(k, m4); cr.setColorAt(k, col.set(COLS[Math.floor(h * 997) % COLS.length])); });
@@ -28743,6 +28789,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         map: cvT(256, 256, g => { for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const gr = g.createLinearGradient(0, y * 32, 0, y * 32 + 32); gr.addColorStop(0, '#8fa6b8'); gr.addColorStop(1, '#43586a'); g.fillStyle = gr; g.fillRect(x * 32, y * 32, 32, 32); g.fillStyle = '#d9dcdd'; g.fillRect(x * 32, y * 32, 2, 32); if (Math.random() < .22) { g.fillStyle = 'rgba(205,205,198,.28)'; g.fillRect(x * 32 + 2, y * 32, 30, 32); } } }),
         emissiveMap: cvT(256, 256, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256); lit.forEach((c, k) => { if (c) { g.fillStyle = c; g.fillRect((k % 8) * 32 + 3, (k >> 3) * 32 + 3, 27, 27); } }); }) }); GLM.userData.glow = .75; nightFacades.push(GLM);
       const STM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, map: cvT(256, 256, g => { g.fillStyle = '#e6dcc4'; g.fillRect(0, 0, 256, 256); for (let r = 0; r < 8; r++) for (let x = r & 1 ? -24 : 0; x < 256; x += 48) { const v = 205 + Math.random() * 45 | 0; g.fillStyle = `rgb(${v},${v - 8},${v - 30})`; g.fillRect(x + 1, r * 32 + 1, 46, 30); } for (let k = 0; k < 900; k++) { g.fillStyle = Math.random() < .5 ? 'rgba(70,55,30,.10)' : 'rgba(255,255,255,.10)'; g.fillRect(Math.random() * 256, Math.random() * 256, 3, 3); } }) });
+      for (const m of [GLM, VCM]) m.onBeforeCompile = window.__cutPatch;   // окно купленной квартиры: вырез в стене башни
       const LMK = (la, lo) => { const [x, y] = lmPos(la, lo); return { x, y, vc: nb(), gl: nb(), st: nb(), sh: nb() }; };
       const flush = L => { for (const [k, m] of [['vc', VCM], ['gl', GLM], ['st', STM], ['sh', shingleMat]]) { const b = L[k]; if (!b.p.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); const me = new THREE.Mesh(g, m); me.position.set(L.x, 0, L.y); me.castShadow = me.receiveShadow = true; g.computeBoundingSphere(); g.boundingSphere.center.y += terrAt(L.x, L.y); g.boundingSphere.radius += 40 * CU; LMG.add(me); } };
       const G_ = r => r.map(v => v * K), sgn = p => { let A = 0; const n = p.length / 2; for (let k = 0; k < n; k++) { const q = (k + 1) % n; A += p[k * 2] * p[q * 2 + 1] - p[q * 2] * p[k * 2 + 1]; } return A > 0 ? 1 : -1; };
@@ -29981,7 +30028,15 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       const doorM = new THREE.MeshStandardMaterial({ color: '#9fd3ef', roughness: .05, metalness: .4, transparent: true, opacity: .55, emissive: '#ffe8b0', emissiveIntensity: 0 }); glow(doorM, .5);
       const ringG = new THREE.CylinderGeometry(15, 15, 7, 28, 1, true), discG = new THREE.CircleGeometry(15, 28).rotateX(-Math.PI / 2);
       let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      const marker = (S, cx, cy, bh) => { const { kind, mx, my } = S;
+        const mk = new THREE.Group(); mk.position.set(mx, 0, my); scene.add(mk);
+        const ring = new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .45, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); ring.position.y = 3.5; mk.add(ring);
+        const disc = new THREE.Mesh(discG, new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .35, depthWrite: false })); disc.position.y = .8; mk.add(disc);
+        const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false })); ico.scale.set(16, 16, 1); ico.position.y = 20; mk.add(ico);
+        const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false, fog: false })); blip.scale.set(34, 34, 1); blip.position.set(cx, bh, cy); blip.renderOrder = 4; scene.add(blip);
+        shopMarkers.push({ ico, ring, blip, base: bh, ph: cx * .01 }); };
       for (const [kind, cx, cy, f, size] of L) {
+        if (LIM) { const S = { kind, x0: cx - 1, y0: cy - 1, w: 2, h: 2, H: 40, mx: cx, my: cy, chw: 1, nm: size }; SHOPS.push(S); marker(S, cx, cy, 120); continue; }   // Лимассол: вход в настоящий магазин (names.py, SHOPS), своего здания не строим
         const info = SHOP_INFO[kind], K = LOOK[kind], vary = .86 + rnd() * .14, [W0, D0, H0] = SZ[size], W = Math.round(W0 * vary), D = Math.round(D0 * (.9 + rnd() * .1));
         const wh = Math.round(size === 'big' ? 26 : 20 + rnd() * 3), sw = Math.min(W * .86, size === 'big' ? 110 : 74), sh = sw * 192 / 1024;   // витрина, вывеска
         const H = size === 'kiosk' ? Math.round(H0 * (.9 + rnd() * .2)) : Math.round(Math.max(H0 * (.95 + rnd() * .25), wh + 24 + sh));   // вывеска всегда выше навеса
@@ -30040,13 +30095,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         for (let kx = ob.x; kx < ob.x + ob.w + 800; kx += 800) for (let ky = ob.y; ky < ob.y + ob.h + 800; ky += 800) { const key = wmObsKey(Math.min(kx, ob.x + ob.w), Math.min(ky, ob.y + ob.h)); if (!WMOBS.has(key)) WMOBS.set(key, []); const LL = WMOBS.get(key); if (!LL.includes(ob)) LL.push(ob); }
         const mx = cx + nx * (D / 2 + 18), my = cy + ny * (D / 2 + 18);                         // вход — перед дверью
         const S = { kind, x0: cx - hw, y0: cy - hd, w: hw * 2, h: hd * 2, H, mx, my, chw: 1 }; SHOPS.push(S);
-        const mk = new THREE.Group(); mk.position.set(mx, 0, my); scene.add(mk);
-        const ring = new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .45, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); ring.position.y = 3.5; mk.add(ring);
-        const disc = new THREE.Mesh(discG, new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: .35, depthWrite: false })); disc.position.y = .8; mk.add(disc);
-        const ico = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false })); ico.scale.set(16, 16, 1); ico.position.y = 20; mk.add(ico);
-        const bh = H + (size === 'big' ? 70 : 46);
-        const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: blipTex(kind), depthWrite: false, fog: false })); blip.scale.set(34, 34, 1); blip.position.set(cx, bh, cy); blip.renderOrder = 4; scene.add(blip);
-        shopMarkers.push({ ico, ring, blip, base: bh, ph: cx * .01 });
+        marker(S, cx, cy, H + (size === 'big' ? 70 : 46));
       }
     }
     if (!LIM) {   // ================== United Center: настоящая арена «Чикаго Буллз» (контур здания — из карты OSM, в натуральную величину) и баскетбол внутри ==================
@@ -31606,7 +31655,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
   }
   // ---------- НЕДВИЖИМОСТЬ: агентство, квартиры в настоящих небоскрёбах (лобби → лифт → квартира на своём этаже, за стеклом — настоящий город),
   // дома в разных районах, особняки, дома знаменитостей (игровые версии) и вилла в горах (в Чикаго гор нет — туда летишь на вертолёте) ----------
-  if (CHIW && !LIM) {
+  if (CHIW) {
     const LLx = o => o ? (o[LANG] || (LANG === 'uk' ? o.ru : o.en) || o.ru) : '';
     Object.entries({
       ru: { reAg: '🏢 Агентство недвижимости', reAgP: 'Нажми {k} — агентство недвижимости', reIn: 'Нажми {k} — войти: {n}', reSale: '🏷 {n} — {p} · нажми {k}', reTitle: '🏙 Недвижимость Чикаго',
@@ -31704,6 +31753,49 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       // вилла в горах: в Чикаго гор нет, туда летят на вертолёте из агентства
       P({ id: 'mount', cat: 'mans', st: 'mount', ico: '⛰', price: 8800000, door: null, mount: true, n: { ru: 'Вилла на горе', en: 'Mountain villa' }, d: { ru: 'В Чикаго гор нет — вилла далеко за городом, туда летишь на своём вертолёте. Бассейн над обрывом', en: 'Chicago has no mountains — the villa is far away and you fly there by helicopter. Infinity pool over the cliff' } }),
     ];
+    if (LIM) {   // Лимассол: двери — у настоящих зданий (scripts/limassol/names.py, HOMES), башни — настоящие, высота этажа по ним же
+      const HM = CHW.homes || {}, T = (k, n, la, lo, H, fl) => { const [x, y] = chwLL(la, lo); return { n, c: [x, y], top: H * 8, fl, door: HM[k] || [x, y], w: 290, d: 260 }; };
+      for (const k in TW) delete TW[k];
+      Object.assign(TW, { tw: T('tw', 'Trilogy West', 34.68579, 33.06153, 158, 39), te: T('te', 'Trilogy East', 34.68608, 33.06217, 151, 38), one: T('one', 'One', 34.68714, 33.065, 164, 38), icon: T('icon', 'The Icon', 34.69691, 33.09062, 119, 27), sky: T('sky', 'Sky Tower', 34.69819, 33.09116, 112, 24), dme: T('dme', 'Limassol Del Mar', 34.70143, 33.10292, 107, 29) });
+      const F = (id, cat, tw, f, st, ico, price, ru, en, dr, de) => ({ id: 'l_' + id, cat, tw, f, st, ico, price, n: { ru, en }, d: { ru: dr, en: de } });
+      const H = (id, cat, st, ico, price, ru, en, dr, de) => ({ id: 'l_' + id, cat, st, ico, price, door: HM[id], n: { ru, en }, d: { ru: dr, en: de } });
+      PROPS.length = 0; PROPS.push(
+        F('sky9', 'flat', 'sky', 9, 'flat', '🏙', 390000, 'Квартира в Sky Tower, 9 этаж', 'Sky Tower apartment, floor 9', 'Гермасойя, море через дорогу', 'Germasogeia, the sea is across the road'),
+        F('icon14', 'flat', 'icon', 14, 'flat', '💎', 620000, 'Квартира в The Icon, 14 этаж', 'The Icon apartment, floor 14', 'Башня с «алмазными» балконами', 'The tower with diamond-shaped balconies'),
+        F('dme10', 'flat', 'dme', 10, 'flat', '🌊', 740000, 'Квартира в Limassol Del Mar', 'Limassol Del Mar apartment', 'Первая линия у моря, 10 этаж', 'Right on the seafront, floor 10'),
+        F('te20', 'flat', 'te', 20, 'flat', '🌊', 890000, 'Квартира в Trilogy East', 'Trilogy East apartment', '20 этаж, напротив набережной', 'Floor 20, facing the promenade'),
+        F('one25', 'flat', 'one', 25, 'flat', '🏙', 980000, 'Квартира в башне One', 'One tower apartment', '25 этаж, вид на весь залив', 'Floor 25, a view of the whole bay'),
+        F('icon25', 'pent', 'icon', 25, 'pent', '💎', 2100000, 'Пентхаус в The Icon', 'The Icon penthouse', 'Почти у самой крыши', 'Close to the very top'),
+        F('dme27', 'pent', 'dme', 27, 'pent', '🌊', 3600000, 'Пентхаус в Limassol Del Mar', 'Limassol Del Mar penthouse', '27 этаж, стеклянные стены', 'Floor 27, glass walls'),
+        F('tw37', 'pent', 'tw', 37, 'pent', '✨', 5400000, 'Пентхаус в Trilogy West', 'Trilogy West penthouse', '37 этаж самой известной башни города', 'Floor 37 of the city’s best-known tower'),
+        F('one36', 'pent', 'one', 36, 'pent', '👑', 6900000, 'Пентхаус в башне One', 'One tower penthouse', '36 этаж — самая высокая квартира в игре', 'Floor 36, the highest home in the game'),
+        H('kap', 'flat', 'flat', '🏢', 115000, 'Квартира в Капсалосе', 'Apartment in Kapsalos', 'Тихий район у проспекта Айиас-Филаксеос', 'A quiet area near Agias Fylaxeos'),
+        H('ayz', 'flat', 'flat', '🏢', 135000, 'Квартира в Айя-Зони', 'Apartment in Agia Zoni', 'Почти центр, рядом Макариу', 'Almost downtown, near Makariou'),
+        H('ayn', 'flat', 'flat', '🏢', 165000, 'Квартира в Айос-Николаос', 'Apartment in Agios Nikolaos', 'Между центром и морем', 'Between downtown and the sea'),
+        H('nea', 'flat', 'flat', '🏢', 210000, 'Квартира в Неаполи', 'Apartment in Neapoli', 'До набережной пять минут', 'Five minutes from the promenade'),
+        H('zak', 'house', 'poor', '🏚', 28000, 'Старый домик в Закаки', 'Old cottage in Zakaki', 'Маленький, зато твой. Рядом порт и MyMall', 'Small but yours. The port and MyMall are nearby'),
+        H('yps', 'house', 'studio', '🏠', 62000, 'Домик в Ипсонасе', 'Little house in Ypsonas', 'На западе города', 'In the west of the city'),
+        H('akr', 'house', 'studio', '🏠', 74000, 'Домик в деревне Акротири', 'Little house in Akrotiri village', 'Рядом база и Солёное озеро', 'Next to the base and the Salt Lake'),
+        H('kol', 'house', 'house', '🏰', 145000, 'Дом в Колосси', 'House in Kolossi', 'Недалеко от рыцарского замка', 'Not far from the knights’ castle'),
+        H('epi', 'house', 'house', '🏡', 155000, 'Дом в Эпископи', 'House in Episkopi', 'По дороге к Куриону', 'On the way to Kourion'),
+        H('pol', 'house', 'house', '🏡', 190000, 'Дом в Полемидии', 'House in Polemidia', 'Обычный семейный дом', 'An ordinary family house'),
+        H('mes', 'house', 'house', '🏡', 230000, 'Дом в Меса-Гитонии', 'House in Mesa Geitonia', 'Старый район с узкими улицами', 'An old area with narrow streets'),
+        H('fyl', 'house', 'house', '🏡', 260000, 'Дом в Айия-Фила', 'House in Agia Fyla', 'Выше города, у шоссе A1', 'Above the city, near the A1'),
+        H('aya', 'house', 'house', '🏡', 340000, 'Дом в Айос-Атанасиос', 'House in Agios Athanasios', 'На холме над городом', 'On a hill above the city'),
+        H('ger', 'house', 'house', '🏡', 380000, 'Дом в деревне Гермасойя', 'House in Germasogeia village', 'Рядом дорога к плотине', 'Near the road to the dam'),
+        H('lof', 'house', 'loft', '🧱', 420000, 'Лофт у Сариполу', 'Loft near Saripolou', 'Старый город, вокруг кафе', 'The old town, cafés all around'),
+        H('lof2', 'house', 'loft', '🧱', 460000, 'Лофт у площади Героев', 'Loft near Heroes Square', 'Самый центр', 'Right in the centre'),
+        H('mar', 'mans', 'mans', '⛵', 4200000, 'Вилла в Limassol Marina', 'Limassol Marina villa', 'Вода и яхты у порога', 'Water and yachts at the doorstep'),
+        H('pan', 'mans', 'mans', '🏛', 1700000, 'Особняк в Пантее', 'Panthea mansion', 'Весь Лимассол внизу', 'All of Limassol below'),
+        H('mou', 'mans', 'mans', '🏛', 1950000, 'Особняк в Мутаяке', 'Mouttagiaka mansion', 'Холмы над туристической зоной', 'Hills above the tourist area'),
+        H('tyc', 'mans', 'mans', '🏛', 2300000, 'Особняк в Айос-Тихонас', 'Agios Tychonas mansion', 'Деревня над древним Аматусом', 'The village above ancient Amathus'),
+        H('ama', 'mans', 'mans', '🏛', 3300000, 'Вилла у Аматуса', 'Villa near Amathus', 'Рядом руины и море', 'Next to the ruins and the sea'),
+        { id: 'l_mount', cat: 'mans', st: 'mount', ico: '⛰', price: 2800000, door: null, mount: true, n: { ru: 'Вилла в горах Троодос', en: 'Villa in the Troodos mountains' }, d: { ru: 'Троодос севернее карты — туда летишь на вертолёте', en: 'Troodos is north of the map — you fly there by helicopter' } });
+      for (let k = PROPS.length - 1; k >= 0; k--) { const p = PROPS[k]; if (!p.tw && !p.mount && !p.door) PROPS.splice(k, 1); }
+      for (const l in I18N) if (typeof I18N[l].reHint === 'string') I18N[l].reHint = I18N[l].reHint.replace(', особняки и дома знаменитостей', ' и особняки').replace(', mansions and celebrity homes', ' and mansions');
+      const RX = [[/Чикаго/g, 'Лимассол'], [/Chicago/g, 'Limassol']]; for (const l in I18N) for (const k in I18N[l]) if (/^re[A-Z]/.test(k) && typeof I18N[l][k] === 'string') for (const [a, b] of RX) I18N[l][k] = I18N[l][k].replace(a, b);
+      for (const l of ['ru', 'uk']) if (I18N[l] && I18N[l].reTitle) I18N[l].reTitle = l === 'ru' ? '🏙 Недвижимость Лимассола' : '🏙 Нерухомість Лімасола';
+    }
     const PRB = new Map(PROPS.map(p => [p.id, p]));
     const owned = id => (save.props || []).includes(id);
 
@@ -32528,11 +32620,12 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       if (wanted > 0 || chase.active) { showMsg(t('reWanted'), 2500); return; }
       const fromStreet = !ROOM.cur;
       const b = fadeEl.querySelector('b'); sleepT = 1; b.textContent = t('reHeliGo'); fadeEl.classList.add('on');
-      setTimeout(() => { const R = mountOf(); propEnter(R, fromStreet, [200, 250, Math.PI]); setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg('⛰ ' + LLx(PRB.get('mount').n), 3000); }, 600); }, 1500);
+      setTimeout(() => { const R = mountOf(); propEnter(R, fromStreet, [200, 250, Math.PI]); setTimeout(() => { fadeEl.classList.remove('on'); sleepT = 0; showMsg('⛰ ' + LLx(PRB.get(LIM ? 'l_mount' : 'mount').n), 3000); }, 600); }, 1500);
     }
 
     // ---- двери на улицах: агентство, башни, дома. У чужого дома — табличка «продаётся» ----
-    const AGENCY = { door: [300983, 184591] };
+    const HMD = LIM ? CHW.homes || {} : {}, AGENCY = { door: HMD.agency || [300983, 184591] }, CITY = LIM ? 'LIMASSOL' : 'CHICAGO';
+    const turnG = (door, x, y, a) => { const g = new THREE.Group(); g.position.set(door[0], 0, door[1]); g.rotation.y = -(a || 0); scene.add(g); return g; };   // фасад на стене под любым углом: внутри — как у стены, смотрящей на восток
     const doors = [];
     const ringG = new THREE.CylinderGeometry(13, 13, 6, 28, 1, true), discG = new THREE.CircleGeometry(13, 28).rotateX(-Math.PI / 2);
     const blipC = {}; const blipT = (ico, bg) => blipC[ico + bg] || (blipC[ico + bg] = cvT(128, 128, (q) => { q.fillStyle = bg; q.beginPath(); q.arc(64, 64, 58, 0, 7); q.fill(); q.strokeStyle = '#fff'; q.lineWidth = 8; q.stroke(); q.font = '70px "Segoe UI Emoji", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(ico, 64, 70); }));
@@ -32548,7 +32641,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       D.rm.color.set(col); D.disc.material.color.set(col); D.sp.material.map = blipT(own ? '🏠' : D.ico, own ? '#2e7d32' : D.p.cat === 'celeb' ? '#f9a825' : '#0277bd'); D.sp.material.needsUpdate = true;
       if (D.sign) D.sign.visible = !own;
     }
-    const saleTex = cvT(256, 160, (q, W, H) => { q.fillStyle = '#ffffff'; q.fillRect(0, 0, W, H); q.fillStyle = '#c62828'; q.fillRect(0, 0, W, 56); q.fillStyle = '#ffffff'; q.font = 'bold 44px sans-serif'; q.textAlign = 'center'; q.fillText('FOR SALE', W / 2, 44); q.fillStyle = '#111'; q.font = 'bold 30px sans-serif'; q.fillText('🏙 CHICAGO HOMES', W / 2, 108); q.font = '22px sans-serif'; q.fillText('312-555-0199', W / 2, 142); });
+    const saleTex = cvT(256, 160, (q, W, H) => { q.fillStyle = '#ffffff'; q.fillRect(0, 0, W, H); q.fillStyle = '#c62828'; q.fillRect(0, 0, W, 56); q.fillStyle = '#ffffff'; q.font = 'bold 44px sans-serif'; q.textAlign = 'center'; q.fillText('FOR SALE', W / 2, 44); q.fillStyle = '#111'; q.font = 'bold 30px sans-serif'; q.fillText('🏙 ' + CITY + ' HOMES', W / 2, 108); q.font = '22px sans-serif'; if (!LIM) q.fillText('312-555-0199', W / 2, 142); });
         for (const p of PROPS) {
       if (p.mount) continue;
       const door = p.tw ? TW[p.tw].door : p.door; if (!door) continue;
@@ -32559,10 +32652,10 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       doorLook(D);
     }
     {   // вывеска агентства на стене настоящего дома (вход с запада) и стеклянная дверь
-      const sg = cvT(1024, 192, (q, W, H) => { q.fillStyle = '#0d47a1'; q.fillRect(0, 0, W, H); q.strokeStyle = '#ffd54f'; q.lineWidth = 12; q.strokeRect(6, 6, W - 12, H - 12); q.fillStyle = '#ffffff'; q.font = 'bold 80px "Segoe UI", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🏙 CHICAGO HOMES', W / 2, 78); q.font = 'bold 40px "Segoe UI", sans-serif'; q.fillStyle = '#ffd54f'; q.fillText('REAL ESTATE · APARTMENTS · HOUSES', W / 2, 150); });
+      const sg = cvT(1024, 192, (q, W, H) => { q.fillStyle = '#0d47a1'; q.fillRect(0, 0, W, H); q.strokeStyle = '#ffd54f'; q.lineWidth = 12; q.strokeRect(6, 6, W - 12, H - 12); q.fillStyle = '#ffffff'; q.font = 'bold 80px "Segoe UI", "Apple Color Emoji", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🏙 ' + CITY + ' HOMES', W / 2, 78); q.font = 'bold 40px "Segoe UI", sans-serif'; q.fillStyle = '#ffd54f'; q.fillText('REAL ESTATE · APARTMENTS · HOUSES', W / 2, 150); });
       const sm = new THREE.MeshStandardMaterial({ map: sg, emissive: '#ffffff', emissiveMap: sg, emissiveIntensity: .35 }); sm.userData.glow = 1; nightFacades.push(sm);
-      const wx = AGENCY.door[0] - 14.5, wy = AGENCY.door[1], s1 = new THREE.Mesh(new THREE.PlaneGeometry(80, 15), sm); s1.position.set(wx, 40, wy); s1.rotation.y = Math.PI / 2; scene.add(s1);
-      const dm = new THREE.Mesh(new THREE.PlaneGeometry(22, 30), new THREE.MeshStandardMaterial({ color: '#9fd3ef', roughness: .05, metalness: .4, emissive: '#ffe8b0', emissiveIntensity: .25 })); dm.position.set(wx, 15, wy); dm.rotation.y = Math.PI / 2; scene.add(dm);
+      const AF = turnG(AGENCY.door, 0, 0, AGENCY.door[2]), wx = -14.5, wy = 0, s1 = new THREE.Mesh(new THREE.PlaneGeometry(80, 15), sm); s1.position.set(wx, 40, wy); s1.rotation.y = Math.PI / 2; AF.add(s1);
+      const dm = new THREE.Mesh(new THREE.PlaneGeometry(22, 30), new THREE.MeshStandardMaterial({ color: '#9fd3ef', roughness: .05, metalness: .4, emissive: '#ffe8b0', emissiveIntensity: .25 })); dm.position.set(wx, 15, wy); dm.rotation.y = Math.PI / 2; AF.add(dm);
     }
     const agD = addDoor({ x: AGENCY.door[0], y: AGENCY.door[1], ico: '🏢', tall: true, agency: true }); agD.rm.color.set('#ffd54f'); agD.disc.material.color.set('#ffd54f'); agD.sp.material.map = blipT('🔑', '#f57f17');
     const refreshDoors = () => { for (const D of doors) if (D.p) { D.p = D.list.find(p => owned(p.id)) || D.list[0]; doorLook(D); D.sp.material.map = blipT(D.list.some(p => owned(p.id)) ? '🏠' : D.ico, D.list.some(p => owned(p.id)) ? '#2e7d32' : D.p.cat === 'celeb' ? '#f9a825' : '#0277bd'); } };
@@ -32575,7 +32668,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       if (AGR) return AGR; const [x, y] = slot(), R = mkRoom('agency', 300, 210, x, y, RM_Z); AGR = R;
       const K = shell(R, { floor: 'marble', wall: '#eceff1', win: 'sn', view: 'city', H: 64 }), { F, box, label } = K;
       box(46, 11, 14, '#37474f', -60, 0, 0, .1); box(48, 1, 16, '#fafafa', -60, 11, 0, .2); K.solid(-60, 0, 46, 14, 12); K.person('#1565c0', '#263238', -76, 0, 0);
-      label('🏙 CHICAGO HOMES · REAL ESTATE', 140, 12, '#0d47a1', '#ffffff', -10, 40, -R.D / 2 + 1);
+      label('🏙 ' + CITY + ' HOMES · REAL ESTATE', 140, 12, '#0d47a1', '#ffffff', -10, 40, -R.D / 2 + 1);
       for (let k = 0; k < 6; k++) { const tx = cvT(160, 110, (q, W, H) => { const sky = q.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#81d4fa'); sky.addColorStop(1, '#e1f5fe'); q.fillStyle = sky; q.fillRect(0, 0, W, H);
           q.fillStyle = '#7cb342'; q.fillRect(0, H * .78, W, H); const kind = k % 3; q.fillStyle = ['#b0bec5', '#d7ccc8', '#ffe0b2'][kind];
           if (kind === 0) { q.fillRect(60, 10, 40, H * .78 - 10); q.fillStyle = '#4fc3f7'; for (let r = 0; r < 12; r++) q.fillRect(64, 14 + r * 6, 32, 3); } else { q.fillRect(30, 45, 100, H * .78 - 45); q.fillStyle = '#8d6e63'; q.beginPath(); q.moveTo(22, 48); q.lineTo(80, 14); q.lineTo(138, 48); q.fill(); q.fillStyle = '#4fc3f7'; q.fillRect(44, 58, 20, 14); q.fillRect(96, 58, 20, 14); q.fillStyle = '#5d4037'; q.fillRect(72, 60, 16, 26); }
@@ -32605,7 +32698,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     document.head.appendChild(st);
     const RE = document.createElement('div'); RE.id = 'realty'; RE.innerHTML = '<div class="box"><div class="hd"><h2></h2><span class="money"></span><button class="x">✕</button></div><p class="h"></p><div class="tabs"></div><div class="grid"></div></div>'; document.body.appendChild(RE);
     let reTab = 'all', reOpen = false, reFocus = null;
-    const CATS = [['all', 'reAll'], ['flat', 'reFlats'], ['pent', 'rePent'], ['house', 'reHouses'], ['mans', 'reMans'], ['celeb', 'reCeleb'], ['mine', 'reMine']];
+    const CATS = [['all', 'reAll'], ['flat', 'reFlats'], ['pent', 'rePent'], ['house', 'reHouses'], ['mans', 'reMans'], ['celeb', 'reCeleb'], ['mine', 'reMine']].filter(c => c[0] !== 'celeb' || PROPS.some(p => p.cat === 'celeb'));
     const PIC = { flat: 'linear-gradient(135deg,#1e88e5,#0d47a1)', pent: 'linear-gradient(135deg,#7e57c2,#311b92)', house: 'linear-gradient(135deg,#66bb6a,#1b5e20)', mans: 'linear-gradient(135deg,#8d6e63,#3e2723)', celeb: 'linear-gradient(135deg,#ffca28,#e65100)' };
     const TAXI = 150;
     function renderRealty() {
@@ -32645,7 +32738,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       if (D.tw) return [t('reIn', { k, n: TW[D.tw].n }), '🏢'];
       return own ? [t('reIn', { k, n: LLx(own.n) }), '🏠'] : [t('reSale', { k, n: LLx(D.p.n), p: fmt(D.p.price) }), '🏷']; };
     window.__propAct = () => { const D = nearDoor(); if (!D) return false;
-      if (D.auction) { if (wanted > 0 || chase.active) { showMsg(t('reWanted'), 2500); return true; } propEnter(aucRoom(), true); showMsg(LL2('🔨 Chicago Auction House', '🔨 Chicago Auction House'), 2200); return true; }
+      if (D.auction) { if (wanted > 0 || chase.active) { showMsg(t('reWanted'), 2500); return true; } propEnter(aucRoom(), true); showMsg(LIM ? '🔨 Limassol Auction House' : '🔨 Chicago Auction House', 2200); return true; }
       if (D.agency) { if (wanted > 0 || chase.active) { showMsg(t('reWanted'), 2500); return true; } propEnter(agencyRoom(), true); showMsg(t('reAg'), 2200); setTimeout(() => { if (ROOM.cur === AGR) showMsg(t('reAgHi'), 3500); }, 2400); return true; }
       if (D.tw) { enterProp(D.list[0]); return true; }
       const own = D.list.find(p => owned(p.id)); if (own) enterProp(own); else openRealty(D.p); return true; };
@@ -32659,7 +32752,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     // Торги идут по игровым часам, даже если тебя нет в зале: опоздал — увидишь только оставшиеся лоты. Ставки — кнопкой на панели (или клавишей B).
     // Против тебя торгуются люди в зале (с номерками), телефон и онлайн. Комиссия аукциона — 10 % (и покупателю, и продавцу).
     const LL2 = (ru, en) => LANG === 'ru' || LANG === 'uk' ? ru : en;
-    const AUC = { door: [304316, 171590], S: [[10, 'day'], [19, 'eve']] };
+    const AUC = { door: HMD.auction || [304316, 171590], S: [[10, 'day'], [19, 'eve']] };
     const AUC_ITEMS = [   // [ключ, значок, оценка, раздел: j — часы и драгоценности (днём), a — искусство и редкости (вечером)]
       ['dw1', '⌚', 520000, 'j'], ['dw2', '⌚', 850000, 'j'], ['dw3', '⌚', 1300000, 'j'], ['dw4', '⌚', 1700000, 'j'], ['neck', '📿', 950000, 'j'], ['tiara', '👑', 1400000, 'j'],
       ['pink', '💎', 1900000, 'j'], ['egg', '🥚', 2000000, 'j'], ['ingot', '🧈', 600000, 'j'], ['stamp', '📮', 500000, 'j'],
@@ -32693,31 +32786,31 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
 
     // ---- фасад: вывеска на стене настоящего дома, дверь в золотой раме, красная дорожка, столбики с бархатным канатом, табличка с расписанием ----
     {
-      const wx = AUC.door[0] - 14.5, wy = AUC.door[1];
+      const AF = turnG(AUC.door, 0, 0, AUC.door[2]), wx = -14.5, wy = 0;
       const sg = cvT(1024, 192, (q, W, H) => { const gr = q.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#5a0f1c'); gr.addColorStop(1, '#33060f'); q.fillStyle = gr; q.fillRect(0, 0, W, H);
         q.strokeStyle = '#d4af37'; q.lineWidth = 8; q.strokeRect(10, 10, W - 20, H - 20); q.lineWidth = 2; q.strokeRect(24, 24, W - 48, H - 48);
-        q.fillStyle = '#f3d27a'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.font = '600 76px Georgia, "Times New Roman", serif'; q.fillText('CHICAGO AUCTION HOUSE', W / 2, H / 2 - 16);
-        q.font = 'italic 28px Georgia, serif'; q.fillText('fine art  ·  jewels  ·  rare automobiles  ·  est. 1893', W / 2, H / 2 + 46); });
+        q.fillStyle = '#f3d27a'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.font = '600 76px Georgia, "Times New Roman", serif'; q.fillText(CITY + ' AUCTION HOUSE', W / 2, H / 2 - 16);
+        q.font = 'italic 28px Georgia, serif'; q.fillText('fine art  ·  jewels  ·  rare automobiles' + (LIM ? '' : '  ·  est. 1893'), W / 2, H / 2 + 46); });
       const sm = new THREE.MeshStandardMaterial({ map: sg, emissive: '#ffffff', emissiveMap: sg, emissiveIntensity: .4 }); sm.userData.glow = 1; nightFacades.push(sm);
-      const s1 = new THREE.Mesh(new THREE.PlaneGeometry(112, 21), sm); s1.position.set(wx + .4, 50, wy); s1.rotation.y = Math.PI / 2; scene.add(s1);
+      const s1 = new THREE.Mesh(new THREE.PlaneGeometry(112, 21), sm); s1.position.set(wx + .4, 50, wy); s1.rotation.y = Math.PI / 2; AF.add(s1);
       const gold = new THREE.MeshStandardMaterial({ color: '#c9a227', metalness: .9, roughness: .3, envMap: ENV });
-      const add = (geo, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; scene.add(o); return o; };
+      const add = (geo, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; AF.add(o); return o; };
       add(new THREE.PlaneGeometry(26, 34), new THREE.MeshStandardMaterial({ color: '#2a1810', roughness: .3, metalness: .2, emissive: '#ffcf80', emissiveIntensity: .1 }), wx + .3, 17, wy, Math.PI / 2);   // дубовая дверь
       add(new THREE.PlaneGeometry(1.2, 30), gold, wx + .5, 17, wy, Math.PI / 2);   // щель между створками
       for (const s of [-1, 1]) { add(new THREE.BoxGeometry(1.4, 36, 1.6), gold, wx + .6, 18, wy + s * 13.6); add(new THREE.SphereGeometry(.7, 8, 6), gold, wx + 1, 17, wy + s * 2.2); }
       add(new THREE.BoxGeometry(1.4, 1.6, 28.8), gold, wx + .6, 35.6, wy);
       const can = add(new THREE.BoxGeometry(12, 1.2, 34), new THREE.MeshStandardMaterial({ color: '#5a0f1c', roughness: .8 }), wx + 6, 38.6, wy);   // козырёк
       for (const s of [-1, 1]) { const r = add(new THREE.CylinderGeometry(.35, .35, 9, 6), gold, wx + 11, 34.5, wy + s * 15); r.rotation.z = .5; }
-      const crp = new THREE.Mesh(new THREE.PlaneGeometry(46, 22), new THREE.MeshStandardMaterial({ color: '#8e1b2f', roughness: .95 })); crp.rotation.x = -Math.PI / 2; crp.position.set(wx + 23, .5, wy); scene.add(crp);   // красная дорожка
+      const crp = new THREE.Mesh(new THREE.PlaneGeometry(46, 22), new THREE.MeshStandardMaterial({ color: '#8e1b2f', roughness: .95 })); crp.rotation.x = -Math.PI / 2; crp.position.set(wx + 23, .5, wy); AF.add(crp);   // красная дорожка
       const ropeM = new THREE.MeshStandardMaterial({ color: '#7b1f2a', roughness: .9 });
       for (const s of [-1, 1]) { for (let k = 0; k < 3; k++) { const px = wx + 12 + k * 15; add(new THREE.CylinderGeometry(.6, .9, 11, 10), gold, px, 5.5, wy + s * 13); add(new THREE.SphereGeometry(1, 10, 8), gold, px, 11.6, wy + s * 13); add(new THREE.CylinderGeometry(2.2, 2.2, .8, 14), gold, px, .4, wy + s * 13); }
         for (let k = 0; k < 2; k++) { const r = add(new THREE.CylinderGeometry(.5, .5, 15, 6), ropeM, wx + 19.5 + k * 15, 9.6, wy + s * 13); r.rotation.z = Math.PI / 2; } }
       const bt = cvT(256, 360, (q, W, H) => { q.fillStyle = '#1b1b1b'; q.fillRect(0, 0, W, H); q.strokeStyle = '#d4af37'; q.lineWidth = 6; q.strokeRect(8, 8, W - 16, H - 16); q.fillStyle = '#f3d27a'; q.textAlign = 'center';
-        q.font = '600 26px Georgia, serif'; q.fillText('CHICAGO', W / 2, 50); q.fillText('AUCTION HOUSE', W / 2, 80); q.font = '64px "Segoe UI Emoji", "Apple Color Emoji", sans-serif'; q.fillText('🔨', W / 2, 160);
+        q.font = '600 26px Georgia, serif'; q.fillText(CITY, W / 2, 50); q.fillText('AUCTION HOUSE', W / 2, 80); q.font = '64px "Segoe UI Emoji", "Apple Color Emoji", sans-serif'; q.fillText('🔨', W / 2, 160);
         q.fillStyle = '#ffffff'; q.font = 'bold 24px "Segoe UI", sans-serif'; q.fillText(LL2('ТОРГИ КАЖДЫЙ ДЕНЬ', 'DAILY SALES'), W / 2, 215); q.fillStyle = '#f3d27a'; q.font = 'bold 30px "Segoe UI", sans-serif';
         q.fillText('10:00  ⌚💎', W / 2, 262); q.fillText('19:00  🚗🖼️', W / 2, 306); });
       const bm = new THREE.MeshStandardMaterial({ map: bt, emissive: '#ffffff', emissiveMap: bt, emissiveIntensity: .3 });
-      const board = new THREE.Group(); board.position.set(wx + 44, 0, wy + 24); board.rotation.y = Math.PI / 2 - .5; scene.add(board);
+      const board = new THREE.Group(); board.position.set(wx + 44, 0, wy + 24); board.rotation.y = Math.PI / 2 - .5; AF.add(board);
       for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(14, 19.7), bm); p.position.set(0, 10, s * 2.2); p.rotation.x = s * -.2; if (s < 0) p.rotation.y = Math.PI; board.add(p); }
     }
     const aucD = addDoor({ x: AUC.door[0], y: AUC.door[1], ico: '🔨', tall: true, auction: true }); aucD.rm.color.set('#d4af37'); aucD.disc.material.color.set('#d4af37'); aucD.sp.material.map = blipT('🔨', '#8e1b2f');
@@ -32826,7 +32919,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     // ---- экран: лот, оценка, текущая ставка (в долларах и других валютах), кто ведёт ----
     function drawScr() {
       const C = AQ.scrC; if (!C || !AUR?.g.visible) return; const q = C.getContext('2d'), W = C.width, H = C.height, L = AU.lots[AU.i];
-      q.fillStyle = '#0d0d10'; q.fillRect(0, 0, W, H); q.fillStyle = '#5a0f1c'; q.fillRect(0, 0, W, 64); q.fillStyle = '#f3d27a'; q.font = '600 34px Georgia, serif'; q.textBaseline = 'middle'; q.textAlign = 'left'; q.fillText('CHICAGO AUCTION HOUSE', 24, 33);
+      q.fillStyle = '#0d0d10'; q.fillRect(0, 0, W, H); q.fillStyle = '#5a0f1c'; q.fillRect(0, 0, W, 64); q.fillStyle = '#f3d27a'; q.font = '600 34px Georgia, serif'; q.textBaseline = 'middle'; q.textAlign = 'left'; q.fillText(CITY + ' AUCTION HOUSE', 24, 33);
       q.textAlign = 'right'; q.font = 'bold 30px "Segoe UI", sans-serif'; q.fillText(AU.st === 'live' && L ? `LOT ${AU.i + 1} / ${AU.lots.length}` : hh(NIGHT.hour), W - 24, 33);
       if (AU.st !== 'live' || !L) { q.textAlign = 'center'; q.fillStyle = '#ffffff'; q.font = 'bold 52px "Segoe UI", sans-serif'; q.fillText(AU.st === 'done' ? LL2('Торги окончены', 'The sale has ended') : LL2('Скоро торги', 'Next sale'), W / 2, 190);
         q.fillStyle = '#f3d27a'; q.font = 'bold 44px "Segoe UI", sans-serif'; const n = nextSes(); q.fillText(`${hh(n.h)} — ${n.kind === 'day' ? LL2('часы и драгоценности', 'watches & jewels') : LL2('машины и шедевры', 'cars & masterpieces')}`, W / 2, 280);
@@ -32953,7 +33046,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       const L = AU.lots[AU.i], live = AU.st === 'live' && L, nb = live ? nextBid() : 0;
       const parts = live ? [`🔨 ${LL2('ЛОТ', 'LOT')} ${AU.i + 1} / ${AU.lots.length} · ${AU.kind === 'day' ? LL2('часы и драгоценности', 'watches & jewels') : LL2('машины и шедевры', 'cars & masterpieces')}`, '💵 ' + money(save.money),
         icoOf(L) + ' ' + nameOf(L), `${LL2('Оценка', 'Estimate')} ${money(L.lo)} – ${money(L.hi)} · ${LL2('комиссия 10 %', '10% premium')}`, money(AU.bid || AU.start), AU.lead ? whoTxt(AU.lead) : LL2('Начальная цена — ставок пока нет', 'Starting price — no bids yet'), AU.say]
-        : ['🔨 CHICAGO AUCTION HOUSE', '💵 ' + money(save.money), AU.st === 'done' ? LL2('Торги окончены', 'The sale has ended') : LL2('Торги ещё не начались', 'The sale has not started yet'),
+        : ['🔨 ' + CITY + ' AUCTION HOUSE', '💵 ' + money(save.money), AU.st === 'done' ? LL2('Торги окончены', 'The sale has ended') : LL2('Торги ещё не начались', 'The sale has not started yet'),
           (n => `${LL2('Следующие', 'Next')}: ${hh(n.h)} — ${n.kind === 'day' ? LL2('часы и драгоценности', 'watches & jewels') : LL2('машины и шедевры', 'cars & masterpieces')} · ${LL2('сейчас', 'now')} ${hh(NIGHT.hour)}`)(nextSes()), '', '', LL2('У стойки регистрации 🎫 можно подождать начала и сдать свои находки на торги', 'At the registration desk 🎫 you can wait for the sale and consign your finds')];
       const btn = !live ? null : L.cons ? LL2('Ваш лот', 'Your lot') : AU.lead?.me ? LL2('✅ Вы ведёте', '✅ You lead') : AU.ph === 'intro' ? LL2('Ждём начала…', 'Opening…') : AU.ph === 'sold' ? '🔨' : `🙋 ${money(nb)}`;
       const txt = parts.join('|') + btn + AU.ph; if (txt === apTxt && !force) return; apTxt = txt;
@@ -32972,7 +33065,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       const S = SVA(); if (!S.paddle) { S.paddle = 100 + Math.floor(Math.random() * 800); persist(); } AQ.ME.num = S.paddle;
       const el = document.createElement('div'); el.className = 'reLift'; shopOpen = true;
       const draw = () => { const n = nextSes(), items = (save.sec?.items || []);
-        el.innerHTML = `<div style="max-width:min(460px,92vw);max-height:86vh;overflow:auto"><h3>🎫 CHICAGO AUCTION HOUSE</h3>
+        el.innerHTML = `<div style="max-width:min(460px,92vw);max-height:86vh;overflow:auto"><h3>🎫 ${CITY} AUCTION HOUSE</h3>
           <div style="font-size:15px">${esc(LL2('Ваш номерок', 'Your paddle'))}: <b style="font-size:20px;color:#ffd54f">${S.paddle}</b></div>
           <div style="font-size:13.5px;opacity:.85;line-height:1.4">${esc(LL2('Торги каждый день: 10:00 — часы и драгоценности, 19:00 — секретные машины и шедевры. Комиссия — 10 % покупателю и продавцу.', 'Sales every day: 10:00 — watches & jewels, 19:00 — secret cars & masterpieces. Commission: 10% for buyer and seller.'))}</div>
           <div style="font-size:14px">${esc(LL2('Сейчас', 'Now'))} ${hh(NIGHT.hour)} · ${AU.st === 'live' ? '🔴 ' + esc(LL2('идут торги', 'sale in progress')) : esc(LL2('следующие', 'next')) + ' ' + hh(n.h)}</div>
@@ -33145,7 +33238,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       chwWaterFall(dt); airTick(dt);
       CHR.frame(); tpTick();
       if (!garageOpen) { updateTraffic(dt); drawTraffic(); updatePeople(dt); }
-      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); updateStreetLife(dt); updateBoard(dt); window.__tankTick(dt); window.__basesFrame?.(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); }   // военная база, комнаты, бандиты и миссии работают и в Чикаго
+      if (!garageOpen && !menuOpen && !mapOpen) { updatePolice(dt, t); collideVehicles(); updateJack(dt); updateWeapons(dt); updateRooms(dt); updateStreetLife(dt); updateBoard(dt); window.__tankTick(dt); window.__basesFrame?.(dt); tickSoldiers(dt, false, Math.hypot(car.vx, car.vy)); updateMissions(dt, t); updateJobs(dt, t); }   // военная база, комнаты, бандиты и миссии работают и в Чикаго
       const far = Math.min(60000, (IS_TOUCH ? 22000 : 34000) + Math.max(0, car.z || 0) * 10), mist = Math.max(0, 1 - Math.abs(NIGHT.hour - 6.6) / 1.6);
       scene.fog.far += (far * (1 - .45 * WEATHER.k) * (1 - .5 * mist) - scene.fog.far) * Math.min(1, Math.max(0, dt * 1.5)); scene.fog.far = Math.max(1500, scene.fog.far || far); scene.fog.near = scene.fog.far * (.06 - .05 * Math.max(WEATHER.k, mist * .9));
       const cf = scene.fog.far + 3000; if (Math.abs(camera.far - cf) > 200) { camera.far = cf; camera.updateProjectionMatrix(); }
