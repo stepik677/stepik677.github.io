@@ -58,9 +58,10 @@ print('море км²', round(SEA.intersection(WORLD).area / 1e6, 1), 'пирс
 
 # ---------- площади ----------
 AK = {'park': 2, 'village_green': 2, 'garden': 2, 'grass': 2, 'recreation_ground': 2, 'playground': 2, 'zoo': 2, 'nature_reserve': 3, 'fairway': 13, 'green': 13, 'tee': 13, 'driving_range': 13, 'bunker': 4,
-      'cemetery': 12, 'orchard': 12, 'vineyard': 12, 'farmland': 12, 'meadow': 12, 'rough': 12, 'greenfield': 12, 'industrial': 6, 'landfill': 6, 'quarry': 6, 'farmyard': 6, 'brownfield': 6,
+      'cemetery': 12, 'orchard': 20, 'vineyard': 18, 'farmland': 18, 'meadow': 20, 'rough': 20, 'greenfield': 20,   # 12 в движке — кладбище с надгробиями, поля туда не относить
+      'industrial': 6, 'landfill': 6, 'quarry': 6, 'farmyard': 6, 'brownfield': 6,
       'retail': 8, 'commercial': 8, 'pedestrian': 9, 'plaza': 9, 'marina': 9,
-      'wood': 3, 'forest': 3, 'scrub': 12, 'heath': 12, 'grassland': 12, 'shrubbery': 2, 'beach': 4, 'sand': 4}
+      'wood': 3, 'forest': 3, 'scrub': 20, 'heath': 20, 'grassland': 20, 'shrubbery': 2, 'beach': 4, 'sand': 4}
 areas = []                                               # (вид, полигон)
 for x in use + land:
     k = AK.get(x['class'])
@@ -69,6 +70,9 @@ for x in use + land:
 for x in infra:
     if x['class'] == 'parking' and x['g'].geom_type != 'Point':
         for p in polys(clean(x['g']).intersection(WORLD).difference(SEA)): areas.append((5, p, 'parking'))
+for x in infra:                                          # солнечные электростанции (OSM: plant:source = solar)
+    if x['class'] == 'plant' and 'solar' in str(x.get('source_tags')) and x['g'].geom_type in ('Polygon', 'MultiPolygon'):
+        for p in polys(clean(x['g']).intersection(WORLD).difference(SEA)): areas.append((19, p, 'solar'))
 for x in use:                                            # скейт-парк — бетонная площадка
     if x['class'] == 'pitch' and 'skateboard' in tags(x).get('sport', '') and x['g'].geom_type == 'Polygon' and WORLD.contains(x['g']) and x['g'].area < 9000: areas.append((9, clean(x['g']), 'skate'))
 for p in polys(pier.intersection(WORLD)): areas.append((9, p, 'pier'))
@@ -127,7 +131,7 @@ print('дороги', len(roads), 'граф', len(nodes), len(edges), flush=True
 CREAM = [(236, 230, 216), (228, 220, 202), (240, 238, 232), (222, 208, 184), (232, 214, 190), (214, 204, 190), (226, 196, 164), (245, 243, 238), (206, 192, 170), (218, 184, 150)]
 STONE = [(214, 194, 150), (204, 184, 142), (222, 204, 164)]; GREY = [(176, 178, 178), (196, 196, 192), (160, 164, 168), (206, 200, 188)]; GLASS = [(96, 132, 150), (90, 115, 140), (170, 190, 200)]
 rb = [r for r in roads if r[0] <= 9 and not r[2] & 3]; rbuf = [r[5].buffer(half(r[0], r[1]) + .7, quad_segs=3) for r in rb]; rtree = STRtree(rbuf)
-BK = {'office': 4, 'retail': 4, 'commercial': 4, 'hotel': 4, 'supermarket': 4, 'industrial': 5, 'warehouse': 5, 'greenhouse': 5, 'roof': 8, 'carport': 8, 'garage': 3, 'shed': 3, 'hut': 3, 'service': 3, 'parking': 4}
+BK = {'office': 4, 'retail': 4, 'commercial': 4, 'hotel': 4, 'supermarket': 4, 'industrial': 5, 'warehouse': 5, 'greenhouse': 5, 'roof': 8, 'carport': 8, 'garage': 3, 'shed': 3, 'hut': 3, 'service': 3, 'parking': 4, 'hangar': 5}
 BS = {'commercial': 4, 'industrial': 5, 'religious': 7, 'education': 7, 'civic': 7, 'medical': 7, 'entertainment': 7, 'outbuilding': 3, 'transportation': 4}
 LLP = lambda la, lo: ((lo - LON0) * KX, (LAT0 - la) * KY)
 OLDT = Polygon([LLP(*p) for p in ((34.6702, 33.0395), (34.6722, 33.0372), (34.6765, 33.0398), (34.6795, 33.0432), (34.6788, 33.0478), (34.6755, 33.0482), (34.6712, 33.0438))])   # старый город
@@ -172,6 +176,7 @@ for x in raw + extra:
         st['высота по правилу'] += 1; near = coastd.distance(g.centroid) < 900
         if k == 3: h = 3
         elif k == 8: h = 4.5
+        elif x['class'] == 'hangar': h = 13 if A > 1500 else 9
         elif k == 5: h = r.choice((6, 7, 8))
         elif x['class'] == 'apartments': h = 3.2 * r.choice((3, 4, 4, 5)) + 1
         elif x['class'] == 'hotel': h = 3.2 * r.choice((5, 6, 7)) + 1
@@ -389,7 +394,30 @@ for k, q in HOMES.items():
     HM[k], i = door(*q); print('  жильё', k, HM[k], i and [round(v, 5) for v in i])
 JB = [[k, *snapj[:2], n] for k, n, la, lo in JOBS for snapj in [(lambda p: (round(p.x * G_), round(p.y * G_)))(snap(la, lo, main, T1)[0])]]
 print('магазины', len(SHP), flush=True)
-json.dump({'city': 'limassol', 'ts': TS, 'nx': NX, 'ny': NY, 'lon0': LON0, 'lat0': LAT0, 'kx': KX, 'ky': KY, 'h16': .01, 'k': ''.join(kinds), 'pt': PT, 'shops': SHP, 'homes': HM, 'jobs': JB}, open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
+# ---------- база Акротири: ангары (ворота — на длинной стороне, к ближайшей стоянке или рулёжке) и настоящие названия ----------
+_ll2 = lambda x, y: (round(LAT0 - y / KY, 6), round(LON0 + x / KX, 6)); AKB = _ll(34.568, 32.950, 34.600, 33.020)
+_ap = unary_union([clean(x['g']) if x['g'].geom_type in ('Polygon', 'MultiPolygon') else x['g'].buffer(5) for x in infra if x['class'] in ('apron', 'taxiway') and x['g'].intersects(AKB)])
+def side(g):                                             # прямоугольник вокруг дома: сторона, которая ближе всего к перрону
+    c = list(g.minimum_rotated_rectangle.exterior.coords)[:4]; ctr = g.minimum_rotated_rectangle.centroid; best = None
+    for i in range(4):
+        a, b_ = c[i], c[(i + 1) % 4]; L = math.hypot(b_[0] - a[0], b_[1] - a[1]); m = ((a[0] + b_[0]) / 2, (a[1] + b_[1]) / 2); n = (m[0] - ctr.x, m[1] - ctr.y); d = _ap.distance(Point(m[0] + n[0] / max(1, math.hypot(*n)) * 4, m[1] + n[1] / max(1, math.hypot(*n)) * 4)) - L * .4
+        if best is None or d < best[0]: best = (d, m, math.atan2(n[1], n[0]), L)
+    return best[1:]
+AKR = {'hang': [], 'sig': []}
+for x in raw:
+    if x['g'].geom_type not in ('Polygon', 'MultiPolygon') or not x['g'].intersects(AKB): continue
+    g = max(polys(clean(x['g'])), key=lambda p: p.area); nm = (x['names'] or {}).get('primary')
+    if x['class'] == 'hangar': m, a, L = side(g); la, lo = _ll2(*m); AKR['hang'].append([la, lo, round(a, 4), round(L, 1), x['height'] or (13 if g.area > 1500 else 9)])
+    elif nm and nm.isascii() and not any(ch.isdigit() for ch in nm) and x['subtype'] != 'religious' and Point(g.centroid).within(_ll(34.568, 32.957, 34.5985, 33.020)):
+        rd = min((r for r in rb if r[5].distance(g) < 80), key=lambda r: r[5].distance(g), default=None)
+        if rd is None: continue
+        p = rd[5].interpolate(rd[5].project(g.centroid)); c = g.centroid; e = g.exterior.interpolate(g.exterior.project(p)); a = math.atan2(p.y - e.y, p.x - e.x); la, lo = _ll2(e.x + math.cos(a) * 2, e.y + math.sin(a) * 2); AKR['sig'].append([nm.upper(), la, lo, round(a, 4)])
+for x in infra:
+    nm = (x['names'] or {}).get('primary') if x['class'] == 'apron' else None
+    if nm and x['g'].intersects(AKB) and x['g'].geom_type == 'Polygon':
+        c = x['g'].centroid; e = min(x['g'].exterior.coords, key=lambda q: abs(q[1] - x['g'].bounds[1])); a = math.atan2(c.y - e[1], c.x - e[0]); la, lo = _ll2(e[0], e[1]); AKR['sig'].append([nm.upper(), la, lo, round(a, 4)])
+print('база: ангаров', len(AKR['hang']), 'таблички', [s[0] for s in AKR['sig']], flush=True)
+json.dump({'akr': AKR, 'city': 'limassol', 'ts': TS, 'nx': NX, 'ny': NY, 'lon0': LON0, 'lat0': LAT0, 'kx': KX, 'ky': KY, 'h16': .01, 'k': ''.join(kinds), 'pt': PT, 'shops': SHP, 'homes': HM, 'jobs': JB}, open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
 print('квадраты', collections.Counter(kinds), flush=True)
 
 # ---------- граф дорог, высотки ----------
@@ -612,7 +640,7 @@ def draw(bg, AC, RC, bc, wk):
     def pg(g, c):
         for q in polys(g):
             if len(q.exterior.coords) > 3: d.polygon(t(q.exterior.coords), fill=c)
-    order = [6, 8, 2, 13, 12, 3, 4, 5, 9, 1]
+    order = [6, 8, 20, 18, 19, 2, 13, 12, 3, 4, 5, 9, 1]; AC = {**AC, 18: AC.get(18, AC[12]), 19: AC.get(19, AC[6]), 20: AC.get(20, AC[12])}
     for a in sorted((a for a in areas if a[0] in order), key=lambda a: order.index(a[0])): pg(a[1], AC[a[0]])
     for q in polys(SEA.intersection(WORLD)):
         d.polygon(t(q.exterior.coords), fill=AC[16])
