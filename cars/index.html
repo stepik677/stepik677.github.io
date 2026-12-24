@@ -6981,6 +6981,9 @@ vec3 cwarp( vec3 p ) {
   }
   // большие мусорные баки в переулках Чикаго (рядом с тобой): { x, y, c, s (поворот), res — у бака живёт бездомный }; заполняет CHR
   const DUMPA = []; window.__DUMPA = DUMPA;
+  let chestGLB = null; const chestQ = [];                        // настоящий сундук (Poly Haven) для тайника-пещеры: грузится, когда нужен
+  window.__chestGLB = cb => { if (chestGLB) return cb(chestGLB); chestQ.push(cb); if (chestQ.length > 1) return;
+    try { new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('props/chest.glb', g => { chestGLB = g.scene; for (const f of chestQ.splice(0)) try { f(chestGLB); } catch (e) {} }, undefined, () => { chestQ.length = 0; }); } catch (e) { chestQ.length = 0; } };
   const PSOL = [];                                             // твёрдые настоящие предметы рядом (машина под чехлом, шкафы, блоки): { x, y, c, s, hl, hd, top }; заполняет CHR
   const DUMP_L = 28, DUMP_D = 16, DUMP_H = 17;                 // бак как в жизни: ~2 м × 1,15 м, край на 1,25 м (человек — 25)
   function dumpLocal(d, px, py) { const dx = px - d.x, dy = py - d.y; return [dx * d.c - dy * d.s, dx * d.s + dy * d.c]; }
@@ -28444,7 +28447,7 @@ vec3 cwarp( vec3 p ) {
         const bb = new THREE.Box3(); for (const o of L) bb.expandByObject(o); const c = bb.getCenter(new THREE.Vector3());
         const M = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-c.x, -bb.min.y, -c.z));
         const f32 = g => { for (const n of Object.keys(g.attributes)) { const A = g.attributes[n]; if (A.array instanceof Float32Array && !A.normalized && !A.isInterleavedBufferAttribute) continue;   // сжатые (квантованные) координаты → обычные числа, иначе при масштабе обрежутся до ±1
-            const out = new Float32Array(A.count * A.itemSize); for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) out[i * A.itemSize + c] = A.getComponent ? A.getComponent(i, c) : [A.getX(i), A.getY(i), A.getZ(i), A.getW(i)][c];
+            const out = new Float32Array(A.count * A.itemSize); for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) out[i * A.itemSize + c] = c === 0 ? A.getX(i) : c === 1 ? A.getY(i) : c === 2 ? A.getZ(i) : A.getW(i);
             g.setAttribute(n, new THREE.BufferAttribute(out, A.itemSize)); } return g; };
         const parts = L.map(o => { const g = f32(o.geometry.clone()); g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(M, o.matrixWorld)); g.computeBoundingSphere();
           const m = o.material; if (m.map) m.map.anisotropy = Math.min(4, maxAniso); if (!m.userData.pp) { m.userData.pp = 1; m.metalness = Math.min(m.metalness, .25); m.envMapIntensity = .8; } return [g, m]; });   // без карты отражений металл выходил чёрным
@@ -32261,6 +32264,17 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
             const coins = new THREE.Mesh(new THREE.SphereGeometry(8, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), MT2.gold); coins.scale.set(1, .35, 1.5); coins.position.set(0, 10, 0); ch.add(coins); R.coins = coins;
             const lock = new THREE.Mesh(new THREE.BoxGeometry(2, 5, 5), MT2.gold); lock.position.set(9.4, 9, 0); ch.add(lock); R.lock = lock;
             solid(-W / 2 + 30, 0, 20, 30); R.lidH = lidH;
+            window.__chestGLB?.(src => {                          // вместо коробки — настоящий деревянный сундук с коваными полосами; крышка на той же петле
+              const sc = src.clone(true); sc.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(sc), k = 28 / (bb.max.x - bb.min.x), c = bb.getCenter(new THREE.Vector3());
+              const M = new THREE.Matrix4().makeRotationY(Math.PI / 2).multiply(new THREE.Matrix4().makeScale(k, k, k)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -bb.min.y, -c.z));   // длинная сторона вдоль z, перёд (+z модели) → +x (к замку)
+              const base = [], lidP = []; sc.traverse(o => { if (!o.isMesh) return; const g2 = o.geometry.clone(); for (const n of Object.keys(g2.attributes)) { const A = g2.attributes[n]; if (A.array instanceof Float32Array && !A.normalized) continue; const out = new Float32Array(A.count * A.itemSize); for (let i = 0; i < A.count; i++) for (let q = 0; q < A.itemSize; q++) out[i * A.itemSize + q] = q === 0 ? A.getX(i) : q === 1 ? A.getY(i) : q === 2 ? A.getZ(i) : A.getW(i); g2.setAttribute(n, new THREE.BufferAttribute(out, A.itemSize)); }
+                g2.applyMatrix4(new THREE.Matrix4().multiplyMatrices(M, o.matrixWorld)); const m = o.material; m.metalness = Math.min(m.metalness, .3); (/lid/i.test(o.name) ? lidP : base).push(new THREE.Mesh(g2, m)); });
+              if (!lidP.length || !base.length) return;
+              const lb = new THREE.Box3(); for (const q of lidP) { q.geometry.computeBoundingBox(); lb.union(q.geometry.boundingBox); }
+              for (const o of [...ch.children]) if (o !== lidH && o !== R.coins && o !== R.lock) ch.remove(o); for (const o of [...lidH.children]) lidH.remove(o);
+              for (const q of base) ch.add(q); lidH.position.set(lb.min.x, lb.min.y, 0); for (const q of lidP) { q.geometry.translate(-lb.min.x, -lb.min.y, 0); lidH.add(q); }
+              R.lock.visible = false; R.coins.position.y = Math.min(10, lb.min.y - 2);
+            });
             // 4 стены с рисунками: место для символа (холст обновляется при входе)
             R.sym = [[40, -D / 2 + .7, 0], [-60, D / 2 - .7, Math.PI], [W / 2 - .7, -44, -Math.PI / 2], [-W / 2 + .7, 50, Math.PI / 2]].map(([x, z, ry]) => {
               const c = document.createElement('canvas'); c.width = c.height = 160; const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
