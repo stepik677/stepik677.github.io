@@ -25,7 +25,8 @@ srv.listen(0, async () => {
     const dup = Object.entries(reqs.reduce((a, u) => (a[u] = (a[u] || 0) + 1, a), {})).filter(([u, n]) => n > 1 && /chi\//.test(u));
     console.log('desktop: btn=', await btn(p), '| maps:', reqs.filter(u => /map/.test(u)).join(','), '| dup chi requests:', JSON.stringify(dup), '| tiles:', reqs.filter(u => /chi\/t\//.test(u)).length, '| errors', JSON.stringify(errs));
     await p.evaluate(() => window.__toggleGarage(true)); await sleep(500);
-    const imgs = await p.evaluate(() => [...document.querySelectorAll('#cars .card img')].map(i => i.getAttribute('src').slice(0, 22)));
+    await p.waitForFunction(() => !document.querySelector('#cars .card img[data-th]'), null, { timeout: 240000 }).catch(() => {});   // картинки машин дорисовываются по кадрам, пока гараж открыт
+    const imgs = await p.evaluate(() => [...document.querySelectorAll('#cars .card img')].map(i => (i.getAttribute('src') || '').slice(0, 22)));
     console.log('garage cards', imgs.length, 'all data:image/png ->', imgs.every(s => s.startsWith('data:image/png')), '| errors', JSON.stringify(errs));
     await ctx.close(); };
   T.phone = async () => { const { p, ctx, errs, reqs } = await page({ ...devices['iPhone 13 landscape'] }); await p.goto(U); await p.waitForFunction(() => window.__gameReady, null, { timeout: 300000 });
