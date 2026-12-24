@@ -9626,7 +9626,8 @@ vec3 cwarp( vec3 p ) {
     for (const a of D.A) if (a.k === 2 || a.k === 3 || a.k === 13) inArea(a, 6, ['picnic', 'picnic', 'fetch', 'yoga', 'tag', 'guitar', 'bbq', 'dogpark', 'frisbee', 'workout'], 34 * CU);
     const E = CHW.ex && CHW.ex.get(T.j * CHW.nx + T.i);
     if (E && E.s) for (const S of E.s) { if (S.x < ox || S.y < oy || S.x >= ox + CTS || S.y >= oy + CTS) continue; if ([1, 2, 3, 4, 5, 6].includes(S.k) && S.L > 12 * CU) out.push({ ty: 'pitch', S, x: S.x, y: S.y, a: Math.atan2(S.uy, S.ux), v: R() }); }
-    if (T.d.B && tileBusy(T) > .4) { const W = chwWalkLines(T); for (let q = 0; q < 3 && W.length; q++) { const p = pk(W), k = Math.floor(R() * (p.length - 1)), a = p[k], b = p[k + 1]; out.push({ ty: 'vendor', x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, a: Math.atan2(b[1] - a[1], b[0] - a[0]), v: R() }); } }
+    if (T.d.B && tileBusy(T) > .4) { const W = chwWalkLines(T); for (let q = 0; q < 3 && W.length; q++) { const p = pk(W), k = Math.floor(R() * (p.length - 1)), a = p[k], b = p[k + 1]; out.push({ ty: 'vendor', x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, a: Math.atan2(b[1] - a[1], b[0] - a[0]), v: R() }); }
+      for (const ty of ['fallen', 'swords', 'fallen', 'swords']) { if (!W.length || R() > .55) continue; const p = pk(W), k = Math.floor(R() * (p.length - 1)), a = p[k], b = p[k + 1], f = .2 + R() * .6; out.push({ ty, x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, a: Math.atan2(b[1] - a[1], b[0] - a[0]), v: R() }); } }   // упал человек — помогают; прилавок с мечами
     return out;
   }
   function lifeOk(x, y, r) {                                  // на месте сценки нет стен, воды и проезжей части
@@ -9641,6 +9642,8 @@ vec3 cwarp( vec3 p ) {
   function lifeProb(s) {                                      // будет ли сценка сейчас: зависит от времени суток и погоды
     const h = NIGHT.hour, day = h > 7.5 && h < 20.5, eve = h >= 20.5 && h < 23, wet = WEATHER.k > .4;
     if (s.ty === 'vendor') return h > 8 && h < 22 ? .9 : .1;
+    if (s.ty === 'swords') return h > 9 && h < 21 ? (wet ? .3 : .85) : .05;
+    if (s.ty === 'fallen') return h > 7 && h < 24 ? .6 : .25;
     if (s.ty === 'sun' || s.ty === 'castle' || s.ty === 'volley') return day && !wet ? (s.ty === 'sun' ? .85 : .8) : .02;
     if (s.ty === 'stroll' || s.ty === 'jog') return day ? (wet ? .3 : .8) : eve ? .5 : .15;
     if (s.ty === 'pitch') return day ? (wet ? .15 : .7) : eve ? .35 : .03;
@@ -9719,6 +9722,24 @@ vec3 cwarp( vec3 p ) {
         lProp(sc, LF.cyl, 0, side, 9.5, 0, .4, 14, .4, '#9e9e9e'); lProp(sc, LF.cone, 0, side, 21, 0, 13, 5, 13, pickR(['#d32f2f', '#fbc02d', '#1976d2'])); lProp(sc, LF.box, 0, side - 4.3, 3, 0, 12, 4, .3, '#ffd54f');
         F(0, side + (side > 0 ? 10 : -10), side > 0 ? -Math.PI / 2 : Math.PI / 2, { p: 'cook', sh: '#fafafa', pa: '#263238' });
         const n = 1 + Math.floor(s.v * 3); for (let k = 0; k < n; k++) F(-4 - k * 9, side - (side > 0 ? 12 : -12), side > 0 ? Math.PI / 2 : -Math.PI / 2, { p: k ? 'stand' : 'talk' });
+        break;
+      }
+      case 'fallen': {                                        // человек упал на тротуаре: лежит, один присел рядом, другой звонит, сумка и стакан кофе рядом
+        const down = F(0, 0, s.v * 6.28, { p: 'down' }); if (down) down.roll = s.v < .5 ? Math.PI / 2 : -Math.PI / 2;
+        F(9, 6, Math.atan2(-6, -9), { p: 'squat' }); F(-16, 12, -.6, { p: 'talk' }); if (s.v > .4) F(-6, -20, 1.2, { p: 'stand' });
+        lProp(sc, LF.box, 14, -9, 0, .7, 6, 4, 3, pickR(['#6d4c41', '#212121', '#ad1457'])); lProp(sc, LF.cyl, -9, -6, 0, 0, 1, 2.6, 1, '#fafafa'); lProp(sc, LF.box, -10, -4, 0, .3, 4, .15, 3, '#5d4037');
+        break;
+      }
+      case 'swords': {                                        // прилавок с мечами: стол, мечи лежат и стоят на стойке, продавец, покупатель приценивается
+        const side = lifeOk(...lW(sc, 0, 14), 10) ? 14 : -14;
+        lProp(sc, LF.box, 0, side, 0, 0, 24, 9, 9, '#5d4037'); lProp(sc, LF.box, 0, side, 9, 0, 24.5, .5, 9.5, '#8b1a1a');
+        for (let k = 0; k < 4; k++) { const u = -8 + k * 5.4; lProp(sc, LF.box, u, side, 9.5, 1.57, 13, .35, 1.1, '#cfd8dc'); lProp(sc, LF.box, u, side + 7.2, 9.5, 1.57, 3.2, .7, 1.2, '#3e2723'); lProp(sc, LF.box, u, side + 5.6, 9.5, 1.57, .7, .7, 3.6, '#c9a227'); }
+        lProp(sc, LF.box, 15, side, 0, 0, 2, 10, 8, '#3e2723');
+        for (let k = 0; k < 3; k++) { const v = side - 3 + k * 3; lProp(sc, LF.box, 15, v, 10, 0, .9, 16, .35, '#e0e0e0'); lProp(sc, LF.box, 15, v, 9.4, 0, .8, 1.2, 3.4, '#c9a227'); }
+        for (const u of [-9, 9]) lProp(sc, LF.cyl, u, side + (side > 0 ? 4.5 : -4.5), 9, 0, .35, 15, .35, '#3e2723');   // красный навес-баннер на двух шестах
+        lProp(sc, LF.box, 0, side + (side > 0 ? 4.5 : -4.5), 21, 0, 20, 4, .3, '#a31515');
+        F(0, side + (side > 0 ? 11 : -11), side > 0 ? -Math.PI / 2 : Math.PI / 2, { p: 'talk', sh: '#212121', pa: '#3e2723' });
+        F(-3, side - (side > 0 ? 11 : -11), side > 0 ? Math.PI / 2 : -Math.PI / 2, { p: 'stand' }); if (s.v > .5) F(9, side - (side > 0 ? 13 : -13), side > 0 ? Math.PI / 2 - .4 : -Math.PI / 2 + .4, { p: 'talk' });
         break;
       }
       case 'pitch': lifePitch(sc); break;
@@ -9862,7 +9883,7 @@ vec3 cwarp( vec3 p ) {
     }
   }
   function lifeOn(s) {
-    if (s.ty !== 'pitch' && s.ty !== 'sun' && !lifeOk(s.x, s.y, s.ty === 'vendor' ? 0 : { volley: 40, picnic: 22, yoga: 30, workout: 30, bbq: 28, castle: 16, guitar: 26, tag: 30, dogpark: 40 }[s.ty] || 22)) { s.bad = 1; return; }
+    if (s.ty !== 'pitch' && s.ty !== 'sun' && !lifeOk(s.x, s.y, s.ty === 'vendor' || s.ty === 'swords' || s.ty === 'fallen' ? 0 : { volley: 40, picnic: 22, yoga: 30, workout: 30, bbq: 28, castle: 16, guitar: 26, tag: 30, dogpark: 40 }[s.ty] || 22)) { s.bad = 1; return; }
     const sc = { d: s, x: s.x, y: s.y, a: s.a, c: Math.cos(s.a), s: Math.sin(s.a), F: [], Pr: [], Bl: [], Dg: [], st: {} };
     lifeBuild(sc); if (!sc.F.length) { lifeOff(sc); s.dec = false; return; }
     s.on = sc; LIFE.sc.push(sc);
@@ -9924,6 +9945,7 @@ vec3 cwarp( vec3 p ) {
     for (const P of [LF.box, LF.cyl, LF.cone]) if (P.dirty) { P.dirty = false; P.m.instanceMatrix.needsUpdate = true; }
     LIFE.n = LIFE.sc.length;
   }
+  window.__lifeAdd = (ty, d = 60) => { const T = chwTileAt(car.x, car.y); if (!T || !LF) return 'no'; T.life ||= lifeGen(T); const s = { ty, x: car.x + Math.cos(car.angle) * d, y: car.y + Math.sin(car.angle) * d, a: car.angle + Math.PI / 2, v: Math.random() }; T.life.push(s); lifeOn(s); return s.bad ? 'bad' : 'ok'; };   // отладка: сценка перед героем
   window.__life = () => ({ scenes: LIFE.sc.map(sc => sc.d.ty + (sc.d.ty === 'pitch' ? ':' + sc.d.S.k : '')), figs: LF ? LIFE.cap - LF.fig.length : 0, dogs: LF ? LF.dogF.length : 0, walkDogs: people.filter(p => p.dog).length, jog: people.filter(p => p.jog && !p.inactive).length });
   function updatePeople(dt) {
     rageCd -= dt; runCd -= dt;
@@ -15712,7 +15734,7 @@ vec3 cwarp( vec3 p ) {
     const R = ROOM.cur; if (!R) return;
     R.g.visible = false; window.__roomBox = null; window.__CUT?.z.value.set(1e9, -1e9); SHOP.g.add(SHOP.light); SHOP.light.position.set(0, 130, 0); SHOP.light.intensity = 0;
     ROOM.cur = null; ROOM.shop = null; ROOM.cd = 2.5; ROOM.pose = null; window.__shopIn = SHOP.in;
-    const [bx, by, ba, bz] = ROOM.back; roomTeleport(bx, by, ba, bz);
+    const [bx, by, ba, bz] = ROOM.back; roomTeleport(bx, by, ba, bz); window.__doorClose?.();
     if (ROOM.pend > 0) { addWanted(ROOM.pend); ROOM.pend = 0; showMsg(t('rCops'), 3000); } else showMsg(t('rLeave'), 1500);
   }
   function roomHot() {
@@ -15810,7 +15832,44 @@ vec3 cwarp( vec3 p ) {
     const b = bldFront(); if (!b) return false;
     { const oh = window.__ownHome?.(b); if (oh) { oh.enter(); return true; } }
     if (carAhead()) return false;
+    if (b.chw && b.P && !roomLocked(b) && !(wanted > 0 || chase.active)) { if (DOOR.busy) return true; doorOpen(b, () => enterRoom(b)); return true; }
     enterRoom(b); return true;
+  };
+  // дверь дома: подходишь, нажимаешь E — у стены появляется дверь, герой поворачивается к ней, она распахивается, и ты внутри; выходишь — она закрывается за спиной
+  const DOOR = { busy: false, g: null, last: null };
+  function doorMesh() {
+    const g = new THREE.Group(), wd = new THREE.MeshStandardMaterial({ color: '#5a3a24', roughness: .6 }), fr = new THREE.MeshStandardMaterial({ color: '#2b2f33', roughness: .5, metalness: .4 }), gl = new THREE.MeshStandardMaterial({ color: '#8fb3c9', roughness: .1, metalness: .3, transparent: true, opacity: .55 }), br = new THREE.MeshStandardMaterial({ color: '#d4af37', roughness: .3, metalness: .9 });
+    const W = 14, H = 30, add = (geo, m, x, y, z, p = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; p.add(o); return o; };
+    add(new THREE.BoxGeometry(1.4, H + 1.4, 2.2), fr, -W / 2 - .7, (H + 1.4) / 2, 0); add(new THREE.BoxGeometry(1.4, H + 1.4, 2.2), fr, W / 2 + .7, (H + 1.4) / 2, 0); add(new THREE.BoxGeometry(W + 2.8, 1.4, 2.2), fr, 0, H + .7, 0);
+    add(new THREE.BoxGeometry(W + 4, .8, 6), new THREE.MeshStandardMaterial({ color: '#9e9a93', roughness: .9 }), 0, .4, 2.5);
+    add(new THREE.BoxGeometry(W, H, .1), new THREE.MeshBasicMaterial({ color: '#0d0b09' }), 0, H / 2, -.6);   // проём: темнота внутри
+    const hinge = new THREE.Group(); hinge.position.set(-W / 2, 0, .2); g.add(hinge);
+    add(new THREE.BoxGeometry(W, H, .9), wd, W / 2, H / 2, 0, hinge); add(new THREE.BoxGeometry(W * .62, H * .42, 1), gl, W / 2, H * .66, 0, hinge);
+    add(new THREE.BoxGeometry(.6, 3.4, .8), br, W - 1.8, H * .48, .8, hinge);
+    g.userData.hinge = hinge; return g;
+  }
+  function doorPlace(x, y, a, z) {                            // a — направление «из дома наружу»
+    if (DOOR.g) scene.remove(DOOR.g); const g = DOOR.g = doorMesh(); g.position.set(x, (z || 0), y); g.rotation.y = Math.PI / 2 - a; scene.add(g); return g;
+  }
+  function doorAnim(from, to, ms, done) {
+    const g = DOOR.g, t0 = performance.now(); if (!g) { done?.(); return; } ms *= window.__doorSlow || 1;   // __doorSlow — отладка (замедлить)
+    const step = () => { const k = Math.min(1, (performance.now() - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; g.userData.hinge.rotation.y = -(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); else done?.(); };
+    requestAnimationFrame(step);
+  }
+  function doorOpen(b, done) {
+    const P = b.P, n = P.length / 2; let best = null, bd = 1e18;          // ближайшая к герою точка стены
+    for (let k = 0; k < n; k++) { const q = (k + 1) % n, ax = P[k * 2], ay = P[k * 2 + 1], ex = P[q * 2] - ax, ey = P[q * 2 + 1] - ay, L2 = ex * ex + ey * ey || 1, f = Math.max(0, Math.min(1, ((car.x - ax) * ex + (car.y - ay) * ey) / L2)), px = ax + ex * f, py = ay + ey * f, d = Math.hypot(car.x - px, car.y - py);
+      if (d < bd) { bd = d; best = [px, py, ex, ey]; } }
+    if (!best || bd > 60) { done(); return; }
+    const [px, py, ex, ey] = best, L = Math.hypot(ex, ey) || 1; let nx = ey / L, ny = -ex / L; if ((car.x - px) * nx + (car.y - py) * ny < 0) { nx = -nx; ny = -ny; }
+    const a = Math.atan2(ny, nx), z = car.z || 0; DOOR.busy = true; DOOR.last = [px + nx * .6, py + ny * .6, a, z];
+    doorPlace(px + nx * .6, py + ny * .6, a, z); held.clear(); refreshKeys?.();
+    car.angle = foot.yaw = a + Math.PI; car.x = px + nx * 9; car.y = py + ny * 9; car.speed = 0;   // встал перед дверью, лицом к ней
+    foot.reach = 1; doorAnim(0, 1.5, 520, () => setTimeout(() => { DOOR.busy = false; foot.reach = 0; done(); if (!ROOM.cur) doorAnim(1.5, 0, 400, () => { if (DOOR.g) { scene.remove(DOOR.g); DOOR.g = null; } }); else setTimeout(() => { if (DOOR.g && !DOOR.busy) { scene.remove(DOOR.g); DOOR.g = null; } }, 400); }, 120));
+  }
+  window.__doorClose = () => {                                // вышел из дома: дверь открыта за спиной и закрывается
+    const L = DOOR.last; if (!L) return; DOOR.last = null; const g = doorPlace(...L); g.userData.hinge.rotation.y = -1.5;
+    doorAnim(1.5, 0, 650, () => setTimeout(() => { if (DOOR.g === g) { scene.remove(g); DOOR.g = null; } }, 2500));
   };
   window.__roomIn = () => ROOM.cur ? ROOM.cur.kind : null;
   window.__roomEnterTest = kind => { if (ROOM.cur) leaveRoom(); enterRoom({ o: { x: kind.length * 1000, y: 7 }, H: 40 }, kind); return ROOM.cur?.kind; };
@@ -21495,6 +21554,7 @@ vec3 cwarp( vec3 p ) {
       }
       if (!vp) poseWeapon();
       if (!vp) window.__phonePose?.(foot, dt);                  // телефон в руке
+      if (!vp && foot.reach) { foot.limbs[3].rotation.z = 1.35; foot.limbs[3].rotation.x = -.15; }   // тянется к дверной ручке
       if (!vp && !jp && !sitting && foot.ko <= 0 && !foot.swim) gunAim(dt); else gunAimOff(dt);   // ствол — на цель
       if (!vp && !jp && foot.vaultCd > 0) for (let i = 0; i < 2; i++) foot.limbs[i].rotation.x *= 1 - Math.min(1, dt * 12);   // ноги возвращаются из «перемаха вбок»
       if (jp) window.__jackPoseApply(foot, jp);                 // садится в машину
@@ -26655,6 +26715,7 @@ vec3 cwarp( vec3 p ) {
         // первый этаж с витринами: у высоких зданий и у торговых
         const store = mh === 0 && h >= 7 * CU && f !== 2 && f !== 5 && f !== 9 && f !== 11 && (b.k === 4 || f === 10 || b.k === 8 || b.k === 11 || f === 1 || f === 4 || (b.k === 0 && h >= 9 * CU && hs % 3 !== 0)) && area > 60 * CU * CU;
         const GF = store ? 4.5 * CU : 0, SB = bufs[6], SK = KITS.store;
+        b.sfG = store && h > GF ? GF : 0; b.sfS = sg; b.sfF = f; b.sfH = h; b.sfP = !!ob; b.sfB = K.bh * CU;   // для объёмных фасадов (buildFronts)
         const bwU = K.bw * CU, bhU = K.bh * CU, uOff = (hs % K.nx) / K.nx, vOff = f === 1 ? 0 : 0;
         let along = 0;
         for (let k = 0; k < n; k++) {
@@ -26762,6 +26823,193 @@ vec3 cwarp( vec3 p ) {
       geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(C, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
       geo.computeBoundingSphere(); geo.userData.bush = bush; return geo;
+    }
+    // ── объёмные фасады вблизи (lod 0): у торговых домов — витрины по магазинчикам: пилястры, дверь с наличником и ступенькой,
+    //    рама витрины, козырёк-маркиза в полоску или металлический навес, вывеска с названием, иногда флажок-вывеска поперёк
+    //    тротуара, «OPEN» в окне, штендер и кадки на тротуаре; в магазине мечей — мечи в витрине. У жилых кирпичных и офисных —
+    //    пояса между этажами, вход с козырьком и пожарные лестницы. Только стены к улице (`sfPave`). Масштаб людей — HU ед. в метре.
+    const SF = (() => {
+      const S = 1024, c = document.createElement('canvas'), e = document.createElement('canvas'); c.width = c.height = e.width = e.height = S;
+      const g = c.getContext('2d'), ge = e.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
+      const NAMES = ['SWORDS · МЕЧИ', 'KATANA HOUSE', 'PIZZA', 'COFFEE', 'BARBER', 'DELI', 'PHARMACY', 'TATTOO', 'PAWN SHOP', 'DONUTS', 'LIQUORS', 'LAUNDROMAT', 'BOOKS', 'FLOWERS', 'TACOS', 'SUSHI',
+        'GYM', 'PHONE REPAIR', 'BAKERY', 'HOT DOGS', 'SHOES', 'GUITARS', 'BAR & GRILL', 'NAILS', 'TOYS', 'CAMERAS', 'COMICS', 'NOODLES', 'PET SHOP', 'JEWELRY', 'RECORDS', 'ICE CREAM'];
+      const ST = [['#1b1b1f', '#ffd54f', 0], ['#b71c1c', '#fff8e1', 0], ['#0d47a1', '#ffffff', 0], ['#1b5e20', '#f1f8e9', 0], ['#f5f0e6', '#3e2723', 1], ['#111111', '#ff4081', 2], ['#212121', '#40c4ff', 2], ['#4e342e', '#ffe0b2', 1], ['#ffeb3b', '#212121', 0], ['#311b92', '#fff', 0], ['#e0e0e0', '#c62828', 0], ['#0b0b0b', '#76ff03', 2]];
+      const FONTS = ['900 {s}px "Arial Black", Impact, sans-serif', '700 italic {s}px Georgia, "Times New Roman", serif', '800 {s}px "Trebuchet MS", "Segoe UI", sans-serif'];
+      NAMES.forEach((nm, i) => {                               // вывески: 4 × 8 по 256×64
+        const x = (i % 4) * 256, y = Math.floor(i / 4) * 64, [bg, fg, neon] = ST[(i * 7 + 3) % ST.length], sw = i < 2;
+        const gr = g.createLinearGradient(0, y, 0, y + 64); gr.addColorStop(0, bg); gr.addColorStop(1, neon ? bg : shade(bg, -.25)); g.fillStyle = sw ? '#1a1410' : gr; g.fillRect(x, y, 256, 64);
+        g.strokeStyle = sw ? '#c9a227' : neon ? shade(bg, .25) : shade(bg, -.4); g.lineWidth = 4; g.strokeRect(x + 3, y + 3, 250, 58);
+        let fs = 40; const f = FONTS[sw ? 1 : (i * 5) % 3]; g.font = f.replace('{s}', fs); while (g.measureText(nm).width > 228 && fs > 14) { fs -= 2; g.font = f.replace('{s}', fs); }
+        g.textAlign = 'center'; g.textBaseline = 'middle'; const col = sw ? '#e8c35a' : fg;
+        if (neon) { g.shadowColor = col; g.shadowBlur = 12; } g.fillStyle = col; g.fillText(nm, x + 128, y + 34); g.shadowBlur = 0;
+        if (sw) { g.fillStyle = '#cfd8dc'; for (const s of [-1, 1]) { g.save(); g.translate(x + 128 + s * 112, y + 32); g.rotate(s * .5); g.fillRect(-2, -24, 4, 40); g.fillStyle = '#c9a227'; g.fillRect(-7, 14, 14, 3); g.fillStyle = '#cfd8dc'; g.restore(); } }
+        ge.fillStyle = neon ? '#000' : 'rgba(60,60,60,1)'; ge.fillRect(x, y, 256, 64);            // ночью: короб подсвечен, неон горит
+        ge.font = g.font; ge.textAlign = 'center'; ge.textBaseline = 'middle'; ge.fillStyle = neon ? col : '#ddd'; if (neon) { ge.shadowColor = col; ge.shadowBlur = 14; } ge.fillText(nm, x + 128, y + 34); ge.shadowBlur = 0;
+      });
+      const AW = [['#c62828', '#f5f5f5'], ['#1b5e20', '#f1f8e9'], ['#0d47a1', '#e3f2fd'], ['#212121', '#212121'], ['#6a1b9a', '#f3e5f5'], ['#e65100', '#fff3e0'], ['#004d40', '#004d40'], ['#5d4037', '#d7ccc8']];
+      AW.forEach(([a, b], i) => {                              // маркизы: 8 × 128×256, полосы вдоль ската; внизу (v > .8) — фестон-оборка
+        const x = i * 128, y = 512; for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? b : a; g.fillRect(x + k * 16, y, 16, 256); }
+        const gr = g.createLinearGradient(0, y, 0, y + 205); gr.addColorStop(0, 'rgba(0,0,0,.28)'); gr.addColorStop(1, 'rgba(255,255,255,.06)'); g.fillStyle = gr; g.fillRect(x, y, 128, 205);
+        g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x, y + 205, 128, 3); for (let k = 0; k < 8; k++) { g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.arc(x + k * 16 + 8, y + 256, 8, Math.PI, 0); g.fill(); }
+      });
+      const DR = ['#2b2f33', '#6d4c41', '#b71c1c', '#1b3a57'];
+      DR.forEach((dc, i) => {                                   // двери: 4 × 128×256 — рама, стекло, ручка
+        const x = i * 128, y = 768; g.fillStyle = dc; g.fillRect(x, y, 128, 256); g.fillStyle = shade(dc, .2); g.fillRect(x + 4, y + 4, 120, 248);
+        const gl = i === 1 ? [26, 24, 76, 96] : i === 2 ? [30, 30, 68, 70] : [16, 16, 96, 180];
+        const gg = g.createLinearGradient(x, y, x + 128, y + 256); gg.addColorStop(0, '#9fb6c8'); gg.addColorStop(.5, '#3c5466'); gg.addColorStop(1, '#22313c'); g.fillStyle = gg; g.fillRect(x + gl[0], y + gl[1], gl[2], gl[3]);
+        g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.moveTo(x + gl[0], y + gl[1] + 40); g.lineTo(x + gl[0] + 40, y + gl[1]); g.lineTo(x + gl[0] + 60, y + gl[1]); g.lineTo(x + gl[0], y + gl[1] + 60); g.fill();
+        if (i === 1 || i === 2) { g.strokeStyle = shade(dc, -.3); g.lineWidth = 4; g.strokeRect(x + 24, y + 140, 80, 90); }
+        g.fillStyle = '#d4af37'; g.fillRect(x + 100, y + 130, 8, 30); ge.fillStyle = 'rgba(120,90,40,1)'; ge.fillRect(x + gl[0], y + gl[1], gl[2], gl[3]);
+      });
+      g.fillStyle = '#fff'; g.fillRect(520, 776, 112, 112);    // белый квадрат — для деталей, крашенных цветом вершин
+      { const x = 640, y = 768; g.fillStyle = '#0a0a0a'; g.fillRect(x, y, 256, 64); g.font = '900 44px "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';   // «OPEN»
+        g.strokeStyle = '#ff1744'; g.lineWidth = 4; g.shadowColor = '#ff1744'; g.shadowBlur = 10; g.strokeText('OPEN', x + 128, y + 34); g.shadowBlur = 0; g.strokeStyle = '#2979ff'; g.strokeRect(x + 10, y + 8, 236, 50);
+        ge.strokeStyle = '#ff1744'; ge.lineWidth = 5; ge.font = g.font; ge.textAlign = 'center'; ge.textBaseline = 'middle'; ge.shadowColor = '#ff1744'; ge.shadowBlur = 12; ge.strokeText('OPEN', x + 128, y + 34); ge.shadowBlur = 0; ge.strokeStyle = '#2979ff'; ge.strokeRect(x + 10, y + 8, 236, 50); }
+      function shade(h, k) { const n = parseInt(h.slice(1), 16), f = v => Math.max(0, Math.min(255, Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)))); return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`; }
+      const T = new THREE.CanvasTexture(c), TE = new THREE.CanvasTexture(e); T.colorSpace = TE.colorSpace = THREE.SRGBColorSpace; T.anisotropy = maxAniso; T.flipY = TE.flipY = false;
+      const mat = new THREE.MeshStandardMaterial({ map: T, emissiveMap: TE, emissive: '#ffffff', emissiveIntensity: 0, vertexColors: true, roughness: .75, side: THREE.DoubleSide, envMap: scene.userData.env, envMapIntensity: .5 });
+      cityEnvMats.push(mat);
+      const R = (x, y, w, h) => [x / S, y / S, (x + w) / S, (y + h) / S];
+      return { mat, N: NAMES.length, sign: i => R((i % 4) * 256 + 4, Math.floor(i / 4) * 64 + 3, 248, 58), aw: i => R(i * 128, 512, 128, 256), door: i => R(i * 128, 768, 128, 256), white: R(540, 796, 72, 72), open: R(644, 770, 248, 60) };
+    })();
+    function sfPave(T, x, y) {                                  // дорога/тротуар в этой точке квадрата (картинка 1 пиксель = 2 м, общая с травой)
+      const N = CHMN; if (!T.pave) { const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true }), k = N / CTS; if (!g) return false;
+        g.strokeStyle = '#fff'; g.lineCap = g.lineJoin = 'round';
+        for (const l of T.d.L) { const p = l.p; g.lineWidth = Math.max(1, (chwWiden(l.k, l.w) + 2 * CU) * k); g.beginPath(); g.moveTo(p[0] * k, p[1] * k); for (let q = 2; q < p.length; q += 2) g.lineTo(p[q] * k, p[q + 1] * k); g.stroke(); }
+        const d = g.getImageData(0, 0, N, N).data, b = new Uint8Array(N * N); for (let q = 0; q < b.length; q++) b[q] = d[q * 4] > 40 ? 1 : 0; T.pave = b; }
+      const cx = Math.floor(x / CTS * N), cy = Math.floor(y / CTS * N); if (cx < 0 || cy < 0 || cx >= N || cy >= N) return false;
+      return T.pave[cy * N + cx] === 1;
+    }
+    window.__sfPts = () => { const o = []; for (const T of CHT.values()) if (T.sf && T.sfPts) o.push(...T.sfPts); return o; };   // отладка: точки витрин
+    const SFQ = [];                                             // очередь построек: строим понемногу, пару миллисекунд за кадр (без рывков)
+    function sfLod(T, lod) {
+      const live = T.sf && T.tm && T.tm.includes(T.sf);
+      if (lod === 0) { if (!live && !T.sfJob && !window.__sfOff) { T.sf = null; T.sfPts = null; T.sfJob = { T, it: buildFronts(T), ms: 0 }; SFQ.push(T.sfJob); } return; }
+      if (T.sfJob) { SFQ.splice(SFQ.indexOf(T.sfJob), 1); T.sfJob = null; }
+      if (live) { dropMesh(T.sf); T.tm.splice(T.tm.indexOf(T.sf), 1); } T.sf = null;
+    }
+    function sfStep(ms) {
+      const t0 = performance.now();
+      while (SFQ.length && performance.now() - t0 < ms) {
+        const J = SFQ[0], ts = performance.now(); let r; try { r = J.it.next(); } catch (e) { logErr(e); r = { done: true }; }
+        J.ms += performance.now() - ts; if (r.done) { SFQ.shift(); J.T.sfJob = null; (window.__sfMs ||= []).push(Math.round(J.ms)); }
+      }
+    }
+    function* buildFronts(T) {                                // генератор: после каждого дома — пауза (sfStep решает, продолжать ли в этом кадре)
+      if (LIM) return;
+      const B = { p: [], n: [], c: [], u: [] }, HU = 13.5, W = SF.white, wuv = [W[0], W[1], W[2], W[1], W[2], W[3], W[0], W[3]], lite = IS_TOUCH;
+      const cA = new THREE.Color(), cB = new THREE.Color(), WH = new THREE.Color(1, 1, 1);
+      const C = h => new THREE.Color(h), DARK = C('#24272b'), METAL = C('#3b3f44'), STEEL = C('#cfd8dc'), GOLD = C('#c9a227'), LEAF = C('#3f7d32'), POT = C('#8d6e63'), STEP = C('#9e9a93'), FE = C('#2a2c2e');
+      let fr = null;                                            // текущая стена: начало, «вправо» (если смотреть с улицы), наружу
+      const P = (s, o) => [fr.x + fr.rx * s + fr.nx * o, fr.y + fr.ry * s + fr.ny * o];
+      const face = (a, b2, cc, d, n, col, uv) => { const r = uv || W, U = [r[0], r[3], r[2], r[3], r[2], r[1], r[0], r[1]]; quad(B, a[0], a[1], a[2], b2[0], b2[1], b2[2], cc[0], cc[1], cc[2], d[0], d[1], d[2], n[0], n[1], n[2], col, uv ? U : wuv); };
+      const V = (s, o, y) => { const [x, z] = P(s, o); return [x, y, z]; };
+      const NO = () => [fr.nx, 0, fr.ny], NR = () => [fr.rx, 0, fr.ry];
+      function bx(s0, s1, o0, o1, y0, y1, col, fuv) {           // коробка в осях стены; fuv — картинка на лицевой стороне
+        const n = NO(), r = NR();
+        face(V(s0, o1, y0), V(s1, o1, y0), V(s1, o1, y1), V(s0, o1, y1), n, fuv ? WH : col, fuv);
+        face(V(s1, o0, y0), V(s1, o1, y0), V(s1, o1, y1), V(s1, o0, y1), r, col);
+        face(V(s0, o1, y0), V(s0, o0, y0), V(s0, o0, y1), V(s0, o1, y1), [-r[0], 0, -r[2]], col);
+        face(V(s0, o0, y1), V(s1, o0, y1), V(s1, o1, y1), V(s0, o1, y1), [0, 1, 0], col);
+        if (y0 > 1) face(V(s0, o1, y0), V(s1, o1, y0), V(s1, o0, y0), V(s0, o0, y0), [0, -1, 0], col);
+      }
+      function shop(s0, s1, GF, hs, wallC) {                    // один магазинчик на участке стены s0…s1
+        const w = s1 - s0, nm = hs % 9 === 0 ? hs % 2 : hs % SF.N, sword = nm < 2, dW = 1.05 * HU, dH = 2.2 * HU;
+        const left = (hs >> 2) & 1, ds = left ? s0 + 1.1 * HU : s1 - 1.1 * HU - dW, dk = (hs >> 4) % 4;
+        // дверь: наличник, полотно, ступенька
+        bx(ds - 1.4, ds, 0, 2.2, 0, dH + 1.4, METAL); bx(ds + dW, ds + dW + 1.4, 0, 2.2, 0, dH + 1.4, METAL); bx(ds - 1.4, ds + dW + 1.4, 0, 2.2, dH, dH + 1.4, METAL);
+        face(V(ds, .6, 1.2), V(ds + dW, .6, 1.2), V(ds + dW, .6, dH), V(ds, .6, dH), NO(), WH, SF.door(dk));
+        bx(ds - 3, ds + dW + 3, 0, 7, 0, 1.2, STEP);
+        // витрина: рама с подоконником, нижняя панель, импосты
+        const w0 = left ? ds + dW + 3 : s0 + 2.5, w1 = left ? s1 - 2.5 : ds - 3;
+        if (w1 - w0 > 8) {
+          bx(w0, w1, 0, 1.3, 0, 6.5, DARK); bx(w0 - .6, w1 + .6, 0, 3, 6.5, 7.6, METAL); bx(w0 - .6, w1 + .6, 0, 1.8, dH, dH + 1.6, METAL);
+          bx(w0 - 1.2, w0, 0, 1.8, 6.5, dH, METAL); bx(w1, w1 + 1.2, 0, 1.8, 6.5, dH, METAL);
+          if (!lite) { const nm2 = Math.max(0, Math.round((w1 - w0) / (2.1 * HU)) - 1); for (let k = 1; k <= nm2; k++) { const sm = w0 + (w1 - w0) * k / (nm2 + 1); bx(sm - .5, sm + .5, 0, 1.2, 7.6, dH, METAL); } }
+          if (hs & 2) { const os = w0 + (w1 - w0) * (left ? .78 : .22), ow = 6.5; face(V(os - ow, .5, 17), V(os + ow, .5, 17), V(os + ow, .5, 20.2), V(os - ow, .5, 20.2), NO(), WH, SF.open); }
+          if (sword) {                                          // мечи в витрине: стоят на подставке клинком вверх, ещё два — на крюках поперёк
+            const n = Math.min(6, Math.max(2, Math.floor((w1 - w0) / 7))), BL = C('#aab4ba'); bx(w0 + 1, w1 - 1, 0, .9, 8.6, dH - 1.5, C('#4a0e0e')); bx(w0 + 2, w1 - 2, 0, 3.4, 7.6, 8.6, C('#5d4037'));   // бордовый бархат за мечами
+            for (let k = 0; k < n; k++) { const sm = w0 + (w1 - w0) * (k + .5) / n, hgt = 11 + (k % 3) * 2;
+              bx(sm - .3, sm + .3, 2.2, 2.7, 8.6, 11.4, C('#2b1a12')); bx(sm - .5, sm + .5, 2.2, 2.7, 8.6, 9.2, GOLD); bx(sm - 1.5, sm + 1.5, 2.1, 2.8, 11.4, 11.9, GOLD); bx(sm - .45, sm + .45, 2.3, 2.6, 11.9, 11.9 + hgt, BL); bx(sm - .2, sm + .2, 2.3, 2.6, 11.9 + hgt, 12.9 + hgt, BL); }
+            for (const yy of [dH - 6, dH - 3.5]) { const a = w0 + (w1 - w0) * .25, b2 = w0 + (w1 - w0) * .75; bx(a + 3.6, b2, 1.2, 1.5, yy, yy + .7, BL); bx(a, a + 3, 1.1, 1.6, yy - .1, yy + .8, C('#2b1a12')); bx(a + 3, a + 3.6, 1, 1.7, yy - 1, yy + 1.7, GOLD); }
+          }
+        }
+        // козырёк: маркиза в полоску или плоский металлический навес
+        const top = GF - .3, a0 = s0 + 1.2, a1 = s1 - 1.2;
+        if (hs % 3 !== 2) {
+          const D = 1.35 * HU, yl = top - 5.2, vh = 3, uv = SF.aw(hs % 8), uM = [uv[0], uv[1], uv[2], uv[1] + (uv[3] - uv[1]) * .8], uF = [uv[0], uv[1] + (uv[3] - uv[1]) * .8, uv[2], uv[3]];
+          const a = V(a0, .5, top), b2 = V(a1, .5, top), cc = V(a1, D, yl), d = V(a0, D, yl), nn = Math.hypot(D, 5.2);
+          face(d, cc, b2, a, [fr.nx * 5.2 / nn, D / nn, fr.ny * 5.2 / nn], WH, uM);
+          face(V(a0, D, yl - vh), V(a1, D, yl - vh), cc, d, NO(), WH, uF);
+          for (const [ss, sg2] of [[a0, -1], [a1, 1]]) face(V(ss, .5, top), V(ss, D, yl), V(ss, D, yl - vh), V(ss, .5, yl - vh), [fr.rx * sg2, 0, fr.ry * sg2], WH, uF);
+        } else { bx(a0, a1, 0, 1.05 * HU, top - 2.2, top - 1, METAL); if (!lite) for (let s = a0 + 6; s < a1 - 3; s += 12) bx(s - 1, s + 1, .7 * HU, .7 * HU + 2, top - 2.6, top - 2.2, C('#fff59d')); }
+        // вывеска над козырьком (на полосе первого этажа) и иногда флажок поперёк тротуара
+        const sw = Math.min(w * .8, 46), sh = Math.min(10, sw / 4.3), sc = (s0 + s1) / 2;
+        bx(sc - sw / 2, sc + sw / 2, 2, 3.6, GF + .6, GF + .6 + sh, DARK, SF.sign(nm));
+        if (hs % 4 === 0 || sword) {
+          const bs = left ? s1 - 2 : s0 + 2, y0 = GF + sh + 3, o0 = 4, o1 = 4 + 1.15 * HU, uv = SF.sign(nm);
+          bx(bs - .5, bs + .5, 0, o1 + 1.5, y0 + 11, y0 + 12, FE);
+          bx(bs - .25, bs + .25, o0, o1, y0, y0 + 10.5, DARK);         // короб, на обеих сторонах — вывеска (чуть впереди, чтобы не мерцала)
+          { const e = .3; face(V(bs + e, o1, y0), V(bs + e, o0, y0), V(bs + e, o0, y0 + 10.5), V(bs + e, o1, y0 + 10.5), [fr.rx, 0, fr.ry], WH, uv);
+            face(V(bs - e, o0, y0), V(bs - e, o1, y0), V(bs - e, o1, y0 + 10.5), V(bs - e, o0, y0 + 10.5), [-fr.rx, 0, -fr.ry], WH, uv); }
+        }
+        // на тротуаре: штендер у двери, кадки с кустами
+        if (!lite && hs % 5 === 0) { const s = left ? ds + dW + 6 : ds - 6; bx(s - 3, s + 3, 13, 14.4, 0, 9, C('#212121'), SF.open); }
+        if (!lite && hs % 3 === 0 && w > 4 * HU) for (const s of [left ? s1 - 6 : s0 + 6]) { bx(s - 2.6, s + 2.6, 3, 8.2, 0, 4.5, POT); bx(s - 3, s + 3, 2.6, 8.6, 4.5, 9.5, LEAF); }
+      }
+      function door(s, h, wallC, hs) {                          // вход в жилой/офисный дом: дверь, наличник, ступени, козырёк
+        const dW = 1.15 * HU, dH = 2.3 * HU, ds = s - dW / 2;
+        bx(ds - 1.6, ds, 0, 2.4, 0, dH + 1.6, wallC); bx(ds + dW, ds + dW + 1.6, 0, 2.4, 0, dH + 1.6, wallC); bx(ds - 1.6, ds + dW + 1.6, 0, 2.6, dH, dH + 1.8, wallC);
+        face(V(ds, .7, 2.4), V(ds + dW, .7, 2.4), V(ds + dW, .7, dH), V(ds, .7, dH), NO(), WH, SF.door((hs >> 3) % 4));
+        bx(ds - 4, ds + dW + 4, 0, 9, 0, 1.2, STEP); bx(ds - 3, ds + dW + 3, 0, 5.5, 1.2, 2.4, STEP);
+        bx(ds - 5, ds + dW + 5, 0, 1.1 * HU, dH + 3.4, dH + 4.6, hs & 1 ? METAL : wallC.clone().multiplyScalar(.8));
+        if (!lite) for (const ss of [ds - 3.5, ds + dW + 3.5]) bx(ss - .5, ss + .5, 0, 3, dH - 2, dH + .5, C('#ffe082'));   // фонари у двери
+      }
+      function escape(s0, s1, h, bhU) {                         // пожарная лестница: площадки на каждом этаже, перила, лестницы между ними
+        const D = 1.1 * HU; let k = 0;
+        for (let y = bhU * 1.05; y < h - bhU * .4; y += bhU, k++) {
+          bx(s0, s1, 0, D, y, y + .8, FE);                       // площадка
+          bx(s0, s1, D - .5, D, y + 7, y + 7.7, FE); for (let s = s0; s <= s1; s += (s1 - s0) / 6) bx(s - .3, s + .3, D - .5, D, y + .8, y + 7, FE);   // перила
+          const L = k % 2 ? s0 + 2 : s1 - 8; for (let q = 0; q < 6; q++) bx(L, L + 6, .6, D - 1.2, y - bhU + q * bhU / 6, y - bhU + q * bhU / 6 + .7, FE);   // лестница вниз: ступени
+        }
+      }
+      const SHOPW = 7.5 * CU * CHS;
+      for (const b of T.d.B) {
+        if (b.mh || !b.sfH || b.sfP) continue;
+        const p = b.p, n = p.length / 2, sg = b.sfS, GF = b.sfG, f = b.sfF, h = b.sfH, hs = (Math.round(p[0] * 7 + p[1] * 13) % 997 + 997) % 997;
+        const res = !GF && (f === 0 || f === 4 || f === 2) && h >= 6 * CU && h < 60 * CU;
+        if (!GF && !res) continue;
+        const wallC = new THREE.Color(); wallC.setRGB(b.c[0] / 255, b.c[1] / 255, b.c[2] / 255, THREE.SRGBColorSpace);
+        const pil = wallC.clone().multiplyScalar(.72); let doorDone = false, escDone = false;
+        const edges = []; for (let k = 0; k < n; k++) { const q = (k + 1) % n, L = Math.hypot(p[q * 2] - p[k * 2], p[q * 2 + 1] - p[k * 2 + 1]); edges.push([L, k]); } edges.sort((a, c) => c[0] - a[0]);
+        for (const [L, k] of edges) {
+          if (L < 5 * CU) continue;
+          const q = (k + 1) % n, x0 = p[k * 2], y0 = p[k * 2 + 1], x1 = p[q * 2], y1 = p[q * 2 + 1], nx = sg * (y1 - y0) / L, ny = -sg * (x1 - x0) / L, rx = ny, ry = -nx;
+          const mx = (x0 + x1) / 2, my = (y0 + y1) / 2; let st = false;
+          for (const d of [2.5, 5, 8]) if (sfPave(T, mx + nx * d * CU * CHS, my + ny * d * CU * CHS)) { st = true; break; }
+          if (!st) continue;
+          const sx0 = (x0 - mx) * rx + (y0 - my) * ry < 0 ? [x0, y0] : [x1, y1]; fr = { x: sx0[0], y: sx0[1], rx, ry, nx, ny };
+          if (GF) {
+            const nu = Math.max(1, Math.round(L / SHOPW)), w = L / nu;
+            for (let u = 0; u <= nu; u++) bx(u * w - 3, u * w + 3, 0, 2.6, 0, GF, pil);   // пилястры между магазинчиками
+            for (let u = 0; u < nu; u++) { const hh = (hs * 31 + k * 7 + u * 13) % 997; shop(u * w + 3, (u + 1) * w - 3, GF, hh, wallC); const [qx, qy] = P((u + .5) * w, 0); (T.sfPts ||= []).push([qx + T.i * CTS, qy + T.j * CTS, nx, ny, hh % 9 === 0 ? 1 : 0]); }
+          } else {
+            const bhU = b.sfB || 3.2 * CU, sh0 = f === 0 ? .5 * CU : 0, nf = Math.min(14, Math.floor((h - sh0) / bhU));
+            for (let e = 1; e < nf; e++) bx(0, L, 0, 1.4, sh0 + e * bhU - .4, sh0 + e * bhU + .5, pil);   // пояса между этажами
+            bx(0, L, 0, 1.2, 0, 4, pil.clone().multiplyScalar(.85));                         // цоколь
+            if (!doorDone) { door(L * (.35 + (hs % 5) * .07), h, pil, hs); doorDone = true; }
+            else if (!escDone && f === 0 && h < 30 * CU && hs % 3 === 0 && L > 9 * CU) { escape(L * .12, L * .12 + 3.2 * HU, h, bhU); escDone = true; }
+          }
+        }
+        yield;
+      }
+      if (!(T.bm && T.bl === 0 && T.tm)) return;                // квадрат за это время ушёл вдаль или выгружен
+      if (!B.p.length) { T.sf = null; return; }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(B.n, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(B.c, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2)); geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, SF.mat); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
+      m.onBeforeRender = () => { const k = Math.max(0, NIGHT.k); SF.mat.emissiveIntensity = k * 1.4; };
+      scene.add(m); T.tm.push(m); T.sf = m;
     }
     const ROADPAINT = (() => {                                 // краска разметки: стёртая колёсами, со сколами
       const W = 256, H = 32, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
@@ -27549,11 +27797,13 @@ vec3 cwarp( vec3 p ) {
     let GHJ = null;
     function ghDrop(T, ms) { for (const m of ms) { dropMesh(m); const i = T.tm ? T.tm.indexOf(m) : -1; if (i >= 0) T.tm.splice(i, 1); } }
     function ghLod(T, lod) {
+      sfLod(T, lod);                                            // объёмные витрины, двери, вывески — только вблизи
       if (lod === 0) { if (!T.ghc) { T.ghc = []; T.ghAll = []; for (const b of T.d.B) if (b.tpl) { const ci = Math.max(0, Math.min(GHC - 1, Math.floor(b.tpl.cx / CTS * GHC))), cj = Math.max(0, Math.min(GHC - 1, Math.floor(b.tpl.cy / CTS * GHC))), k = cj * GHC + ci; (T.ghc[k] ||= { k, ci, cj, H: [], m: null }).H.push(b.tpl); T.ghAll.push(b.tpl); } } return; }
       if (T.ghc) for (const c of T.ghc) if (c && c.m) { ghDrop(T, c.m); c.m = null; }
       if (T.ghs) { ghDrop(T, T.ghs); T.ghs = null; } if (GHJ && GHJ.T === T) GHJ = null;
     }
     function ghStream(px, py, t0) {
+      sfStep(window.__tpBusy ? 40 : IS_TOUCH ? 2 : 3);           // объёмные фасады — тоже понемногу
       const Rin = (IS_TOUCH ? 150 : 190) * CU, Rout = Rin + 45 * CU, cs = CTS / GHC, budget = window.__tpBusy ? 60 : IS_TOUCH ? 3 : 4;
       let best = null, bd = 1e18;
       for (const T of CHT.values()) {
