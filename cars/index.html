@@ -6981,11 +6981,13 @@ vec3 cwarp( vec3 p ) {
   }
   // большие мусорные баки в переулках Чикаго (рядом с тобой): { x, y, c, s (поворот), res — у бака живёт бездомный }; заполняет CHR
   const DUMPA = []; window.__DUMPA = DUMPA;
+  const PSOL = [];                                             // твёрдые настоящие предметы рядом (машина под чехлом, шкафы, блоки): { x, y, c, s, hl, hd, top }; заполняет CHR
   const DUMP_L = 28, DUMP_D = 16, DUMP_H = 17;                 // бак как в жизни: ~2 м × 1,15 м, край на 1,25 м (человек — 25)
   function dumpLocal(d, px, py) { const dx = px - d.x, dy = py - d.y; return [dx * d.c - dy * d.s, dx * d.s + dy * d.c]; }
   function dumpWorld(d, lx, lz) { return [d.x + lx * d.c + lz * d.s, d.y - lx * d.s + lz * d.c]; }
   function solidAtZ(px, py, zz) {
     if (CHIW) { const rb = window.__roomBox, z = zz ?? (car.z || 0);
+      for (const o of PSOL) { if (Math.abs(px - o.x) > o.r || Math.abs(py - o.y) > o.r || z >= o.top) continue; const dx = px - o.x, dy = py - o.y, lx = dx * o.c - dy * o.s, lz = dx * o.s + dy * o.c; if (Math.abs(lx) < o.hl && Math.abs(lz) < o.hd) return true; }
       for (const d of DUMPA) { if (Math.abs(px - d.x) > 24 || Math.abs(py - d.y) > 24 || z >= DUMP_H) continue; const [lx, lz] = dumpLocal(d, px, py); if (Math.abs(lx) < DUMP_L / 2 + .5 && Math.abs(lz) < DUMP_D / 2 + .5) return true; }   // бак — твёрдый
       if (rb && Math.abs(px - rb[0]) < 700 && Math.abs(py - rb[1]) < 600) { for (const o of outerObs) if (px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < o.top && z + 18 > (o.bot || 0)) return true; return false; }   // в комнате — её стены и мебель
       if (WMOBS.size) { const L = WMOBS.get(wmObsKey(px, py)); if (L) for (const o of L) if (px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < o.top && z + 18 > o.bot) return true; }   // военная база
@@ -28413,6 +28415,132 @@ vec3 cwarp( vec3 p ) {
       };
       return { body, dark, lid, mat, camp };
     })();
+
+    // ---------- настоящие предметы (модели Poly Haven, CC0 — cars/props/*.glb) в переулках, на улицах и в парках ----------
+    // H — настоящая высота в метрах (модель масштабируем по ней), sh — тень, vk — как делить файл на варианты (по имени детали), sol — твёрдый
+    const PSC = 13.5;                                          // единиц на метр в масштабе людей (человек 1,8 м = 25 ед.)
+    const PROP_DEF = {
+      tyre: { H: .6 }, car: { f: 'covered_car', H: 1.411, S: 10.5, sh: 1, sol: 1 }, ubox: { f: 'utility_box', H: 1.12, sh: 1, sol: 1 },
+      lamp: { f: 'street_lamp', H: 3.871, S: 14, sh: 1 }, trash: { f: 'trash_can', H: .906, sh: 1, vk: n => /rust/.test(n) ? 1 : 0, sol: 1 },
+      shutter: { H: 1.851, vk: n => /graffiti/.test(n) ? 1 : 0 }, barrier: { H: 1.112, sh: 1, sol: 1 }, aircon: { H: .928, sh: 1, vk: n => /rusted/.test(n) ? 1 : 0 },
+      manhole: { H: .068 }, box: { f: 'cardboard_box', H: .342, sh: 1 }, tv: { H: .457, sh: 1 }, chair: { H: .88, sh: 1 },
+      nettle: { H: .218, S: 55, vk: n => /LOD0/.test(n) ? n : null }, pbox: { f: 'power_box', H: .503 },
+    };
+    const PRM = {}; let propSt = 0;                            // PRM[k] = [вариант: { parts: [[geo, mat]], w, h, d }]
+    function propsLoad() {
+      if (propSt) return; propSt = 1; const keys = Object.keys(PROP_DEF); let left = keys.length;
+      const done = () => { if (--left === 0) propSt = 2; };
+      for (const k of keys) { const D = PROP_DEF[k];
+        try { new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('props/' + (D.f || k) + '.glb', g => { try { PRM[k] = propPrep(g.scene, D); } catch (e) { PRM[k] = null; } done(); }, undefined, () => { PRM[k] = null; done(); }); } catch (e) { done(); } }
+    }
+    function propPrep(root, D) {                               // детали варианта — в одну систему: низ на земле, середина в нуле, масштаб по настоящей высоте
+      root.updateMatrixWorld(true); const G = new Map();
+      root.traverse(o => { if (!o.isMesh) return; const key = D.vk ? D.vk(o.name) : 0; if (key == null) return; if (!G.has(key)) G.set(key, []); G.get(key).push(o); });
+      const all = new THREE.Box3(); for (const L of G.values()) for (const o of L) all.expandByObject(o);
+      const k = (D.S || PSC) * D.H / Math.max(1e-6, all.max.y - all.min.y), out = [];
+      for (const L of G.values()) {
+        const bb = new THREE.Box3(); for (const o of L) bb.expandByObject(o); const c = bb.getCenter(new THREE.Vector3());
+        const M = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-c.x, -bb.min.y, -c.z));
+        const f32 = g => { for (const n of Object.keys(g.attributes)) { const A = g.attributes[n]; if (A.array instanceof Float32Array && !A.normalized && !A.isInterleavedBufferAttribute) continue;   // сжатые (квантованные) координаты → обычные числа, иначе при масштабе обрежутся до ±1
+            const out = new Float32Array(A.count * A.itemSize); for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) out[i * A.itemSize + c] = A.getComponent ? A.getComponent(i, c) : [A.getX(i), A.getY(i), A.getZ(i), A.getW(i)][c];
+            g.setAttribute(n, new THREE.BufferAttribute(out, A.itemSize)); } return g; };
+        const parts = L.map(o => { const g = f32(o.geometry.clone()); g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(M, o.matrixWorld)); g.computeBoundingSphere();
+          const m = o.material; if (m.map) m.map.anisotropy = Math.min(4, maxAniso); if (!m.userData.pp) { m.userData.pp = 1; m.metalness = Math.min(m.metalness, .25); m.envMapIntensity = .8; } return [g, m]; });   // без карты отражений металл выходил чёрным
+        out.push({ parts, w: (bb.max.x - bb.min.x) * k, h: (bb.max.y - bb.min.y) * k, d: (bb.max.z - bb.min.z) * k });
+      }
+      return out;
+    }
+    const pHashF = (x, y, k) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
+    function propSpots(T) {                                    // где что стоит (один раз на квадрат, когда дома уже стоят): {k, v, x, y, z, a, rx}
+      const out = []; if (LIM || !T.d) return out;
+      const ox = T.i * CTS, oy = T.j * CTS, H = pHashF, dumps = T.dumps || [];
+      const free = (x, y) => { const TT = chwTileAt(x, y); return TT && TT.bm && !chwSolid(x, y, 0); };
+      const put = (k, v, x, y, z, a, rx, sol) => { out.push({ k, v, x, y, z: z || 0, a, rx: rx || 0, sol }); };
+      // 1) переулки: вдоль стен домов — урны, шины, коробки, кондиционеры, ставни, шкафы, блоки, крапива, машина под чехлом, старый телевизор, стул
+      const TYPES = [['trash', 16], ['tyre', 10], ['box', 10], ['aircon', 9], ['ubox', 6], ['barrier', 5], ['nettle', 14], ['car', 4], ['tv', 3], ['chair', 3], ['pbox', 6]];
+      const TW = TYPES.reduce((a, t) => a + t[1], 0);
+      for (const l of T.d.L) {
+        if (l.k !== 8 || (l.fl & 3) || l.p.length < 4 || out.length > 70) continue;
+        const hw = chwWiden(l.k, l.w) / 2; let acc = 6 * CU;
+        for (let q = 0; q + 3 < l.p.length; q += 2) {
+          const ax = l.p[q] + ox, ay = l.p[q + 1] + oy, L2 = Math.hypot(l.p[q + 2] + ox - ax, l.p[q + 3] + oy - ay); if (L2 < 1) continue;
+          const ux = (l.p[q + 2] + ox - ax) / L2, uy = (l.p[q + 3] + oy - ay) / L2;
+          for (; acc < L2 - 2 * CU; acc += 9 * CU) for (const sd of [1, -1]) {
+            const bx = ax + ux * acc, by = ay + uy * acc; if (H(bx, by, 40 + sd) > .5) continue;
+            const nx = -uy * sd, ny = ux * sd; let e = -1; for (let t = 0; t <= hw + 60; t += 2) if (chwSolid(bx + nx * t, by + ny * t, 0)) { e = t; break; }
+            if (e < 0 || dumps.some(d => Math.hypot(d.x - bx - nx * e, d.y - by - ny * e) < 50)) continue;
+            let r = H(bx, by, 50 + sd) * TW, k = TYPES[0][0]; for (const [n, w] of TYPES) { if ((r -= w) <= 0) { k = n; break; } }
+            const a = Math.atan2(-nx, -ny), at = (dep, side = 0, gap = 5) => [bx + nx * (e - dep / 2 - gap) + ux * side, by + ny * (e - dep / 2 - gap) + uy * side];   // gap — от стены (пилястры, цоколь, рамы витрин выступают на 1–3 ед.)
+            const room = dep => e - dep - 6 >= hw * .45, h3 = H(bx, by, 60 + sd), h4 = H(bx, by, 70 + sd);
+            if (k === 'aircon') { const [x, y] = at(.374 * PSC, 0, 2); put(k, h3 < .5 ? 0 : 1, x, y, (5 + h4 * 3) * CU, a); continue; }   // на стене у окна второго–третьего этажа (5–8 м), выше витрин и маркиз
+            if (k === 'pbox') { const [x, y] = at(.4 * PSC, 0, 3); put(k, 0, x, y, 1.3 * PSC, a); continue; }                                    // щиток на стене
+                        if (k === 'car') { const dep = 1.79 * 10.5; if (!room(dep)) continue; const [x, y] = at(dep, 0, 8); let ok = true; for (const s2 of [-26, 0, 26]) { const px = x + ux * s2, py = y + uy * s2; if (!free(px, py)) ok = false; } if (!ok) continue; put(k, 0, x, y, 0, a + Math.PI / 2 + (h3 - .5) * .08, 0, 1); continue; }   // вдоль стены
+            const dep = { trash: .6, tyre: .7, box: .6, ubox: .45, barrier: .45, nettle: .3, tv: .5, chair: .7 }[k] * PSC;
+            if (!room(dep)) continue; const [x, y] = at(dep); if (!free(x, y)) continue;
+            if (k === 'tyre') { const n = 1 + Math.floor(h4 * 3); if (h3 < .35) put(k, 0, x, y, 0, a + Math.PI / 2, -.22); else for (let i = 0; i < n; i++) put(k, 0, x + (h4 - .5) * i, y, (.0825 + .165 * i) * PSC, h3 * 6 + i, Math.PI / 2); continue; }   // прислонена к стене или стопка
+            if (k === 'box') { const n = 1 + Math.floor(h4 * 3); for (let i = 0; i < n; i++) put(k, 0, x + ux * (i === 2 ? 0 : i * 6.5 - 3), y + uy * (i === 2 ? 0 : i * 6.5 - 3), i === 2 ? .342 * PSC : 0, a + (H(x, y, i) - .5) * .7); continue; }
+            if (k === 'barrier') { for (const s2 of [-11, 11]) { const px = x + ux * s2, py = y + uy * s2; if (free(px, py)) put(k, 0, px, py, 0, a + (H(px, py, 3) - .5) * .1, 0, 1); } continue; }
+            if (k === 'nettle') { for (let i = 0; i < 4; i++) { const s2 = (H(x, y, 80 + i) - .5) * 30; put(k, Math.floor(H(x, y, 90 + i) * 6), x + ux * s2, y + uy * s2, 0, H(x, y, 100 + i) * 6.28); } continue; }
+            put(k, k === 'trash' ? (h3 < .5 ? 0 : 1) : 0, x, y, 0, a + (k === 'chair' || k === 'tv' ? (h4 - .5) * 1.2 : (h4 - .5) * .2), 0, k === 'trash' || k === 'ubox' ? 1 : 0);
+          }
+          acc -= L2;
+        }
+      }
+      // 2) люки на проезжей части улиц
+      for (const l of T.d.L) {
+        if (l.k < 1 || l.k > 6 || (l.fl & 3) || l.p.length < 4) continue; let acc = 20 * CU;
+        for (let q = 0; q + 3 < l.p.length; q += 2) {
+          const ax = l.p[q] + ox, ay = l.p[q + 1] + oy, L2 = Math.hypot(l.p[q + 2] + ox - ax, l.p[q + 3] + oy - ay); if (L2 < 1) continue;
+          const ux = (l.p[q + 2] + ox - ax) / L2, uy = (l.p[q + 3] + oy - ay) / L2;
+          for (; acc < L2; acc += 55 * CU) { const bx = ax + ux * acc, by = ay + uy * acc; if (H(bx, by, 7) > .5) continue; const o = (H(bx, by, 8) - .5) * chwWiden(l.k, l.w) * .5; put('manhole', 0, bx - uy * o, by + ux * o, -.045 * PSC, H(bx, by, 9) * 6.28); }
+          acc -= L2;
+        }
+      }
+      // 3) старинные фонари вдоль дорожек в парках
+      for (const l of T.d.L) {
+        if ((l.k !== 10 && l.k !== 9) || (l.fl & 3) || l.p.length < 4) continue; let acc = 10 * CU;
+        for (let q = 0; q + 3 < l.p.length; q += 2) {
+          const ax = l.p[q] + ox, ay = l.p[q + 1] + oy, L2 = Math.hypot(l.p[q + 2] + ox - ax, l.p[q + 3] + oy - ay); if (L2 < 1) continue;
+          const ux = (l.p[q + 2] + ox - ax) / L2, uy = (l.p[q + 3] + oy - ay) / L2;
+          for (; acc < L2; acc += 28 * CU) { const sd = H(ax, ay, acc) < .5 ? 1 : -1, bx = ax + ux * acc - uy * sd * (l.w / 2 + 12), by = ay + uy * acc + ux * sd * (l.w / 2 + 12);
+            if (chwMaskAt(bx, by) === 3 && free(bx, by)) put('lamp', 0, bx, by, 0, Math.atan2(ux, uy)); }
+          acc -= L2;
+        }
+      }
+      return out;
+    }
+    const PIM = new Map(), pm4 = new THREE.Matrix4(), pq = new THREE.Quaternion(), pe = new THREE.Euler(0, 0, 0, 'YXZ'), pv = new THREE.Vector3(), p1 = new THREE.Vector3(1, 1, 1);
+    function propsRefresh() {                                  // все предметы рядом с камерой — по одному InstancedMesh на деталь модели (мало вызовов отрисовки)
+      if (!CHIW || LIM) return;
+      if (propSt !== 2) { propsLoad(); return; }
+      const R = IS_TOUCH ? 900 : 1300, cx = camera.position.x, cy = camera.position.z, ox = Math.round(cx / 512) * 512, oy = Math.round(cy / 512) * 512, B = new Map();
+      for (const T of CHT.values()) if (T.fm && T.props) for (const p of T.props) {
+        if (Math.abs(p.x - cx) > R || Math.abs(p.y - cy) > R) continue; const V = PRM[p.k]; if (!V || !V.length) continue;
+        const key = p.k + '|' + (p.v % V.length); let b = B.get(key); if (!b) B.set(key, b = { V: V[p.v % V.length], sh: PROP_DEF[p.k].sh, L: [] }); b.L.push(p);
+      }
+      if (PRM.shutter) for (const T of CHT.values()) if (T.fm && T.sfPts) for (const q of T.sfPts) {   // закрытый магазин: опущенная рольставня на витрине (каждый ~8-й)
+        if (Math.abs(q[0] - cx) > R || Math.abs(q[1] - cy) > R || pHashF(q[0], q[1], 5) > .12) continue;
+        const v = pHashF(q[0], q[1], 6) < .5 ? 1 : 0, key = 'shutter|' + v; let b = B.get(key); if (!b) B.set(key, b = { V: PRM.shutter[v % PRM.shutter.length], sh: 0, L: [] });
+        b.L.push(q.sp || (q.sp = { x: q[0] + q[2] * 3.2, y: q[1] + q[3] * 3.2, z: .45 * PSC, a: Math.atan2(q[2], q[3]), rx: 0 }));
+      }
+      for (const e of PIM.values()) e.n = 0;
+      for (const [key, b] of B) b.V.parts.forEach(([g, m], i) => {
+        const id = key + '|' + i; let e = PIM.get(id);
+        if (!e || e.cap < b.L.length) { if (e) { scene.remove(e.im); e.im.dispose(); } const cap = Math.max(16, b.L.length * 2); const im = new THREE.InstancedMesh(g, m, cap); im.castShadow = !!b.sh; im.receiveShadow = true; im.userData.own = 0; im.frustumCulled = false; scene.add(im); e = { im, cap, n: 0 }; PIM.set(id, e); }
+        const im = e.im; im.position.set(ox, 0, oy);
+        b.L.forEach((p, j) => { pe.set(p.rx, p.a, 0); pm4.compose(pv.set(p.x - ox, (p.gz ?? (p.gz = 0)) + p.z, p.y - oy), pq.setFromEuler(pe), p1); im.setMatrixAt(j, pm4); });
+        e.n = b.L.length;
+      });
+      for (const e of PIM.values()) { e.im.count = e.n; e.im.visible = e.n > 0; if (e.n) { e.im.instanceMatrix.needsUpdate = true; e.im.computeBoundingSphere(); } }
+      PSOL.length = 0;                                         // твёрдые — для столкновений
+      for (const T of CHT.values()) if (T.fm && T.props) for (const p of T.props) if (p.sol && Math.abs(p.x - car.x) < 900 && Math.abs(p.y - car.y) < 900) { const V = PRM[p.k]?.[p.v % (PRM[p.k]?.length || 1)]; if (!V) continue;
+        PSOL.push({ x: p.x, y: p.y, c: Math.cos(p.a), s: Math.sin(p.a), hl: V.w / 2 + .5, hd: V.d / 2 + .5, top: p.z + V.h, r: Math.hypot(V.w, V.d) / 2 + 2 }); }
+    }
+    window.__propAt = k => { for (const T of CHT.values()) if (T.fm && T.props) { const p = T.props.find(q => q.k === k); if (p) return p; } return null; };
+    window.__PRMdbg = () => PRM;
+    window.__pimNear = (x, y) => { let best = null; const m = new THREE.Matrix4(), v = new THREE.Vector3(); for (const [id, e] of PIM) for (let j = 0; j < e.n; j++) { e.im.getMatrixAt(j, m); v.setFromMatrixPosition(m).add(e.im.position); const d = Math.hypot(v.x - x, v.z - y); if (!best || d < best[1]) best = [id, Math.round(d), Math.round(v.y), e.im.visible, e.im.count, !!e.im.parent, e.im.frustumCulled]; } return best; };
+    window.__propTest = (x, y) => { const T = chwTileAt(x, y); if (!T || !T.props) return 0; let i = 0; for (const k of Object.keys(PROP_DEF)) { const V = PRM[k]; if (!V) continue; T.props.push({ k, v: 0, x: x + (i % 5) * 30, y: y + Math.floor(i / 5) * 30, z: 0, a: 0, rx: 0 }); i++; } propsRefresh(); return i; };
+    window.__props = () => ({ st: propSt, n: [...PIM.values()].reduce((a, e) => a + e.n, 0), sol: PSOL.length, kinds: Object.keys(PRM).filter(k => PRM[k]).length });
     const dHash = (x, y, k) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
     function dumpSpots(T) {                                  // места баков: вдоль переулков (k = 8), у стены дома, каждые ~45 м с шансом; у половины кто-то живёт
       if (T.dumps) return T.dumps; const out = T.dumps = []; if (LIM || !T.d) return out;
@@ -29322,7 +29450,8 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         if (w.d <= 1 && w.T.pm === undefined && w.T.pk) { buildParked(w.T); continue; }
         if (w.d <= 1 && w.T.fm === undefined && w.T.bm) { buildFurn(w.T); continue; }
       }
-      if ((++dumpTick & 15) === 0) { for (const T of CHT.values()) if (T.fm && T.bm && T.dmB === 0) { T.dmB = 1; buildDumps(T); break; } dumpsRefresh(); }   // по одному квадрату за раз
+      if ((++dumpTick & 15) === 0) { for (const T of CHT.values()) if (T.fm && T.bm && T.dmB === 0) { T.dmB = 1; buildDumps(T); if (!T.props) T.props = propSpots(T); break; } dumpsRefresh(); }
+      if ((dumpTick & 31) === 9) propsRefresh();             // настоящие предметы рядом с камерой   // по одному квадрату за раз
       ghStream(car.x, car.y, t0);
       for (const C of TALL.values()) {                         // в куске прячем квадраты, где уже стоят настоящие дома
         const vis = C.t.filter(t => { const T = CHT.get(t.key); return !(T && T.bm); }), sig = vis.map(t => t.key).join();

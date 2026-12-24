@@ -20,6 +20,7 @@
 | `cars/chi/` | Данные «Всего Чикаго» (~43 МБ): `index.json` (описание сетки квадратов), `t/<i>_<j>.bin` (≈2 860 квадратов 500×500 м), `roads.bin`, `tall.bin`, `poi.bin`, `hgt.png` (рельеф), `map.jpg` / `mapg.jpg` (картинки карты), `areas.json`, `aero.json`, `extras.json`, `fences.json`, `pitches.json`, `power.json`, `street.json`, `stands.json`, `radio/` (mp3 для полицейской рации и `streets.json`). |
 | `cars/folk/` | 150 моделей горожан `p000…p149.glb` + `tex/` (MakeHuman, CC0 — см. `LICENSE.txt`). |
 | `cars/remy.glb`, `michelle.glb`, `soldier.glb` | Модели персонажей (объект `REAL`). |
+| `cars/props/` | Настоящие уличные предметы (Poly Haven, CC0) — см. `chicago.md` п. 12а. |
 | `cars/swim.json` | Анимации плавания Mixamo для Remy (`SWIMA`, `swimLoad`). |
 | `cars/manifest.json`, `icon-*.png`, `og-image.png`, `robots.txt` | PWA-манифест, иконки, картинка для соцсетей. |
 | `football/` | Игра «Серия пенальти — футбольный симулятор»: `index.html` + `game.js`, `intro.js`, `freekick.js`, `season.js`, `music.js`, `style.css`. Ещё два отдельных HTML «Серия пенальти*.html». |
