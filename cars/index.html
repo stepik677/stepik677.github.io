@@ -6979,8 +6979,14 @@ vec3 cwarp( vec3 p ) {
       if (o.t === 'r' && o.H && x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h && o.H <= z + 14 && o.H > best) best = o.H;
     return best;
   }
+  // большие мусорные баки в переулках Чикаго (рядом с тобой): { x, y, c, s (поворот), res — у бака живёт бездомный }; заполняет CHR
+  const DUMPA = []; window.__DUMPA = DUMPA;
+  const DUMP_L = 28, DUMP_D = 16, DUMP_H = 17;                 // бак как в жизни: ~2 м × 1,15 м, край на 1,25 м (человек — 25)
+  function dumpLocal(d, px, py) { const dx = px - d.x, dy = py - d.y; return [dx * d.c - dy * d.s, dx * d.s + dy * d.c]; }
+  function dumpWorld(d, lx, lz) { return [d.x + lx * d.c + lz * d.s, d.y - lx * d.s + lz * d.c]; }
   function solidAtZ(px, py, zz) {
     if (CHIW) { const rb = window.__roomBox, z = zz ?? (car.z || 0);
+      for (const d of DUMPA) { if (Math.abs(px - d.x) > 24 || Math.abs(py - d.y) > 24 || z >= DUMP_H) continue; const [lx, lz] = dumpLocal(d, px, py); if (Math.abs(lx) < DUMP_L / 2 + .5 && Math.abs(lz) < DUMP_D / 2 + .5) return true; }   // бак — твёрдый
       if (rb && Math.abs(px - rb[0]) < 700 && Math.abs(py - rb[1]) < 600) { for (const o of outerObs) if (px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < o.top && z + 18 > (o.bot || 0)) return true; return false; }   // в комнате — её стены и мебель
       if (WMOBS.size) { const L = WMOBS.get(wmObsKey(px, py)); if (L) for (const o of L) if (px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.h && z < o.top && z + 18 > o.bot) return true; }   // военная база
       return chwSolid(px, py, z); }
@@ -15852,7 +15858,7 @@ vec3 cwarp( vec3 p ) {
     wash: { m: 'car', w: 1, shirt: '#ff6f00', cap: '#424242', prop: 'squeegee', cost: 2, end: (N, S) => { if (N.paid) encMsg(S.done, 2); } },
     crash: { m: 'crash', w: 1, end: (N, S) => { if (N.yes) { const p = 60 + Math.round(Math.random() * 9) * 10; encGain(p); encMsg(S.done, p); } } },
     crash2: { m: 'crash', w: 1, shirt: '#212121', end: (N, S) => { if (N.yes) { encGain(150); encMsg(S.done, 150); } } },
-    trash: { m: 'want', w: 3, shirt: '#6d6d4e', cap: '#4e4e3a', hideT: 6 },
+    trash: { m: 'want', w: 3, shirt: '#6d6d4e', cap: '#4e4e3a', hideT: 6, cond: () => !CHIW || LIM },   // в Чикаго мусорка из ниоткуда больше не появляется: прячет бездомный у своего бака (HL); на других картах баков нет — осталась
     alley: { m: 'want', w: 2, shirt: '#455a64', cap: '#263238', hideT: 4,
       end: (N, S) => { if (N.yes && save.money >= 20) { save.money -= 20; persist(); encMsg('💵 −{p}', 20); } } },
   };
@@ -15867,7 +15873,7 @@ vec3 cwarp( vec3 p ) {
     const fx = document.createElement('div'); fx.id = 'encFx'; document.body.appendChild(fx); ENC.fx = fx;
     const pick = v => e => { e.preventDefault(); e.stopPropagation(); encAnswer(v); };
     box.querySelector('.y').addEventListener('pointerdown', pick(true)); box.querySelector('.n').addEventListener('pointerdown', pick(false));
-    window.addEventListener('keydown', e => { if (!ENC.cur || ENC.cur.ph !== 'ask' || e.repeat) return; if (e.code === 'KeyY' || e.code === 'KeyN') { e.preventDefault(); e.stopPropagation(); encAnswer(e.code === 'KeyY'); } }, true);   // N тут — «нет», а не ночь
+    window.addEventListener('keydown', e => { if ((!ENC.cur || ENC.cur.ph !== 'ask') && !HL.ask || e.repeat) return; if (e.code === 'KeyY' || e.code === 'KeyN') { e.preventDefault(); e.stopPropagation(); encAnswer(e.code === 'KeyY'); } }, true);   // N тут — «нет», а не ночь
     return ENC.ui = box;
   }
   function encFx(bg, txt, on) { encUI(); const f = ENC.fx; f.style.background = bg; f.textContent = txt || ''; f.style.opacity = on ? '1' : '0'; }
@@ -15947,6 +15953,7 @@ vec3 cwarp( vec3 p ) {
     if (N.hidden && car.onFoot) foot.root.visible = true;
   }
   function encAnswer(yes) {
+    if (HL.ask) { hlAnswer(yes); return; }
     const N = ENC.cur; if (!N || N.ph !== 'ask') return;
     const S0 = STREET_TX[LANG] || STREET_TX.ru, S = S0[N.kind], K = ENC_K[N.kind];
     encUI().style.display = 'none'; encBubble(N, ''); N.yes = yes; N.lines = yes ? S.ya : S.na; N.line = 0; N.say = 0; N.ph = 'talk'; N.t = 0;
@@ -15961,12 +15968,122 @@ vec3 cwarp( vec3 p ) {
     const S = STREET_TX[LANG] || STREET_TX.ru, Q = S[N.kind]; encBubble(N, Q.q); N.ph = 'ask'; N.t = 0;
     const ui = encUI(); ui.querySelector('.q').textContent = Q.q; ui.querySelector('.y').textContent = Q.a; ui.querySelector('.n').textContent = Q.b; ui.querySelector('.k').textContent = IS_TOUCH ? '' : S.keys; ui.style.display = 'block';
   }
+  // ---------- бездомный у своего бака в переулке: живёт там (ящик, картонка, одеяло, тележка), здоровается; в погоне зовёт и прячет в баке ----------
+  const HL_TX = {
+    ru: { hi: ['Эй, привет! Не пугайся — я тут живу 🙂', 'Бак — мой дом, ящик — кресло, картонка — кровать.', 'Если копы прижмут — беги ко мне. Спрячу!'],
+      q: 'Эй! Сюда, быстро! Залезай ко мне в бак — копы не найдут!', a: 'Залезаю!', b: 'Нет, спасибо',
+      open: 'Давай, лезь! Я подержу крышку.', run: 'Беги сюда, к баку! Быстрее!', knock: 'Тихо… Сиди, не дыши.',
+      hide: '🗑️ Сидишь в баке… Темно, пахнет бананами… Сирены проносятся мимо…',
+      ya: ['Вылезай, чисто! Копы уехали.', 'Я тут уже три года живу — ни разу не нашли 😄', 'Заходи, если что. Я всегда тут.'], na: ['Как знаешь! Я тут посижу.'],
+      done: '🗑️ Ты спрятался от полиции в баке!' },
+    en: { hi: ['Hey there! Don’t worry — I live here 🙂', 'The dumpster’s my house, the crate’s my chair, the cardboard’s my bed.', 'If the cops come for you — run to me. I’ll hide you!'],
+      q: 'Hey! Over here, quick! Get in my dumpster — the cops won’t find you!', a: 'Getting in!', b: 'No thanks',
+      open: 'Come on, climb in! I’ll hold the lid.', run: 'Run over here, to the dumpster! Hurry!', knock: 'Shh… stay still, don’t breathe.',
+      hide: '🗑️ You’re sitting in the dumpster… Dark, smells like bananas… Sirens rush past…',
+      ya: ['Come on out, it’s clear! The cops are gone.', 'Been living here three years — nobody ever found me 😄', 'Drop by anytime. I’m always here.'], na: ['Suit yourself! I’ll just sit here.'],
+      done: '🗑️ You hid from the police in a dumpster!' } };
+  const HL = { d: null, P: null, N: null, ph: 'none', t: 0, ask: false, met: new Set(), cd: 0, lines: null, line: 0, say: 0 };
+  window.__HL = HL;
+  const hlTx = () => HL_TX[LANG] || HL_TX.en;
+  function hlFree() {
+    const P = HL.P; HL.ask = false; encUI().style.display = 'none';
+    if (P) { if (P.hero && typeof npcFree === 'function') npcFree(P); scene.remove(P.root); const L = buildPerson.list, i = L ? L.indexOf(P) : -1; if (i >= 0) L.splice(i, 1); P.root.traverse(o => { if (o.isSprite) o.material.map?.dispose?.(); }); }
+    HL.P = HL.N = HL.d = null; HL.ph = 'none';
+  }
+  function hlSpawn(d) {
+    const P = buildPerson(pickR(['#5b5240', '#4b4d3c', '#6b4f3a', '#3f4a40', '#5a4636']), pickR(['#3a3a38', '#5b2c2c', '#2e3a4a']), pickR(['#3b3a33', '#4a4033', '#2f3330']), pickR(['#e0ac69', '#c68642', '#8d5524', '#f1c27d']));
+    P.root.visible = true; P.temp = true; P.noHat = false;
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); sp.scale.set(46, 7.2, 1); sp.position.y = 31; sp.renderOrder = 12; sp.visible = false; P.root.add(sp);
+    P.onKill = () => { if (HL.P === P) { HL.ask = false; encUI().style.display = 'none'; HL.P = null; HL.ph = 'dead'; } };   // убил — дома его больше нет (до следующего раза)
+    Object.assign(HL, { d, P, N: { bub: { c, t: tx, sp } }, ph: 'sit', t: 0, ask: false, line: 0, say: 0 });
+    hlSeat();
+  }
+  function hlSeat() {                                        // сидит на ящике лицом к переулку
+    const d = HL.d, P = HL.P, [sx, sy] = window.__dumpSeat(d); P.root.position.set(sx, 0, sy); P.root.rotation.y = -Math.atan2(d.c, d.s);
+    P.limbs[0].rotation.z = P.limbs[1].rotation.z = 1.45; P.limbs[2].rotation.z = P.limbs[3].rotation.z = .35;
+  }
+  function hlSay(lines) { HL.lines = lines; HL.line = 0; HL.say = 0; }
+  function hlAnswer(yes) {
+    if (!HL.ask) return; HL.ask = false; encUI().style.display = 'none'; encBubble(HL.N, '');
+    const S = hlTx(), d = HL.d, side = d.side;
+    if (!yes) { hlSay(S.na); HL.ph = 'back'; HL.t = 0; HL.cd = 40; return; }
+    HL.lines = null;
+    const [fx, fy] = dumpWorld(d, side * DUMP_L / 4, DUMP_D / 2 + 6);
+    if (Math.hypot(fx - car.x, fy - car.y) > 80) { HL.ph = 'wait'; HL.t = 0; encBubble(HL.N, S.run); return; }   // далеко — сначала сам добеги до бака (сквозь дома не идём)
+    hlGo();
+  }
+  function hlGo() {
+    const S = hlTx(), d = HL.d, side = d.side;
+    HL.ph = 'help'; HL.t = 0; encBubble(HL.N, S.open);
+    dmpStart(d, side, { hideT: 7,
+      onHide: () => { if (wanted > 0 || chase.active) endChase(); encFx('rgba(0,0,0,.55)', S.hide, true); encBubble(HL.N, S.knock); },
+      onOpen: () => { encFx('#000', '', false); hlSay(S.ya); },   // крышка открылась — светло, «вылезай, чисто!»
+      onDone: ok => { encFx('#000', '', false); if (ok) showMsg(S.done, 3500); HL.ph = 'back'; HL.t = 0; HL.cd = 60; } });
+  }
+  function hlUpdate(dt, base) {
+    if (!CHIW || LIM) return;
+    HL.cd = Math.max(0, HL.cd - dt);
+    const P = HL.P;
+    if (!P) {                                                // ближайший жилой бак рядом — его хозяин дома
+      if (base || HL.ph === 'dead' && HL.d && Math.hypot(HL.d.x - car.x, HL.d.y - car.y) < 900) return;
+      let best = null, bd = 520; for (const d of DUMPA) if (d.res) { const q = Math.hypot(d.x - car.x, d.y - car.y); if (q < bd) { bd = q; best = d; } }
+      if (best) hlSpawn(best); return;
+    }
+    const d = HL.d, R = P.root, S = hlTx(), pd = Math.hypot(car.x - R.position.x, car.y - R.position.z), busy = dmp.on;
+    if (!busy && (pd > 760 || !DUMPA.includes(d) || base && ROOM.cur)) { hlFree(); return; }
+    HL.t += dt;
+    const face = (x, y) => { R.rotation.y = -Math.atan2(y - R.position.z, x - R.position.x); };
+    const goTo = (x, y, sp) => { const dx = x - R.position.x, dy = y - R.position.z, L = Math.hypot(dx, dy); if (L < 1) return true; const st = Math.min(L, sp * dt); R.position.x += dx / L * st; R.position.z += dy / L * st; R.rotation.y = -Math.atan2(dy, dx); const w = Math.sin(HL.t * sp * .22) * .55; P.limbs[0].rotation.z = w; P.limbs[1].rotation.z = -w; P.limbs[3].rotation.z = w * .6; return false; };   // шагает
+    const stand = () => { P.limbs[0].rotation.z = P.limbs[1].rotation.z = 0; };
+    if (HL.lines) {                                          // говорит реплики по очереди (пузырь над головой)
+      HL.say -= dt; if (HL.say <= 0) { if (HL.line < HL.lines.length) { encBubble(HL.N, HL.lines[HL.line++]); HL.say = 3.4; } else { HL.lines = null; encBubble(HL.N, ''); } }
+    }
+    if (HL.ph === 'sit') {
+      hlSeat(); P.limbs[2].rotation.z = .35 + Math.sin(HL.t * .7) * .06;
+      if (wanted > 0 && car.onFoot && !busy && pd < 300 && HL.cd <= 0 && !ENC.cur) {   // погоня рядом — встаёт и зовёт
+        stand(); HL.ph = 'call'; HL.t = 0; HL.lines = null; encBubble(HL.N, S.q); HL.ask = true;
+        const ui = encUI(); ui.querySelector('.q').textContent = S.q; ui.querySelector('.y').textContent = S.a; ui.querySelector('.n').textContent = S.b; ui.querySelector('.k').textContent = IS_TOUCH ? '' : (STREET_TX[LANG] || STREET_TX.ru).keys; ui.style.display = 'block';
+        return;
+      }
+      if (!HL.met.has(d) && car.onFoot && wanted === 0 && pd < 120 && !ENC.cur) { HL.met.add(d); hlSay(S.hi); }   // прошёл мимо — здоровается и рассказывает, что тут живёт
+      if (HL.lines) face(car.x, car.y);
+      return;
+    }
+    if (HL.ph === 'call') {                                  // стоит у ящика, машет рукой
+      stand(); face(car.x, car.y); P.limbs[2].rotation.z = 2.5 + Math.sin(HL.t * 9) * .35;
+      if (HL.t > 15 || pd > 420 || !car.onFoot || wanted === 0) { HL.ask = false; encUI().style.display = 'none'; encBubble(HL.N, ''); HL.ph = 'back'; HL.t = 0; HL.cd = 20; }
+      return;
+    }
+    if (HL.ph === 'wait') {                                  // ждёт, пока добежишь, машет
+      stand(); face(car.x, car.y); P.limbs[2].rotation.z = 2.5 + Math.sin(HL.t * 9) * .35;
+      const [fx, fy] = dumpWorld(d, d.side * DUMP_L / 4, DUMP_D / 2 + 6);
+      if (car.onFoot && wanted > 0 && Math.hypot(fx - car.x, fy - car.y) < 70) { hlGo(); return; }
+      if (HL.t > 25 || !car.onFoot || wanted === 0 || pd > 700) { encBubble(HL.N, ''); HL.ph = 'back'; HL.t = 0; HL.cd = 20; }
+      return;
+    }
+    if (HL.ph === 'help') {                                  // у торца бака: рукой поднимает крышку и держит, потом опускает
+      stand(); const [hx, hy] = dumpWorld(d, d.side * (DUMP_L / 2 + 2), DUMP_D / 2 + 9);   // у переднего угла бака (не на ящике)
+      if (goTo(hx, hy, 45)) { const [cx, cy] = dumpWorld(d, d.side * DUMP_L / 4, 0); face(cx, cy); }
+      const ph = window.__dmpPh(), up = ph === 'open' || ph === 'climb' || ph === 'drop' || ph === 'close' || ph === 'reopen' || ph === 'out' || ph === 'shut';
+      P.limbs[2].rotation.z = up ? 2.4 : .3; P.limbs[3].rotation.z = .3;
+      if (!busy && HL.t > 1) { HL.ph = 'back'; HL.t = 0; }
+      return;
+    }
+    if (HL.ph === 'back') {                                  // возвращается на свой ящик
+      stand(); P.limbs[2].rotation.z = P.limbs[3].rotation.z = .3; const [sx, sy] = window.__dumpSeat(d);
+      if (HL.lines) { face(car.x, car.y); return; }
+      if (goTo(sx, sy, 30) || HL.t > 12) { HL.ph = 'sit'; HL.t = 0; }
+    }
+  }
   function updateStreetLife(dt) {
+    hlUpdate(dt, ROOM.cur || mapOpen);
     const N = ENC.cur, sp = Math.hypot(car.vx, car.vy), base = ROOM.cur || mapOpen || (car.z || 0) > 6 || !CHIW;
     if (!N) {
       if (base) return;
       ENC.cd -= dt; ENC.wcd -= dt; ENC.ccd -= dt;
       if (car.onFoot && wanted > 0) {                        // убегаешь от полиции пешком — кто-то предлагает спрятаться
+        if (HL.P && HL.ph !== 'sit' && HL.ph !== 'back' || dmp.on) { ENC.wcd = Math.max(ENC.wcd, 6); return; }   // уже зовёт бездомный у бака
         if (ENC.wcd <= 0) ENC.wcd = Math.random() < .75 && encSpawn('want') ? 45 + Math.random() * 30 : 10;
         return;
       }
@@ -16617,8 +16734,8 @@ vec3 cwarp( vec3 p ) {
     }
   }
   // ---- угон как в GTA: подходишь к водительской двери, открываешь, вытаскиваешь водителя, садишься и закрываешь дверь ----
-  const jack = { on: false }, pb = { on: false };
-  window.__jackOn = () => jack.on || pb.on; window.__jackDbg = { near: () => nearStealable(), steal: st => doSteal(st), traffic, car, jack, peds: () => people, parked: () => parkedVeh, trick, foot, pl: () => player, vs: () => vstate };
+  const jack = { on: false }, pb = { on: false }, dmp = { on: false };   // dmp — залезает в мусорный бак (прячется от полиции)
+  window.__jackOn = () => jack.on || pb.on || dmp.on; window.__jackDbg = { near: () => nearStealable(), steal: st => doSteal(st), traffic, car, jack, peds: () => people, parked: () => parkedVeh, trick, foot, pl: () => player, vs: () => vstate };
   // дверь водителя у любой машины: где сиденье, где борт и крыша; панель на петлях спереди + тёмный проём
   function doorRig(m, sp, x, z, y, a, moto) {
     m.root.position.set(x, z, y); m.root.rotation.y = -a; m.root.updateMatrixWorld(true);
@@ -16682,6 +16799,7 @@ vec3 cwarp( vec3 p ) {
     if (o.exit) jack.e0 = [dX, dY, Math.atan2(Dy, Dx)];                 // выходит: встаёт у двери, лицом наружу
   }
   function updateJack(dt) {
+    if (dmp.on) { dmpUpdate(dt); return; }
     if (pb.on) { pbUpdate(dt); return; }
     if (!jack.on) return;
     const J = jack, o = J.o; J.t += dt;
@@ -16786,7 +16904,7 @@ vec3 cwarp( vec3 p ) {
     [car.x, car.y] = at(u, v); car.z = (o.z || 0) + z; car.angle = yaw; foot.yaw = yaw; car.vx = car.vy = 0;
     J.pose = P;
   }
-  window.__jackPose = () => jack.on ? jack.pose : pb.on ? pb.pose : null;
+  window.__jackPose = () => jack.on ? jack.pose : pb.on ? pb.pose : dmp.on ? dmp.pose : null;
   window.__jackPoseApply = (h, P) => {                       // поверх animHero (sit уже передан)
     const inner = h.limbs[0].position.z > 0 ? 0 : 1, outer = 1 - inner;   // ближняя к середине машины нога / рука
     if (P.mount) {                                           // на крыло по пояс: ладони на крыло, присел, толчок руками, колено на крыло, встаёт
@@ -17050,6 +17168,59 @@ vec3 cwarp( vec3 p ) {
     if (P.can) { P.can.position.y = P.can0.y; P.can.rotation.z = P.can0.rz; }
     P.glow = null; P.seated = false;
     if (ok) { P.done(); if (car.fly) car.fly.rotor = 1; } else { car.z = P.Z0; }   // мотор уже заведён — винт сразу крутится
+  }
+  // ---------- залезть в мусорный бак: подходит, бездомный поднимает крышку, руки на край, толчок, колено на край, внутрь; крышка закрывается ----------
+  function dmpStart(d, side, o) {                            // o: { hideT, onHide(), onDone(ok) }
+    const [fx, fy] = dumpWorld(d, side * DUMP_L / 4, DUMP_D / 2 + 6), dist = Math.hypot(fx - car.x, fy - car.y);
+    Object.assign(dmp, { on: true, d, side, o, t: 0, fx, fy, x0: car.x, y0: car.y, tw: Math.max(.3, Math.min(3, dist / 95)), hideT: o.hideT || 7, pose: null, ph: '', hid: false, shut: 0 });
+    car.vx = car.vy = 0;
+  }
+  function dmpEnd(ok) {
+    const P = dmp; if (!P.on) return; P.on = false; P.pose = null; foot.vault = null; foot.root.visible = true; footBlob.visible = true;
+    window.__dumpLid?.(P.d, P.side, 0);
+    const [ox, oy] = dumpWorld(P.d, P.side * DUMP_L / 4, DUMP_D / 2 + 6); car.x = ox; car.y = oy; car.z = 0; car.vx = car.vy = 0;
+    P.o.onDone?.(ok);
+  }
+  window.__dmpOn = () => dmp.on; window.__dmpPh = () => dmp.on ? dmp.ph : '';
+  function dmpUpdate(dt) {
+    const P = dmp, d = P.d; P.t += dt; car.vx = car.vy = 0;
+    if (!car.onFoot || foot.ko > 0) { dmpEnd(false); return; }
+    const sm = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); }, lerp = (a, b, q) => a + (b - a) * q;
+    const lid = k => window.__dumpLid?.(d, P.side, 1.95 * k), lx = P.side * DUMP_L / 4, R0 = DUMP_D / 2 + 6, RIM = DUMP_D / 2 - 1.5;
+    const at = (lz, z) => { [car.x, car.y] = dumpWorld(d, lx, lz); car.z = z; };
+    const faceBin = Math.atan2(-d.c, -d.s);                   // лицом к баку (от переулка к стене)
+    const T1 = P.tw, T2 = T1 + .9, T3 = T2 + 1.3, T4 = T3 + .8, T5 = T4 + 1.1, T6 = T5 + P.hideT, T7 = T6 + .8, T8 = T7 + 1.5, T9 = T8 + .8;
+    P.pose = null; foot.vault = null;
+    if (P.t < T1) {                                          // идёт к баку
+      const k = P.t / T1; car.x = lerp(P.x0, P.fx, k); car.y = lerp(P.y0, P.fy, k); car.z = 0;
+      car.angle = Math.atan2(P.fy - P.y0, P.fx - P.x0); const sp = Math.hypot(P.fx - P.x0, P.fy - P.y0) / T1; car.vx = Math.cos(car.angle) * sp; car.vy = Math.sin(car.angle) * sp; P.ph = 'walk'; return;
+    }
+    if (P.t < T2) { P.ph = 'open'; at(R0, 0); car.angle = foot.yaw = faceBin; lid(sm((P.t - T1) / .9)); return; }   // бездомный рукой поднимает крышку
+    if (P.t < T3) {                                          // ладони на край, присел, толчок руками, колено на край
+      P.ph = 'climb'; lid(1); const k = (P.t - T2) / 1.3, a = sm(k / .3), b = sm((k - .3) / .35), c = sm((k - .72) / .28);
+      at(lerp(lerp(R0, R0 - 1.5, a), RIM, b), lerp(0, DUMP_H - 3.4, b) + 3.4 * c); car.angle = foot.yaw = faceBin;
+      if (!P.thud && k > .55) { P.thud = 1; vaultThud(.5); }
+      P.pose = { mount: 1, a, b, c: c * .6 }; return;
+    }
+    if (P.t < T4) {                                          // перекидывает ноги и опускается внутрь — голова ниже края
+      P.ph = 'drop'; lid(1); const k = sm((P.t - T3) / .8); at(lerp(RIM, 0, k), lerp(DUMP_H, -12, k)); car.angle = foot.yaw = faceBin;
+      P.pose = k < .5 ? { mount: 1, a: 1, b: 1, c: .6 } : { sit: true, duck: .3 }; return;
+    }
+    if (!P.hid) P.hid = true;
+    foot.root.visible = false; footBlob.visible = false;               // внутри бака — не видно
+    if (P.t < T5) { P.ph = 'close'; at(0, -12); lid(1 - sm((P.t - T4) / 1.1)); if (!P.shut && P.t > T5 - .08) { P.shut = 1; doorThud(); } return; }   // крышка медленно опускается
+    if (P.t < T6) { if (P.ph !== 'hide') { P.ph = 'hide'; P.o.onHide?.(); } at(0, -12); lid(0); return; }   // сидит внутри, копы проезжают мимо
+    if (P.t < T7) { if (P.ph !== 'reopen') P.o.onOpen?.(); P.ph = 'reopen'; at(0, -12); lid(sm((P.t - T6) / .8)); return; }                      // бездомный открывает: «вылезай»
+    if (P.t < T8) {                                          // встаёт, руки на край, перелезает наружу
+      P.ph = 'out'; lid(1); foot.root.visible = true; footBlob.visible = true; const k = (P.t - T7) / 1.5, a = sm(k / .35), b = sm((k - .35) / .4), c = sm((k - .75) / .25);
+      if (k < .35) at(lerp(0, RIM, a), lerp(-12, DUMP_H - 2, a));                 // встаёт и опирается руками на край
+      else if (k < .75) at(lerp(RIM, R0 - 1, b), DUMP_H - 2 - b);                // перекидывает ноги через край
+      else at(lerp(R0 - 1, R0, c), lerp(DUMP_H - 3, 0, c));                       // спрыгивает на землю
+      car.angle = foot.yaw = faceBin + Math.PI * b;
+      P.pose = { mount: 1, a: 1 - c, b: b * (1 - c), c: .5 * (1 - c) }; return;
+    }
+    if (P.t < T9) { P.ph = 'shut'; at(R0, 0); car.angle = foot.yaw = faceBin + Math.PI; lid(1 - sm((P.t - T8) / .8)); return; }
+    dmpEnd(true);
   }
   function stealTank(o) {
     const tk = o.tk; let x = tk.x, y = tk.y, z = 0, a = 0;
@@ -27829,12 +28000,105 @@ vec3 cwarp( vec3 p ) {
       const m = new THREE.Mesh(geo, mt); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
       if (VC.pos.length) { const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(VC.pos, 3)); g2.setAttribute('normal', new THREE.Float32BufferAttribute(VC.nor, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(VC.col, 3)); const m2 = new THREE.Mesh(g2, STF.vcM); m2.castShadow = m2.receiveShadow = true; m2.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m2); T.fm.push(m2); }
     }
+    const DUMPK = (() => {                                     // бак: зелёный металл со скосом спереди, борт, карманы для вил мусоровоза, колёса; крышки — чёрный пластик на петлях
+      const L = DUMP_L, D = DUMP_D, H = DUMP_H, I4 = new THREE.Matrix4(), T4 = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+      const tex = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+        g.fillStyle = '#3f6b47'; g.fillRect(0, 0, 256, 128);
+        for (let q = 0; q < 900; q++) { g.fillStyle = `rgba(${Math.random() < .5 ? '20,30,20' : '120,150,120'},${Math.random() * .12})`; g.fillRect(Math.random() * 256, Math.random() * 128, 2, 2); }
+        for (let q = 0; q < 14; q++) { const x = Math.random() * 256, w = 2 + Math.random() * 6, h = 20 + Math.random() * 70; const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(120,60,25,.55)'); gr.addColorStop(1, 'rgba(120,60,25,0)'); g.fillStyle = gr; g.fillRect(x, 0, w, h); }   // ржавые потёки от края
+        const gb = g.createLinearGradient(0, 70, 0, 128); gb.addColorStop(0, 'rgba(30,25,20,0)'); gb.addColorStop(1, 'rgba(30,25,20,.55)'); g.fillStyle = gb; g.fillRect(0, 70, 256, 58);   // грязь снизу
+        g.fillStyle = 'rgba(235,235,225,.8)'; g.font = 'bold 22px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('NO PARKING', 128, 52); g.font = 'bold 14px Arial, sans-serif'; g.fillText('CITY OF CHICAGO', 128, 74);
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t; })();
+      const sh = new THREE.Shape([[D / 2, 2], [D / 2, H], [-D / 2, H], [-D / 2, 6.5], [-D / 2 + 2.5, 2]].map(([x, y]) => new THREE.Vector2(x, y)));
+      const box = new THREE.ExtrudeGeometry(sh, { depth: L, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-L / 2, 0, 0);   // перёд (скос внизу) — к +z
+      { const uv = box.attributes.uv, P = box.attributes.position, N = box.attributes.normal; for (let i = 0; i < uv.count; i++) { const u = (P.getX(i) + L / 2) / L; uv.setXY(i, N.getZ(i) < -.5 ? 1 - u : u, (P.getY(i) - 2) / (H - 2)); } }   // сзади надпись не зеркальная
+      const body = mergeGeos([[box, I4],
+        [new THREE.BoxGeometry(L + 1.2, 1.1, 1.1), T4(0, H - .2, D / 2 + .3)], [new THREE.BoxGeometry(L + 1.2, 1.1, 1.1), T4(0, H - .2, -D / 2 - .3)],   // борт по краю
+        [new THREE.BoxGeometry(1.1, 1.1, D + 1.6), T4(L / 2 + .3, H - .2, 0)], [new THREE.BoxGeometry(1.1, 1.1, D + 1.6), T4(-L / 2 - .3, H - .2, 0)],
+        [new THREE.BoxGeometry(1.8, 3.2, 11), T4(L / 2 + .9, 10.5, 0)], [new THREE.BoxGeometry(1.8, 3.2, 11), T4(-L / 2 - .9, 10.5, 0)],                 // карманы для вил
+        [new THREE.BoxGeometry(L - 2, .8, .8), T4(0, 6.8, D / 2 + .1)]]);                                                                                // ребро спереди
+      const dark = mergeGeos([[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [new THREE.CylinderGeometry(1.5, 1.5, 1.2, 10).rotateX(Math.PI / 2), T4(a * (L / 2 - 2.5), 1.5, b * (D / 2 - 3))])
+        .concat([[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [new THREE.BoxGeometry(2, .8, 2), T4(a * (L / 2 - 2.5), 3.1, b * (D / 2 - 3))])));
+      const lid = mergeGeos([[new THREE.BoxGeometry(L / 2 - .5, .9, D + 1.4), T4(0, .45, (D + 1.4) / 2)], [new THREE.BoxGeometry(L / 2 - 2, .8, 1.2), T4(0, 1.1, D * .3)], [new THREE.BoxGeometry(L / 2 - 2, .8, 1.2), T4(0, 1.1, D * .7)],
+        [new THREE.BoxGeometry(2.4, 1.6, 1.4), T4(0, .3, D + 1.6)]]);                                                                                   // рёбра и ручка спереди
+      const mat = { body: new THREE.MeshStandardMaterial({ map: tex, roughness: .62, metalness: .35 }), dark: new THREE.MeshStandardMaterial({ color: '#1d1d1f', roughness: .8 }),
+        lid: new THREE.MeshStandardMaterial({ color: '#141516', roughness: .55 }) };
+      // «дом» бездомного рядом: картонка, свёрнутое одеяло, ящик-табуретка, магазинная тележка
+      const camp = {
+        card: [new THREE.BoxGeometry(17, .35, 11).translate(0, .2, 0), new THREE.MeshStandardMaterial({ color: '#a27a4c', roughness: .95 })],
+        blank: [new THREE.CapsuleGeometry(2.1, 8, 4, 10).rotateZ(Math.PI / 2).translate(0, 2.3, 0), new THREE.MeshStandardMaterial({ color: '#3d5a86', roughness: .95 })],
+        crate: [mergeGeos([[new THREE.BoxGeometry(7, 6.2, 7), T4(0, 3.1, 0)]]), new THREE.MeshStandardMaterial({ color: '#b3261e', roughness: .6 })],
+        cart: [mergeGeos([[new THREE.BoxGeometry(10, 6.5, 7), T4(0, 9, 0)], [new THREE.BoxGeometry(.5, 7, .5), T4(4, 3.5, 3)], [new THREE.BoxGeometry(.5, 7, .5), T4(4, 3.5, -3)], [new THREE.BoxGeometry(.5, 7, .5), T4(-4, 3.5, 3)],
+          [new THREE.BoxGeometry(.5, 7, .5), T4(-4, 3.5, -3)], [new THREE.BoxGeometry(.6, .6, 8), T4(-6, 13, 0)], [new THREE.BoxGeometry(2, .6, .6), T4(-5, 12.6, 3.6)], [new THREE.BoxGeometry(2, .6, .6), T4(-5, 12.6, -3.6)]]),
+          new THREE.MeshStandardMaterial({ color: '#9aa0a6', roughness: .35, metalness: .7, wireframe: false })],
+        bag: [new THREE.SphereGeometry(3, 8, 6).scale(1, .8, 1).translate(0, 2.4, 0), new THREE.MeshStandardMaterial({ color: '#111214', roughness: .4 })],   // чёрные мешки с вещами
+      };
+      return { body, dark, lid, mat, camp };
+    })();
+    const dHash = (x, y, k) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
+    function dumpSpots(T) {                                  // места баков: вдоль переулков (k = 8), у стены дома, каждые ~45 м с шансом; у половины кто-то живёт
+      if (T.dumps) return T.dumps; const out = T.dumps = []; if (LIM || !T.d) return out;
+      const ox = T.i * CTS, oy = T.j * CTS;
+      for (const l of T.d.L) {
+        if (l.k !== 8 || (l.fl & 3) || l.p.length < 4 || out.length >= 6) continue;
+        const hw = chwWiden(l.k, l.w) / 2, off = hw + DUMP_D / 2 + 2; let acc = 22 * CU;
+        for (let k = 0; k + 3 < l.p.length && out.length < 6; k += 2) {
+          const ax = l.p[k], ay = l.p[k + 1], L2 = Math.hypot(l.p[k + 2] - ax, l.p[k + 3] - ay); if (L2 < 1) continue;
+          const ux = (l.p[k + 2] - ax) / L2, uy = (l.p[k + 3] - ay) / L2;
+          for (; acc < L2 - 4 * CU && out.length < 6; acc += 45 * CU) {
+            const bx = ax + ux * acc + ox, by = ay + uy * acc + oy; if (dHash(bx, by, 1) > .42) continue;
+            const sd = dHash(bx, by, 2) < .5 ? 1 : -1, nx = -uy * sd, ny = ux * sd, cx = bx + nx * off, cy = by + ny * off;
+            const th = Math.atan2(-nx, -ny), d = { x: cx, y: cy, th, c: Math.cos(th), s: Math.sin(th), res: dHash(bx, by, 3) < .55, T, k: out.length, ang: [0, 0] };
+            let e = -1; for (let t = 0; t <= off + 40; t += 2) if (chwSolid(bx + nx * t, by + ny * t, 0)) { e = t; break; }   // где от середины переулка начинается стена дома
+            if (e < 0 || e - DUMP_D - 2 < hw * .4) continue;    // нет дома рядом (парк, пустырь) или бак перегородит переулок — бака тут не бывает
+            d.x = bx + nx * (e - DUMP_D / 2 - 1.5); d.y = by + ny * (e - DUMP_D / 2 - 1.5);   // вплотную к стене
+            let ok = !out.some(o => Math.hypot(o.x - d.x, o.y - d.y) < 40);
+            for (const [lx, lz] of [[-15, -7], [15, -7], [-15, 9], [15, 9], [0, 0], [0, 16]]) if (ok) { const [wx, wy] = dumpWorld(d, lx, lz), TT = chwTileAt(wx, wy); if (!TT || !TT.bm || chwSolid(wx, wy, 0)) ok = false; }   // в соседнем квадрате дома ещё не стоят — не рискуем
+            if (!ok) continue;
+            if (d.res) {                                       // ящик-табуретка и картонка — сбоку от бака, где свободно
+              d.side = [1, -1].find(sg => { const [a, b] = dumpWorld(d, sg * (DUMP_L / 2 + 10), 2), [c, e] = dumpWorld(d, sg * (DUMP_L / 2 + 6), 8); return !chwSolid(a, b, 0) && !chwSolid(c, e, 0); });
+              if (!d.side) d.res = false;
+            }
+            out.push(d);
+          }
+          acc -= L2;
+        }
+      }
+      return out;
+    }
+    function dumpLidM(d, h, m) {                              // крышка h (−1/+1) открыта на угол d.ang
+      const ang = d.ang[h > 0 ? 1 : 0];
+      return m.makeRotationY(d.th).premultiply(new THREE.Matrix4().makeTranslation(d.x - d.T.i * CTS, 0, d.y - d.T.j * CTS))
+        .multiply(new THREE.Matrix4().makeTranslation(h * DUMP_L / 4, DUMP_H + .1, -DUMP_D / 2 - .7)).multiply(new THREE.Matrix4().makeRotationX(-ang));
+    }
+    window.__dumpLid = (d, h, ang) => { d.ang[h > 0 ? 1 : 0] = ang; const im = d.T.dlid; if (!im || !im.parent) return; const m = new THREE.Matrix4(); im.setMatrixAt(d.k * 2 + (h > 0 ? 1 : 0), dumpLidM(d, h, m)); im.instanceMatrix.needsUpdate = true; };
+    function buildDumps(T) {
+      const L = dumpSpots(T); if (!L.length) return;
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), ox = T.i * CTS, oy = T.j * CTS;
+      const put = (geo, mat, items, shadow) => { if (!items.length) return null; const im = new THREE.InstancedMesh(geo, mat, items.length); items.forEach((m, k) => im.setMatrixAt(k, m)); im.castShadow = shadow; im.receiveShadow = true; im.position.set(ox, 0, oy); scene.add(im); T.fm.push(im); return im; };
+      const at = (d, lx, lz, rot = 0, y = 0) => { const [wx, wy] = dumpWorld(d, lx, lz); return new THREE.Matrix4().compose(v.set(wx - ox, y, wy - oy), q.setFromAxisAngle(Y_AX, d.th + rot), one); };
+      put(DUMPK.body, DUMPK.mat.body, L.map(d => at(d, 0, 0)), true); put(DUMPK.dark, DUMPK.mat.dark, L.map(d => at(d, 0, 0)), false);
+      T.dlid = put(DUMPK.lid, DUMPK.mat.lid, L.flatMap(d => [-1, 1].map(h => dumpLidM(d, h, new THREE.Matrix4()))), true);
+      const R = L.filter(d => d.res), C = DUMPK.camp;
+      put(C.card[0], C.card[1], R.map(d => at(d, d.side * (DUMP_L / 2 + 11), 1, .08)), false);
+      put(C.blank[0], C.blank[1], R.map(d => at(d, d.side * (DUMP_L / 2 + 12), -2.5, Math.PI / 2 + .1, .3)), true);
+      put(C.crate[0], C.crate[1], R.map(d => at(d, d.side * (DUMP_L / 2 + 6), 9, .3)), true);
+      put(C.bag[0], C.bag[1], R.map(d => at(d, -d.side * (DUMP_L / 2 + 3), -4, 0)), true);
+      const RC = R.filter(d => { const [a, b] = dumpWorld(d, -d.side * (DUMP_L / 2 + 9), 3); return !chwSolid(a, b, 0); });
+      put(C.cart[0], C.cart[1], RC.map(d => at(d, -d.side * (DUMP_L / 2 + 9), 4, .4)), true);
+    }
+    function dumpsRefresh() {                                  // баки в квадратах, где сейчас построены уличные мелочи
+      DUMPA.length = 0; for (const T of CHT.values()) if (T.fm && T.dumps) for (const d of T.dumps) DUMPA.push(d);
+    }
+    window.__chtTiles = () => CHT;                           // для проверок
+    window.__dumpSeat = d => dumpWorld(d, d.side * (DUMP_L / 2 + 6), 9);   // где стоит ящик-табуретка
     function buildFurn(T) {                                   // уличные мелочи — инстансами, только в ближних квадратах
       const D = T.d, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(); T.fm = [];
       const inst = (list, geo, mat, rot, shadow) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
         list.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, rot ? -(t.a || 0) : (t.x * 7 + t.y) % 6.28), one); im.setMatrixAt(k, m4); });
         im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); };
       if (LIM) limBoards(T);
+      T.dmB = 0;                                             // большие баки в переулках ставятся позже, когда дома квадрата уже стоят (см. frame: нужны стены для проверки места)
       if (T.jmp && T.jmp.length) {   // лестницы-трамплины (настоящие лестницы OSM): бетонный марш со ступенями, щёки по бокам, перила; физика — гладкий склон под ступенями (chwJumpsAt)
         const P = [], N = [], C = [], ox = T.i * CTS, oy = T.j * CTS, cc = new THREE.Color(), RP = [], RN = [];
         const q4 = (A, B, Cq, Dq, n, col, pp = P, nn = N) => { for (const p of [A, B, Cq, A, Cq, Dq]) { pp.push(p[0], p[1], p[2]); nn.push(n[0], n[1], n[2]); if (pp === P) C.push(col.r, col.g, col.b); } };
@@ -28650,6 +28914,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     const PREP = [];                                         // скачанные квадраты: разбираем по одному за кадр, чтобы не было рывков
     const TRY = new Map();                                   // квадрат не скачался или не разобрался — забываем его через 2, 4, 8, 16 с, и он грузится заново (до 4 раз)
     const tileRetry = (key, T) => { const n = TRY.get(key) || 0; if (n >= 4) return; TRY.set(key, n + 1); setTimeout(() => { if (CHT.get(key) === T) CHT.delete(key); }, 2000 << n); };
+    let dumpTick = 0;
     function frame() {
       TREE_FADE.value.set(camera.position.x, camera.position.z); TREE_WIND.value = performance.now() / 1000; GRASS.update();
       for (let n = window.__tpBusy ? 8 : 1; n > 0 && PREP.length; n--) { const [T, b] = PREP.shift(); try { T.d = chwParse(b, T.i, T.j); chwPrepare(T); } catch (e) { T.bad = 1; T.d = null; console.error(e); tileRetry(T.j * CHW.nx + T.i, T); } }
@@ -28679,6 +28944,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         if (w.d <= 1 && w.T.pm === undefined && w.T.pk) { buildParked(w.T); continue; }
         if (w.d <= 1 && w.T.fm === undefined && w.T.bm) { buildFurn(w.T); continue; }
       }
+      if ((++dumpTick & 15) === 0) { for (const T of CHT.values()) if (T.fm && T.bm && T.dmB === 0) { T.dmB = 1; buildDumps(T); break; } dumpsRefresh(); }   // по одному квадрату за раз
       ghStream(car.x, car.y, t0);
       for (const C of TALL.values()) {                         // в куске прячем квадраты, где уже стоят настоящие дома
         const vis = C.t.filter(t => { const T = CHT.get(t.key); return !(T && T.bm); }), sig = vis.map(t => t.key).join();
