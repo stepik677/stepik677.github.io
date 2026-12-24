@@ -28425,6 +28425,8 @@ vec3 cwarp( vec3 p ) {
       shutter: { H: 1.851, vk: n => /graffiti/.test(n) ? 1 : 0 }, barrier: { H: 1.112, sh: 1, sol: 1 }, aircon: { H: .928, sh: 1, vk: n => /rusted/.test(n) ? 1 : 0 },
       manhole: { H: .068 }, box: { f: 'cardboard_box', H: .342, sh: 1 }, tv: { H: .457, sh: 1 }, chair: { H: .88, sh: 1 },
       nettle: { H: .218, S: 55, vk: n => /LOD0/.test(n) ? n : null }, pbox: { f: 'power_box', H: .503 },
+      barrel: { H: .88, sh: 1, sol: 1 }, spray: { H: .229 }, can: { H: .151 }, stool: { H: .437, sh: 1 }, table: { H: .83, sh: 1, sol: 1 },
+      hose: { H: .557 }, wcan: { f: 'watering_can', H: .197 }, gloves: { H: .076 }, saw: { f: 'handsaw', H: .167 },
     };
     const PRM = {}; let propSt = 0;                            // PRM[k] = [вариант: { parts: [[geo, mat]], w, h, d }]
     function propsLoad() {
@@ -28457,7 +28459,7 @@ vec3 cwarp( vec3 p ) {
       const free = (x, y) => { const TT = chwTileAt(x, y); return TT && TT.bm && !chwSolid(x, y, 0); };
       const put = (k, v, x, y, z, a, rx, sol) => { out.push({ k, v, x, y, z: z || 0, a, rx: rx || 0, sol }); };
       // 1) переулки: вдоль стен домов — урны, шины, коробки, кондиционеры, ставни, шкафы, блоки, крапива, машина под чехлом, старый телевизор, стул
-      const TYPES = [['trash', 16], ['tyre', 10], ['box', 10], ['aircon', 9], ['ubox', 6], ['barrier', 5], ['nettle', 14], ['car', 4], ['tv', 3], ['chair', 3], ['pbox', 6]];
+      const TYPES = [['trash', 16], ['tyre', 10], ['box', 10], ['aircon', 9], ['ubox', 6], ['barrier', 5], ['nettle', 14], ['car', 4], ['tv', 3], ['chair', 3], ['pbox', 6], ['barrel', 6], ['litter', 5], ['garden', 4], ['junk', 3], ['stool', 2]];
       const TW = TYPES.reduce((a, t) => a + t[1], 0);
       for (const l of T.d.L) {
         if (l.k !== 8 || (l.fl & 3) || l.p.length < 4 || out.length > 70) continue;
@@ -28475,10 +28477,23 @@ vec3 cwarp( vec3 p ) {
             if (k === 'aircon') { const [x, y] = at(.374 * PSC, 0, 2); put(k, h3 < .5 ? 0 : 1, x, y, (5 + h4 * 3) * CU, a); continue; }   // на стене у окна второго–третьего этажа (5–8 м), выше витрин и маркиз
             if (k === 'pbox') { const [x, y] = at(.4 * PSC, 0, 3); put(k, 0, x, y, 1.3 * PSC, a); continue; }                                    // щиток на стене
                         if (k === 'car') { const dep = 1.79 * 10.5; if (!room(dep)) continue; const [x, y] = at(dep, 0, 8); let ok = true; for (const s2 of [-26, 0, 26]) { const px = x + ux * s2, py = y + uy * s2; if (!free(px, py)) ok = false; } if (!ok) continue; put(k, 0, x, y, 0, a + Math.PI / 2 + (h3 - .5) * .08, 0, 1); continue; }   // вдоль стены
-            const dep = { trash: .6, tyre: .7, box: .6, ubox: .45, barrier: .45, nettle: .3, tv: .5, chair: .7 }[k] * PSC;
+            if (k === 'garden') {                              // садовый уголок: шланг на стене, под ним лейка и перчатки
+              const [x, y] = at(.25 * PSC, 0, 3); put('hose', 0, x, y, .55 * PSC, a);
+              const [x2, y2] = at(.3 * PSC, 6), [x3, y3] = at(.4 * PSC, -5); if (free(x2, y2)) put('wcan', 0, x2, y2, 0, a + 1.2 + h4); if (free(x3, y3)) put('gloves', 0, x3, y3, 0, h3 * 6.28); continue;
+            }
+            if (k === 'junk') {                                // выброшенный старый комод, к стене прислонена пила
+              const dep = .6 * PSC; if (!room(dep)) continue; const [x, y] = at(dep); if (!free(x, y)) continue; put('table', 0, x, y, 0, a + (h4 - .5) * .15, 0, 1);
+              const [sx, sy] = at(.2 * PSC, 13, 3); put('saw', 0, sx, sy, 0, a + Math.PI / 2, -Math.PI / 2 + .22); continue;
+            }
+            if (k === 'litter') {                              // мусор у стены: баллончики с краской и ржавые банки
+              const [x, y] = at(.3 * PSC, 0, 4); if (!free(x, y)) continue; put('spray', 0, x, y, 0, h3 * 6.28);
+              for (let i = 0; i < 2; i++) { const s2 = (H(x, y, 110 + i) - .5) * 24, [cx2, cy2] = at(.6 * PSC, s2, 4); if (free(cx2, cy2)) put('can', 0, cx2, cy2, 0, H(x, y, 120 + i) * 6.28); } continue;
+            }
+            const dep = { trash: .6, tyre: .7, box: .6, ubox: .45, barrier: .45, nettle: .3, tv: .5, chair: .7, barrel: .6, stool: .5 }[k] * PSC;
             if (!room(dep)) continue; const [x, y] = at(dep); if (!free(x, y)) continue;
             if (k === 'tyre') { const n = 1 + Math.floor(h4 * 3); if (h3 < .35) put(k, 0, x, y, 0, a + Math.PI / 2, -.22); else for (let i = 0; i < n; i++) put(k, 0, x + (h4 - .5) * i, y, (.0825 + .165 * i) * PSC, h3 * 6 + i, Math.PI / 2); continue; }   // прислонена к стене или стопка
             if (k === 'box') { const n = 1 + Math.floor(h4 * 3); for (let i = 0; i < n; i++) put(k, 0, x + ux * (i === 2 ? 0 : i * 6.5 - 3), y + uy * (i === 2 ? 0 : i * 6.5 - 3), i === 2 ? .342 * PSC : 0, a + (H(x, y, i) - .5) * .7); continue; }
+            if (k === 'barrel') { const n = 1 + (h4 > .5 ? 1 : 0); for (let i = 0; i < n; i++) { const px = x + ux * i * 7.5, py = y + uy * i * 7.5; if (free(px, py)) put(k, 0, px, py, 0, H(px, py, 4) * 6.28, 0, 1); } continue; }
             if (k === 'barrier') { for (const s2 of [-11, 11]) { const px = x + ux * s2, py = y + uy * s2; if (free(px, py)) put(k, 0, px, py, 0, a + (H(px, py, 3) - .5) * .1, 0, 1); } continue; }
             if (k === 'nettle') { for (let i = 0; i < 4; i++) { const s2 = (H(x, y, 80 + i) - .5) * 30; put(k, Math.floor(H(x, y, 90 + i) * 6), x + ux * s2, y + uy * s2, 0, H(x, y, 100 + i) * 6.28); } continue; }
             put(k, k === 'trash' ? (h3 < .5 ? 0 : 1) : 0, x, y, 0, a + (k === 'chair' || k === 'tv' ? (h4 - .5) * 1.2 : (h4 - .5) * .2), 0, k === 'trash' || k === 'ubox' ? 1 : 0);
