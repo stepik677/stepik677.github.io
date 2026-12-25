@@ -6729,7 +6729,8 @@ vec3 cwarp( vec3 p ) {
   const garageEl = document.getElementById('garage');
   const gridEl = document.getElementById('cars');
   let garageOpen = false;
-  const fmt = n => window.__usd ? '$' + n.toLocaleString('en-US') : n.toLocaleString(t('locale')) + ' €';
+  const FMTC = new Map();                                   // toLocaleString медленный, а деньги на экране — каждый кадр: запоминаем готовые строки
+  const fmt = n => { const k = (window.__usd ? '$' : LANG) + n; let v = FMTC.get(k); if (v === undefined) { if (FMTC.size > 500) FMTC.clear(); v = window.__usd ? '$' + n.toLocaleString('en-US') : n.toLocaleString(t('locale')) + ' €'; FMTC.set(k, v); } return v; };
   const carName = c => (I18N[LANG].cars || {})[c.id]?.[0] ?? c.name;
   const carDesc = c => (I18N[LANG].cars || {})[c.id]?.[1] ?? c.desc;
   const TOP = { max: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.max)), accel: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.accel)), hand: Math.max(...CARS.filter(c => !isAirSpec(c) && !isBoatSpec(c)).map(c => c.turn * c.grip)) };
@@ -8850,7 +8851,7 @@ vec3 cwarp( vec3 p ) {
     const kind = pp.kind, R = REAL[kind];
     if (!R.src) { if (R.failed > 2) { pp.kind = pickR(FOLK_KINDS); pp.look = null; } else realLoad(kind); return; }   // ещё грузится — пока простой человечек
     let used = 0, all = 0; for (const k in PED.pool) for (const q of PED.pool[k]) { all++; if (q.used) used++; }
-    if (used >= PED.K) return;                                  // всего настоящих людей рядом — не больше K
+    if (used >= PED.K + 2) return;                              // всего настоящих людей рядом — K (+2 запасных, см. pedAssign)
     const pool = PED.pool[kind] || (PED.pool[kind] = []);
     let h = pool.find(q => !q.used);
     if (!h) {
@@ -8877,7 +8878,7 @@ vec3 cwarp( vec3 p ) {
     }
     cand.sort((a, b) => a[0] - b[0]);
     const K = PED.K;
-    for (let j = K; j < cand.length; j++) { const pp = people[cand[j][1]]; if (pp.rh) pedFree(pp); }
+    for (let j = K + 2; j < cand.length; j++) { const pp = people[cand[j][1]]; if (pp.rh) pedFree(pp); }   // 2 места запаса: люди на границе K-го места не переодеваются туда-сюда каждые 0,25 с
     for (let j = 0; j < Math.min(K, cand.length); j++) { const pp = people[cand[j][1]]; if (!pp.rh) pedTake(pp, cand[j][1]); }
   }
   // остальные люди (полицейские, солдаты, бандиты, продавцы, пассажиры…): рядом с тобой — тоже настоящие
@@ -9961,17 +9962,20 @@ vec3 cwarp( vec3 p ) {
   }
   window.__lifeAdd = (ty, d = 60) => { const T = chwTileAt(car.x, car.y); if (!T || !LF) return 'no'; T.life ||= lifeGen(T); const s = { ty, x: car.x + Math.cos(car.angle) * d, y: car.y + Math.sin(car.angle) * d, a: car.angle + Math.PI / 2, v: Math.random() }; T.life.push(s); lifeOn(s); return s.bad ? 'bad' : 'ok'; };   // отладка: сценка перед героем
   window.__life = () => ({ scenes: LIFE.sc.map(sc => sc.d.ty + (sc.d.ty === 'pitch' ? ':' + sc.d.S.k : '')), figs: LF ? LIFE.cap - LF.fig.length : 0, dogs: LF ? LF.dogF.length : 0, walkDogs: people.filter(p => p.dog).length, jog: people.filter(p => p.jog && !p.inactive).length });
+  const P_PARTS = [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]];
   function updatePeople(dt) {
     rageCd -= dt; runCd -= dt;
     if (CHIW) chwPeople();
     const n = people.length;
     PED.t = Math.min(PED.t, .25) - dt; if (PED.t <= 0) { PED.t = .25; pedAssign(n); npcAssign(); }
-    for (const k in pInst) pInst[k].m.count = n * pInst[k].per;
+    let hiA = -1; for (let i = n - 1; i >= 0; i--) if (!people[i].inactive) { hiA = i; break; }   // рисуем только до последнего живого места: из ~900 мест обычно занято меньше 200,
+    for (const k in pInst) pInst[k].m.count = (hiA + 1) * pInst[k].per;                           // а пустые (сжатые в точку) видеокарта раньше всё равно считала — и для теней тоже
     const fighter = car.onFoot && foot.ko <= 0;              // с тобой можно драться, только когда ты пешком
     for (let i = 0; i < n; i++) {
       const pp = people[i];
       if (pp.inactive) {                                    // свободное место — человечка не видно
-        for (const [k, per] of [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]]) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);
+        if (i > hiA) continue;                              // за последним живым — вообще не рисуется
+        for (const [k, per] of P_PARTS) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);   // P_PARTS — один массив на всё время (раньше 6 новых массивов на человека каждый кадр)
         continue;
       }
       let x, y, yaw, hop = 0, walking = false, spd = 0;
@@ -10070,7 +10074,7 @@ vec3 cwarp( vec3 p ) {
             h.head.rotation.y += (-pp.lookA - h.head.rotation.y) * w; if (see && Math.abs(rel) > .8) h.body.rotation.y = -.25 * Math.sign(rel) * w; else h.body.rotation.y *= 1 - w; }
           else if (h.body.rotation.y) h.body.rotation.y *= .8;
         }
-        for (const [k, per] of [['body', 1], ['head', 1], ['hair', 1], ['leg', 2], ['arm', 2]]) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);
+        for (const [k, per] of P_PARTS) for (let j = 0; j < per; j++) pInst[k].m.setMatrixAt(i * per + j, T_ZERO);   // P_PARTS — один массив на всё время (раньше 6 новых массивов на человека каждый кадр)
         continue;
       }
       const sw = walking ? Math.sin(pp.ph) * .6 : pp.mode === 'fly' && pp.flail ? Math.sin(performance.now() * .012 + i) * 1.1 : 0;   // в полёте руки и ноги болтаются
@@ -21221,7 +21225,8 @@ vec3 cwarp( vec3 p ) {
     }
     window.__ucMap?.(g, s, full);                                             // United Center — значок 🏀
     // тайники на карте не показываем — их надо найти самому
-    for (const m of (window.__missionList?.() || [])) {                       // миссии — жёлтые звёзды
+    for (const m of (window.__missionMarks?.() || [])) {                      // миссии — жёлтые звёзды
+      if (!m.at || (!full && Math.abs(m.at[0] - car.x) + Math.abs(m.at[1] - car.y) > 6000)) continue;   // миникарта: дальние звёзды всё равно за краем
       const r = (full ? 12 : 9) / s; g.fillStyle = m.done ? '#9e9e9e' : '#ffd54f'; g.strokeStyle = '#3a2a00'; g.lineWidth = 2 / s;
       g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; g.lineTo(m.at[0] + Math.cos(a) * rr, m.at[1] + Math.sin(a) * rr); } g.closePath(); g.fill(); g.stroke();
       if (full) mapLabel(g, s, m.name, m.at[0], m.at[1] - 22 / s, 12, '#ffe082');
@@ -21375,7 +21380,7 @@ vec3 cwarp( vec3 p ) {
     ['bAirport', '✈️', '#1565c0', () => WM_BASES.filter(b => b.chi && b.apt).map(b => [b.x, b.y]), 1, 'bAptS'],
     ['bAir', '🚁', '#00838f', () => parkedVeh.filter(p => p.zone && p.zone !== 'military').map(p => [p.x, p.y])],
     ['bJob', '💼', '#00695c', () => (window.__jobPlaces?.() || []).map(p => p.at), 1],
-    ['bMission', '⭐', '#ffd54f', () => (window.__missionList?.() || []).filter(m => !m.done && m.at).map(m => m.at)],
+    ['bMission', '⭐', '#ffd54f', () => (window.__missionMarks?.() || []).filter(m => !m.done && m.at).map(m => m.at)],
   ];
   function blipsDraw(g, s, full) {
     if (!CHIW) return;
@@ -21866,8 +21871,10 @@ vec3 cwarp( vec3 p ) {
 
   // ================== Спидометр ==================
   const sp = document.getElementById('speedo'), sctx = sp.getContext('2d');
+  let spKey = '';
   function drawSpeedo() {
     const dpr = Math.min(devicePixelRatio || 1, 2), css = sp.clientWidth || 180, px = Math.round(css * dpr);
+    { const k = px + '|' + Math.round(Math.hypot(car.vx, car.vy) * .33 * 2) + '|' + (car.onFoot ? 0 : spec.max) + '|' + LANG; if (k === spKey) return; spKey = k; }   // спидометр перерисовываем, только когда стрелка сдвинулась (на полделения км/ч)
     if (sp.width !== px) { sp.width = sp.height = px; }
     sctx.setTransform(px / 180, 0, 0, px / 180, 0, 0);       // рисуем в координатах 180×180, масштаб — под размер экрана
     sctx.clearRect(0, 0, 180, 180);
@@ -25576,6 +25583,8 @@ vec3 cwarp( vec3 p ) {
     mRenderT -= dt; if (mRenderT <= 0) { mRenderT = .25; renderMission(); }
   }
   window.__boost = () => { if (boostCd > 0) return; boostT = 1.5; boostCd = 4; showMsg(t('boostOn'), 1200); shake = Math.max(shake, 1.5); };
+  let mMarkK = '', mMark = [];                                    // звёзды миссий для карты и миникарты: список строим, только когда что-то изменилось (раньше — каждый кадр)
+  window.__missionMarks = () => { const k = LANG + '|' + save.missions.done.length; if (k !== mMarkK) { mMarkK = k; mMark = MISSIONS.map(m => ({ id: m.id, name: mTitle(m), done: save.missions.done.includes(m.id), at: m.at })); } return mMark; };
   window.__missionList = () => MISSIONS.map(m => ({ id: m.id, name: mTitle(m), reward: rewardText(m), done: save.missions.done.includes(m.id), at: m.at,
     where: [window.__chiArea?.(m.at[0], m.at[1]), window.__fmtDist?.(Math.hypot(m.at[0] - car.x, m.at[1] - car.y))].filter(Boolean).join(' · ') }));
   window.__missionGo = id => { const m = MISSIONS.find(q => q.id === id); if (m) { dest = m.at; window.__mapShow?.(m.at[0], m.at[1]); showMsg(t('mOnMap', { n: mTitle(m) }), 3500); } };   // маршрут + карта на месте миссии
@@ -31026,6 +31035,7 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         const blip = new THREE.Sprite(new THREE.SpriteMaterial({ map: ballTx, depthWrite: false, fog: false })); blip.scale.set(110, 110, 1); blip.position.set(UCX, UH + 150, UCY); blip.renderOrder = 4; scene.add(blip);
         Object.assign(UMK, { ring, ico, blip }); }
       window.__ucMap = (g, s, full) => {                                          // значок на карте и миникарте
+        if (!full && Math.abs(UCX - car.x) + Math.abs(UCY - car.y) > 6000) return;   // далеко — за краем миникарты, не рисуем
         const r = (full ? 15 : 11) / s; g.save(); g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(UCX + 2 / s, UCY + 2 / s, r, 0, 7); g.fill();
         g.fillStyle = '#e65100'; g.beginPath(); g.arc(UCX, UCY, r, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5 / s; g.stroke();
         g.translate(UCX, UCY); g.rotate(mapRotInv); g.font = `${r * 1.25}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🏀', 0, r * .08); g.restore();
@@ -34127,9 +34137,9 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       const e = d.k * d.k * (3 - 2 * d.k); d.obj.rotation[d.axis] = e * d.max;
     }
     { const p0 = PERF.on ? performance.now() : 0; renderFrame(); if (PERF.on) PERF.draw += performance.now() - p0; }   // счётчик кадров: время рисования
-    coinsEl.textContent = collected;
+    if (coinsEl.dataset.v !== '' + collected) { coinsEl.dataset.v = '' + collected; coinsEl.textContent = collected; }   // писать в страницу только когда число изменилось
     { const j = (save.coinsTotal || 0) % 150; if (jackpotEl.dataset.v !== '' + j) { jackpotEl.dataset.v = '' + j; jackpotEl.textContent = '🏆 ' + j + '/150'; } }   // до приза 500 000 €
-    moneyEl.textContent = fmt(save.money);
+    { const mt = fmt(save.money); if (moneyEl.textContent !== mt) moneyEl.textContent = mt; }
     drawSpeedo(); thrTick();
   }
   requestAnimationFrame(loop);
