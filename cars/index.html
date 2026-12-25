@@ -708,7 +708,7 @@
         <button class="mbtn" id="mProfileBtn" data-open="mProfile">👤 <span id="profName"></span></button>
         <button class="mbtn" id="mGarage"></button>
         <button class="mbtn" id="mXferBtn" data-open="mXfer" data-i18n="xfBtn"></button>
-        <button class="mbtn" data-open="mNet" data-i18n="netBtn"></button>
+        <button class="mbtn" data-open="mNet" data-i18n="netBtn" style="display:none"></button>
         <button class="mbtn" id="mLbBtn" data-open="mLb">🏆 <span data-i18n="lbBtn"></span></button>
         <button class="mbtn" id="mMapBtn">🗺 Map</button>
         <button class="mbtn" data-open="mFriends" data-i18n="friendsBtn"></button>
@@ -18373,7 +18373,7 @@ vec3 cwarp( vec3 p ) {
         <span style="font-variant-numeric:tabular-nums;white-space:nowrap">⏱ ${lbFmt(r.s)}</span></div>`; }).join('') : '') + (lb.size ? '' : `<div class="fhint">${esc(t(online || !net.mq.length ? 'lbEmpty' : 'lbOff'))}</div>`);
   }
   const lbLang = () => document.querySelectorAll('#mLbBtn [data-i18n], #mLb [data-i18n]').forEach(e => { e.textContent = t(e.dataset.i18n); }); lbLang(); langHooks.push(lbLang);
-  document.getElementById('mLbBtn')?.addEventListener('click', () => { lbRender(); setTimeout(lbRender, 1500); });
+  document.getElementById('mLbBtn')?.addEventListener('click', () => { window.__netWake?.(); lbRender(); setTimeout(lbRender, 1500); });   // одиночная игра: связь только когда смотришь лидерборд
   { let acc = 0, pubT = 0;
     setInterval(() => {                                                 // время в игре: только когда игра идёт и окно на экране
       if (!window.__started || menuOpen || document.hidden) return;
@@ -18408,7 +18408,7 @@ vec3 cwarp( vec3 p ) {
           do { if (i >= c.buf.length) return; d = c.buf[i++]; len += (d & 127) * mult; mult *= 128; } while (d & 128);
           if (c.buf.length < i + len) return;
           const hdr = c.buf[0], type = hdr >> 4, pkt = c.buf.slice(i, i + len); c.buf = c.buf.slice(i + len);
-          if (type === 2) { c.ok = true; mqSubscribe(c); window.__xfSub?.(c); try { c.ws.send(mqPacket(0x82, [0, 4, ...mqStr(AB_TOPIC), 0])); c.ws.send(mqPacket(0x82, [0, 6, ...mqStr(LB_PFX + '+'), 0])); } catch (e) {} lbPub(c); netStateUpdate(); }   // CONNACK; + общий канал таймера админ-абьюза
+          if (type === 2) { c.ok = true; if (!SOLO) mqSubscribe(c); window.__xfSub?.(c); try { if (!SOLO) c.ws.send(mqPacket(0x82, [0, 4, ...mqStr(AB_TOPIC), 0])); c.ws.send(mqPacket(0x82, [0, 6, ...mqStr(LB_PFX + '+'), 0])); } catch (e) {} lbPub(c); netStateUpdate(); }   // CONNACK; + общий канал таймера админ-абьюза
           else if (type === 4 && pkt.length >= 2) lbAck(c, (pkt[0] << 8) | pkt[1]);              // PUBACK: сервер принял время для лидерборда
           else if (type === 3) {                                                            // PUBLISH
             const tl = (pkt[0] << 8) | pkt[1], topic = dec.decode(pkt.slice(2, 2 + tl)), qos = (hdr >> 1) & 3;
@@ -18478,7 +18478,11 @@ vec3 cwarp( vec3 p ) {
     document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); else setTimeout(kick, 800); });
   }
 
+  // 2026-12-25: мультиплеер выключен — игра одиночная, как GTA (docs/network.md §0). Других игроков не видно, позиция никуда не шлётся,
+  // соединения с серверами не открываются при запуске. Связь нужна только лидерборду и переносу прогресса — она открывается, когда открываешь их окно.
+  const SOLO = true;
   async function netStart() {
+    if (SOLO) { net.state = 'off'; return; }
     // 1) на claude.ai — комната платформы
     if (window.claude && typeof window.claude.use === 'function') {
       let room = null;
@@ -18505,6 +18509,7 @@ vec3 cwarp( vec3 p ) {
     setTimeout(() => { net.ready = true; netStateUpdate(); }, 3000);
     setTimeout(netStateUpdate, 9500);
   }
+  window.__netWake = () => { if (!net.room && !net.mq.length) startMq(); };
   function netPeers() {
     if (net.room) return net.room.peers().filter(p => !p.isMe && p.kind === 'viewer');
     const now = Date.now();
@@ -18530,7 +18535,7 @@ vec3 cwarp( vec3 p ) {
   }
   if (Number.isInteger(save.homeSlot) && HOMES[save.homeSlot]) HOME = HOMES[save.homeSlot];
   updateHomeOwners();
-  setInterval(updateHomeOwners, 1500);
+  if (!SOLO) setInterval(updateHomeOwners, 1500);
   // ================== Банк Степана ==================
   const BANK_HASH = '4708e964924d387ce2f4ef5dcfe0e64170e24a5f11ed6f03cadb216bb3908255';
   const STEPAN_NICKS = ['степанбанан', 'stepanbanan', 'stepanbanam', 'степанбанам'];
@@ -19368,7 +19373,7 @@ vec3 cwarp( vec3 p ) {
   };
   window.__chatClosed = () => { chatBuilt = false; };
   function netUpdate(dt, now) {
-    if (!net.room && !net.mq.length) return;
+    if (SOLO || (!net.room && !net.mq.length)) return;
     const moving = Math.hypot(car.vx, car.vy) > 3;
     if (now - net.lastSend > (net.room ? 70 : moving ? 120 : 1000)) {                    // где я: часто, когда еду; раз в секунду, когда стою
       net.lastSend = now;
@@ -19538,7 +19543,7 @@ vec3 cwarp( vec3 p ) {
   for (const c of net.mq) xfSub(c);
   const xfMsgEl = document.getElementById('xfMsg'), xfNickIn = document.getElementById('xfNick');
   const xfSay = (key, color, params) => { xfMsgEl.style.color = color; xfMsgEl.textContent = t(key, params); };
-  document.getElementById('mXferBtn').addEventListener('click', () => { if (!xfOut) xfMsgEl.textContent = ''; setTimeout(() => xfNickIn.focus(), 50); });
+  document.getElementById('mXferBtn').addEventListener('click', () => { window.__netWake?.(); if (!xfOut) xfMsgEl.textContent = ''; setTimeout(() => xfNickIn.focus(), 50); });
   function xfSend() {
     const to = xfNickIn.value.replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
     if (!registered()) { xfSay('xfNeedNick', '#ff8a80'); return; }
