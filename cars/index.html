@@ -24860,6 +24860,10 @@ vec3 cwarp( vec3 p ) {
     if (st.k === 'lpick') { dest = M.q.lpAt; if (car.onFoot && near(M.q.lpAt, 24)) { M.q.lp.sp.visible = M.q.lp.gl.visible = M.q.lpBeam.visible = false; save.lockpick = 1; persist(); setTimeout(() => showMsg(t('lkGot'), 7000), 3500); return true; } return false; }
     if (st.k === 'lose') { M.loseT -= dt; dest = null; return M.loseT < 0 && wanted === 0; }
     if (st.k === 'tricks') { M.trN = (window.__tricks || 0) - M.tr0; return M.trN >= st.n; }
+    if (st.k === 'pick') { dest = M.q.pkAt; if (M.q.pk.sp.visible) M.q.pk.sp.position.y = 24 + Math.sin(performance.now() / 330) * 2.5;
+      if (car.onFoot && near(M.q.pkAt, 26)) { M.q.pkG.visible = false; showMsg((st.ico || '📦') + ' ' + t('mPicked2'), 2500); return true; }
+      if (!car.onFoot && near(M.q.pkAt, 160) && !(M.q.pkT > performance.now())) { M.q.pkT = performance.now() + 4000; showMsg(t('mPickOut'), 2500); } return false; }
+    if (st.k === 'steal') { const m = M.q.stealM; if (!m) return true; if (player === m && !car.onFoot) { if (M.q.stealB) M.q.stealB.visible = false; return true; } setDest(m.root.position.x, m.root.position.z); return false; }
     return false;
   }
   function qFrame(dt) {                                                     // анимации квеста: падение вещи с дерева, предметы подпрыгивают
@@ -24895,6 +24899,44 @@ vec3 cwarp( vec3 p ) {
     g.add(beam); M.q.lpBeam = beam;
   }
   QSTEP.lpick = st => lpBoxMake(M.def.lpBox || st.at);
+  // ---- Чикаго: подобрать вещь пешком, угнать нужную машину (погоня и слежка — общие XSTEP ниже) ----
+  const beamMesh = col => new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 520, 16, 1, true).translate(0, 260, 0), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  QSTEP.pick = st => { M.q ||= {}; const [x, y] = st.at, g = qGroup(x, y); qb(g, 22, 12, 16, QM.wood, 0, 6, 0); M.q.pk = qItem(g, st.ico || '📦', 24); M.q.pkAt = [x, y]; M.q.pkG = g; g.add(beamMesh('#ffd740')); };
+  QSTEP.steal = st => {                                                     // машина, которую надо угнать: стоит в свободном месте рядом, над ней зелёный столб света
+    M.q ||= {}; const n0 = parkedVeh.length, [sx, sy] = freeSpot(st.at[0], st.at[1], 120, 260);   // не там, где стоишь ты
+    placeParked(st.car, sx, sy, Math.random() * Math.PI * 2, 'mission', st.color ? { color: st.color } : undefined);
+    const pv = parkedVeh[n0]; M.q.stealM = pv ? pv.model : null; if (pv) { const b = beamMesh('#69f0ae'); pv.model.root.add(b); M.q.stealB = b; }
+  };
+  Object.entries({
+    ru: { mxClose: '🚨 Слишком близко! Отстань немного', mxFar: '👀 Теряешь его! Догоняй', mxLost: '❌ Ушёл! Ты его потерял', mxSpot: '❌ Тебя заметили!', mxAmb: '⚠️ Засада! Защищай машину!', mxVan: '❌ Машину не уберегли', mxFound: 'Нашёл!', mxEmpty: 'Здесь пусто. Ищи дальше', mxStart: 'Вперёд!', mxRace: '❌ Соперник пришёл первым', mxRetry: 'Ещё раз', mxAgain: 'Гонка проиграна', mxStage: 'Провал на этапе {i} из {n}', mxFrom: '▶️ Продолжаем с этапа {i}', oCChase: '🎯 Догони и останови машину — тарань или стреляй! Прочность: {h}', oCTail: '👁 Следи издалека: до машины {d} м · тревога {u}%', oCPick: 'Выйди из машины и подбери вещь под жёлтым столбом света',
+      oCSteal: 'Угони машину под зелёным столбом света', oCRings: 'Проедь кольца: {i} / {c}', oCBv5: 'Вернись на 95-ю улицу на угнанной машине',
+      mPicked2: 'Подобрал!', mPickOut: '🚶 Выйди из машины (E) и подойди к жёлтому столбу света', mBackCar: '🚗 Вернись в угнанную машину — стрелка покажет, где она',
+      cWr5: '📞 «Главный перекупщик удирает на фиолетовой машине к Линкольн-парку! Догони и останови его — тарань или стреляй!»', cWr6: '📞 «Он остановился! Выйди и забери билеты из его машины.»',
+      cOh4: '📞 «Чемодан пассажира увезла тёмная машина. Следи за ней, но близко не подъезжай — пусть приведёт к своим!»', cOh5: '📞 «Вот их логово! Разберись с ними!»', cOh6: '📞 «Чемодан где-то тут — выйди и забери его.»',
+      cLp5: '📞 «Сначала нужна быстрая машина. Угони чёрную «Спидо» рядом — на ней поедем к банку.»', cLp6: '📞 «Сумка с деньгами у входа в банк — выйди и забери её!»',
+      cPr2: '📞 «Отлично! Теперь проедь по кольцам вдоль Лейк-Шор-драйв — тебя снимает телевидение!»', cPr3: '📞 «Финал шоу — ещё 4 трюка!»',
+      cCh0: '📞 «Заказы готовы! Выйди из машины и забери пакет с пельменями у ресторана.»', cCh5: '📞 «Воришка на оранжевой машине схватил последний пакет! Догони и останови его!»', cCh6: '📞 «Забери пакет из его машины!»',
+      cCa5: '📞 «Главарь удирает на пикапе с контрабандой! Тарань или стреляй, пока не остановится!»', cCa6: '📞 «Груз в кузове — выйди и забери ящик!»',
+      cMd0: '📞 «Посылка ждёт у аэропорта Мидуэй — выйди и забери её.»', cMd4: '📞 «Засада! Чужая банда хочет отнять посылку — победи всех!»',
+      cGa3: '📞 «Главарь украл редкий цветок из оранжереи и удирает на зелёной машине! Останови его!»', cGa4: '📞 «Забери цветок из его машины!»', cGa5: '📞 «Верни цветок в оранжерею Гарфилд-парка!»',
+      cPi5: '📞 «Красный пикап банды Пилсена едет на базу. Следи за ним издалека — пусть покажет дорогу!»', cPi6: '📞 «Их жёлтый пикап с нашими красками — угони его!»',
+      cBv4: '📞 «Полиция ищет твою машину. Угони неприметный серый седан рядом.»', cBv5: '📞 «Теперь на чистой машине вернись на 95-ю улицу за напарником.»',
+      cPu0: '📞 «Груз ждёт на складе в Пуллмане — выйди и забери ящик.»', cPu4: '📞 «В Хегвише тебя ждали грабители — победи всех!»' },
+    en: { mxClose: '🚨 Too close! Drop back a little', mxFar: '👀 You’re losing him! Catch up', mxLost: '❌ He got away!', mxSpot: '❌ You were spotted!', mxAmb: '⚠️ Ambush! Protect the car!', mxVan: '❌ The car was destroyed', mxFound: 'Found it!', mxEmpty: 'Nothing here. Keep looking', mxStart: 'Go!', mxRace: '❌ A rival finished first', mxRetry: 'Try again', mxAgain: 'Race lost', mxStage: 'Failed at stage {i} of {n}', mxFrom: '▶️ Continuing from stage {i}', oCChase: '🎯 Catch and stop the car — ram it or shoot! Strength: {h}', oCTail: '👁 Follow from afar: {d} m away · alarm {u}%', oCPick: 'Get out and pick up the item under the yellow light beam',
+      oCSteal: 'Steal the car under the green light beam', oCRings: 'Drive through the rings: {i} / {c}', oCBv5: 'Return to 95th Street in the stolen car',
+      mPicked2: 'Picked up!', mPickOut: '🚶 Get out of the car (E) and walk to the yellow light beam', mBackCar: '🚗 Get back in the stolen car — the arrow shows where it is',
+      cWr5: '📞 “The head scalper is escaping in a purple car toward Lincoln Park! Catch him and stop him — ram or shoot!”', cWr6: '📞 “He stopped! Get out and take the tickets from his car.”',
+      cOh4: '📞 “A dark car took the passenger’s suitcase. Follow it, but don’t get close — let it lead you to the gang!”', cOh5: '📞 “That’s their hideout! Deal with them!”', cOh6: '📞 “The suitcase is here somewhere — get out and grab it.”',
+      cLp5: '📞 “First we need a fast car. Steal the black “Speedo” nearby — we’ll take it to the bank.”', cLp6: '📞 “The money bag is at the bank entrance — get out and grab it!”',
+      cPr2: '📞 “Great! Now drive through the rings along Lake Shore Drive — TV is filming you!”', cPr3: '📞 “Show finale — 4 more tricks!”',
+      cCh0: '📞 “The orders are ready! Get out and pick up the dumplings at the restaurant.”', cCh5: '📞 “A thief in an orange car grabbed the last bag! Catch him and stop him!”', cCh6: '📞 “Take the bag from his car!”',
+      cCa5: '📞 “The boss is escaping in a pickup full of contraband! Ram or shoot until it stops!”', cCa6: '📞 “The cargo is in the back — get out and grab the crate!”',
+      cMd0: '📞 “The package is waiting at Midway Airport — get out and pick it up.”', cMd4: '📞 “Ambush! Another gang wants the package — take them all down!”',
+      cGa3: '📞 “The boss stole a rare flower from the Conservatory and is escaping in a green car! Stop him!”', cGa4: '📞 “Take the flower from his car!”', cGa5: '📞 “Bring the flower back to the Garfield Park Conservatory!”',
+      cPi5: '📞 “The Pilsen gang’s red pickup is heading to their base. Follow it from a distance — let it show the way!”', cPi6: '📞 “Their yellow pickup has our paint — steal it!”',
+      cBv4: '📞 “The police know your car. Steal the plain grey sedan nearby.”', cBv5: '📞 “Now go back to 95th Street in the clean car and pick up your partner.”',
+      cPu0: '📞 “The cargo is waiting at the Pullman warehouse — get out and grab the crate.”', cPu4: '📞 “Robbers were waiting in Hegewisch — take them all down!”' },
+  }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   // ================== Лимассол: погоня, слежка, охрана, сбор, обыск, выбор, соперники ==================
   // Машина миссии (мовер) едет по настоящим улицам: путь — chrRoute по графу дорог, по одному участку за кадр.
   const MVS = window.__mvs = [];
@@ -25291,41 +25333,68 @@ vec3 cwarp( vec3 p ) {
     const wst = [[41.99774, -87.6895], [41.99052, -87.6893], [41.9759, -87.6888], [41.96845, -87.68845], [41.96132, -87.6884], [41.95399, -87.688], [41.94675, -87.688], [41.93926, -87.68775], [41.93219, -87.6874], [41.92491, -87.6872]].map(q => P(...q));
     const WR = P(41.9492, -87.65438), ZOO = P(41.92094, -87.63567), BANK = P(41.87815, -87.63201), HIDE = P(41.8577, -87.64664), CT = P(41.8527, -87.63203), BRP = P(41.83804, -87.6465), LIT = P(41.86941, -87.657), PLS = P(41.8579, -87.66031);
     const PORT = P(41.73059, -87.54035), BEACH = P(41.75759, -87.55267), MD = P(41.79312, -87.74297), CL = P(41.77898, -87.703), LV = P(41.8445, -87.72456), UC = P(41.881, -87.67174), ARCH = P(41.8447, -87.70506), PS = P(41.8576, -87.66683);
-    const BV = P(41.721, -87.68259), MG = P(41.69156, -87.70149), OH = P(41.97456, -87.88895), JP = P(41.97009, -87.76153), AG = P(41.96157, -87.7535), PU = P(41.6925, -87.60841), TOR = P(41.7075, -87.55965), HEG = P(41.659, -87.54591);
+    const GC = P(41.88595, -87.71668), SIX = P(41.9533, -87.7486), BEL = P(41.9397, -87.6687), DIV = P(41.9325, -87.6462), SSH = P(41.7615, -87.565), BV = P(41.721, -87.68259), MG = P(41.69156, -87.70149), OH = P(41.97456, -87.88895), JP = P(41.97009, -87.76153), AG = P(41.96157, -87.7535), PU = P(41.6925, -87.60841), TOR = P(41.7075, -87.55965), HEG = P(41.659, -87.54591);
     const lk = MISSIONS[0]; MISSIONS.length = 0; MISSIONS.push(lk,
       { id: 'chi_lsd', type: 'race', key: 'cLsd', reward: 'begemot', cps: [P(41.98574, -87.65526), ...lsd], time: tm(P(41.98574, -87.65526), ...lsd), at: P(41.98574, -87.65526) },
-      { id: 'chi_wrigley', type: 'story', key: 'cWr', money: 40000, weapon: 'shotgun', ammo: 32, at: P(41.94721, -87.6564), steps: [
+      { id: 'chi_wrigley', type: 'story', key: 'cWr', money: 50000, weapon: 'shotgun', ammo: 32, at: P(41.94721, -87.6564), steps: [
         { k: 'goto', at: WR, say: 'cWr1', obj: 'oCWr1' }, { k: 'fight', at: WR, n: 6, boss: 4, r0: 110, r1: 280, say: 'cWr2', obj: 'oCFight' },
-        { k: 'lose', stars: 2, time: 120, say: 'cWr3', obj: 'oQLose' }, { k: 'goto', at: ZOO, time: tm(WR, ZOO) + 60, say: 'cWr4', obj: 'oCWr4' } ] },
+        { k: 'chase', from: WR, via: [BEL, DIV, ZOO], car: 'bizon', color: '#7b1fa2', hp: 6, v: 250, say: 'cWr5', obj: 'oCChase' },
+        { k: 'pick', at: 'run', ico: '🎟️', say: 'cWr6', obj: 'oCPick' },
+        { k: 'lose', stars: 2, time: 120, say: 'cWr3', obj: 'oQLose' }, { k: 'goto', at: ZOO, time: tm(WR, ZOO) + 90, say: 'cWr4', obj: 'oCWr4' } ] },
       { id: 'chi_logan', type: 'war', key: 'cLogan', combat: true, money: 50000, weapon: 'ak47', ammo: 180, spot: P(41.9027, -87.70183), at: P(41.92928, -87.70766) },
       { id: 'chi_kennedy', type: 'race', key: 'cKen', money: 60000, cps: [P(41.9612, -87.72782), ...ken], time: tm(P(41.9612, -87.72782), ...ken), at: P(41.9612, -87.72782) },
-      { id: 'chi_ohare', type: 'story', key: 'cOh', money: 45000, at: OH, steps: [
-        { k: 'goto', at: JP, time: tm(OH, JP) + 30, stars: 2, say: 'cOh1', obj: 'oCOh1' }, { k: 'lose', stars: 2, time: 150, say: 'cOh2', obj: 'oQLose' }, { k: 'goto', at: AG, time: 120, say: 'cOh3', obj: 'oCOh3' } ] },
+      { id: 'chi_ohare', type: 'story', key: 'cOh', money: 60000, at: OH, steps: [
+        { k: 'goto', at: JP, time: tm(OH, JP) + 30, stars: 2, say: 'cOh1', obj: 'oCOh1' }, { k: 'lose', stars: 2, time: 150, say: 'cOh2', obj: 'oQLose' },
+        { k: 'tail', from: JP, via: [SIX], car: 'sedan', color: '#263238', v: 210, say: 'cOh4', obj: 'oCTail' },
+        { k: 'fight', at: SIX, n: 5, boss: 4, r0: 100, r1: 260, say: 'cOh5', obj: 'oCFight' },
+        { k: 'pick', at: 'run', ico: '🧳', say: 'cOh6', obj: 'oCPick' },
+        { k: 'goto', at: AG, time: tm(SIX, AG) + 80, say: 'cOh3', obj: 'oCOh3' } ] },
       { id: 'chi_loop', type: 'story', key: 'cLoop', reward: 'raketa', at: P(41.8789, -87.63964), steps: [
-        { k: 'goto', at: BANK, say: 'cLp1', obj: 'oB1' }, { k: 'hold', at: BANK, r: 320, sec: 30, stars: 3, gang: 2, say: 'cLp2', obj: 'oB2' },
-        { k: 'lose', stars: 4, time: 200, say: 'cLp3', obj: 'oQLose' }, { k: 'goto', at: HIDE, time: tm(BANK, HIDE) + 90, say: 'cLp4', obj: 'oCLp4' } ] },
-      { id: 'chi_pier', type: 'story', key: 'cPier', money: 35000, at: P(41.8917, -87.61399), steps: [{ k: 'tricks', n: 6, say: 'cPr1', obj: 'oQTricks' }] },
-      { id: 'chi_china', type: 'story', key: 'cChina', money: 45000, at: CT, steps: [
-        { k: 'goto', at: BRP, time: tm(CT, BRP) + 25, say: 'cCh1', obj: 'oCCh' }, { k: 'goto', at: LIT, time: tm(BRP, LIT) + 25, say: 'cCh2', obj: 'oCCh' },
-        { k: 'goto', at: PLS, time: tm(LIT, PLS) + 25, say: 'cCh3', obj: 'oCCh' }, { k: 'goto', at: CT, time: tm(PLS, CT) + 25, say: 'cCh4', obj: 'oCCh4' } ] },
+        { k: 'steal', at: P(41.8789, -87.63964), car: 'speedo', color: '#212121', say: 'cLp5', obj: 'oCSteal' },
+        { k: 'goto', at: BANK, keep: true, say: 'cLp1', obj: 'oB1' }, { k: 'hold', at: BANK, r: 320, sec: 30, stars: 3, gang: 2, say: 'cLp2', obj: 'oB2' },
+        { k: 'pick', at: BANK, ico: '💰', say: 'cLp6', obj: 'oCPick' },
+        { k: 'lose', stars: 4, time: 220, say: 'cLp3', obj: 'oQLose' }, { k: 'goto', at: HIDE, time: tm(BANK, HIDE) + 100, say: 'cLp4', obj: 'oCLp4' } ] },
+      { id: 'chi_pier', type: 'story', key: 'cPier', money: 45000, at: P(41.8917, -87.61399), steps: [{ k: 'tricks', n: 6, say: 'cPr1', obj: 'oQTricks' },
+        { k: 'cps', cps: [P(41.8917, -87.61399), ...lsd.slice(4).reverse()], time: tm(P(41.8917, -87.61399), ...lsd.slice(4).reverse()) + 25, say: 'cPr2', obj: 'oCRings' },
+        { k: 'tricks', n: 4, say: 'cPr3', obj: 'oQTricks' }] },
+      { id: 'chi_china', type: 'story', key: 'cChina', money: 55000, at: CT, steps: [
+        { k: 'pick', at: CT, ico: '🥡', say: 'cCh0', obj: 'oCPick' },
+        { k: 'goto', at: BRP, time: tm(CT, BRP) + 35, say: 'cCh1', obj: 'oCCh' }, { k: 'goto', at: LIT, time: tm(BRP, LIT) + 30, say: 'cCh2', obj: 'oCCh' },
+        { k: 'chase', from: LIT, via: [HIDE, BRP], car: 'zhuk', color: '#ff6f00', hp: 4, v: 230, say: 'cCh5', obj: 'oCChase' },
+        { k: 'pick', at: 'run', ico: '🥡', say: 'cCh6', obj: 'oCPick' },
+        { k: 'goto', at: PLS, time: 150, say: 'cCh3', obj: 'oCCh' }, { k: 'goto', at: CT, time: tm(PLS, CT) + 30, say: 'cCh4', obj: 'oCCh4' } ] },
       { id: 'chi_south', type: 'race', key: 'cSouth', money: 55000, cps: sls, time: tm(...sls), at: sls[0] },
       { id: 'chi_englewood', type: 'ambush', key: 'cEng', combat: true, money: 70000, weapon: 'smg', ammo: 180, spot: P(41.79434, -87.6445), at: P(41.77978, -87.6443) },
-      { id: 'chi_calumet', type: 'story', key: 'cCal', money: 90000, weapon: 'rocket', ammo: 6, at: P(41.73009, -87.551), steps: [
+      { id: 'chi_calumet', type: 'story', key: 'cCal', money: 110000, weapon: 'rocket', ammo: 6, at: P(41.73009, -87.551), steps: [
         { k: 'goto', at: PORT, say: 'cCa1', obj: 'oCCa1' }, { k: 'fight', at: PORT, n: 10, boss: 8, r0: 120, r1: 320, say: 'cCa2', obj: 'oCFight' },
-        { k: 'lose', stars: 3, time: 150, say: 'cCa3', obj: 'oQLose' }, { k: 'goto', at: BEACH, time: tm(PORT, BEACH) + 60, say: 'cCa4', obj: 'oCCa4' } ] },
+        { k: 'chase', from: PORT, via: [BEACH, SSH], car: 'nat_texas', color: '#455a64', hp: 8, v: 240, say: 'cCa5', obj: 'oCChase' },
+        { k: 'pick', at: 'run', ico: '📦', say: 'cCa6', obj: 'oCPick' },
+        { k: 'lose', stars: 3, time: 160, say: 'cCa3', obj: 'oQLose' }, { k: 'goto', at: BEACH, time: 200, say: 'cCa4', obj: 'oCCa4' } ] },
       { id: 'chi_midway', type: 'story', key: 'cMid', reward: 'kometa', at: MD, steps: [
-        { k: 'goto', at: CL, time: tm(MD, CL) + 30, stars: 2, say: 'cMd1', obj: 'oCMd' }, { k: 'goto', at: LV, time: tm(CL, LV) + 30, stars: 3, say: 'cMd2', obj: 'oCMd' },
-        { k: 'goto', at: UC, time: tm(LV, UC) + 40, say: 'cMd3', obj: 'oCMd3' } ] },
-      { id: 'chi_garfield', type: 'story', key: 'cGar', money: 60000, weapon: 'sniper', ammo: 20, at: P(41.8805, -87.72565), steps: [
-        { k: 'goto', at: P(41.88595, -87.71668), say: 'cGa1', obj: 'oCGa1' }, { k: 'hold', at: P(41.88595, -87.71668), r: 380, sec: 45, gang: 3, say: 'cGa2', obj: 'oCGa2' } ] },
+        { k: 'pick', at: MD, ico: '📦', say: 'cMd0', obj: 'oCPick' },
+        { k: 'goto', at: CL, time: tm(MD, CL) + 40, stars: 2, say: 'cMd1', obj: 'oCMd' }, { k: 'goto', at: LV, time: tm(CL, LV) + 40, stars: 3, say: 'cMd2', obj: 'oCMd' },
+        { k: 'fight', at: LV, n: 6, boss: 5, r0: 110, r1: 280, say: 'cMd4', obj: 'oCFight' },
+        { k: 'goto', at: UC, time: tm(LV, UC) + 50, say: 'cMd3', obj: 'oCMd3' } ] },
+      { id: 'chi_garfield', type: 'story', key: 'cGar', money: 75000, weapon: 'sniper', ammo: 20, at: P(41.8805, -87.72565), steps: [
+        { k: 'goto', at: GC, say: 'cGa1', obj: 'oCGa1' }, { k: 'hold', at: GC, r: 380, sec: 45, gang: 3, say: 'cGa2', obj: 'oCGa2' },
+        { k: 'chase', from: GC, via: [UC, ARCH, LV], car: 'bizon', color: '#2e7d32', hp: 6, v: 250, say: 'cGa3', obj: 'oCChase' },
+        { k: 'pick', at: 'run', ico: '🌺', say: 'cGa4', obj: 'oCPick' },
+        { k: 'goto', at: GC, time: 180, say: 'cGa5', obj: 'oCGa1' } ] },
       { id: 'chi_pilsen', type: 'story', key: 'cPil', reward: 'klin', at: PS, steps: [
-        { k: 'goto', at: ARCH, time: tm(PS, ARCH) + 40, say: 'cPi1', obj: 'oCPi1' }, { k: 'fight', at: ARCH, n: 12, boss: 12, r0: 120, r1: 320, say: 'cPi2', obj: 'oCFight' },
-        { k: 'lose', stars: 3, time: 150, say: 'cPi3', obj: 'oQLose' }, { k: 'goto', at: PS, time: tm(ARCH, PS) + 60, say: 'cPi4', obj: 'oCPi4' } ] },
+        { k: 'tail', from: PS, via: [ARCH], car: 'nat_texas', color: '#c62828', v: 210, say: 'cPi5', obj: 'oCTail' },
+        { k: 'fight', at: ARCH, n: 12, boss: 12, r0: 120, r1: 320, say: 'cPi2', obj: 'oCFight' },
+        { k: 'steal', at: ARCH, car: 'nat_texas', color: '#ffca28', say: 'cPi6', obj: 'oCSteal' },
+        { k: 'lose', stars: 3, time: 170, say: 'cPi3', obj: 'oQLose' }, { k: 'goto', at: PS, keep: true, time: 260, say: 'cPi4', obj: 'oCPi4' } ] },
       { id: 'chi_western', type: 'race', key: 'cWest', money: 40000, cps: wst, time: tm(...wst), at: wst[0] },
-      { id: 'chi_beverly', type: 'story', key: 'cBev', money: 80000, at: BV, steps: [
-        { k: 'hold', at: BV, r: 300, sec: 20, stars: 3, say: 'cBv1', obj: 'oCBv1' }, { k: 'lose', stars: 4, time: 180, say: 'cBv2', obj: 'oQLose' }, { k: 'goto', at: MG, time: tm(BV, MG) + 60, say: 'cBv3', obj: 'oCBv3' } ] },
-      { id: 'chi_pullman', type: 'story', key: 'cPul', money: 50000, at: PU, steps: [
-        { k: 'goto', at: TOR, time: tm(PU, TOR) + 30, say: 'cPu1', obj: 'oCPu' }, { k: 'goto', at: HEG, time: tm(TOR, HEG) + 30, say: 'cPu2', obj: 'oCPu' }, { k: 'goto', at: PU, time: tm(HEG, PU) + 40, say: 'cPu3', obj: 'oCPu3' } ] });
+      { id: 'chi_beverly', type: 'story', key: 'cBev', money: 100000, at: BV, steps: [
+        { k: 'hold', at: BV, r: 300, sec: 20, stars: 3, say: 'cBv1', obj: 'oCBv1' }, { k: 'lose', stars: 4, time: 180, say: 'cBv2', obj: 'oQLose' }, { k: 'goto', at: MG, time: tm(BV, MG) + 60, say: 'cBv3', obj: 'oCBv3' },
+        { k: 'steal', at: MG, car: 'sedan', color: '#9e9e9e', say: 'cBv4', obj: 'oCSteal' },
+        { k: 'goto', at: BV, keep: true, time: tm(MG, BV) + 80, say: 'cBv5', obj: 'oCBv5' } ] },
+      { id: 'chi_pullman', type: 'story', key: 'cPul', money: 65000, at: PU, steps: [
+        { k: 'pick', at: PU, ico: '📦', say: 'cPu0', obj: 'oCPick' },
+        { k: 'goto', at: TOR, time: tm(PU, TOR) + 40, say: 'cPu1', obj: 'oCPu' }, { k: 'goto', at: HEG, time: tm(TOR, HEG) + 40, say: 'cPu2', obj: 'oCPu' },
+        { k: 'fight', at: HEG, n: 5, boss: 4, r0: 100, r1: 260, say: 'cPu4', obj: 'oCFight' },
+        { k: 'goto', at: PU, time: tm(HEG, PU) + 50, say: 'cPu3', obj: 'oCPu3' } ] });
     Object.entries({
       ru: { oCFight: 'Победи врагов: осталось {n}', cLsd: '🏁 Гонка по Лейк-Шор-драйв', cWr: '⚾ Перекупщики у «Ригли-филд»', cLogan: '🔫 Война банд в Хумбольдт-парке', cKen: '🛣 Гонка по Кеннеди', cOh: '✈️ Пассажир из О\u2019Хары', cLoop: '🏦 Ограбление в Лупе',
         cPier: '🎡 Трюки у Нэви-пир', cChina: '🥟 Пельмени из Чайнатауна', cSouth: '🌊 Гонка по южному берегу', cEng: '💥 Засада в Энглвуде', cCal: '⚓ Контрабанда в порту Калумет', cMid: '📦 Посылка из Мидуэя',
@@ -25465,7 +25534,8 @@ vec3 cwarp( vec3 p ) {
       setTimeout(() => showMsg(t('mFindHint', { w: gItemName(G), p: t(G.where) }), 7000), 2600);
     }
     else if (ty === 'story') { giveLoadout(); M.si = -1;
-      const cp = LIM && save.missions.cp; if (cp && cp.id === def.id && cp.si > 0) { const o = cp.ch && def.steps.find(s => s.opts)?.opts.find(o => o.id === cp.ch); if (o) applyChoice(o); if (M.def.steps[cp.si]) { M.si = cp.si - 1; setTimeout(() => showMsg(t('mxFrom', { i: cp.si + 1 }), 2500), 2600); } }
+      if (CHIW && !LIM) M.def = { ...def, steps: def.steps.map(st => ({ ...st })) };   // шаги меняются на ходу (at: 'run')
+      const cp = (LIM || CHIW) && save.missions.cp; if (cp && cp.id === def.id && cp.si > 0) { const o = cp.ch && def.steps.find(s => s.opts)?.opts.find(o => o.id === cp.ch); if (o) applyChoice(o); if (M.def.steps[cp.si]) { M.si = cp.si - 1; setTimeout(() => showMsg(t('mxFrom', { i: cp.si + 1 }), 2500), 2600); } }
       if (LIM && def.combat && save.friends.on) for (const f of friends) callFriend(f);
       storyNext(); }   // большая история: этап за этапом
     else if (ty === 'heist') {                                              // угон: гараж заперт, сначала добудь оружие
@@ -25557,9 +25627,14 @@ vec3 cwarp( vec3 p ) {
   }
   function storyNext() {                                                    // следующий этап истории
     M.si++; const st = M.def.steps[M.si]; if (!st) return true;
+    if (M.x && M.x.m) M.lastMv = { x: M.x.m.x, y: M.x.m.y, h: M.x.m.h };   // где остановилась машина погони / слежки
+    if (st.at === 'run') {                                                  // точка рядом с этой машиной (продолжил с этого этапа — у начала прошлой погони)
+      const pr = M.def.steps[M.si - 1] || {}, R = M.lastMv || { x: (pr.from || pr.at || [car.x])[0], y: (pr.from || pr.at || [0, car.y])[1], h: 0 }, c = Math.cos(R.h), s = Math.sin(R.h);
+      st.at = [[R.x - s * 36, R.y + c * 36], [R.x + s * 36, R.y - c * 36], [R.x - c * 46, R.y - s * 46]].find(([x, y]) => !solidAtZ(x, y, 2)) || [R.x - c * 46, R.y - s * 46];
+    }
     M.hold = 0; M.cp = 1; cpRing.visible = false; mvRetire(); M.x = {}; M.xv = null; M.rv = null; M.inn = 0; M.tk = (st.talk || []).slice(); M.tkT = 9.5;
-    M.time = st.time || 0; if (LIM && st.time && st.at) M.time = Math.max(st.time, Math.round(Math.hypot(car.x - st.at[0], car.y - st.at[1]) * 1.3 / 230 + 35));   // продолжил издалека — времени больше
-    if (LIM) { save.missions.cp = { id: M.def.id, si: M.si, ch: M.ch }; persist(); if (M.si) popMoney('✔ ' + M.si + ' / ' + M.def.steps.filter(s => s.if !== 'b' || M.ch).length, '#ffd54f'); }
+    M.time = st.time || 0; if ((LIM || CHIW) && st.time && st.at) M.time = Math.max(st.time, Math.round(Math.hypot(car.x - st.at[0], car.y - st.at[1]) * 1.3 / 230 + 35));   // продолжил издалека — времени больше
+    if (LIM || CHIW) { save.missions.cp = { id: M.def.id, si: M.si, ch: M.ch }; persist(); if (M.si) popMoney('✔ ' + M.si + ' / ' + M.def.steps.filter(s => s.if !== 'b' || M.ch).length, '#ffd54f'); }
     if (st.stars) addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, st.stars)] - heat));
     dest = st.k === 'cps' ? st.cps[1] : st.at ? [st.at[0], st.at[1]] : null;
     if (M.si === 0 && M.def.qs) { const Q = M.def.qs; M.q = { house: qSpot(...Q.house), tree: qSpot(...Q.tree, 110), gar: qSpot(...Q.gar, 110) }; }
@@ -25577,7 +25652,11 @@ vec3 cwarp( vec3 p ) {
     if (M.tk && M.tk.length && (M.tkT -= dt) <= 0) { M.tkT = 8; missionTip(t(M.tk.shift())); }   // разговор по телефону, пока едешь
     let done = false;
     if (QSTEP[st.k]) { done = qDone(st, dt); if (!M) return false; }
-    else if (st.k === 'goto') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 170;
+    else if (st.k === 'goto') {
+      const km = st.keep && M.q && M.q.stealM;                             // ехать надо именно на угнанной машине
+      if (km && (player !== km || car.onFoot)) { setDest(km.root.position.x, km.root.position.z); if (!M.keepOff) { M.keepOff = 1; showMsg(t('mBackCar'), 2600); } }
+      else { if (M.keepOff) { M.keepOff = 0; dest = [st.at[0], st.at[1]]; } done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 170; }
+    }
     else if (st.k === 'reach') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 90 && (car.z || 0) >= st.z - 12;   // забраться наверх
     else if (st.k === 'air') { const hh = (car.z || 0) - groundHeight(car.x, car.y, -1e9); M.airMax = Math.max(M.airMax || 0, hh); done = !car.onFoot && hh >= st.h; }   // прыжок
     else if (st.k === 'hold') {
@@ -25597,7 +25676,7 @@ vec3 cwarp( vec3 p ) {
     if (done) { if (st.k === 'fight') for (const so of M.gang) if (so.down > 0) { so.gone = true; scene.remove(so.p.root); } return storyNext(); }
     return false;
   }
-  function failMission(why) { const def = M.def, si = M.si || 0, n = def.steps ? def.steps.filter(s => s.if !== 'b' || M.ch).length : 0; cleanupMission(); showMsg(why || t('mFail'), 3500); if (LIM) offerRetry(def, si, n); }
+  function failMission(why) { const def = M.def, si = M.si || 0, n = def.steps ? def.steps.filter(s => s.if !== 'b' || M.ch).length : 0; cleanupMission(); showMsg(why || t('mFail'), 3500); if (LIM || CHIW) offerRetry(def, si, n); }
   function renderMission() {
     if (!M) { missionEl.classList.remove('on'); return; }
     let obj = '';
@@ -25605,7 +25684,7 @@ vec3 cwarp( vec3 p ) {
     if (d === 'race') obj = t('mRace', { i: M.cp - 1, n: M.cps.length - 1 }) + (M.rv && M.rv.c.length ? ` · 🏆 ${M.rv.place}/${M.rv.c.length + 1}` : '');
     else if (d === 'find') obj = M.near ? t('mFindNear') : t('mFindGo', { p: t(M.G.where) });
     else if (d === 'heist') obj = heistObj();
-    else if (d === 'story') { const st = M.def.steps[M.si]; obj = '(' + (M.si + 1) + '/' + M.def.steps.filter(s => s.if !== 'b' || M.ch).length + ') ' + t(st.obj, { n: M.gang.filter(so => !(so.down > 0)).length, s: Math.max(0, Math.ceil((st.sec || 0) - (M.hold || 0))), i: st.k === 'tricks' ? (M.trN || 0) : (M.cp || 0), c: st.cps ? st.cps.length - 1 : st.n || 0, r: M.ropesLeft ?? 3, ...(M.xv || {}) }); }
+    else if (d === 'story') { const st = M.def.steps[M.si]; obj = '(' + (M.si + 1) + '/' + M.def.steps.filter(s => s.if !== 'b' || M.ch).length + ') ' + t(st.obj, { n: M.gang.filter(so => !(so.down > 0)).length, s: Math.max(0, Math.ceil((st.sec || 0) - (M.hold || 0))), i: st.k === 'tricks' ? (M.trN || 0) : (M.cp || 0), c: st.cps ? st.cps.length - 1 : st.n || 0, r: M.ropesLeft ?? 3, ...(M.xv || {}) }).replace(/\{[a-z]\}/g, '…'); }   // число ещё не готово (путь машины строится) — многоточие, а не {h}
     else if (d === 'gang') { const left = M.gang.filter(so => !(so.down > 0)).length; obj = M.stage ? t('mGang', { n: left }) : t('mGangGo'); }
     else if (d === 'armor') obj = M.stage ? t('mArmorHome') : t('mArmorGo');
     else if (d === 'war') obj = M.wave ? t('mWave', { w: M.wave, n: M.gang.filter(so => !(so.down > 0)).length }) : t('mGoFight');
