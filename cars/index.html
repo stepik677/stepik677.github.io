@@ -8513,7 +8513,8 @@ vec3 cwarp( vec3 p ) {
     else {
       for (const o of traffic) if (o !== tc && Math.abs(o.x - tc.x) < 190 && Math.abs(o.y - tc.y) < 190) ahead(o.x, o.y, o.v, o.hl);
       if (car.z < 20) ahead(car.x, car.y, Math.hypot(car.vx, car.vy));
-      for (const c of COUR) if (c.R && Math.abs(c.x - tc.x) < 150 && Math.abs(c.y - tc.y) < 150) { const t0 = target; ahead(c.x, c.y, c.v * .6, 12); if (target < t0) c.mad = tc; }   // перед курьером все тормозят — и злятся
+      for (const c of COUR) if (c.R && Math.abs(c.x - tc.x) < 150 && Math.abs(c.y - tc.y) < 150) { const t0 = target; ahead(c.x, c.y, c.v * .6, 12); if (target < t0) c.mad = tc; }
+      if (LIM) for (const m of window.__mvs || []) if (Math.abs(m.x - tc.x) < 190 && Math.abs(m.y - tc.y) < 190) ahead(m.x, m.y, m.v);   // перед курьером все тормозят — и злятся
     }
     tc.v += Math.max(-320 * dt, Math.min(110 * dt, target - tc.v));
     if (tc.v < 5) { tc.wait += dt; if (tc.wait > 4) { tc.ghost = 1.5; tc.wait = 0; } } else tc.wait = 0;
@@ -8628,7 +8629,8 @@ vec3 cwarp( vec3 p ) {
       talkCd -= dt; voiceCd -= dt; let n = 0; const sp = Math.hypot(car.vx, car.vy);
       for (let i = later.length - 1; i >= 0; i--) if ((later[i][0] -= dt) <= 0) { const [, c, t] = later[i]; later.splice(i, 1); if (c.R && c.down <= 0) say(c, t, 42); }
       for (let i = 0; i < N; i++) { const c = COUR[i];
-        if (!c.R) { if (Math.random() < .3) place(c); }
+        if (c.mis) { const m = c.mis; c.x = m.x; c.y = m.y; c.h = m.h; c.v = m.v; c.roll = 0; c.ang -= c.v * dt / (.34 * U) * .45; }   // курьером управляет миссия
+        else if (!c.R) { if (Math.random() < .3) place(c); }
         else if (!near2(c, 2300) || !chwTileAt(c.x, c.y)) { c.R = null; c.x = c.y = -1e6; }
         else if (c.down > 0) { c.down -= dt; c.v *= Math.exp(-3 * dt); const nx = c.x + c.fx * c.v * dt, ny = c.y + c.fy * c.v * dt; if (!solidAtZ(nx, ny, 6)) { c.x = nx; c.y = ny; } c.roll += ((c.down > .7 ? 1.45 * c.side : 0) - c.roll) * Math.min(1, dt * (c.down > .7 ? 9 : 5)); if (c.down <= 0) c.v = 0; }
         else { ride(c, dt); c.cd -= dt;
@@ -24835,6 +24837,7 @@ vec3 cwarp( vec3 p ) {
     tricks(st) { M.tr0 = window.__tricks || 0; },
   };
   function qDone(st, dt) {                                                  // выполнен ли шаг квеста
+    if (XSTEP[st.k]) { dt0 = dt; return XSTEP[st.k](st, dt); }
     const near = (p, r) => p && Math.hypot(car.x - p[0], car.y - p[1]) < r;
     if (st.k === 'house') { if (car.onFoot && near(M.q.itemAt, 22)) { M.q.item.sp.visible = M.q.item.gl.visible = false;
         if (!save.weapons.owned.includes(st.weapon)) save.weapons.owned.push(st.weapon); save.weapons.ammo[st.weapon] = (save.weapons.ammo[st.weapon] || 0) + (st.ammo || 30); save.weapons.cur = st.weapon; persist(); window.__updateWpnPill?.();
@@ -24892,6 +24895,150 @@ vec3 cwarp( vec3 p ) {
     g.add(beam); M.q.lpBeam = beam;
   }
   QSTEP.lpick = st => lpBoxMake(M.def.lpBox || st.at);
+  // ================== Лимассол: погоня, слежка, охрана, сбор, обыск, выбор, соперники ==================
+  // Машина миссии (мовер) едет по настоящим улицам: путь — chrRoute по графу дорог, по одному участку за кадр.
+  const MVS = window.__mvs = [];
+  const mvPath = pts => ({ pts, leg: 0, p: [], c: [0], mark: [0], ok: false });
+  function mvBuild(P) {                                                     // true — путь готов
+    if (P.ok) return true; if (!RGR) { chrLoad(); return false; }
+    const A = P.p.length ? P.p[P.p.length - 1] : P.pts[0], B = P.pts[P.leg + 1], L = P.p.length, hx = L > 1 ? A[0] - P.p[L - 2][0] : 0, hy = L > 1 ? A[1] - P.p[L - 2][1] : 0, hl = Math.hypot(hx, hy) || 1;
+    const r = chrRoute(A[0], A[1], hx / hl, hy / hl, chrNear(B[0], B[1], 4000)); if (!r) P.bad = (P.bad || 0) + 1;
+    for (const w of r || [A, B]) { const z = P.p[P.p.length - 1]; if (!z) { P.p.push(w); continue; } const d = Math.hypot(w[0] - z[0], w[1] - z[1]); if (d < 2) continue; P.p.push(w); P.c.push(P.c[P.c.length - 1] + d); }
+    P.mark.push(P.len = P.c[P.c.length - 1]); if (++P.leg >= P.pts.length - 1) P.ok = true;
+    return P.ok;
+  }
+  function mvAt(P, d) {                                                     // точка и направление на расстоянии d от начала пути
+    d = Math.max(0, Math.min(P.len, d)); let a = 0, b = P.c.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (P.c[m] <= d) a = m; else b = m; }
+    const p = P.p[a], w = P.p[b], f = (d - P.c[a]) / (P.c[b] - P.c[a] || 1); return [p[0] + (w[0] - p[0]) * f, p[1] + (w[1] - p[1]) * f, Math.atan2(w[1] - p[1], w[0] - p[0])];
+  }
+  const mvFlag = (() => { const C = {}; return ico => { if (!C[ico]) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.font = '100px "Segoe UI Emoji","Apple Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ico, 64, 70); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; C[ico] = new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true }); } const sp = new THREE.Sprite(C[ico]); sp.scale.set(24, 24, 1); sp.renderOrder = 10; sp.userData.keep = 1; return sp; }; })();
+  function mvMake(id, P, o = {}) {                                          // o: ico — значок над машиной, off — полоса, hp — её можно остановить тараном и выстрелами, cour — курьер на велосипеде
+    const m = { P, s: o.s || 0, off0: o.off ?? -15, off: o.off ?? -15, v: 0, vt: 0, z: 0, bump: 0, slow: 0, cour: null };
+    [m.x, m.y, m.h] = mvAt(P, m.s); m.x -= Math.sin(m.h) * m.off; m.y += Math.cos(m.h) * m.off;
+    if (o.cour && COUR.length) { m.cour = COUR[0]; Object.assign(m.cour, { mis: m, R: { mis: 1 }, down: 0, roll: 0 }); }
+    else { const sp = CARS.find(c => c.id === id); m.model = buildVehicle(o.color ? { ...sp, color: o.color } : sp); m.model.root.userData.keep = 1; if (m.model.driver) m.model.driver.visible = true; scene.add(m.model.root); }
+    m.flag = mvFlag(o.ico || '🎯'); if (o.ico === '🏎️') m.flag.scale.set(13, 13, 1); scene.add(m.flag);
+    if (o.hp) { m.so = { x: m.x, y: m.y, z: 0, p: { root: new THREE.Group(), limbs: [] }, cd: 99, ground: false, hx: 0, hy: 0, tx: 0, ty: 0, ph: 0, down: 0, gang: true, active: false, hp: o.hp, boss: false, rope: true }; soldiers.push(m.so); M.gang.push(m.so); }
+    MVS.push(m); return m;
+  }
+  function mvDrive(m, dt) {
+    const a1 = mvAt(m.P, m.s + 120)[2], a2 = mvAt(m.P, m.s + 260)[2], turn = Math.max(Math.abs(angDiff(a1, m.h)), Math.abs(angDiff(a2, m.h)));
+    let vt = m.vt * (1 - .62 * Math.min(1, turn / 1.3)), off = m.off0; m.slow -= dt; m.bump -= dt; if (m.slow > 0) vt *= .35;
+    const c0 = Math.cos(m.h), s0 = Math.sin(m.h);
+    for (const t of traffic) if (t.R && Math.abs(t.x - m.x) < 190 && Math.abs(t.y - m.y) < 190) { const f = (t.x - m.x) * c0 + (t.y - m.y) * s0, r = (t.y - m.y) * c0 - (t.x - m.x) * s0; if (f > 0 && f < 185 && Math.abs(r) < 24) { off = m.off0 + (r > 0 ? -26 : 28); if (f < 50 && Math.abs(r) < 16) vt = Math.min(vt, t.v + 30); } }   // объезжает поток
+    m.off += (off - m.off) * Math.min(1, dt * 2.2); m.v += Math.max(-420 * dt, Math.min(170 * dt, vt - m.v)); m.s = Math.min(m.P.len, m.s + m.v * dt);
+    const [x, y, h] = mvAt(m.P, m.s), k = Math.min(1, dt * 7); m.x += (x - Math.sin(h) * m.off - m.x) * k; m.y += (y + Math.cos(h) * m.off - m.y) * k; m.h += angDiff(h, m.h) * Math.min(1, dt * 5);
+  }
+  function mvFrame(dt) {                                                    // положение, столкновение с игроком, картинка
+    for (let i = MVS.length - 1; i >= 0; i--) { const m = MVS[i], d = Math.hypot(m.x - car.x, m.y - car.y);
+      if (m.old && (d > 900 || m.cour)) { mvKill(m); continue; }
+      if (m.old || m.stop) { m.vt = 0; m.v *= Math.exp(-2.5 * dt); m.s = Math.min(m.P.len, m.s + m.v * dt); }
+      m.z = groundHeight(m.x, m.y, m.z + 6);
+      if (!m.cour && !car.onFoot && d < 36 && Math.abs((car.z || 0) - m.z) < 22) {
+        const nx = (m.x - car.x) / (d || 1), ny = (m.y - car.y) / (d || 1), rel = (car.vx - Math.cos(m.h) * m.v) * nx + (car.vy - Math.sin(m.h) * m.v) * ny;
+        const px = car.x - nx * (36 - d) * .6, py = car.y - ny * (36 - d) * .6; if (!solidAtZ(px, py, (car.z || 0) + 6)) { car.x = px; car.y = py; }
+        if (rel > 0) { car.vx -= nx * rel * .6; car.vy -= ny * rel * .6; m.v = Math.max(0, Math.min(420, m.v + rel * .5 * (nx * Math.cos(m.h) + ny * Math.sin(m.h)))); }
+        if (rel > 55 && m.bump <= 0) { m.bump = .9; m.slow = 1.3; shake = Math.max(shake, 2); for (let k = 0; k < 10; k++) emit((m.x + car.x) / 2, m.z + 9, (m.y + car.y) / 2, k % 2 ? '#ffd54f' : '#ff7043', 2, .4, (Math.random() - .5) * 160, 30 + Math.random() * 60, (Math.random() - .5) * 160, 0, 1); if (m.so) hitGang(m.so, 2); }   // таран
+      }
+      if (m.so) { m.so.x = m.x; m.so.y = m.y; m.so.z = m.z - 6; if (m.so.hp < 3 && Math.random() < dt * 14) emit(m.x, m.z + 16, m.y, '#616161', 5, .8, 0, 30, 0, 12, .6); }
+      if (m.model) { const R = m.model.root; R.visible = d < 3600; R.position.set(m.x, m.z, m.y); R.rotation.set(0, -m.h, 0); }
+      m.flag.visible = !m.old; m.flag.position.set(m.x, m.z + 46 + Math.sin(performance.now() / 260) * 3, m.y);
+    }
+  }
+  function mvKill(m) { const i = MVS.indexOf(m); if (i >= 0) MVS.splice(i, 1); if (m.model) scene.remove(m.model.root); scene.remove(m.flag); mvSo(m); if (m.cour) { const c = m.cour; c.mis = null; c.R = null; trQuery(c.x, c.y, 200, (R, si) => { if (!c.R && R.k >= 3 && R.k !== 6) { c.R = R; c.si = si; c.dir = 1; } }); m.cour = null; } }
+  function mvSo(m) { if (!m.so) return; for (const L of [soldiers, M ? M.gang : []]) { const k = L.indexOf(m.so); if (k >= 0) L.splice(k, 1); } m.so = null; }
+  const mvRetire = () => { for (const m of MVS) { m.old = true; mvSo(m); } }, mvClear = () => { for (const m of [...MVS]) mvKill(m); };
+  function setDest(x, y, r = 90) { if (!dest || Math.hypot(dest[0] - x, dest[1] - y) > r) dest = Object.assign([x, y], { taxi: true }); }   // не чаще, чем цель сдвинулась: каждый новый dest — новый поиск пути; taxi — навигатор не говорит «Приехали» и не сбрасывает цель
+  const mvD = m => Math.hypot(m.x - car.x, m.y - car.y);
+  function mvReady(st, o) {                                                 // общий старт: построить путь, поставить машину, подождать игрока рядом
+    const X = M.x; if (!X.m) { X.P ||= mvPath([st.from, ...st.via]); if (!mvBuild(X.P)) return null; X.m = mvMake(st.car || 'sedan', X.P, o); }
+    if (!X.go) { setDest(X.m.x, X.m.y); X.wt = (X.wt || 0) + dt0; if (mvD(X.m) < 650 && X.wt > 1.5) { X.go = 1; } }
+    return X.m;
+  }
+  let dt0 = 0;
+  const XSTEP = {
+    chase(st, dt) {                                                         // догнать: таран или выстрелы; курьера — просто догнать
+      const X = M.x, m = mvReady(st, { ico: st.cour ? '🚲' : '🎯', hp: st.cour ? 0 : st.hp || 6, cour: st.cour, color: st.color }); if (!m) return false;
+      const d = mvD(m); M.xv = { h: m.so ? Math.max(0, m.so.hp) : 0, d: Math.round(d / 11.2) }; if (!X.go) return false;
+      setDest(m.x, m.y, 160); m.vt = (st.v || 240) * (d > 1500 ? .4 : d > 800 ? .65 : d < 220 ? 1.12 : 1); mvDrive(m, dt);
+      if (m.s >= m.P.len - 30) { const p = [...m.P.p].reverse(), c = [0]; for (let i = 1; i < p.length; i++) c.push(c[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1])); m.P = { p, c, len: c[c.length - 1], ok: true }; m.s = 0; m.v *= .3; }   // улица кончилась — разворачивается
+      X.lost = d > 3000 ? (X.lost || 0) + dt : 0; if (X.lost > 9) { failMission(t('mxLost')); return false; }
+      if (st.cour) { X.sc = (X.sc ?? 4) - dt; if (X.sc <= 0 && d < 900 && window.__couriers) { X.sc = 5.5; window.__couriers.say(m, pickR(['It’s MY souvlaki now!', 'You can’t catch me!', 'Five stars for speed!', 'I’m on a break!']), 42); } if (d < 48) { m.stop = 1; m.v = 0; window.__couriers?.say(m, 'OK, OK! Take it!', 42); return true; } return false; }
+      if (m.so && m.so.down > 0) { m.stop = 1; for (let k = 0; k < 24; k++) emit(m.x, m.z + 14, m.y, k % 3 ? '#757575' : '#ff7043', 6, 1, (Math.random() - .5) * 120, 40 + Math.random() * 60, (Math.random() - .5) * 120, 14, .7); return true; }
+      return false;
+    },
+    tail(st, dt) {                                                          // слежка: не ближе 20 м и не дальше 150 м
+      const X = M.x, m = mvReady(st, { ico: '👁', color: st.color }); if (!m) return false;
+      const d = mvD(m); X.u = Math.max(0, (X.u || 0) + (X.go && d < 230 ? 20 : -7) * dt); M.xv = { u: Math.round(X.u), d: Math.round(d / 11.2) }; if (!X.go) return false;
+      setDest(m.x, m.y, 160); m.vt = (st.v || 200) * (d > 1100 ? .55 : 1); mvDrive(m, dt);
+      X.w = (X.w || 0) - dt; if (d < 230 && X.w <= 0) { X.w = 4; showMsg(t('mxClose'), 1800); } else if (d > 1500 && X.w <= 0) { X.w = 4; showMsg(t('mxFar'), 1800); }
+      X.lost = d > 1700 ? (X.lost || 0) + dt : 0; if (X.lost > 10) { failMission(t('mxLost')); return false; }
+      if (X.u >= 100) { failMission(t('mxSpot')); return false; }
+      return m.s >= m.P.len - 60;
+    },
+    escort(st, dt) {                                                        // охрана: на грузовик нападают в пути
+      const X = M.x, m = mvReady(st, { ico: '🛡️', color: st.color }); if (!m) return false;
+      X.hp ??= 100; X.a ??= 0; M.xv = { h: Math.ceil(X.hp) }; if (!X.go) return false;
+      const A = st.amb || [.3, .7], alive = M.gang.filter(so => !so.rope && !(so.down > 0)), near = alive.filter(so => Math.hypot(so.x - m.x, so.y - m.y) < 460).length; X.at = alive.length ? (X.at || 0) + dt : 0;
+      if (X.a < A.length && m.s > m.P.len * A[X.a]) { X.a++; const [x, y] = mvAt(m.P, m.s + 230); ringAround(x, y, (st.n || 4) + X.a - 1, 70, 260, { active: true }); showMsg(t('mxAmb'), 2600); return false; }
+      X.hp -= Math.min(5, near) * .55 * dt; if (X.hp <= 0) { failMission(t('mxVan')); return false; }
+      if (X.at > 80) for (const so of alive) hitGang(so, 99);              // кто-то застрял — не держим игрока вечно
+      const d = mvD(m); m.vt = alive.length || d > 900 ? 0 : st.v || 230; mvDrive(m, dt);
+      if (alive.length) { let b = alive[0]; for (const so of alive) if (Math.hypot(so.x - car.x, so.y - car.y) < Math.hypot(b.x - car.x, b.y - car.y)) b = so; setDest(b.x, b.y); } else setDest(m.x, m.y, 160);
+      return !alive.length && m.s >= m.P.len - 40;
+    },
+    collect(st) {                                                           // собрать n вещей вокруг точки (ставим, когда дома рядом уже загружены)
+      const X = M.x; M.xv = { i: X.n || 0, c: st.n };
+      if (!X.it) { if (Math.hypot(car.x - st.at[0], car.y - st.at[1]) > 700 || !chwTileAt(st.at[0], st.at[1])) { setDest(st.at[0], st.at[1]); if (M.time > 0) M.time += dt0; return false; }   // пока вещей нет, время не идёт
+        X.n = 0; X.it = []; for (let k = 0; k < st.n; k++) { let p; for (let q = 0; q < 12; q++) { p = freeSpot(st.at[0], st.at[1], st.r0 || 90, st.r1 || 380); if (!X.it.some(o => Math.hypot(o.x - p[0], o.y - p[1]) < 110)) break; } X.it.push({ x: p[0], y: p[1], g: qItem(qGroup(p[0], p[1]), st.ico || '📦', 16) }); } }
+      let b = null, bd = 1e9; const tm = performance.now() / 300;
+      for (const o of X.it) { if (o.got) continue; const d = Math.hypot(car.x - o.x, car.y - o.y); o.g.sp.position.y = 18 + Math.sin(tm) * 3;
+        if (d < (car.onFoot ? 24 : 36)) { o.got = 1; o.g.sp.visible = o.g.gl.visible = false; X.n++; showMsg((st.ico || '📦') + ' ' + X.n + ' / ' + st.n, 1400); for (let k = 0; k < 10; k++) emit(o.x, qGround(o.x, o.y) + 14, o.y, '#ffd54f', 2, .5, (Math.random() - .5) * 90, 40 + Math.random() * 50, (Math.random() - .5) * 90, 0, 1); continue; }
+        if (d < bd) { bd = d; b = o; } }
+      if (b) setDest(b.x, b.y, 5); return !b;
+    },
+    search(st) {                                                            // обыск: где спрятано — каждый раз по-разному, с первого раза не находишь
+      const X = M.x; X.it ||= st.pts.map(p => ({ x: p[0], y: p[1], g: qItem(qGroup(p[0], p[1]), '❓', 22) })); X.n ||= 0; M.xv = { i: X.n, c: st.pts.length };
+      let b = null, bd = 1e9; for (const o of X.it) { if (o.got) continue; const d = Math.hypot(car.x - o.x, car.y - o.y); if (d < bd) { bd = d; b = o; } }
+      if (!b) return true; setDest(b.x, b.y, 5);
+      if (bd < 70) { b.got = 1; b.g.sp.visible = b.g.gl.visible = false; X.n++; if (X.n >= X.it.length || (X.n > 1 && Math.random() < .5)) { showMsg('✅ ' + t('mxFound'), 2500); return true; } showMsg('❌ ' + t('mxEmpty'), 2500); }
+      return false;
+    },
+    choice() { return !!M.x.pick; },                                        // выбор: дальше идут этапы с тем же if
+    duel(st, dt) { const X = M.x; if (!X.on) { if (Math.hypot(car.x - st.cps[0][0], car.y - st.cps[0][1]) > 170) { setDest(st.cps[0][0], st.cps[0][1]); return false; } X.on = 1; M.cp = 1; dest = st.cps[1]; }   // гонка внутри истории
+      const cp = st.cps[M.cp]; cpRing.visible = true; cpRing.position.set(cp[0], qGround(cp[0], cp[1]) + 40, cp[1]); cpRing.rotation.y = performance.now() / 800;
+      if (rivals(st.cps, st.riv || 1, st.car, dt)) return false; M.xv = { i: M.rv.place || 1, c: (st.riv || 1) + 1 };
+      if (Math.hypot(car.x - cp[0], car.y - cp[1]) < 150) { M.cp++; showMsg('✔ ' + (M.cp - 1) + ' / ' + (st.cps.length - 1), 900); if (M.cp >= st.cps.length) return true; dest = st.cps[M.cp]; }
+      return false; },
+  };
+  for (const k in XSTEP) QSTEP[k] = st => { if (k === 'choice') { const X = M.x; showChoice(st, i => { if (M && M.x === X) { X.pick = 1; applyChoice(st.opts[i]); } }); } };
+  function applyChoice(o) { M.ch = o.id; M.bonus = o.bonus || 0; M.def = { ...M.def, steps: M.def.steps.filter(s => !s.if || s.if === o.id) }; }
+  const chEl = document.createElement('div'); chEl.style.cssText = 'position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45);padding:16px;font-family:system-ui,sans-serif'; document.body.appendChild(chEl);
+  function showChoice(st, cb) {
+    chEl.innerHTML = `<div style="max-width:560px;width:100%;background:#1b2330;color:#fff;border:2px solid #ffd54f;border-radius:18px;padding:18px 20px"><div style="font:800 19px/1.35 system-ui;margin-bottom:14px">${esc(t(st.say))}</div>${st.opts.map((o, i) => `<button data-i="${i}" style="display:block;width:100%;margin-top:10px;border:0;border-radius:12px;padding:14px;font:800 16px/1.3 system-ui;background:${i ? '#c62828' : '#2e7d32'};color:#fff;cursor:pointer">${esc(t(o.t))}</button>`).join('')}</div>`;
+    chEl.style.display = 'flex'; held.clear(); touchHeld.clear(); refreshKeys(); document.exitPointerLock?.();
+    chEl.onclick = e => { const b = e.target.closest('button'); if (!b) return; chEl.style.display = 'none'; canvas.focus(); cb(+b.dataset.i); };
+  }
+  const RIV = ['toro', 'nat_drift', 'bizon', 're_911'];
+  function rivals(cps, n, ids, dt) {                                        // соперники в гонке; true — гонка проиграна
+    const V = M.rv ||= { P: mvPath(cps), t: 3.99, c: [], place: 1 }; if (!mvBuild(V.P)) return false;
+    if (!V.c.length) for (let i = 0; i < n; i++) V.c.push(mvMake((ids || RIV)[i % (ids || RIV).length], V.P, { s: 95 + 52 * i, off: i % 2 ? 14 : -15, ico: '🏎️' }));
+    if (V.t > 0) { const a = Math.ceil(V.t); V.t -= dt; const b = Math.ceil(V.t); if (b !== a) showMsg(b > 0 ? '🚦 ' + b : '🏁 ' + t('mxStart'), b > 0 ? 900 : 1500); return false; }
+    const cp = cps[M.cp], pr = Math.max(V.P.mark[M.cp - 1], V.P.mark[M.cp] - Math.hypot(car.x - cp[0], car.y - cp[1]) * 1.05); let pl = 1;
+    V.c.forEach((m, i) => { const g = m.s - pr; m.vt = (300 - i * 14) * (g > 1500 ? .5 : g > 500 ? .74 : g < -2200 ? 1.45 : g < -600 ? 1.2 : 1); mvDrive(m, dt); if (g > 0) pl++; });   // держатся рядом: далеко не уезжают и не отстают
+    V.place = pl; if (V.c.some(m => m.s >= V.P.len - 40)) { failMission(t('mxRace')); return true; }
+    return false;
+  }
+  // провал не отбрасывает в начало: этап запомнен в save.missions.cp, миссию можно продолжить и после перезапуска игры
+  let retryT = 0;
+  function offerRetry(def, si, n) {
+    missionEl.innerHTML = `<b>⭐ ${esc(mTitle(def))}</b><span>${esc(def.type === 'race' ? t('mxAgain') : t('mxStage', { i: si + 1, n }))}</span><button id="mRetry" style="width:auto;height:34px;border-radius:12px;padding:0 14px;background:#2e7d32;font:800 15px system-ui">🔁 ${esc(t('mxRetry'))}</button><button id="mNo">✖</button>`;
+    missionEl.classList.add('on'); clearTimeout(retryT); retryT = setTimeout(() => { if (!M) missionEl.classList.remove('on'); }, 45000);
+    missionEl.querySelector('#mNo').onclick = () => { if (!M) missionEl.classList.remove('on'); };
+    missionEl.querySelector('#mRetry').onclick = () => { if (M || document.documentElement.classList.contains('isWasted') || foot.ko > 0) return;
+      if (def.type === 'race') { if (car.onFoot) { missionEl.classList.remove('on'); window.__missionGo(def.id); return; } const a = def.cps[0], b = def.cps[1]; Object.assign(car, { x: a[0], y: a[1], vx: 0, vy: 0, angle: Math.atan2(b[1] - a[1], b[0] - a[0]) }); }
+      startMission(MISSIONS.find(m => m.id === def.id)); };
+  }
   const qSteps = (weapon, ico, verb) => [
     { k: 'house', weapon, ammo: 36, ico, say: 'qs1', obj: 'oQHouse' }, { k: 'ropes', say: 'qs2', obj: 'oQRopes' }, { k: 'pickup', say: 'qs3', obj: 'oQPickup' },
     { k: 'act', verb, sec: 6, say: 'qs4', obj: 'oQAct' }, { k: 'garage', time: 260, say: 'qs5', obj: 'oQGarage' }, { k: 'act', ref: 'garage', verb: 'qOpening', sec: 5, stars: 2, say: 'qs6', obj: 'oQGate' },
@@ -25016,44 +25163,117 @@ vec3 cwarp( vec3 p ) {
   if (LIM) {                                                                // Лимассол: свои миссии. Точки CHW.pt прижаты к дорогам при сборке данных (scripts/limassol/build.py)
     const Q = Object.fromEntries(Object.entries(CHW.pt).map(([k, v]) => [k, v.slice(0, 2)])), tm = (...pts) => Math.round(pathLen(pts) / 260 + 40);
     const race = (id, key, prize, ...pts) => ({ id, type: 'race', key, ...prize, cps: pts, time: tm(...pts), at: pts[0] }), go = (a, b, extra, say, obj) => ({ k: 'goto', at: b, time: tm(a, b) + extra, say, obj });
+    // Тексты пишем прямо у этапа: X(ru, en) заводит ключ перевода. Герои: Мария — журналистка, Никос — механик, Андреас — таксист, инспектор Елена; враг — банда «Барракуда» (все вымышленные)
+    const MT = { ru: {}, en: {} }; let xn = 0; const X = (ru, en) => { const k = 'lx' + xn++; MT.ru[k] = ru; MT.en[k] = en; return k; };
+    const O = { fight: X('Победи врагов: осталось {n}', 'Beat the enemies: {n} left'), hold: X('Удержи место: ещё {s} с', 'Hold the place: {s} s more'), del: X('Доставь вовремя', 'Deliver in time'), lose: 'oQLose',
+      tail: X('👁 Следи издалека: до машины {d} м · тревога {u}%', '👁 Follow from afar: {d} m away · alarm {u}%'), chase: X('🎯 Останови машину — тарань или стреляй! Прочность: {h}', '🎯 Stop the car — ram it or shoot! Strength: {h}'),
+      esc: X('🛡️ Охраняй машину: прочность {h}%', '🛡️ Guard the car: strength {h}%'), col: X('Собери: {i} / {c}', 'Collect: {i} / {c}'), sea: X('Обыщи места ❓: проверено {i} / {c}', 'Search the ❓ places: {i} / {c} checked'),
+      cour: X('🚲 Догони курьера: {d} м', '🚲 Catch the courier: {d} m'), duel: X('🏎️ Приди первым! Место: {i} / {c}', '🏎️ Finish first! Place: {i} / {c}'), pick: X('Реши, что делать', 'Decide what to do') };
+    const cops = X('📞 «Полиция едет — уходи от погони!»', '📞 “The police are coming — lose them!”');
+    const to = (at, say, obj, talk) => ({ k: 'goto', at, say, obj, talk }), fight = (at, n, boss, say, r0 = 110, r1 = 300) => ({ k: 'fight', at, n, boss, r0, r1, say, obj: O.fight }), lose = (stars, time, say) => ({ k: 'lose', stars, time, say: say || cops, obj: O.lose });
+    const col = (at, n, ico, say, o) => ({ k: 'collect', at, n, ico, say, obj: O.col, ...o }), tail = (from, via, car, say, o) => ({ k: 'tail', from, via, car, say, obj: O.tail, ...o }), chase = (from, via, car, say, o) => ({ k: 'chase', from, via, car, say, obj: O.chase, ...o });
+    const esc2 = (from, via, car, say, o) => ({ k: 'escort', from, via, car, say, obj: O.esc, ...o }), hold = (at, sec, gang, say, o) => ({ k: 'hold', at, r: 340, sec, gang, say, obj: O.hold, ...o }), pick = (say, a, b) => ({ k: 'choice', say, obj: O.pick, opts: [{ id: 'a', ...a }, { id: 'b', ...b }] });
     MISSIONS.length = 0; MISSIONS.push(
       { id: 'lockpick', type: 'story', key: 'lkT', money: 2500, lpBox: Q.lpbox, how: ['lkH0', 'lkH1', 'lkH2', 'lkH3', 'lkH4', 'lkH5'], at: Q.sea1, steps: [
         { k: 'goto', at: Q.saripolou, say: 'lk1', obj: 'oLk1' }, { k: 'fight', at: Q.saripolou, n: 4, boss: 3, r0: 90, r1: 210, say: 'lk2', obj: 'oLk2' }, { k: 'lpick', at: Q.lpbox, say: 'lk3', obj: 'oLk3' } ] },
-      race('lim_coast', 'lCoast', { reward: 'begemot' }, Q.oldport, Q.sea1, Q.sea2, Q.enaerios, Q.sea3, Q.dasoudi, Q.sea4, Q.sea5, Q.hotels, Q.raphael),
-      { id: 'lim_marina', type: 'story', key: 'lMar', money: 40000, weapon: 'shotgun', ammo: 32, at: Q.castle, steps: [
-        { k: 'goto', at: Q.marina, say: 'lMa1', obj: 'oLMa1' }, { k: 'fight', at: Q.marina, n: 6, boss: 4, r0: 110, r1: 280, say: 'lMa2', obj: 'oLFight' },
-        { k: 'lose', stars: 2, time: 120, say: 'lCops', obj: 'oQLose' }, go(Q.marina, Q.garden, 60, 'lMa4', 'oLMa4') ] },
-      race('lim_a1', 'lA1', { money: 60000 }, ...['ypsonas', 'a1_0', 'a1_1', 'a1_2', 'a1_7', 'a1_8'].map(k => Q[k]).filter(Boolean)),
-      { id: 'lim_souvlaki', type: 'story', key: 'lSou', money: 45000, at: Q.heroes, steps: [
-        go(Q.heroes, Q.trilogy, 25, 'lSo1', 'oLDel'), go(Q.trilogy, Q.ajax, 25, 'lSo2', 'oLDel'), go(Q.ajax, Q.germ, 25, 'lSo3', 'oLDel'), go(Q.germ, Q.heroes, 40, 'lSo4', 'oLSo4') ] },
-      { id: 'lim_casino', type: 'story', key: 'lCas', reward: 'raketa', at: Q.mymall, steps: [
-        { k: 'goto', at: Q.casino, say: 'lCa1', obj: 'oLCa1' }, { k: 'hold', at: Q.casino, r: 320, sec: 30, stars: 3, gang: 2, say: 'lCa2', obj: 'oLHold' },
-        { k: 'lose', stars: 4, time: 200, say: 'lCops', obj: 'oQLose' }, go(Q.casino, Q.waterpark, 90, 'lCa4', 'oLCa4') ] },
-      { id: 'lim_port', type: 'story', key: 'lPort', money: 90000, weapon: 'rocket', ammo: 6, at: Q.newport, steps: [
-        { k: 'fight', at: Q.newport, n: 10, boss: 8, r0: 120, r1: 320, say: 'lPo1', obj: 'oLFight' }, { k: 'lose', stars: 3, time: 150, say: 'lCops', obj: 'oQLose' }, go(Q.newport, Q.police, 60, 'lPo3', 'oLPo3') ] },
-      { id: 'lim_tricks', type: 'story', key: 'lTri', money: 35000, at: Q.dasoudi, steps: [{ k: 'tricks', n: 6, say: 'lTr1', obj: 'oQTricks' }] },
-      { id: 'lim_war', type: 'war', key: 'lWar', combat: true, money: 50000, weapon: 'ak47', ammo: 180, spot: Q.tsirio, at: Q.gladstonos },
-      { id: 'lim_ambush', type: 'ambush', key: 'lAmb', combat: true, money: 70000, weapon: 'smg', ammo: 180, spot: Q.dam, at: Q.germ },
-      { id: 'lim_med', type: 'story', key: 'lMed', reward: 'kometa', at: Q.hospital, steps: [
-        go(Q.hospital, Q.oval, 40, 'lMe1', 'oLDel'), go(Q.oval, Q.hotels, 40, 'lMe2', 'oLDel'), go(Q.hotels, Q.raphael, 40, 'lMe3', 'oLDel') ] },
-      { id: 'lim_amathus', type: 'story', key: 'lAma', money: 60000, weapon: 'sniper', ammo: 20, at: Q.hotels, steps: [
-        { k: 'goto', at: Q.amathus, say: 'lAm1', obj: 'oLAm1' }, { k: 'hold', at: Q.amathus, r: 380, sec: 45, gang: 3, say: 'lAm2', obj: 'oLHold' } ] });
-    const MT = {
-      ru: { oLFight: 'Победи врагов: осталось {n}', oLHold: 'Удержи место', oLDel: 'Доставь вовремя', lCops: '📞 «Полиция едет — уходи от погони!»', lCoast: '🏁 Гонка по набережной', lMar: '⛵ Контрабандисты в Марине', lA1: '🛣 Гонка по шоссе A1', lSou: '🥙 Горячие сувлаки', lCas: '🎰 Ограбление у казино',
-        lPort: '🚢 Разборка в порту', lTri: '🌴 Трюки у парка Дасуди', lWar: '🔫 Война банд у стадиона Цирио', lAmb: '💥 Засада у водохранилища', lMed: '💊 Лекарства на побережье', lAma: '🏛 Оборона Аматуса',
-        lMa1: '📞 «В Марине выгружают контрабанду. Езжай туда!»', oLMa1: 'Езжай в Марину', lMa2: '📞 «Вот они! Разберись с ними!»', lMa4: '📞 «Чисто. Встречаемся у городского сада.»', oLMa4: 'Езжай к городскому саду',
-        lSo1: '📞 «Первый заказ — к башням Trilogy. Вези, пока горячее!»', lSo2: '📞 «Теперь — в отель на горе!»', lSo3: '📞 «Последний — в Гермасойю!»', lSo4: '📞 «Отлично! Возвращайся за деньгами на площадь Героев.»', oLSo4: 'Вернись на площадь Героев',
-        lCa1: '📞 «Инкассаторы уже у казино. Езжай туда.»', oLCa1: 'Езжай к казино', lCa2: '📞 «Держи вход, пока мы грузим деньги!»', lCa4: '📞 «Оторвались! Прячемся у аквапарка.»', oLCa4: 'Езжай к аквапарку',
-        lPo1: '📞 «Банда захватила склад в порту. Выбей их оттуда!»', lPo3: '📞 «Отвези улики в центральный участок.»', oLPo3: 'Езжай к полицейскому участку', lTr1: '📞 «Покажи класс: 6 трюков — сальто, бочки, прыжки!»',
-        lMe1: '📞 «Срочно! Лекарства — к зданию The Oval.»', lMe2: '📞 «Теперь — к отелям на побережье.»', lMe3: '📞 «Последний адрес — марина Сент-Рафаэль.»', lAm1: '📞 «Чёрные копатели раскапывают древний город. Езжай к руинам Аматуса!»', oLAm1: 'Езжай к руинам Аматуса', lAm2: '📞 «Они идут! Не подпускай их к раскопкам!»' },
-      en: { oLFight: 'Beat the enemies: {n} left', oLHold: 'Hold the place', oLDel: 'Deliver in time', lCops: '📞 “The police are coming — lose them!”', lCoast: '🏁 Seafront race', lMar: '⛵ Smugglers at the Marina', lA1: '🛣 A1 highway race', lSou: '🥙 Hot souvlaki', lCas: '🎰 Casino heist',
-        lPort: '🚢 Showdown at the port', lTri: '🌴 Tricks by Dasoudi Park', lWar: '🔫 Gang war at Tsirio Stadium', lAmb: '💥 Ambush at the dam', lMed: '💊 Medicine for the coast', lAma: '🏛 Defence of Amathus',
-        lMa1: '📞 “Smugglers are unloading at the Marina. Go there!”', oLMa1: 'Drive to the Marina', lMa2: '📞 “There they are! Deal with them!”', lMa4: '📞 “Clear. Meet us at the Municipal Garden.”', oLMa4: 'Drive to the Municipal Garden',
-        lSo1: '📞 “First order — the Trilogy towers. Drive while it’s hot!”', lSo2: '📞 “Now the hotel on the hill!”', lSo3: '📞 “Last one — Germasogeia!”', lSo4: '📞 “Great! Come back to Heroes Square for your money.”', oLSo4: 'Return to Heroes Square',
-        lCa1: '📞 “The cash truck is at the casino. Go there.”', oLCa1: 'Drive to the casino', lCa2: '📞 “Hold the entrance while we load the cash!”', lCa4: '📞 “We lost them! Hide by the water park.”', oLCa4: 'Drive to the water park',
-        lPo1: '📞 “A gang took over a port warehouse. Kick them out!”', lPo3: '📞 “Take the evidence to the central police station.”', oLPo3: 'Drive to the police station', lTr1: '📞 “Show off: 6 tricks — flips, rolls, jumps!”',
-        lMe1: '📞 “Urgent! Medicine to The Oval building.”', lMe2: '📞 “Now to the hotels on the coast.”', lMe3: '📞 “Last address — St Raphael Marina.”', lAm1: '📞 “Looters are digging up the ancient city. Go to the ruins of Amathus!”', oLAm1: 'Drive to the ruins of Amathus', lAm2: '📞 “Here they come! Keep them away from the ruins!”' } };
+      race('lim_coast', X('🏁 Гонка по набережной', '🏁 Seafront race'), { reward: 'begemot' }, Q.oldport, Q.sea1, Q.sea2, Q.enaerios, Q.sea3, Q.dasoudi, Q.sea4, Q.sea5, Q.hotels, Q.raphael),
+      { id: 'lim_marina', type: 'story', key: X('⛵ Контрабандисты в Марине', '⛵ Smugglers at the Marina'), money: 60000, weapon: 'shotgun', ammo: 32, at: Q.castle, steps: [
+        to(Q.marina, X('📞 Мария: «Я журналистка. В Марине ночью выгружают странные ящики. Поехали!»', '📞 Maria: “I’m a journalist. Someone unloads strange boxes at the Marina. Let’s go!”'), X('Езжай в Марину', 'Drive to the Marina'), [X('📞 Мария: «На ящиках нарисована рыба с зубами. Это банда „Барракуда“.»', '📞 Maria: “There’s a fish with teeth on the boxes. It’s the Barracuda gang.”')]),
+        col(Q.marina, 4, '📷', X('📞 Мария: «Сфотографируй их ящики. Только тихо!»', '📞 Maria: “Take photos of their boxes. Quietly!”')),
+        fight(Q.marina, 7, 5, X('📞 Мария: «Тебя заметили! Беги или дерись!»', '📞 Maria: “They saw you! Run or fight!”')),
+        chase(Q.oldport, [Q.sea1, Q.sea2, Q.enaerios, Q.sea3], 're_gelik', X('📞 Мария: «Их главный удирает по набережной! Не упусти!»', '📞 Maria: “Their boss is fleeing along the seafront! Don’t lose him!”'), { color: '#101216' }),
+        lose(2, 150),
+        pick(X('Мария: «У нас все фото! Кому их отдать?»', 'Maria: “We have all the photos! Who gets them?”'), { t: X('👮 Полиции — спокойно и честно', '👮 The police — calm and honest') }, { t: X('📰 В газету — опасно, но +20 000', '📰 The newspaper — risky, but +20,000'), bonus: 20000 }),
+        { ...to(Q.police, X('📞 Елена: «Инспектор Елена. Жду тебя в участке.»', '📞 Elena: “Inspector Elena here. I’m waiting at the station.”'), X('Отвези фото в участок', 'Take the photos to the station')), if: 'a' },
+        { ...to(Q.garden, X('📞 Мария: «Встречаемся у городского сада. Кажется, за мной следят…»', '📞 Maria: “Meet me at the Municipal Garden. I think I’m being followed…”'), X('Езжай к городскому саду', 'Drive to the Municipal Garden')), if: 'b' },
+        { ...fight(Q.garden, 8, 6, X('📞 Мария: «Засада! Они пришли за фото!»', '📞 Maria: “An ambush! They came for the photos!”')), if: 'b' } ] },
+      race('lim_a1', X('🛣 Гонка по шоссе A1', '🛣 A1 highway race'), { money: 80000 }, ...['ypsonas', 'a1_0', 'a1_1', 'a1_2', 'a1_7', 'a1_8'].map(k => Q[k]).filter(Boolean)),
+      { id: 'lim_souvlaki', type: 'story', key: X('🥙 Горячие сувлаки', '🥙 Hot souvlaki'), money: 65000, at: Q.heroes, steps: [
+        go(Q.heroes, Q.trilogy, 25, X('📞 Бабушка Элени: «Первый заказ — к башням Trilogy. Вези, пока горячее!»', '📞 Grandma Eleni: “First order — the Trilogy towers. Drive while it’s hot!”'), O.del),
+        { k: 'chase', from: Q.trilogy, via: [Q.oval, Q.sea3, Q.dasoudi, Q.icon], cour: 1, v: 165, say: X('📞 Бабушка: «Курьер стащил мои сувлаки! Прямо с капота! Догони его!»', '📞 Grandma: “A courier stole my souvlaki! Right off the bonnet! Catch him!”'), obj: O.cour },
+        go(Q.dasoudi, Q.ajax, 60, X('📞 Бабушка: «Молодец! Теперь — в отель на горе. Там голодный министр!»', '📞 Grandma: “Well done! Now the hotel on the hill. A hungry minister is waiting!”'), O.del),
+        col(Q.ajax, 5, '🍋', X('📞 Министр: «Без лимонов не ем! Они рассыпались у отеля.»', '📞 Minister: “I won’t eat without lemons! They’re all over the place by the hotel.”'), { r1: 300 }),
+        go(Q.ajax, Q.germ, 25, X('📞 Бабушка: «Последний заказ — в Гермасойю, на свадьбу. Триста гостей!»', '📞 Grandma: “Last order — a wedding in Germasogeia. Three hundred guests!”'), O.del),
+        fight(Q.germ, 6, 4, X('📞 Жених: «Какие-то хулиганы хотят съесть всю свадьбу! Помоги!»', '📞 Groom: “Some thugs want to eat the whole wedding! Help!”')),
+        go(Q.germ, Q.heroes, 60, X('📞 Бабушка: «Горжусь тобой! Возвращайся за деньгами на площадь Героев.»', '📞 Grandma: “I’m proud of you! Come back to Heroes Square for your money.”'), X('Вернись на площадь Героев', 'Return to Heroes Square')) ] },
+      { id: 'lim_wolt', type: 'story', key: X('🚲 Лучший курьер Лимассола', '🚲 The best courier in Limassol'), money: 70000, at: Q.enaerios, steps: [
+        to(Q.saripolou, X('📞 Никос: «Спорим, ты не продержишься курьером и дня? Начни со старого рынка!»', '📞 Nikos: “Bet you can’t last a day as a courier? Start at the old market!”'), X('Езжай к старому рынку', 'Drive to the old market')),
+        col(Q.saripolou, 5, '🍔', X('📞 Никос: «Забери пять заказов. Повара их кидают куда попало!»', '📞 Nikos: “Pick up five orders. The cooks throw them anywhere!”'), { r1: 330 }),
+        { k: 'search', pts: [Q.garden, Q.enaerios, Q.sea2, Q.trilogy], say: X('📞 Клиент: «Мой адрес? Ну… где-то у моря, рядом пальма. Ищи!»', '📞 Customer: “My address? Well… somewhere by the sea, near a palm. Look for it!”'), obj: O.sea },
+        { k: 'duel', cps: [Q.trilogy, Q.oval, Q.sea3, Q.dasoudi, Q.sea4], riv: 2, car: ['pchelka', 'molniya'], say: X('📞 Никос: «Два курьера хотят перехватить твой заказ. Обгони их!»', '📞 Nikos: “Two couriers want to grab your order. Beat them!”'), obj: O.duel },
+        { k: 'tricks', n: 3, say: X('📞 Клиент: «Скучно! Сделай 3 трюка — тогда заплачу!»', '📞 Customer: “Boring! Do 3 tricks and I’ll pay!”'), obj: 'oQTricks' },
+        go(Q.sea4, Q.germ, 70, X('📞 Клиент: «Я просил без лука! Вези новый в Гермасойю, живо!»', '📞 Customer: “I said no onions! Bring a new one to Germasogeia, now!”'), O.del),
+        pick(X('Клиент поставил одну звезду ⭐ и хлопнул дверью. Что делать?', 'The customer gave you one star ⭐ and slammed the door. What now?'), { t: X('😇 Извиниться и вернуться к Никосу', '😇 Apologise and return to Nikos') }, { t: X('😈 Съесть его бургер (+15 000, но он вызовет полицию)', '😈 Eat his burger (+15,000, but he calls the police)'), bonus: 15000 }),
+        { ...lose(3, 200, X('📞 Клиент: «Полиция! Мой бургер съели!»', '📞 Customer: “Police! Somebody ate my burger!”')), if: 'b' },
+        to(Q.enaerios, X('📞 Никос: «Ладно, ты лучший курьер в городе. Приезжай за деньгами!»', '📞 Nikos: “OK, you’re the best courier in town. Come get your money!”'), X('Вернись к Никосу', 'Return to Nikos')) ] },
+      { id: 'lim_casino', type: 'story', key: X('🎰 Ограбление у казино', '🎰 Casino heist'), reward: 'raketa', at: Q.mymall, steps: [
+        to(Q.waterpark, X('📞 Никос: «„Барракуда“ возит деньги в бронемашине. Она стоит у аквапарка.»', '📞 Nikos: “The Barracudas move cash in an armoured car. It’s parked by the water park.”'), X('Езжай к аквапарку', 'Drive to the water park')),
+        tail(Q.waterpark, [Q.mymall, Q.casino], 'bronevik', X('📞 Никос: «Вот она! Езжай следом, но не близко — охрана нервная.»', '📞 Nikos: “There it is! Follow it, but not too close — the guards are jumpy.”'), { talk: [X('📞 Никос: «Веди себя как обычный водитель. Нет, посигналить — плохая идея.»', '📞 Nikos: “Act like a normal driver. No, honking is a bad idea.”')] }),
+        col(Q.casino, 3, '💳', X('📞 Никос: «Охранники обронили карты доступа. Нужны все три!»', '📞 Nikos: “The guards dropped their key cards. We need all three!”')),
+        hold(Q.casino, 40, 2, X('📞 Никос: «Открываю сейф! Держи вход!»', '📞 Nikos: “I’m cracking the safe! Hold the entrance!”'), { stars: 3 }),
+        lose(4, 240),
+        pick(X('Никос: «Дороги перекрыты. Где прячем деньги?»', 'Nikos: “The roads are blocked. Where do we hide the cash?”'), { t: X('🏖 На пляже Ледис-Майл', '🏖 At Lady’s Mile beach') }, { t: X('🏰 В замке Колосси — далеко, но +25 000', '🏰 At Kolossi castle — far, but +25,000'), bonus: 25000 }),
+        { ...to(Q.ladysmile, X('📞 Никос: «Гони на пляж, у меня там лодка.»', '📞 Nikos: “Get to the beach, I have a boat there.”'), X('Езжай на пляж Ледис-Майл', 'Drive to Lady’s Mile beach')), if: 'a' },
+        { ...to(Q.kolossi, X('📞 Никос: «В замке спрячем так, что рыцари не найдут!»', '📞 Nikos: “We’ll hide it in the castle so well that knights won’t find it!”'), X('Езжай к замку Колосси', 'Drive to Kolossi castle')), if: 'b' },
+        { ...fight(Q.kolossi, 8, 6, X('📞 Никос: «„Барракуда“ нас ждала! Отбивайся!»', '📞 Nikos: “The Barracudas were waiting for us! Fight back!”')), if: 'b' } ] },
+      { id: 'lim_port', type: 'story', key: X('🚢 Разборка в порту', '🚢 Showdown at the port'), money: 120000, weapon: 'rocket', ammo: 6, at: Q.newport, steps: [
+        fight(Q.newport, 8, 6, X('📞 Елена: «„Барракуда“ захватила склад в порту. Выбей их!»', '📞 Elena: “The Barracudas took over a port warehouse. Kick them out!”'), 120, 320),
+        col(Q.newport, 5, '📁', X('📞 Елена: «Собери их бумаги, пока ветер не унёс!»', '📞 Elena: “Collect their papers before the wind does!”')),
+        fight(Q.newport, 10, 8, X('📞 Елена: «К ним едет подмога!»', '📞 Elena: “Reinforcements are coming!”'), 200, 420),
+        esc2(Q.newport, [Q.castle, Q.police], 'bronevik', X('📞 Елена: «Охраняй мою машину с уликами до участка. Нападать будут!»', '📞 Elena: “Guard my evidence car to the station. They will attack!”'), { color: '#1565c0', amb: [.25, .55, .8], talk: [X('📞 Елена: «Не отставай. Если отъедешь далеко, я подожду.»', '📞 Elena: “Keep up. If you fall behind, I’ll wait.”')] }),
+        chase(Q.gladstonos, [Q.heroes, Q.garden, Q.enaerios, Q.trilogy, Q.oval], 're_m5', X('📞 Елена: «Казначей банды угнал улики! За ним!»', '📞 Elena: “The gang’s treasurer stole the evidence! After him!”'), { hp: 8, v: 255, color: '#7b1fa2' }),
+        to(Q.police, X('📞 Елена: «Отлично! Вези улики в участок. Кофе с меня.»', '📞 Elena: “Excellent! Bring the evidence to the station. Coffee’s on me.”'), X('Езжай к полицейскому участку', 'Drive to the police station')) ] },
+      { id: 'lim_tricks', type: 'story', key: X('🌴 Каскадёр для кино', '🌴 Stunt driver'), money: 55000, at: Q.dasoudi, steps: [
+        { k: 'tricks', n: 3, say: X('📞 Режиссёр: «Нам нужен каскадёр! Покажи 3 трюка.»', '📞 Director: “We need a stunt driver! Show me 3 tricks.”'), obj: 'oQTricks' },
+        { k: 'cps', cps: [Q.dasoudi, Q.icon, Q.sea4, Q.delmar, Q.skate], time: 130, say: X('📞 Режиссёр: «Камера, мотор! Проезжай через кольца, не опаздывай!»', '📞 Director: “Camera, action! Drive through the rings, don’t be late!”'), obj: X('Проезжай кольца по порядку', 'Drive through the rings in order') },
+        { k: 'tricks', n: 4, say: X('📞 Режиссёр: «Скейт-парк! 4 трюка, зрители ждут!»', '📞 Director: “The skate park! 4 tricks, the audience is waiting!”'), obj: 'oQTricks' },
+        chase(Q.sea5, [Q.hotels, Q.amathus], 'toro', X('📞 Режиссёр: «Актёр взял роль слишком серьёзно и угнал нашу машину!»', '📞 Director: “The actor took his role too seriously and stole our car!”'), { hp: 5 }),
+        { k: 'duel', cps: [Q.hotels, Q.sea5, Q.delmar, Q.sea4, Q.dasoudi], riv: 3, say: X('📞 Режиссёр: «Последняя сцена — гонка до Дасуди. Герой всегда приходит первым!»', '📞 Director: “Final scene — a race to Dasoudi. The hero always wins!”'), obj: O.duel } ] },
+      { id: 'lim_war', type: 'story', key: X('🔫 Война банд у стадиона Цирио', '🔫 Gang war at Tsirio Stadium'), combat: true, money: 80000, weapon: 'ak47', ammo: 180, at: Q.gladstonos, steps: [
+        to(Q.tsirio, X('📞 Андреас: «Две банды делят стадион. Таксистам житья нет!»', '📞 Andreas: “Two gangs are fighting over the stadium. Taxi drivers can’t work!”'), X('Езжай к стадиону Цирио', 'Drive to Tsirio Stadium')),
+        fight(Q.tsirio, 7, 0, X('📞 Андреас: «Первая банда! Их немного.»', '📞 Andreas: “The first gang! Just a few of them.”'), 160, 420),
+        fight(Q.tsirio, 9, 6, X('📞 Андреас: «А вот и вторая, со своим главарём!»', '📞 Andreas: “And here’s the second one with its boss!”'), 200, 480),
+        col(Q.tsirio, 4, '💣', X('📞 Андреас: «Они бросили бомбы! Собери их, пока не рвануло!»', '📞 Andreas: “They left bombs! Collect them before they blow up!”'), { time: 110 }),
+        hold(Q.tsirio, 45, 3, X('📞 Андреас: «Таксисты едут на помощь. Продержись!»', '📞 Andreas: “The taxi drivers are coming to help. Hold on!”'), { r: 420 }),
+        fight(Q.tsirio, 10, 12, X('📞 Андреас: «Последние! С ними сам Кулак!»', '📞 Andreas: “The last ones! The Fist himself is with them!”'), 220, 520),
+        chase(Q.tsirio, [Q.hospital, Q.a1_1, Q.ypsonas], 'nat_texas', X('📞 Андреас: «Кулак удирает на пикапе! Не дай ему уйти!»', '📞 Andreas: “The Fist is fleeing in a pickup! Don’t let him go!”'), { hp: 8, color: '#b71c1c' }) ] },
+      { id: 'lim_ambush', type: 'story', key: X('💥 Засада у водохранилища', '💥 Ambush at the dam'), combat: true, money: 100000, weapon: 'smg', ammo: 180, at: Q.germ, steps: [
+        to(Q.dam, X('📞 Елена: «„Барракуда“ хочет взорвать дамбу! Весь город останется без воды!»', '📞 Elena: “The Barracudas want to blow up the dam! The whole city will lose its water!”'), X('Езжай к водохранилищу', 'Drive to the dam'), [X('📞 Елена: «Дорога в горах узкая. Не свались, герой.»', '📞 Elena: “The mountain road is narrow. Don’t fall off, hero.”')]),
+        fight(Q.dam, 7, 5, X('📞 Елена: «Сначала — охрана!»', '📞 Elena: “The guards first!”')),
+        col(Q.dam, 4, '💣', X('📞 Елена: «Бомбы на таймере! Собери все четыре!»', '📞 Elena: “The bombs are on a timer! Collect all four!”'), { time: 100 }),
+        hold(Q.dam, 60, 3, X('📞 Елена: «Сапёры уже летят. Держи дамбу!»', '📞 Elena: “The bomb squad is flying in. Hold the dam!”'), { r: 420 }),
+        chase(Q.dam, [Q.germ, Q.sea4, Q.dasoudi], 'nat_medved', X('📞 Елена: «Подрывник уезжает! Останови его!»', '📞 Elena: “The bomber is driving away! Stop him!”'), { hp: 7 }),
+        go(Q.dam, Q.germ, 60, X('📞 Елена: «Город спасён! Возвращайся в Гермасойю — там пир в твою честь.»', '📞 Elena: “The city is saved! Come back to Germasogeia — there’s a feast for you.”'), X('Вернись в Гермасойю', 'Return to Germasogeia')) ] },
+      { id: 'lim_med', type: 'story', key: X('💊 Лекарства на побережье', '💊 Medicine for the coast'), reward: 'kometa', at: Q.hospital, steps: [
+        go(Q.hospital, Q.oval, 40, X('📞 Доктор: «Срочно! Лекарства — к зданию The Oval.»', '📞 Doctor: “Urgent! Medicine to The Oval building.”'), O.del),
+        chase(Q.oval, [Q.sea3, Q.dasoudi, Q.sea4, Q.sea5], 'nat_drift', X('📞 Доктор: «Воры схватили сумку с лекарствами! Догони их!»', '📞 Doctor: “Thieves grabbed the medicine bag! Catch them!”'), { hp: 5 }),
+        col(Q.dasoudi, 5, '💊', X('📞 Доктор: «Сумка порвалась у парка Дасуди. Собери коробки!»', '📞 Doctor: “The bag tore open by Dasoudi Park. Collect the boxes!”')),
+        esc2(Q.sea4, [Q.sea5, Q.hotels], 'nat_kenguru', X('📞 Доктор: «Моя машина везёт вакцину к отелям. Прикрой!»', '📞 Doctor: “My car is taking the vaccine to the hotels. Cover it!”'), { color: '#ffffff' }),
+        go(Q.hotels, Q.raphael, 40, X('📞 Доктор: «Капитану в марине Сент-Рафаэль плохо! Лети!»', '📞 Doctor: “The captain at St Raphael Marina is ill! Fly!”'), O.del) ] },
+      { id: 'lim_amathus', type: 'story', key: X('🏛 Тайна Аматуса', '🏛 The secret of Amathus'), money: 85000, weapon: 'sniper', ammo: 20, at: Q.hotels, steps: [
+        to(Q.amathus, X('📞 Мария: «Чёрные копатели раскапывают древний город! Езжай к руинам!»', '📞 Maria: “Looters are digging up the ancient city! Go to the ruins!”'), X('Езжай к руинам Аматуса', 'Drive to the ruins of Amathus')),
+        col(Q.amathus, 4, '🏺', X('📞 Мария: «Собери вазы. Им две тысячи лет — не урони!»', '📞 Maria: “Collect the vases. They’re two thousand years old — don’t drop them!”')),
+        hold(Q.amathus, 45, 3, X('📞 Мария: «Копатели вернулись! Не подпускай их к раскопкам!»', '📞 Maria: “The looters are back! Keep them away!”'), { r: 380 }),
+        tail(Q.amathus, [Q.raphael], 're_gelik', X('📞 Мария: «Один уезжает. Проследи, куда он везёт статую!»', '📞 Maria: “One is leaving. Follow him and see where he takes the statue!”')),
+        fight(Q.raphael, 9, 8, X('📞 Мария: «Вот их логово! Забери статую!»', '📞 Maria: “That’s their hideout! Get the statue!”')),
+        pick(X('Золотая статуя у тебя. Куда её?', 'You have the golden statue. Where to?'), { t: X('🏰 В музей в замке — так честно', '🏰 The castle museum — the honest way') }, { t: X('💰 Коллекционеру в башню Icon (+40 000 и полиция)', '💰 A collector in the Icon tower (+40,000 and police)'), bonus: 40000 }),
+        { ...to(Q.castle, X('📞 Мария: «Весь музей тебя ждёт!»', '📞 Maria: “The whole museum is waiting for you!”'), X('Отвези статую в замок', 'Take the statue to the castle')), if: 'a' },
+        { ...to(Q.icon, X('📞 Коллекционер: «Без вопросов и без свидетелей.»', '📞 Collector: “No questions, no witnesses.”'), X('Отвези статую к башне Icon', 'Take the statue to the Icon tower')), if: 'b' },
+        { ...lose(3, 200, X('📞 Коллекционер: «Это была ловушка! Полиция!»', '📞 Collector: “It was a trap! Police!”')), if: 'b' } ] },
+      { id: 'lim_final', type: 'story', key: X('🦈 Финал: логово Барракуды', '🦈 Finale: the Barracuda’s lair'), combat: true, money: 250000, weapon: 'minigun', ammo: 400, at: Q.molos, steps: [
+        { k: 'search', pts: [Q.castle, Q.saripolou, Q.heroes, Q.gladstonos], say: X('📞 Мария: «Я знаю, как найти главаря! Его карта спрятана в старом городе.»', '📞 Maria: “I know how to find their boss! His map is hidden in the old town.”'), obj: O.sea },
+        fight(Q.heroes, 7, 6, X('📞 Мария: «Они поняли, что карта у тебя!»', '📞 Maria: “They know you have the map!”')),
+        to(Q.kolossi, X('📞 Мария: «На карте — замок Колосси. Едем!»', '📞 Maria: “The map shows Kolossi castle. Let’s go!”'), X('Езжай к замку Колосси', 'Drive to Kolossi castle'), [X('📞 Андреас: «Все таксисты города за тебя!»', '📞 Andreas: “Every taxi driver in town is with you!”'), X('📞 Елена: «Если что — я тебя не видела.»', '📞 Elena: “If anyone asks, I never saw you.”')]),
+        col(Q.kolossi, 4, '🔑', X('📞 Мария: «Вокруг замка спрятаны четыре ключа от логова!»', '📞 Maria: “Four keys to the lair are hidden around the castle!”')),
+        tail(Q.episkopi, [Q.kourion], 're_911', X('📞 Мария: «Правая рука Барракуды едет к главарю. Проследи!»', '📞 Maria: “Barracuda’s right hand is driving to the boss. Follow!”'), { color: '#0d47a1' }),
+        fight(Q.kourion, 12, 10, X('📞 Мария: «Это логово! Вперёд!»', '📞 Maria: “This is the lair! Go!”'), 140, 420),
+        chase(Q.kourion, [Q.episkopi, Q.kolossi, Q.ypsonas], 'sc_ventador', X('📞 Мария: «Сам Барракуда удирает! Сейчас или никогда!»', '📞 Maria: “Barracuda himself is running! Now or never!”'), { hp: 12, v: 270, color: '#00e5ff' }),
+        lose(4, 260, X('📞 Елена: «Полиция не в курсе, что ты наш! Уходи!»', '📞 Elena: “The police don’t know you’re with us! Get away!”')),
+        to(Q.molos, X('📞 Мария: «Весь Лимассол на набережной. Они ждут героя!»', '📞 Maria: “All of Limassol is on the seafront. They’re waiting for their hero!”'), X('Возвращайся на набережную Молос', 'Return to the Molos seafront')) ] });
+    Object.assign(MT.ru, { mxClose: '🚨 Слишком близко! Отстань немного', mxFar: '👀 Теряешь его! Догоняй', mxLost: '❌ Ушёл! Ты его потерял', mxSpot: '❌ Тебя заметили!', mxAmb: '⚠️ Засада! Защищай машину!', mxVan: '❌ Машину не уберегли', mxFound: 'Нашёл!', mxEmpty: 'Здесь пусто. Ищи дальше', mxStart: 'Вперёд!', mxRace: '❌ Соперник пришёл первым', mxRetry: 'Ещё раз', mxAgain: 'Гонка проиграна', mxStage: 'Провал на этапе {i} из {n}', mxFrom: '▶️ Продолжаем с этапа {i}' });
+    Object.assign(MT.en, { mxClose: '🚨 Too close! Drop back a little', mxFar: '👀 You’re losing him! Catch up', mxLost: '❌ He got away!', mxSpot: '❌ You were spotted!', mxAmb: '⚠️ Ambush! Protect the car!', mxVan: '❌ The car was destroyed', mxFound: 'Found it!', mxEmpty: 'Nothing here. Keep looking', mxStart: 'Go!', mxRace: '❌ A rival finished first', mxRetry: 'Try again', mxAgain: 'Race lost', mxStage: 'Failed at stage {i} of {n}', mxFrom: '▶️ Continuing from stage {i}' });
     for (const k in I18N) Object.assign(I18N[k], k === 'ru' || k === 'uk' ? MT.ru : MT.en);
+    if (!save.missions.v2) { save.missions.v2 = 1; save.missions.done = save.missions.done.filter(id => !id.startsWith('lim_')); persist(); }   // миссии стали новыми — их можно пройти и получить награду ещё раз
   }
   if (CHIW && !LIM) {                                                       // в Чикаго — своя миссия «Отмычка» первой в списке, остальные как были
     const LK = chwLL(41.88655, -87.65215);                                  // мастерская слесаря в Фултон-маркет
@@ -25226,9 +25446,10 @@ vec3 cwarp( vec3 p ) {
     save.weapons.ammo.pistol = Math.max(save.weapons.ammo.pistol || 0, 48); if (!save.weapons.cur) save.weapons.cur = 'pistol';
     persist(); window.__updateWpnPill?.();
   }
+  const wetSpot = (x, y) => LIM && !!chwTileAt(x, y) && !!window.__chwLowWater?.(x, y);   // Лимассол: точка в море или в гавани
   const freeSpot = (cx, cy, r0, r1) => { for (let k = 0; k < 60; k++) { const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0), x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;   // точка не в доме и не в воде
-      if (!solidAtZ(x, y, 0) && (inCity(x, y) || terrainH(x, y) >= SEA + 4)) return [x, y]; } return [cx, cy]; };
-  const ringAround = (cx, cy, n, r0, r1, o) => { for (let k = 0; k < n; k++) { let x, y, tries = 0; do { const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0); x = cx + Math.cos(a) * r; y = cy + Math.sin(a) * r; } while ((solidAtZ(x, y, 0) || (!inCity(x, y) && terrainH(x, y) < SEA + 4)) && ++tries < 30); gangMember(x, y, o); } };   // не внутри домов
+      if (!solidAtZ(x, y, 0) && !wetSpot(x, y) && (inCity(x, y) || terrainH(x, y) >= SEA + 4)) return [x, y]; } return [cx, cy]; };
+  const ringAround = (cx, cy, n, r0, r1, o) => { for (let k = 0; k < n; k++) { let x, y, tries = 0; do { const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0); x = cx + Math.cos(a) * r; y = cy + Math.sin(a) * r; } while ((solidAtZ(x, y, 0) || wetSpot(x, y) || (!inCity(x, y) && terrainH(x, y) < SEA + 4)) && ++tries < 30); gangMember(x, y, o); } };   // не внутри домов
   function nearMission() {
     if (M || !window.__started) return null;
     if (!car.onFoot && Math.hypot(car.vx, car.vy) > 45) return null;
@@ -25243,7 +25464,10 @@ vec3 cwarp( vec3 p ) {
       const G = GARAGES[def.gi]; M.G = G; dest = G.hint; M.near = false;
       setTimeout(() => showMsg(t('mFindHint', { w: gItemName(G), p: t(G.where) }), 7000), 2600);
     }
-    else if (ty === 'story') { giveLoadout(); M.si = -1; storyNext(); }   // большая история: этап за этапом
+    else if (ty === 'story') { giveLoadout(); M.si = -1;
+      const cp = LIM && save.missions.cp; if (cp && cp.id === def.id && cp.si > 0) { const o = cp.ch && def.steps.find(s => s.opts)?.opts.find(o => o.id === cp.ch); if (o) applyChoice(o); if (M.def.steps[cp.si]) { M.si = cp.si - 1; setTimeout(() => showMsg(t('mxFrom', { i: cp.si + 1 }), 2500), 2600); } }
+      if (LIM && def.combat && save.friends.on) for (const f of friends) callFriend(f);
+      storyNext(); }   // большая история: этап за этапом
     else if (ty === 'heist') {                                              // угон: гараж заперт, сначала добудь оружие
       const G = GARAGES[def.gi], H = heistOf(G); M.G = G; M.H = H; M.hs = 'go'; resetHeist(H); dest = [H.x, H.y];
       const ring = (n, o) => { for (let k = 0; k < n; k++) { let x, y, tries = 0; do { const a = Math.random() * Math.PI * 2, r = 110 + Math.random() * 170; x = G.x + Math.cos(a) * r; y = G.y + Math.sin(a) * r; } while ((solidAtZ(x, y, terrainH(x, y) + 4) || terrainH(x, y) < SEA + 4 || Math.hypot(x - H.x, y - H.y) < 70) && ++tries < 30); gangMember(x, y, o); } };
@@ -25278,25 +25502,25 @@ vec3 cwarp( vec3 p ) {
   }
   function cleanupMission() {
     if (!M) return;
-    qCleanup();
+    qCleanup(); mvClear(); chEl.style.display = 'none';
     for (const so of M.gang) { scene.remove(so.p.root); const k = soldiers.indexOf(so); if (k >= 0) soldiers.splice(k, 1); }
     if (M.H) { window.__sit = null; resetHeist(M.H); }
     for (let i = parkedVeh.length - 1; i >= 0; i--) if (parkedVeh[i].zone === 'mission') { scene.remove(parkedVeh[i].model.root); parkedVeh.splice(i, 1); }
     cpRing.visible = false; dest = null; M = null; renderMission(); tipEl.style.opacity = '0';
   }
   function winMission() {
-    const def = M.def; cleanupMission();
+    const def = M.def, bonus = M.bonus || 0; cleanupMission(); if (save.missions.cp) { delete save.missions.cp; persist(); }
     if (!def.reward) {                                                      // деньги (и оружие) — боевые, гонки, доставки, тайники с оружием
       const first = !save.missions.done.includes(def.id);
       if (first) {
-        save.missions.done.push(def.id); save.money += def.money;
+        save.missions.done.push(def.id); save.money += def.money + bonus;
         if (def.weapon) {
           if (!save.weapons.owned.includes(def.weapon)) save.weapons.owned.push(def.weapon);
           save.weapons.ammo[def.weapon] = (save.weapons.ammo[def.weapon] || 0) + def.ammo;
           if (WEAPONS[def.weapon].secret) save.weapons.cur = def.weapon;
         }
-        persist(); popMoney('+' + fmt(def.money), '#7CFFB2');
-        showMsg(def.weapon ? t(WEAPONS[def.weapon].secret ? 'mWinSecretW' : 'mWinCombat', { m: fmt(def.money), w: t(WEAPONS[def.weapon].key) }) : t('mWinMoney', { m: fmt(def.money) }), 6000);
+        persist(); popMoney('+' + fmt(def.money + bonus), '#7CFFB2');
+        showMsg(def.weapon ? t(WEAPONS[def.weapon].secret ? 'mWinSecretW' : 'mWinCombat', { m: fmt(def.money + bonus), w: t(WEAPONS[def.weapon].key) }) : t('mWinMoney', { m: fmt(def.money + bonus) }), 6000);
       } else { save.money += 10000; persist(); popMoney('+10 000 €', '#7CFFB2'); showMsg(t('mWinAgain2'), 3500); }
       window.__updateWpnPill?.(); shake = Math.max(shake, 2); return;
     }
@@ -25333,36 +25557,38 @@ vec3 cwarp( vec3 p ) {
   }
   function storyNext() {                                                    // следующий этап истории
     M.si++; const st = M.def.steps[M.si]; if (!st) return true;
-    M.hold = 0; M.cp = 1; cpRing.visible = false;
-    M.time = st.time || 0;
+    M.hold = 0; M.cp = 1; cpRing.visible = false; mvRetire(); M.x = {}; M.xv = null; M.rv = null; M.inn = 0; M.tk = (st.talk || []).slice(); M.tkT = 9.5;
+    M.time = st.time || 0; if (LIM && st.time && st.at) M.time = Math.max(st.time, Math.round(Math.hypot(car.x - st.at[0], car.y - st.at[1]) * 1.3 / 230 + 35));   // продолжил издалека — времени больше
+    if (LIM) { save.missions.cp = { id: M.def.id, si: M.si, ch: M.ch }; persist(); if (M.si) popMoney('✔ ' + M.si + ' / ' + M.def.steps.filter(s => s.if !== 'b' || M.ch).length, '#ffd54f'); }
     if (st.stars) addWanted(Math.max(1, STAR_HEAT[Math.min(MAX_STARS, st.stars)] - heat));
     dest = st.k === 'cps' ? st.cps[1] : st.at ? [st.at[0], st.at[1]] : null;
     if (M.si === 0 && M.def.qs) { const Q = M.def.qs; M.q = { house: qSpot(...Q.house), tree: qSpot(...Q.tree, 110), gar: qSpot(...Q.gar, 110) }; }
-    if (M.si === 0 && M.def.lpBox) lpBoxMake(M.def.lpBox);              // ящик с отмычкой виден сразу, издалека
+    if ((M.si === 0 || !M.q) && M.def.lpBox) lpBoxMake(M.def.lpBox);              // ящик с отмычкой виден сразу, издалека
     if (QSTEP[st.k]) QSTEP[st.k](st);
     if (st.k === 'fight') { ringAround(st.at[0], st.at[1], st.n, st.r0 || 220, st.r1 || 520, { active: true }); if (st.boss) { const r = st.r0 ? st.r0 + 40 : 260, [bx, by] = freeSpot(st.at[0], st.at[1], r, r + 120); gangMember(bx, by, { boss: true, hp: st.boss, active: true }); } }   // главарь — тоже не в стене дома (раньше ставился без проверки и застревал в здании)
     if (st.gang) M.spawnT = 2;
-    setTimeout(() => missionTip(t(st.say)), M.si ? 600 : 2600);          // инструкция этапа: 7 секунд на экране, её не перебивают другие сообщения
+    if (st.k !== 'choice') setTimeout(() => { if (M && M.def.steps[M.si] === st) missionTip(t(st.say)); }, M.si ? 600 : 2600);          // инструкция этапа: 7 секунд на экране, её не перебивают другие сообщения
     shake = Math.max(shake, 1.2); setTimeout(renderMission, 0);          // полоска с заданием — сразу новый этап
     return false;
   }
   function updateStory(dt, time) {
     const st = M.def.steps[M.si];
     for (const so of M.gang) { if (so.rope) continue; if (so.down > 0) { so.down = 999; continue; } so.active = true; if (so.ground && !car.onFoot && Math.hypot(car.vx, car.vy) > 60 && Math.hypot(car.x - so.x, car.y - so.y) < 26) hitGang(so, 99); }
+    if (M.tk && M.tk.length && (M.tkT -= dt) <= 0) { M.tkT = 8; missionTip(t(M.tk.shift())); }   // разговор по телефону, пока едешь
     let done = false;
-    if (QSTEP[st.k]) done = qDone(st, dt);
+    if (QSTEP[st.k]) { done = qDone(st, dt); if (!M) return false; }
     else if (st.k === 'goto') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 170;
     else if (st.k === 'reach') done = Math.hypot(car.x - st.at[0], car.y - st.at[1]) < 90 && (car.z || 0) >= st.z - 12;   // забраться наверх
     else if (st.k === 'air') { const hh = (car.z || 0) - groundHeight(car.x, car.y, -1e9); M.airMax = Math.max(M.airMax || 0, hh); done = !car.onFoot && hh >= st.h; }   // прыжок
     else if (st.k === 'hold') {
       const dd = Math.hypot(car.x - st.at[0], car.y - st.at[1]);
-      if (dd < st.r) M.hold += dt; else if (dd > st.r * 3) { failMission(t('mLeft')); return false; }
-      if (st.gang) { M.spawnT -= dt; if (M.spawnT <= 0 && M.gang.filter(so => !(so.down > 0)).length < 8) { M.spawnT = 4; ringAround(st.at[0], st.at[1], st.gang, 450, 620, { active: true }); } }   // враги всё прибывают
+      if (dd < st.r) { M.hold += dt; M.inn = 1; } else if (dd > st.r * 3 && (M.inn || !LIM)) { failMission(t('mLeft')); return false; }
+      if (st.gang && (M.inn || !LIM)) { M.spawnT -= dt; if (M.spawnT <= 0 && M.gang.filter(so => !(so.down > 0)).length < 8) { M.spawnT = 4; ringAround(st.at[0], st.at[1], st.gang, 450, 620, { active: true }); } }   // враги всё прибывают
       done = M.hold >= st.sec;
     } else if (st.k === 'fight') {
       const alive = M.gang.filter(so => !(so.down > 0));
       M.stuckT = (M.stuckT || 0) - dt; if (M.stuckT <= 0) { M.stuckT = 1; for (const so of alive) if (so.ground && solidAtZ(so.x, so.y, 0)) { [so.x, so.y] = freeSpot(car.x, car.y, 120, 220); so.hx = so.tx = so.x; so.hy = so.ty = so.y; } }   // бандит застрял в доме — выходит на улицу рядом с игроком
-      if (alive.length && alive.length <= 3) { let b = alive[0]; for (const so of alive) if (Math.hypot(so.x - car.x, so.y - car.y) < Math.hypot(b.x - car.x, b.y - car.y)) b = so; dest = [b.x, b.y]; }
+      if (alive.length && alive.length <= 3) { let b = alive[0]; for (const so of alive) if (Math.hypot(so.x - car.x, so.y - car.y) < Math.hypot(b.x - car.x, b.y - car.y)) b = so; setDest(b.x, b.y, 60); }
       done = !alive.length;
     } else if (st.k === 'cps') {
       const cp = st.cps[M.cp]; cpRing.visible = true; cpRing.position.set(cp[0], (inCity(cp[0], cp[1]) ? 0 : Math.max(0, terrainH(cp[0], cp[1]))) + 40, cp[1]); cpRing.rotation.y = time / 800;
@@ -25371,15 +25597,15 @@ vec3 cwarp( vec3 p ) {
     if (done) { if (st.k === 'fight') for (const so of M.gang) if (so.down > 0) { so.gone = true; scene.remove(so.p.root); } return storyNext(); }
     return false;
   }
-  function failMission(why) { cleanupMission(); showMsg(why || t('mFail'), 3500); }
+  function failMission(why) { const def = M.def, si = M.si || 0, n = def.steps ? def.steps.filter(s => s.if !== 'b' || M.ch).length : 0; cleanupMission(); showMsg(why || t('mFail'), 3500); if (LIM) offerRetry(def, si, n); }
   function renderMission() {
     if (!M) { missionEl.classList.remove('on'); return; }
     let obj = '';
     const d = mType(M.def);
-    if (d === 'race') obj = t('mRace', { i: M.cp - 1, n: M.cps.length - 1 });
+    if (d === 'race') obj = t('mRace', { i: M.cp - 1, n: M.cps.length - 1 }) + (M.rv && M.rv.c.length ? ` · 🏆 ${M.rv.place}/${M.rv.c.length + 1}` : '');
     else if (d === 'find') obj = M.near ? t('mFindNear') : t('mFindGo', { p: t(M.G.where) });
     else if (d === 'heist') obj = heistObj();
-    else if (d === 'story') { const st = M.def.steps[M.si]; obj = '(' + (M.si + 1) + '/' + M.def.steps.length + ') ' + t(st.obj, { n: M.gang.filter(so => !(so.down > 0)).length, s: Math.max(0, Math.ceil((st.sec || 0) - (M.hold || 0))), i: st.k === 'tricks' ? (M.trN || 0) : (M.cp || 0), c: st.cps ? st.cps.length - 1 : st.n || 0, r: M.ropesLeft ?? 3 }); }
+    else if (d === 'story') { const st = M.def.steps[M.si]; obj = '(' + (M.si + 1) + '/' + M.def.steps.filter(s => s.if !== 'b' || M.ch).length + ') ' + t(st.obj, { n: M.gang.filter(so => !(so.down > 0)).length, s: Math.max(0, Math.ceil((st.sec || 0) - (M.hold || 0))), i: st.k === 'tricks' ? (M.trN || 0) : (M.cp || 0), c: st.cps ? st.cps.length - 1 : st.n || 0, r: M.ropesLeft ?? 3, ...(M.xv || {}) }); }
     else if (d === 'gang') { const left = M.gang.filter(so => !(so.down > 0)).length; obj = M.stage ? t('mGang', { n: left }) : t('mGangGo'); }
     else if (d === 'armor') obj = M.stage ? t('mArmorHome') : t('mArmorGo');
     else if (d === 'war') obj = M.wave ? t('mWave', { w: M.wave, n: M.gang.filter(so => !(so.down > 0)).length }) : t('mGoFight');
@@ -25390,7 +25616,7 @@ vec3 cwarp( vec3 p ) {
     missionEl.innerHTML = `<b>⭐ ${esc(mTitle(M.def))}</b><span>${esc(obj)}${tm}</span>${missionHow(M.def).length ? `<button id="mHelp" title="${esc(t('mHowT'))}">❓</button>` : ''}<button id="mCancel">✖</button>`;
     missionEl.classList.add('on');
   }
-  missionEl.addEventListener('click', e => { if (e.target.id === 'mCancel' && M) { cleanupMission(); showMsg(t('mCancel'), 2000); } if (e.target.id === 'mHelp' && M) showHow(M.def); });
+  missionEl.addEventListener('click', e => { if (e.target.id === 'mCancel' && M) { delete save.missions.cp; persist(); cleanupMission(); showMsg(t('mCancel'), 2000); } if (e.target.id === 'mHelp' && M) showHow(M.def); });
   function missionHow(def) {                                                // что делать по шагам: свой текст миссии или цели её этапов
     if (def.how) return def.how.map(k => t(k));
     if (def.steps) return def.steps.map(st => t(st.obj).replace(/\s*[:：]?\s*\{[a-z]\}(\s*\/\s*\{[a-z]\})?\s*[a-zа-я.]*/gi, '').trim()).filter(Boolean);
@@ -25497,6 +25723,7 @@ vec3 cwarp( vec3 p ) {
     en: { txStart: '🚕 Taxi! Pick up the passenger 🙋 — follow the yellow arrow', txNext: '🚕 New fare — pick up the passenger 🙋', txIn: '🙋 Passenger in! Get there in {s} s', txPaid: '🚕 Fare {n} done!', txLate: '⏰ Too late — the passenger left. Streak reset', txEnd: '🚕 Shift over: fares — {n}', txBusy: 'Finish your mission first', txNeedCar: 'Taxi works only in a car', txNoCity: 'Taxi works only in the city' },
     uk: { txStart: '🚕 Таксі! Підбери пасажира 🙋 — їдь за жовтою стрілкою', txNext: '🚕 Нове замовлення — підбери пасажира 🙋', txIn: '🙋 Пасажир сів! Довези за {s} с', txPaid: '🚕 Замовлення {n} виконано!', txLate: '⏰ Запізнився — пасажир пішов. Серію скинуто', txEnd: '🚕 Зміну закінчено: замовлень — {n}', txBusy: 'Спочатку закінчи завдання', txNeedCar: 'Таксі — тільки на машині', txNoCity: 'Таксі працює тільки в місті' } }).forEach(([l, o]) => Object.assign(I18N[l] || (I18N[l] = {}), o));
   function updateMissions(dt, time) {
+    if (MVS.length) mvFrame(dt);
     boostCd -= dt;
     if (boostT > 0) {                                                       // ракетный ускоритель
       boostT -= dt;
@@ -25558,6 +25785,7 @@ vec3 cwarp( vec3 p ) {
       if (M.near && Math.hypot(car.x - G.rx, car.y - G.ry) < 90) dest = [G.x, G.y];
       if (inGarage(G)) { winMission(); return; }
     } else if (d === 'race') {
+      if (LIM && rivals(M.cps, 3, null, dt)) return;
       const cp = M.cps[M.cp]; cpRing.visible = true; cpRing.position.set(cp[0], (inCity(cp[0], cp[1]) ? 0 : Math.max(0, terrainH(cp[0], cp[1]))) + 40, cp[1]); cpRing.rotation.y = time / 800;
       if (Math.hypot(car.x - cp[0], car.y - cp[1]) < 140) {
         M.cp++; M.time += 6; showMsg('✔ ' + (M.cp - 1) + ' / ' + (M.cps.length - 1), 900);
