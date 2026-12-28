@@ -27561,7 +27561,7 @@ vec3 cwarp( vec3 p ) {
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(B.n, 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(B.c, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2)); geo.computeBoundingSphere();
       const m = new THREE.Mesh(geo, SF.mat); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true;
-      m.onBeforeRender = () => { const k = Math.max(0, NIGHT.k); SF.mat.emissiveIntensity = k * 1.4; };
+      m.onBeforeRender = () => { const k = Math.max(0, NIGHT.k); SF.mat.emissiveIntensity = k * 1.4; }; chunkify(m);
       scene.add(m); T.tm.push(m); T.sf = m;
     }
     const ROADPAINT = (() => {                                 // краска разметки: стёртая колёсами, со сколами
@@ -28407,7 +28407,8 @@ vec3 cwarp( vec3 p ) {
         const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), by = TREE.KINDS.map(() => []);
         for (const t of trees) { const q = Math.floor(Math.abs(t.x * 7.31 + t.y * 3.17)); by[LIM && t.s === 1 ? 3 : LIM && t.s === 2 ? (q % 3 ? 4 : 2) : LIM && t.s === 3 ? 5 : q % 3].push(t); }   // Лимассол: 3 — пальма, 4 — кипарис, 5 — олива
         T.tm ||= [];
-        by.forEach((L, ki) => { if (!L.length) return; const K = TREE.KINDS[ki], tr = new THREE.InstancedMesh(K.trunk, TREE.trunkM, L.length), cr = new THREE.InstancedMesh(K.crown[lod ? 1 : 0], K.crownM || TREE.crownM, L.length), COLS = K.cols || TREE.cols;
+        const by4 = []; by.forEach((L, ki) => { const Q = [[], [], [], []]; for (const t of L) Q[lod ? 0 : (t.x > CTS / 2 ? 1 : 0) + (t.y > CTS / 2 ? 2 : 0)].push(t); for (const q of Q) if (q.length) by4.push([q, ki]); });   // деревья ближних квадратов (lod 0, там же тени) — четвертями: четверть вне кадра и вне тени не рисуется; дальние — целиком (меньше вызовов)
+        by4.forEach(([L, ki]) => { if (!L.length) return; const K = TREE.KINDS[ki], tr = new THREE.InstancedMesh(K.trunk, TREE.trunkM, L.length), cr = new THREE.InstancedMesh(K.crown[lod ? 1 : 0], K.crownM || TREE.crownM, L.length), COLS = K.cols || TREE.cols;
           L.forEach((t, k) => { const h = Math.abs(Math.sin(t.x * 1.7 + t.y * 2.3)), r = .75 + h * .5; q.setFromAxisAngle(Y_AX, h * 40); m4.compose(ps.set(t.x, 0, t.y), q, sc.set(r, r * (.9 + (Math.abs(t.y) % 3) / 10), r)); tr.setMatrixAt(k, m4); cr.setMatrixAt(k, m4); cr.setColorAt(k, col.set(COLS[Math.floor(h * 997) % COLS.length])); });
           cr.userData.kind = ki; cr.customDepthMaterial = K.crownD || TREE.crownD; /* кроны квадрата за спиной и вне теней не рисуются (сфера по всем деревьям + запас на карточки) */ (T.tc ||= []).push(cr); for (const im of [tr, cr]) { im.position.set(T.i * CTS, 0, T.j * CTS); im.castShadow = true; im.receiveShadow = true; scene.add(im); T.tm.push(im); } });
       }
@@ -29307,7 +29308,7 @@ vec3 cwarp( vec3 p ) {
         }
         const mk = (o, material, shadow) => { if (!o.pos.length) return; const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(o.nor, 3));
           if (o.uv.length) geo.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2)); if (o.col.length) geo.setAttribute('color', new THREE.Float32BufferAttribute(o.col, 3));
-          const me = new THREE.Mesh(geo, material); me.castShadow = shadow; me.receiveShadow = true; me.position.set(T.i * CTS, 0, T.j * CTS); scene.add(me); T.fm.push(me); };
+          const me = new THREE.Mesh(geo, material); me.castShadow = shadow; me.receiveShadow = true; me.position.set(T.i * CTS, 0, T.j * CTS); chunkify(me); scene.add(me); T.fm.push(me); };
         mk(VC, STF.vcM, true); mk(TX.ad, X.mAd, false); mk(TX.flag, X.mFlag, false); mk(TX.cflag, X.mCFlag, false); mk(TX.chain, FM.chain, false); mk(TX.bars, FM.bars, false); mk(TX.wood, FM.wood, true);
       }
       yield; const sto = D.P.filter(t => t.k === 14 && !t.gone), f0 = T.fm.length;
@@ -29739,7 +29740,31 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       return { type: PARK.pick(k + T.i * 7919 + T.j * 104729), color: '#' + PARK.cols[T.pk[k * 4 + 3]].getHexString() };
     };
     function dropParked(T) { if (T.pm) { scene.remove(T.pm); for (const im of T.pm.children) im.dispose(); } T.pm = undefined; }
-    function dropMesh(m) { if (!m) return; scene.remove(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry)) && !(STF.ped && (STF.ped.box === m.geometry || STF.ped.face.includes(m.geometry)))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { killTex(m.material.map); m.material.dispose(); } }
+    // большой меш квадрата (витрины, мелочи, силуэт небоскрёбов) — кусками n × n по плану: треугольники те же, но куски вне кадра и вне тени
+    // не рисуются (раньше рисовался весь квадрат 500 м, даже когда видно угол). Кусок 0 — сам меш, остальные — его дети (userData.chunk).
+    function chunkify(m, n = 3) {
+      const g = m.geometry; if (!g || g.index || !g.attributes.position || g.attributes.position.count < 30000) return m;
+      const P = g.attributes.position.array, names = Object.keys(g.attributes).filter(k => !g.attributes[k].isInterleavedBufferAttribute);
+      if (!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox, sx = (bb.max.x - bb.min.x) || 1, sz = (bb.max.z - bb.min.z) || 1;
+      const grp = g.groups.length ? g.groups : [{ start: 0, count: P.length / 3, materialIndex: 0 }], bins = [];   // в куске — отрезки подряд идущих треугольников [начало, число, материал]
+      for (const G of grp) for (let t = G.start / 3, te = (G.start + G.count) / 3; t < te; t++) {
+        const o = t * 9, cx = (P[o] + P[o + 3] + P[o + 6]) / 3, cz = (P[o + 2] + P[o + 5] + P[o + 8]) / 3;
+        const b = Math.min(n - 1, Math.max(0, Math.floor((cx - bb.min.x) / sx * n))) + n * Math.min(n - 1, Math.max(0, Math.floor((cz - bb.min.z) / sz * n)));
+        const R = bins[b] ||= [], L = R.length; if (L && R[L - 3] + R[L - 2] === t && R[L - 1] === G.materialIndex) R[L - 2]++; else R.push(t, 1, G.materialIndex);
+      }
+      const list = bins.filter(Boolean); if (list.length < 2) return m;
+      const geos = list.map(R => { const ng = new THREE.BufferGeometry(); let k = 0; for (let i = 1; i < R.length; i += 3) k += R[i];
+        for (const nm of names) { const A = g.attributes[nm], is = A.itemSize * 3, src = A.array, dst = new src.constructor(k * is); let o = 0;
+          for (let i = 0; i < R.length; i += 3) { dst.set(src.subarray(R[i] * is, (R[i] + R[i + 1]) * is), o * is); o += R[i + 1]; }
+          ng.setAttribute(nm, new THREE.BufferAttribute(dst, A.itemSize, A.normalized)); }
+        if (g.groups.length) { let o = 0; for (let i = 0; i < R.length; i += 3) { const lg = ng.groups[ng.groups.length - 1]; if (lg && lg.materialIndex === R[i + 2]) lg.count += R[i + 1] * 3; else ng.addGroup(o * 3, R[i + 1] * 3, R[i + 2]); o += R[i + 1]; } }   // соседние отрезки одного материала — одна группа (один вызов)
+        ng.userData = g.userData; ng.computeBoundingSphere(); ng.computeBoundingBox(); return ng; });
+      g.dispose(); m.geometry = geos[0]; m.userData.chk = 1;
+      for (let i = 1; i < geos.length; i++) { const c = new THREE.Mesh(geos[i], m.material); c.castShadow = m.castShadow; c.receiveShadow = m.receiveShadow; c.renderOrder = m.renderOrder; c.onBeforeRender = m.onBeforeRender; c.userData.chunk = 1; m.add(c); }
+      return m;
+    }
+    function dropChunks(m) { if (m && m.userData.chk) for (const c of m.children) if (c.userData.chunk) c.geometry.dispose(); }
+    function dropMesh(m) { if (!m) return; scene.remove(m); dropChunks(m); if (m.geometry !== planeGeo && !TREE.KINDS.some(K => K.trunk === m.geometry || K.crown.includes(m.geometry)) && m.geometry !== TREE.bush && m.geometry !== TREE.pole && m.geometry !== SIG.pole[0] && m.geometry !== SIG.head[0] && !SIG.lamp.includes(m.geometry) && m.geometry !== LAMP.pole[0] && m.geometry !== LAMP.head[0] && m.geometry !== LAMP.pool[0] && !Object.values(FONT).includes(m.geometry) && !Object.values(STF).includes(m.geometry) && !Object.values(STF.ex).includes(m.geometry) && !(STF.grv && STF.grv.includes(m.geometry)) && !(STF.ped && (STF.ped.box === m.geometry || STF.ped.face.includes(m.geometry)))) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.userData.own) { killTex(m.material.map); m.material.dispose(); } }
     function unload(T, keepData) {
       if (T.gj) { T.gj.c.width = T.gj.c.height = 0; T.gj = null; }   // недорисованная земля
       if (T.gm) { killTex(T.gm.material.map); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; dropMesh(T.qf); T.qf = null; }
@@ -29752,8 +29777,22 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     const farTex = new THREE.TextureLoader().load(IS_TOUCH ? 'chi/map-half.jpg' : 'chi/map.jpg'); farTex.userData.small = IS_TOUCH; farTex.colorSpace = THREE.SRGBColorSpace; farTex.anisotropy = maxAniso;
     const far = new THREE.Mesh(new THREE.PlaneGeometry(CWX + 400000, CWY + 400000).rotateX(-Math.PI / 2), waterPatch(new THREE.MeshStandardMaterial({ color: '#3f6e93', roughness: .9 })));
     far.position.set(CWX / 2, -WL - 2, CWY / 2); far.renderOrder = -3; far.material.depthWrite = false; scene.add(far);       // вокруг — озеро/пригороды одним цветом
-    const farMap = new THREE.Mesh(new THREE.PlaneGeometry(CWX, CWY, Math.round(CWX / 1600), Math.round(CWY / 1600)).rotateX(-Math.PI / 2), waterPatch(new THREE.MeshStandardMaterial({ map: farTex, roughness: .95 })));
-    farMap.position.set(CWX / 2, -WL, CWY / 2); farMap.renderOrder = -2; farMap.material.depthWrite = false; scene.add(farMap);
+    const farMap = new THREE.Group();   // карта под городом — кусками 6 × 6 (общие вершины, свой список треугольников): куски вне кадра не рисуются, картинка та же
+    {
+      const gx = Math.round(CWX / 1600), gy = Math.round(CWY / 1600), pg = new THREE.PlaneGeometry(CWX, CWY, gx, gy).rotateX(-Math.PI / 2), I = pg.index.array, N = 6;
+      const fm = waterPatch(new THREE.MeshStandardMaterial({ map: farTex, roughness: .95 })); fm.depthWrite = false;
+      for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) {
+        const x0 = Math.floor(gx * cx / N), x1 = Math.floor(gx * (cx + 1) / N), y0 = Math.floor(gy * cy / N), y1 = Math.floor(gy * (cy + 1) / N), idx = [];
+        for (let iy = y0; iy < y1; iy++) for (let ix = x0; ix < x1; ix++) { const o = (iy * gx + ix) * 6; for (let k = 0; k < 6; k++) idx.push(I[o + k]); }
+        if (!idx.length) continue;
+        const g = new THREE.BufferGeometry(); for (const n of ['position', 'normal', 'uv']) g.setAttribute(n, pg.attributes[n]); g.setIndex(idx);
+        const w = CWX * (x1 - x0) / gx, h = CWY * (y1 - y0) / gy, ccx = -CWX / 2 + CWX * (x0 + x1) / 2 / gx, ccz = -CWY / 2 + CWY * (y0 + y1) / 2 / gy;
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(ccx, 0, ccz), Math.hypot(w, h) / 2 * 1.2 + 4000);   // с запасом
+        g.boundingBox = new THREE.Box3(new THREE.Vector3(ccx - w / 2, -1, ccz - h / 2), new THREE.Vector3(ccx + w / 2, 1, ccz + h / 2));
+        const m = new THREE.Mesh(g, fm); m.renderOrder = -2; farMap.add(m);
+      }
+    }
+    farMap.position.set(CWX / 2, -WL, CWY / 2); scene.add(farMap);
     const ISLP = new Path2D();                                  // квадраты за городом и море у плавного берега — вода вокруг острова
     {
       const pos = [];
@@ -29814,7 +29853,8 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
     }
     let loading = 0, budgetT = 0, OFFS = null;
     function freeCPU(m) {                                    // после отправки в видеокарту массивы вершин больше не нужны (дома и разметку потом только удаляют целиком)
-      m.userData.lite = 1; const g = m.geometry; if (!g || !g.attributes.position || m.isSkinnedMesh) return;
+      m.userData.lite = 1; if (m.userData.chk) for (const c of m.children) if (c.userData.chunk) freeCPU(c);
+      const g = m.geometry; if (!g || !g.attributes.position || m.isSkinnedMesh) return;
       if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox();
       const drop = function () { this.array = new this.array.constructor(1); };
       for (const a of Object.values(g.attributes)) if (!a.isInterleavedBufferAttribute) a.onUpload(drop);
@@ -29870,8 +29910,8 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       for (const C of TALL.values()) {                         // в куске прячем квадраты, где уже стоят настоящие дома
         const vis = C.t.filter(t => { const T = CHT.get(t.key); return !(T && T.bm); }), sig = vis.map(t => t.key).join();
         if (sig === C.sig) continue; C.sig = sig;
-        if (C.m) { scene.remove(C.m); C.m.geometry.dispose(); C.m = null; }
-        if (vis.length) { C.m = new THREE.Mesh(tallMerge(C, vis), MATS); C.m.position.set(C.i0 * CTS, 0, C.j0 * CTS); C.m.castShadow = true; scene.add(C.m); }
+        if (C.m) { scene.remove(C.m); dropChunks(C.m); C.m.geometry.dispose(); C.m = null; }
+        if (vis.length) { C.m = new THREE.Mesh(tallMerge(C, vis), MATS); C.m.position.set(C.i0 * CTS, 0, C.j0 * CTS); C.m.castShadow = true; chunkify(C.m); scene.add(C.m); }
       }
       if (IS_TOUCH) for (const T of CHT.values()) {             // телефон: геометрия домов и разметки уже в видеопамяти — копии в памяти освобождаем
         if (T.bm && !T.bm.userData.lite) freeCPU(T.bm);
