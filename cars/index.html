@@ -1707,7 +1707,7 @@
     }
     T.rr = { R: RR, G: G2 };
   }
-  function chwPrepare(T) {                                     // маски (вода, граница города, газон) и сетка столкновений
+  function* chwPrepareG(T) {   // в два шага (yield): маски и сетки — в одном кадре, мелочи и столкновения — в следующем;                                     // маски (вода, граница города, газон) и сетка столкновений
     chwRoads(T);
     T.mh = [];                                                 // люки на больших улицах: каждые ~60 м по полосе (места — по правилу); из части идёт пар
     for (const l of T.d.L) {
@@ -1791,6 +1791,7 @@
       const cx = (o.x0 + o.x1) / 2, cy = (o.y0 + o.y1) / 2; let base = b.mh;
       for (const q of D.B) { const p = q.o; if (q !== b && p && q.h < b.h && q.h > base && cx >= p.x0 && cx <= p.x1 && cy >= p.y0 && cy <= p.y1 && chwPip(p.P, cx, cy)) base = q.h; }
       if (base > 40 * CU && b.h - base > 10 * CU) { b.mst = 1; b.mb = base; } }
+    yield;
     T.crn = [];
     T.ex = []; T.exs = []; T.spd = []; T.shl = []; T.hmp = []; T.cam = []; T.pod = []; T.dw = [];                                     // мелочи из OSM в этом квадрате (координаты квадрата); направление — по ближайшей улице
     {
@@ -2345,7 +2346,7 @@
   function chwJumpsAt(x, y, fn) {                              // лестница под точкой (только если квадрат жив и ступени уже нарисованы)
     const L = CHJG.get(chjKey(x, y)); if (!L) return null;
     for (const r of L) {
-      if (CHT.get(r.k0) !== r.T || r.T.fm === undefined || Math.abs(x - r.cx) > r.ext || Math.abs(y - r.cy) > r.ext) continue;
+      if (CHT.get(r.k0) !== r.T || r.T.fm === undefined || r.T.fmG || Math.abs(x - r.cx) > r.ext || Math.abs(y - r.cy) > r.ext) continue;
       const dx = x - r.cx, dy = y - r.cy, u = dx * r.ux + dy * r.uy + r.L / 2, v = -dx * r.uy + dy * r.ux;
       if (u >= 0 && u <= r.L && Math.abs(v) <= r.Wd / 2 && fn(r, u)) return r;
     }
@@ -2358,7 +2359,7 @@
     for (const [fu, fv] of [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw], [hl, 0], [-hl, 0], [0, hw], [0, -hw], [hl / 2, hw], [hl / 2, -hw], [-hl / 2, hw], [-hl / 2, -hw]])
       if (chwJumpsAt(x + fu * c - fv * s, y + fu * s + fv * c, (r, u) => chwStairH(r, u) > z + tol && z < r.H)) return true;
     const L = CHJG.get(chjKey(x, y));                          // верхний край лестницы внутри кузова (врезался в торец сзади)
-    if (L) for (const r of L) { if (CHT.get(r.k0) !== r.T || r.T.fm === undefined || r.H <= z + tol || z >= r.H) continue;
+    if (L) for (const r of L) { if (CHT.get(r.k0) !== r.T || r.T.fm === undefined || r.T.fmG || r.H <= z + tol || z >= r.H) continue;
       for (const sd of [-1, 1]) { const px = r.cx + r.ux * r.L / 2 - r.uy * sd * r.Wd / 2, py = r.cy + r.uy * r.L / 2 + r.ux * sd * r.Wd / 2, dx = px - x, dy = py - y;
         if (Math.abs(dx * c + dy * s) < hl && Math.abs(-dx * s + dy * c) < hw) return true; } }
     return false;
@@ -2475,7 +2476,7 @@
     for (let j = Math.floor(Y0 / CTS); j <= Math.floor(Y1 / CTS); j++) for (let i = Math.floor(X0 / CTS); i <= Math.floor(X1 / CTS); i++) {
       const T = CHT.get(j * CHW.nx + i);
       if (T && T.cells && T.bm) {                              // дома квадрата ещё не нарисованы — и врезаться не во что (иначе невидимая стена)
-        const ox = T.i * CTS, oy = T.j * CTS, furn = T.fm !== undefined;   // уличные мелочи и заборы твёрдые, только когда они уже нарисованы
+        const ox = T.i * CTS, oy = T.j * CTS, furn = T.fm !== undefined && !T.fmG;   // уличные мелочи и заборы твёрдые, только когда они уже нарисованы
         for (let cy = Math.max(0, Math.floor((Y0 - oy) / CHCS)); cy <= Math.min(CHC - 1, Math.floor((Y1 - oy) / CHCS)); cy++)
           for (let cx = Math.max(0, Math.floor((X0 - ox) / CHCS)); cx <= Math.min(CHC - 1, Math.floor((X1 - ox) / CHCS)); cx++)
             for (const o of T.cells[cy * CHC + cx]) { if (!furn && !o.b) continue; if (test(o)) return o; }
@@ -27917,6 +27918,7 @@ vec3 cwarp( vec3 p ) {
           glassLo: patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .08, metalness: .3, envMap: env, envMapIntensity: 1, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }), 'g', false) } };
     }
     // сборщик геометрии: всё в метрах в системе дома (x — вдоль фасада, z — к улице), складывается в общие буферы по материалам
+    if (CHIW) { const warm = () => window.__gameReady ? setTimeout(() => { try { ghKit(); } catch (e) { } }, 800) : setTimeout(warm, 500); warm(); }   // набор деталей домов (~0,1 с) — заранее, пока игрок в меню, а не на первой поездке
     function ghMaker() {
       const K = ghKit(), L = K.L, B = {}, M = CU, CC = ghMaker.cc ||= new Map();
       const col = c => { let a = CC.get(c); if (!a) { const t = new THREE.Color(c); a = [t.r, t.g, t.b]; CC.set(c, a); } return a; };
@@ -28384,7 +28386,9 @@ vec3 cwarp( vec3 p ) {
     }
     function buildBuildings(T, lod) {
       if (T.bm) { if (T.bl === lod) return; scene.remove(T.bm); T.bm.geometry.dispose(); T.bm = null; for (const cr of T.tc || []) { cr.geometry = TREE.KINDS[cr.userData.kind].crown[lod ? 1 : 0]; cr.boundingSphere = null; } const g = bldGeo(T.d.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod), m = new THREE.Mesh(g, MATS); m.position.set(T.i * CTS, 0, T.j * CTS); m.castShadow = m.receiveShadow = true; scene.add(m); T.bm = m; T.bl = lod; ghLod(T, lod); return; }   // сменили детализацию
-      const D = T.d; if (!T.rs) { houseFronts(D); chwTplCol(T, ghFoot); buildRoadMesh(T); buildStreetArt(T); buildRails(T); T.rs = 1; if (!window.__tpBusy) return; }   /* дороги и мелочи — в этом кадре, дома — в следующем (вместе было до 80 мс за кадр) */ const geo = bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod); T.bl = lod;
+      const D = T.d; if (!T.rs) { houseFronts(D); chwTplCol(T, ghFoot); buildRoadMesh(T); buildStreetArt(T); buildRails(T); T.rs = 1; if (!window.__tpBusy) return; }   /* дороги и мелочи — в этом кадре, сетка домов — в следующем, деревья/фонари/«L» — ещё в следующем (вместе было до 100 мс за кадр) */
+      if (!T.bgeo || T.bgeo.lod !== lod) { if (T.bgeo) T.bgeo.geo.dispose(); T.bgeo = { lod, geo: bldGeo(D.B.filter(b => !b.bowl && !b.gar && !b.cnp && !b.lmh && !b.mst && !b.wht && !(lod === 0 && b.tpl)), lod) }; if (!window.__tpBusy) return; }
+      const geo = T.bgeo.geo; T.bgeo = null; T.bl = lod;
       { const bl = geo.userData.bush, nb = bl.length / 4; if (nb) {   // кусты у домов: те же карточки листвы, что у деревьев, только низко и плотно
         const im = new THREE.InstancedMesh(TREE.bush, TREE.crownM, nb), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
         for (let k = 0; k < nb; k++) { const s = bl[k * 4 + 2], hh = bl[k * 4 + 3]; q.setFromAxisAngle(Y_AX, hh * 1.7); m4.compose(ps.set(bl[k * 4], 0, bl[k * 4 + 1]), q, sc.set(s, s * (.8 + (hh % 3) * .15), s)); im.setMatrixAt(k, m4); im.setColorAt(k, col.set(TREE.bushC[hh % TREE.bushC.length])); }
@@ -28810,7 +28814,11 @@ vec3 cwarp( vec3 p ) {
     const PRM = {}; let propSt = 0;                            // PRM[k] = [вариант: { parts: [[geo, mat]], w, h, d }]
     function propsLoad() {
       if (propSt) return; propSt = 1; const keys = Object.keys(PROP_DEF); let left = keys.length;
-      const done = () => { if (--left === 0) propSt = 2; };
+      const done = () => { if (--left) return;   // все модели готовы: шейдеры их материалов собираем заранее (в фоне, если браузер умеет), иначе первая встреча с предметом — заминка
+        try { const G = new THREE.Group(), seen = new Set();
+          for (const k of keys) for (const V of PRM[k] || []) for (const [g, m] of V.parts) { if (seen.has(m)) continue; seen.add(m); const im = new THREE.InstancedMesh(g, m, 1); im.castShadow = !!PROP_DEF[k].sh; im.receiveShadow = true; G.add(im); }
+          renderer.compileAsync(G, camera, scene).catch(() => { }).finally(() => { propSt = 2; }); setTimeout(() => { propSt = 2; }, 8000);   // на всякий случай не ждём дольше 8 с
+        } catch (e) { propSt = 2; } };
       for (const k of keys) { const D = PROP_DEF[k];
         try { new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('props/' + (D.f || k) + '.glb', g => { try { PRM[k] = propPrep(g.scene, D); } catch (e) { PRM[k] = null; } done(); }, undefined, () => { PRM[k] = null; done(); }); } catch (e) { done(); } }
     }
@@ -28992,14 +29000,15 @@ vec3 cwarp( vec3 p ) {
     }
     window.__chtTiles = () => CHT;                           // для проверок
     window.__dumpSeat = d => dumpWorld(d, d.side * (DUMP_L / 2 + 6), 9);   // где стоит ящик-табуретка
-    function buildFurn(T) {                                   // уличные мелочи — инстансами, только в ближних квадратах
+    function* buildFurnG(T) {   // по шагам (yield) — кадр строит столько шагов, сколько влезает в бюджет, без рывка;                                   // уличные мелочи — инстансами, только в ближних квадратах
+      let fy = performance.now();   // внутри длинных циклов — пауза (yield), если шаг идёт дольше 3 мс
       const D = T.d, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(); T.fm = [];
       const inst = (list, geo, mat, rot, shadow) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length);
         list.forEach((t, k) => { m4.compose(v.set(t.x, 0, t.y), q.setFromAxisAngle(Y_AX, rot ? -(t.a || 0) : (t.x * 7 + t.y) % 6.28), one); im.setMatrixAt(k, m4); });
         im.castShadow = !!shadow; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); };
       if (LIM) limBoards(T);
       T.dmB = 0;                                             // большие баки в переулках ставятся позже, когда дома квадрата уже стоят (см. frame: нужны стены для проверки места)
-      if (T.jmp && T.jmp.length) {   // лестницы-трамплины (настоящие лестницы OSM): бетонный марш со ступенями, щёки по бокам, перила; физика — гладкий склон под ступенями (chwJumpsAt)
+      yield; if (T.jmp && T.jmp.length) {   // лестницы-трамплины (настоящие лестницы OSM): бетонный марш со ступенями, щёки по бокам, перила; физика — гладкий склон под ступенями (chwJumpsAt)
         const P = [], N = [], C = [], ox = T.i * CTS, oy = T.j * CTS, cc = new THREE.Color(), RP = [], RN = [];
         const q4 = (A, B, Cq, Dq, n, col, pp = P, nn = N) => { for (const p of [A, B, Cq, A, Cq, Dq]) { pp.push(p[0], p[1], p[2]); nn.push(n[0], n[1], n[2]); if (pp === P) C.push(col.r, col.g, col.b); } };
         for (const r of T.jmp) {
@@ -29025,7 +29034,7 @@ vec3 cwarp( vec3 p ) {
         const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(RP, 3)); g2.setAttribute('normal', new THREE.Float32BufferAttribute(RN, 3));
         const m2 = new THREE.Mesh(g2, STAIR_M.rail); m2.position.set(ox, 0, oy); scene.add(m2); T.fm.push(m2);
       }
-      {   // таблички с названиями улиц на столбах светофоров (зелёные, как в Чикаго): две пластины — по улицам перекрёстка
+      yield; {   // таблички с названиями улиц на столбах светофоров (зелёные, как в Чикаго): две пластины — по улицам перекрёстка
         const sp = D.P.filter(t => t.k === 4 && t.cx !== undefined), names = new Map(), items = [];
         const SUF = { Avenue: 'Ave', Street: 'St', Boulevard: 'Blvd', Road: 'Rd', Drive: 'Dr', Parkway: 'Pkwy', Place: 'Pl', Court: 'Ct', Terrace: 'Ter', Highway: 'Hwy', Lane: 'Ln' };
         const GR = LIM && CHW.real && CHW.real.gr || {}, SBA = LIM && CHW.lat0 - (T.j + .5) * CTS / (CHW.ky * CU * CHS) < 34.612, NMX = LIM ? 120 : 48;   // Кипр: синяя табличка, белым — по-гречески, ниже латиницей; на британской базе Акротири — белая с чёрным (Wikipedia, Road signs in Cyprus)
@@ -29038,7 +29047,7 @@ vec3 cwarp( vec3 p ) {
           return short + '|' + num; };
         for (const t of D.P) if (t.k === 14 && t.nm) t.nm.forEach((nm, i) => { if (!nm) return; const ux = i ? -t.uy : t.ux, uy = i ? t.ux : t.uy, key = lab(nm, t.x, t.y, ux, uy); if (!names.has(key)) { if (names.size >= NMX) return; names.set(key, names.size); }
           items.push({ x: t.x, y: t.y, ux, uy, h: 25.5 + i * (LIM ? 3.2 : 2.8), r: names.get(key), hl: 7, hh: 1.15 }); });
-        for (const t of sp) {
+        for (const t of sp) { if (performance.now() - fy > 3) { yield; fy = performance.now(); } 
           const found = [];
           for (const l of D.L) {
             if (!l.nm || !isRoadK(l.k) || l.k === 14 || (l.fl & 3) || found.length >= 2) continue;
@@ -29076,7 +29085,7 @@ vec3 cwarp( vec3 p ) {
           const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .5 })); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         }
       }
-      if (T.exs && T.exs.length) {                            // зелёные указатели съездов: номер съезда на жёлтой плашке, номер трассы и направления (как на настоящих щитах)
+      yield; if (T.exs && T.exs.length) {                            // зелёные указатели съездов: номер съезда на жёлтой плашке, номер трассы и направления (как на настоящих щитах)
         const RW = 512, RH = 264, cv = document.createElement('canvas'); cv.width = RW; cv.height = RH * T.exs.length; const g = cv.getContext('2d');
         const fit = (t, x, y, w) => { const tw = g.measureText(t).width; g.save(); g.translate(x, y); g.scale(Math.min(1, w / tw), 1); g.fillText(t, 0, 0); g.restore(); };
         T.exs.forEach((e, r) => { const [ex, ref, ...nm] = e.t.split('|'), y0 = r * RH;
@@ -29097,7 +29106,7 @@ vec3 cwarp( vec3 p ) {
         const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .4, side: THREE.DoubleSide })); m.castShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.castShadow = true; pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
-      if (T.spd && T.spd.length) {                            // знаки SPEED LIMIT (белые, как в США): на трассах крупнее; сзади — серая жесть
+      yield; if (T.spd && T.spd.length) {                            // знаки SPEED LIMIT (белые, как в США): на трассах крупнее; сзади — серая жесть
         if (!STF.spdM) { const CW = 160, CH = 200, cv = document.createElement('canvas'); cv.width = CW * 15; cv.height = CH; const g = cv.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle';
           for (let c = 0; c < 15; c++) { const x0 = c * CW; if (c === 14) { g.fillStyle = '#8d9196'; g.fillRect(x0, 0, CW, CH); continue; }
             g.fillStyle = '#f6f6f2'; g.fillRect(x0, 0, CW, CH); g.strokeStyle = '#111'; g.lineWidth = 6; g.beginPath(); g.roundRect(x0 + 8, 8, CW - 16, CH - 16, 12); g.stroke();
@@ -29113,13 +29122,13 @@ vec3 cwarp( vec3 p ) {
         const m = new THREE.Mesh(geo, STF.spdM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
-      if (T.dw && T.dw.length) {                              // питьевые фонтанчики: тёмно-зелёная чугунная тумба с чашей
+      yield; if (T.dw && T.dw.length) {                              // питьевые фонтанчики: тёмно-зелёная чугунная тумба с чашей
         if (!STF.dwM) { const M = m => m * CU; STF.dwM = new THREE.MeshStandardMaterial({ color: '#2f4a38', roughness: .55, metalness: .4 });
           STF.dwG = mergeGeos([[new THREE.CylinderGeometry(M(.17), M(.24), M(.85), 10), new THREE.Matrix4().makeTranslation(0, M(.425), 0)], [new THREE.CylinderGeometry(M(.3), M(.2), M(.12), 12), new THREE.Matrix4().makeTranslation(0, M(.9), 0)], [new THREE.CylinderGeometry(M(.3), M(.3), M(.06), 16), new THREE.Matrix4().makeTranslation(0, M(.03), 0)]]); }
         const im = new THREE.InstancedMesh(STF.dwG, STF.dwM, T.dw.length / 2); for (let k = 0; k < T.dw.length; k += 2) { m4.makeTranslation(T.dw[k], 0, T.dw[k + 1]); im.setMatrixAt(k / 2, m4); }
         im.castShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im);
       }
-      if (T.pod && T.pod.length) {                            // POD: столб 6 м, серый корпус с камерами, сверху синий маячок (мигает)
+      yield; if (T.pod && T.pod.length) {                            // POD: столб 6 м, серый корпус с камерами, сверху синий маячок (мигает)
         if (!STF.podB) { STF.podB = new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: .5, metalness: .2 }); STF.podL = new THREE.MeshBasicMaterial({ color: '#2f6bff', toneMapped: false }); }
         const parts = [], box = [], lt = [];
         for (let k = 0; k < T.pod.length; k += 2) { const x = T.pod[k], y = T.pod[k + 1];
@@ -29128,7 +29137,7 @@ vec3 cwarp( vec3 p ) {
           lt.push([new THREE.CylinderGeometry(.12 * CU, .14 * CU, .22 * CU, 10), new THREE.Matrix4().makeTranslation(x, 5.62 * CU, y)]); }
         for (const [L, mat] of [[parts, STF.mFrame], [box, STF.podB], [lt, STF.podL]]) { const m = new THREE.Mesh(mergeGeos(L), mat); m.castShadow = mat !== STF.podL; m.position.set(T.i * CTS, 0, T.j * CTS); if (mat === STF.podL) m.userData.pod = 1; scene.add(m); T.fm.push(m); }
       }
-      if (T.cam && T.cam.length) {                            // камеры скорости: столб 4,5 м, серый корпус камеры смотрит навстречу машинам, под ним PHOTO ENFORCED
+      yield; if (T.cam && T.cam.length) {                            // камеры скорости: столб 4,5 м, серый корпус камеры смотрит навстречу машинам, под ним PHOTO ENFORCED
         if (!STF.camM) { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#f6f6f2'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#111'; g.lineWidth = 5; g.strokeRect(6, 6, 116, 116);
           g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 27px Arial, sans-serif'; g.fillText('PHOTO', 64, 44); g.fillText('ENFORCED', 64, 84); g.fillStyle = '#8d9196'; g.fillRect(128, 0, 128, 128);
           const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso; STF.camM = new THREE.MeshStandardMaterial({ map: tex, roughness: .45 }); STF.camBox = new THREE.MeshStandardMaterial({ color: '#9a9ea3', roughness: .5, metalness: .3 }); }
@@ -29140,7 +29149,7 @@ vec3 cwarp( vec3 p ) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
         for (const [g2, mat] of [[geo, STF.camM], [mergeGeos(parts), STF.mFrame], [mergeGeos(boxes), STF.camBox]]) { const m = new THREE.Mesh(g2, mat); m.castShadow = mat !== STF.camM; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m); }
       }
-      if (T.hmp && T.hmp.length) {                            // лежачие полицейские: плавный горб (hump 3,7 м, bump 0,6 м, table 6 м с пандусами) с жёлтыми полосами
+      yield; if (T.hmp && T.hmp.length) {                            // лежачие полицейские: плавный горб (hump 3,7 м, bump 0,6 м, table 6 м с пандусами) с жёлтыми полосами
         if (!STF.hmpM) { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#4d4e51'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#e2b93b'; for (let k = 0; k < 4; k++) g.fillRect(k * 16 + 2, 0, 7, 64);
           const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; STF.hmpM = new THREE.MeshStandardMaterial({ map: tex, roughness: .9, side: THREE.DoubleSide }); }
         const pos = [], uv = [], idx = [];
@@ -29151,7 +29160,7 @@ vec3 cwarp( vec3 p ) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
         const m = new THREE.Mesh(geo, STF.hmpM); m.receiveShadow = true; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
       }
-      if (T.shl && T.shl.length) {                            // щиты трасс: Interstate — синий с красной шапкой, US — белый щит, IL — белый прямоугольник
+      yield; if (T.shl && T.shl.length) {                            // щиты трасс: Interstate — синий с красной шапкой, US — белый щит, IL — белый прямоугольник
         const SW = 128, n = T.shl.length, cv = document.createElement('canvas'); cv.width = SW * 4; cv.height = SW * n; const g = cv.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#8d9196'; g.fillRect(SW * 3, 0, SW, SW * n);   // 4-й столбец — изнанка
         T.shl.forEach((e, r) => e.t.forEach((ref, c) => { const [ty, num] = ref.split(' '), x0 = c * SW, y0 = r * SW, fs = num.length > 2 ? 46 : 58;
           if (ty === 'I') { const P = () => { g.beginPath(); g.moveTo(x0 + 10, y0 + 14); g.quadraticCurveTo(x0 + 37, y0 + 4, x0 + 64, y0 + 14); g.quadraticCurveTo(x0 + 91, y0 + 4, x0 + 118, y0 + 14); g.quadraticCurveTo(x0 + 124, y0 + 80, x0 + 64, y0 + 122); g.quadraticCurveTo(x0 + 4, y0 + 80, x0 + 10, y0 + 14); g.closePath(); };
@@ -29172,7 +29181,7 @@ vec3 cwarp( vec3 p ) {
         const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: .45, alphaTest: .5 })); m.userData.own = 1; m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
-      if (T.ows && T.ows.length) {                            // таблички ONE WAY: с обеих сторон стрелка смотрит по направлению движения
+      yield; if (T.ows && T.ows.length) {                            // таблички ONE WAY: с обеих сторон стрелка смотрит по направлению движения
         if (!STF.owM) { const cv = document.createElement('canvas'); cv.width = 384; cv.height = 256; const g = cv.getContext('2d');   // верх — стрелка вправо, низ — влево
           for (const [y0, d] of [[0, 1], [128, -1]]) { const X = x => d > 0 ? x : 384 - x; g.fillStyle = '#111'; g.fillRect(0, y0, 384, 128); g.fillStyle = '#f6f6f2'; g.beginPath(); g.moveTo(X(18), y0 + 40); g.lineTo(X(276), y0 + 40); g.lineTo(X(276), y0 + 14); g.lineTo(X(368), y0 + 64); g.lineTo(X(276), y0 + 114); g.lineTo(X(276), y0 + 88); g.lineTo(X(18), y0 + 88); g.closePath(); g.fill();
             g.fillStyle = '#111'; g.font = 'bold 40px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ONE WAY', X(150), y0 + 66); }
@@ -29197,7 +29206,7 @@ vec3 cwarp( vec3 p ) {
         const m = new THREE.Mesh(geo, STF.owM); m.position.set(T.i * CTS, 0, T.j * CTS); scene.add(m); T.fm.push(m);
         const pm = new THREE.Mesh(mergeGeos(posts), STF.mFrame); pm.position.set(T.i * CTS, 0, T.j * CTS); scene.add(pm); T.fm.push(pm);
       }
-      if (T.grv && T.grv.length) {                            // надгробия: плита, обелиск (редко), низкий камень — тремя инстансами, гранит разных оттенков
+      yield; if (T.grv && T.grv.length) {                            // надгробия: плита, обелиск (редко), низкий камень — тремя инстансами, гранит разных оттенков
         if (!STF.grv) { const M = m => m * CU; STF.grv = [new THREE.BoxGeometry(M(.75), M(.95), M(.22)).translate(0, M(.47), 0), mergeGeos([[new THREE.BoxGeometry(M(.7), M(.5), M(.7)), new THREE.Matrix4().makeTranslation(0, M(.25), 0)], [new THREE.CylinderGeometry(M(.12), M(.25), M(2.4), 4).rotateY(Math.PI / 4), new THREE.Matrix4().makeTranslation(0, M(1.7), 0)]]), new THREE.BoxGeometry(M(.8), M(.35), M(.35)).translate(0, M(.17), 0)];
           STF.grvM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .7 }); STF.grvC = ['#b8b6ae', '#9a9c9d', '#cfcac0', '#8a807a', '#c2b8a8', '#dedad0'].map(c => new THREE.Color(c)); }
         for (let ty = 0; ty < 3; ty++) { const L = []; for (let k = 0; k < T.grv.length; k += 4) if (T.grv[k + 3] === ty) L.push(k); if (!L.length) continue;
@@ -29205,19 +29214,19 @@ vec3 cwarp( vec3 p ) {
           L.forEach((k, i) => { m4.compose(v.set(T.grv[k], 0, T.grv[k + 1]), q.setFromAxisAngle(Y_AX, -T.grv[k + 2] + Math.PI / 2), one); im.setMatrixAt(i, m4); im.setColorAt(i, STF.grvC[(k * 7 + (T.grv[k] | 0)) % 6]); });
           im.castShadow = ty === 1; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im); }
       }
-      if (T.awr && T.awr.length) {                            // провода в переулках: три провисающих провода от столба к столбу
+      yield; if (T.awr && T.awr.length) {                            // провода в переулках: три провисающих провода от столба к столбу
         const P = [], hs = [9.4, 9.4, 8.2], offs = [-1, 1, 0];
         for (let k = 0; k < T.awr.length; k += 4) { const ax = T.awr[k], ay = T.awr[k + 1], bx = T.awr[k + 2], by = T.awr[k + 3], L = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / L, ny = (bx - ax) / L;
           for (let w = 0; w < 3; w++) { const h = hs[w] * CU, o = offs[w] * 1.1 * CU; let px = ax + nx * o, py = ay + ny * o, pz = h; for (let q = 1; q <= 6; q++) { const t = q / 6, x = ax + (bx - ax) * t + nx * o, y = ay + (by - ay) * t + ny * o, z = h - Math.sin(Math.PI * t) * L * .03; P.push(px, pz, py, x, z, y); px = x; py = y; pz = z; } } }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const ln = new THREE.LineSegments(g, STF.wireM ||= new THREE.LineBasicMaterial({ color: '#222326' }));
         ln.position.set(T.i * CTS, 0, T.j * CTS); scene.add(ln); T.fm.push(ln);
       }
-      if (T.jb && T.jb.length) {                              // отбойники шоссе: кусок 1 ед. растянут на длину участка
+      yield; if (T.jb && T.jb.length) {                              // отбойники шоссе: кусок 1 ед. растянут на длину участка
         const n = T.jb.length / 5, im = new THREE.InstancedMesh(STF.jersey, STF.mJersey, n), sc = new THREE.Vector3(1, 1, 1);
         for (let k = 0; k < n; k++) { const j = k * 5; m4.compose(v.set(T.jb[j], 0, T.jb[j + 1]), q.setFromAxisAngle(Y_AX, -Math.atan2(T.jb[j + 3], T.jb[j + 2])), sc.set(T.jb[j + 4] + 1.5, 1, 1)); im.setMatrixAt(k, m4); }
         im.castShadow = true; im.receiveShadow = true; im.position.set(T.i * CTS, 0, T.j * CTS); scene.add(im); T.fm.push(im);
       }
-      if ((T.ex && T.ex.length) || (T.fen && T.fen.length) || (T.apl && T.apl.length) || (T.cart && T.cart.length)) {   // мелочи и заборы из OSM: одноцветное — одной сеткой с цветами вершин, текстурное — по сетке на текстуру
+      yield; if ((T.ex && T.ex.length) || (T.fen && T.fen.length) || (T.apl && T.apl.length) || (T.cart && T.cart.length)) {   // мелочи и заборы из OSM: одноцветное — одной сеткой с цветами вершин, текстурное — по сетке на текстуру
         const X = STF.ex, FM = STF.fenM, B = n => ({ pos: [], nor: [], uv: [], col: [] }), VC = B(), TX = { ad: B(), flag: B(), cflag: B(), chain: B(), bars: B(), wood: B() };
         const nm3 = new THREE.Matrix3(), nv = new THREE.Vector3(), sc = new THREE.Vector3(), CC = {}, col = h => CC[h] ||= new THREE.Color(h);
         const add = (dst, geo, M4, c, uvf) => { const g = STF.ni(geo), P = g.attributes.position.array, N = g.attributes.normal.array, U = g.attributes.uv && g.attributes.uv.array; nm3.getNormalMatrix(M4);
@@ -29226,7 +29235,7 @@ vec3 cwarp( vec3 p ) {
         const mat = (t, y, sx = 1, sy = 1, sz = 1) => m4.compose(v.set(t.x, y, t.y), q.setFromAxisAngle(Y_AX, -(t.a || 0)), sc.set(sx, sy, sz)), v3 = new THREE.Vector3();
         const uv1 = (d, u, w) => d.uv.push(u, w);
         let adI = 0;
-        for (const t of T.ex || []) {
+        for (const t of T.ex || []) { if (performance.now() - fy > 3) { yield; fy = performance.now(); } 
           const y = t.roof || 0;
           switch (t.k) {
             case 1: add(VC, X.flagPole, mat(t, y), col('#8d9196')); add(((t.x * 3 + t.y) | 0) % 4 === 0 ? TX.cflag : TX.flag, X.flag, mat(t, y), null, uv1); break;   // каждый ~4-й — флаг Чикаго
@@ -29290,7 +29299,7 @@ vec3 cwarp( vec3 p ) {
           quad(VC, c, ax - nx, ay - ny, ax + nx, ay + ny, 0, h, -ux, -uy); quad(VC, c, bx + nx, by + ny, bx - nx, by - ny, 0, h, ux, uy);
           VC.pos.push(ax + nx, h, ay + ny, bx - nx, h, by - ny, ax - nx, h, ay - ny, ax + nx, h, ay + ny, bx + nx, h, by + ny, bx - nx, h, by - ny); for (let e = 0; e < 6; e++) { VC.nor.push(0, 1, 0); VC.col.push(c.r, c.g, c.b); } };
         const F = T.fen || [];
-        for (let k = 0; k < F.length; k += 7) {
+        for (let k = 0; k < F.length; k += 7) { if (performance.now() - fy > 3) { yield; fy = performance.now(); } 
           const ax = F[k], ay = F[k + 1], bx = F[k + 2], by = F[k + 3], kind = F[k + 4], m = F[k + 5], h = F[k + 6], L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L;
           if (kind === 2) box(col(m === 4 ? '#aaa69d' : '#a39d92'), ax, ay, bx, by, .3 * CU, h);
           else if (kind === 3) box(col('#3d6a33'), ax, ay, bx, by, 1 * CU, h);
@@ -29301,13 +29310,13 @@ vec3 cwarp( vec3 p ) {
           const me = new THREE.Mesh(geo, material); me.castShadow = shadow; me.receiveShadow = true; me.position.set(T.i * CTS, 0, T.j * CTS); scene.add(me); T.fm.push(me); };
         mk(VC, STF.vcM, true); mk(TX.ad, X.mAd, false); mk(TX.flag, X.mFlag, false); mk(TX.cflag, X.mCFlag, false); mk(TX.chain, FM.chain, false); mk(TX.bars, FM.bars, false); mk(TX.wood, FM.wood, true);
       }
-      const sto = D.P.filter(t => t.k === 14 && !t.gone), f0 = T.fm.length;
+      yield; const sto = D.P.filter(t => t.k === 14 && !t.gone), f0 = T.fm.length;
       inst(sto, STF.stopPost, STF.mStopB, 1, 1); inst(sto, STF.stopFace, STF.mStop, 1); inst(sto, STF.stopBack, STF.mStopB, 1);
-      { const ims = T.fm.slice(f0); sto.forEach((t, k) => { t.ii = ims.map(im => [im, k]); }); }
+      yield; { const ims = T.fm.slice(f0); sto.forEach((t, k) => { t.ii = ims.map(im => [im, k]); }); }
       const sh = D.P.filter(t => t.k === 13);
       inst(sh, STF.frame, STF.mFrame, 1, 1); inst(sh, STF.glass, STF.mGlass, 1); inst(sh, STF.ad, STF.mAd, 1); inst(sh, STF.sign, STF.mSign, 1);
       const bsp = D.P.filter(t => t.k === 15); inst(bsp, STF.bpost, STF.mFrame, 1, 1); inst(bsp, STF.sign, STF.mSign, 1);
-      { const rs = LIM ? [] : sh.concat(bsp).filter(t => t.rt);             // номера маршрутов CTA на табличке остановки (из маршрутов OSM): синяя шапка «CTA», ниже — белые номера
+      yield; { const rs = LIM ? [] : sh.concat(bsp).filter(t => t.rt);             // номера маршрутов CTA на табличке остановки (из маршрутов OSM): синяя шапка «CTA», ниже — белые номера
         if (rs.length) {
           const rows = new Map(); for (const t of rs) { const key = t.rt.split(' ').slice(0, 4).join(' '); if (!rows.has(key)) rows.set(key, rows.size); t.ri = rows.get(key); }
           const RW = 64, RH = 84, cv = document.createElement('canvas'); cv.width = RW; cv.height = RH * rows.size; const g = cv.getContext('2d');
@@ -29735,9 +29744,9 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       if (T.gj) { T.gj.c.width = T.gj.c.height = 0; T.gj = null; }   // недорисованная земля
       if (T.gm) { killTex(T.gm.material.map); T.gm.material.dispose(); dropMesh(T.gm); T.gm = null; T.gr = 0; dropMesh(T.wp); T.wp = null; dropMesh(T.qm); T.qm = null; dropMesh(T.qf); T.qf = null; }
       if (T.bm) { dropMesh(T.bm); T.bm = null; }
-      if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; T.rs = 0;
+      if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; T.rs = 0; if (T.bgeo) { T.bgeo.geo.dispose(); T.bgeo = null; }
       dropParked(T);
-      if (T.fm) { T.fm.forEach(dropMesh); T.fm = undefined; }
+      if (T.fm) { T.fm.forEach(dropMesh); T.fm = undefined; } T.fmG = null;
     }
     // ---------- далёкая земля: вся карта одной картинкой ----------
     const farTex = new THREE.TextureLoader().load(IS_TOUCH ? 'chi/map-half.jpg' : 'chi/map.jpg'); farTex.userData.small = IS_TOUCH; farTex.colorSpace = THREE.SRGBColorSpace; farTex.anisotropy = maxAniso;
@@ -29811,13 +29820,21 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       for (const a of Object.values(g.attributes)) if (!a.isInterleavedBufferAttribute) a.onUpload(drop);
       if (g.index) g.index.onUpload(drop);
     }
-    const PREP = [];                                         // скачанные квадраты: разбираем по одному за кадр, чтобы не было рывков
+    const PREP = [], PREP_HIDE = ['d', 'rd', 'rr', 'mask', 'mh', 'nav'];   // поля, которые первый шаг подготовки уже заполнил                                         // скачанные квадраты: разбираем по одному за кадр, чтобы не было рывков
     const TRY = new Map();                                   // квадрат не скачался или не разобрался — забываем его через 2, 4, 8, 16 с, и он грузится заново (до 4 раз)
     const tileRetry = (key, T) => { const n = TRY.get(key) || 0; if (n >= 4) return; TRY.set(key, n + 1); setTimeout(() => { if (CHT.get(key) === T) CHT.delete(key); }, 2000 << n); };
     let dumpTick = 0;
     function frame() {
       TREE_FADE.value.set(camera.position.x, camera.position.z); TREE_WIND.value = performance.now() / 1000; GRASS.update();
-      for (let n = window.__tpBusy ? 8 : 1; n > 0 && PREP.length; n--) { const [T, b] = PREP.shift(); try { T.d = chwParse(b, T.i, T.j); chwPrepare(T); } catch (e) { T.bad = 1; T.d = null; console.error(e); tileRetry(T.j * CHW.nx + T.i, T); } }
+      for (let n = window.__tpBusy ? 8 : 1; n > 0 && PREP.length; n--) {   // разбор и подготовка квадрата — в разных кадрах (вдвое короче заминка); под шторкой телепорта — сразу
+        const it = PREP[0], [T, b] = it;
+        try {
+          if (!it.p) { it.p = chwParse(b, T.i, T.j); if (!window.__tpBusy) break; }
+          if (it.h) Object.assign(T, it.h); else { T.d = it.p; it.g = chwPrepareG(T); }
+          if (!it.g.next().done && !window.__tpBusy) { it.h = {}; for (const k of PREP_HIDE) { it.h[k] = T[k]; T[k] = undefined; } break; }   // между шагами квадрат «не готов» — как раньше до конца подготовки
+          while (!it.g.next().done);
+          PREP.shift(); }
+        catch (e) { if (PREP[0] === it) PREP.shift(); T.bad = 1; T.d = null; console.error(e); tileRetry(T.j * CHW.nx + T.i, T); } }
       const ci = Math.floor(car.x / CTS), cj = Math.floor(car.y / CTS), RG = IS_TOUCH ? 2 : 3, RB = 2;
       const want = [];
       if (!OFFS || OFFS.r !== RG) { OFFS = []; OFFS.r = RG; for (let dj = -RG - 1; dj <= RG + 1; dj++) for (let di = -RG - 1; di <= RG + 1; di++) OFFS.push([di, dj]); OFFS.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1])); }   // ближние квадраты грузим первыми
@@ -29842,9 +29859,12 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         if (w.b && (!w.T.bm || w.T.bl !== w.lod)) { buildBuildings(w.T, w.lod); continue; }
         if (w.b && w.T.bm && CHW.poi && !(w.T.tm && w.T.tm.shop)) { buildShops(w.T); continue; }   // настоящие магазины
         if (w.d <= 1 && w.T.pm === undefined && w.T.pk) { buildParked(w.T); continue; }
-        if (w.d <= 1 && w.T.fm === undefined && w.T.bm) { buildFurn(w.T); continue; }
+        if (w.T.fmG || (w.d <= 1 && w.T.fm === undefined && w.T.bm)) {   // мелочи строятся по шагам, пока есть время в кадре
+          const T = w.T; if (!T.fmG) T.fmG = buildFurnG(T);
+          do { if (T.fmG.next().done) { T.fmG = null; break; } } while (performance.now() - t0 < (window.__tpBusy ? 60 : 7));
+          continue; }
       }
-      if ((++dumpTick & 15) === 0) { for (const T of CHT.values()) if (T.fm && T.bm && T.dmB === 0) { T.dmB = 1; buildDumps(T); if (!T.props) T.props = propSpots(T); break; } dumpsRefresh(); }
+      if ((++dumpTick & 15) === 0) { for (const T of CHT.values()) { if (!T.fm || !T.bm || T.fmG) continue; if (T.dmB === 0) { T.dmB = 1; buildDumps(T); break; } if (!T.props) { T.props = propSpots(T); break; } } dumpsRefresh(); }   // баки и места предметов — в разных кадрах
       if ((dumpTick & 31) === 9) propsRefresh();             // настоящие предметы рядом с камерой   // по одному квадрату за раз
       ghStream(car.x, car.y, t0);
       for (const C of TALL.values()) {                         // в куске прячем квадраты, где уже стоят настоящие дома
@@ -29860,9 +29880,9 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
       for (const [key, T] of CHT) {                            // далёкие квадраты выгружаем
         const d = Math.max(Math.abs(T.i - ci), Math.abs(T.j - cj));
         if (d > RG + 1 && (T.gm || T.bm)) unload(T);
-        else if (d > RB + 1 && (T.bm || T.rs)) { dropMesh(T.bm); T.bm = null; if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; T.rs = 0; }
+        else if (d > RB + 1 && (T.bm || T.rs)) { dropMesh(T.bm); T.bm = null; if (T.tm) { T.tm.forEach(dropMesh); T.tm = null; } T.tc = null; T.rs = 0; if (T.bgeo) { T.bgeo.geo.dispose(); T.bgeo = null; } }
         if (d > 2 && T.pm !== undefined) dropParked(T);
-        if (d > 1 && T.fm !== undefined) { T.fm.forEach(dropMesh); T.fm = undefined; }
+        if (d > 1 && T.fm !== undefined) { T.fm.forEach(dropMesh); T.fm = undefined; T.fmG = null; }
         if (d > RG + 4 && T.d) { if (T.mc) { T.mc.width = T.mc.height = 0; T.mc = null; } CHT.delete(key); }   // картинку квадрата для карты освобождаем сразу (на iPhone/iPad память холстов ограничена)
       }
     }
@@ -34312,7 +34332,9 @@ transformed.x += sin( uGT * 2.2 + gph ) * uv.y * .5; transformed.z += cos( uGT *
         t.dispose(); t.image = c; t.needsUpdate = true; if (im instanceof HTMLCanvasElement) im.width = im.height = 0;                              // старая (большая) копия в видеопамяти освобождается
       } catch (e) {}
     };
-    setInterval(() => scene.traverse(o => { const ms = o.material; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) for (const k of KEYS) if (m[k]) shrink(m[k]); }), 2000);
+    let texN = -1, texT = 0;   // обходим сцену, только если в видеопамяти появились новые картинки (или раз в 20 с — картинка могла догрузиться)
+    setInterval(() => { const n = renderer.info.memory.textures, now = performance.now(); if (n === texN && now - texT < 20000) return; texN = n; texT = now;
+      scene.traverse(o => { const ms = o.material; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) for (const k of KEYS) if (m[k]) shrink(m[k]); }); }, 2000);
   }
   window.__gameReady = true; window.__ldDone?.(); window.__hgSaveHair?.(); goBtn.classList.remove('wait'); applyLang();
   if (menuOpen) introStart();                              // интро «Grand Heritage Auto» при входе в игру
